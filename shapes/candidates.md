@@ -1,0 +1,325 @@
+# 二级候选形状
+
+这里记录勘探中看到、但暂时没有进入一级目录（`S01`–`S31`）的形状。进入一级的条件见 `survey/README.md` 第 2 节：五条判定标准全部满足，其中复现性要求至少 3 个互相独立的子系统。
+
+## 阅读约定
+
+- 「没进一级的原因」从四类里选：复现不足（少于 3 个独立子系统）、可迁移性待定、行级惯用法、已并入某张一级卡。可以组合。
+- 证据标记：**[已核]** 表示本次在 `../linux-7.0` 用 Grep 或 Read 确认过 `路径:行号`；**[笔记引用，未复核]** 表示取自 `survey/` 笔记，行号和计数都没有回源。2026-12-14 的独立核对已把正文里这类标注全部回源处理：对的补了 `路径:行号`，不对的已按源码改写（见文末核对记录），正文不再有该标注。
+- 「已核」只表示该位置存在、内容与描述相符，不表示整个形状的论断已经被验证。
+- 「升级优先级」是本次复核后的结果，与任务给定的初始优先级不同的地方在小节里注明。
+
+## 总表
+
+| 编号 | 候选 | 一句话 | 没进一级的原因 | 升级优先级 |
+|---|---|---|---|---|
+| C01 | 意图日志与可重放的延迟操作 | 先持久化「我要做 X」，做完记「X 已做」，崩溃后按类型表重放 | 复现不足（按类型重放只在 XFS；意图与完成配对另见 dm 脏区日志）；可迁移性待定 | 高 |
+| C02 | 读入即校验 | 校验器绑定在数据类型上，读入路径必经，没过校验不能用 | 同构的只有 XFS、btrfs 两个子系统（cfg80211、ext4 是松散同类）；各实例编码不同 | 中 |
+| C03 | 按角色切分的接口面 | 提供者、消费者、machine 各一个头文件，消费者不引用提供者 | 与 S01、S02 邻接，尚未写成可检查的规则 | 高 |
+| C04 | 注册即验收 | 实现注册后先过引擎自带测试，通过才对外可见 | 复现不足（只在 crypto 确认，补勘未找到第二个） | 中 |
+| C05 | 看门狗与期限 | 每个长时间义务都有引擎监控的期限和超时处置 | 带超时槽位的只有 blk-mq、drm_sched 两家，其余是内置检测器 | 高 |
+| C06 | 惰性物化 | 先建壳，第一次访问才真正填充，填充函数返回结果码 | 复现集中在 mm 与文件系统的同一个 `vm_ops` 接口；「建壳加首次填充」只是惯用的懒加载；与 S18、05.17 邻接 | 中 |
+| C07 | 协作式回收 | 缓存所有者登记「有多少、能放多少」，引擎决定向谁回收多少 | 复现已够（41 个文件、drm、md、virtio、xen、net、fs 都用同一份契约）；与 S27 相邻，边界待划 | 高 |
+| C08 | 影子代际快照 | 对象带代际位，提交只翻一个全局位，读者永远看到完整版本 | 已并入 S11 的设计旋钮（第 2 节第 1 条）；复现不足 | 低 |
+| C09 | 路径由 core 规划 | 实现者只写相邻状态的弧，多跳路径由 core 查表规划 | 复现不足；与 statemachine 的差别待定 | 中 |
+| C10 | 阶段-准入矩阵 | 阶段单调推进，每阶段声明哪些新加入者必须等 | 复现不足（btrfs 单实例） | 中 |
+| C11 | 堆叠委托 | 上层对大多数操作原样转发给下层，只拦截需要拦截的 | 三处语义不同，尚未统一 | 中 |
+| C12 | 把处理委托给进程外的实现 | 内核不决定时打包成请求交给用户态，等回写后继续 | fs、net、block 三个子系统，骨架三件同构，等待与超时不同构 | 高（上调） |
+| C13 | 分层覆盖的参数来源 | 参数来源由低到高固定顺序覆盖，每层只改自己知道的字段 | 复现不足（spi-nor 为主） | 中 |
+| C14 | 框架持循环加回调裁决码 | 遍历由框架持有，回调只返回枚举裁决 | 实例几乎都在 mm | 中 |
+| C15 | 查找结果携带下一步动作 | 查找返回的对象里直接带处理函数，调用方不再分支 | 与策略模式接近，新意有限 | 中 |
+| C16 | 模板实例化与依赖级联失效 | 名字表达式解析为模板加参数，下层被取代时上层实例级联失效 | 复现不足（crypto 一处） | 中 |
+| C17 | 稳定句柄 | 用不可复用的句柄代替会被复用的编号 | 部分已并入 S15 | 中 |
+| C18 | 压力度量加阈值触发器 | 引擎累计停滞时间，使用者注册阈值与窗口 | 复现不足（PSI 一处） | 中 |
+| C19 | 一致性收敛式版本切换 | 每个执行者在自己的安全点切换，全体确认后才算完成 | 复现不足（livepatch 一处） | 中 |
+| C20 | 零开销开关 | 开关很少变、判断点极频繁，把判断改写进指令流 | 可迁移性待定（偏性能技巧） | 低 |
+| C21 | 保证前进的预留池 | 预先留够最小份额，过载时关键路径仍能前进 | S26 没有讲 mempool；机制偏底层 | 低 |
+| C22 | 每 CPU 增量与阈值折叠 | 热路径只写本地小增量，超阈值才合并到共享状态 | 已在 S26 第 2 节提到；偏性能技巧 | 低 |
+| C23 | 描述符自描述设备 | 设备自带描述，core 解析成表，驱动只在差异处挂钩 | 复现不足；同类实例在别的分区 | 低 |
+| C24 | 令牌桶 | 同一算法在三处各自实现，没有统一槽位 | 没有统一框架 | 低 |
+| C25 | 晚到成员兼容性矩阵 | 声明晚加入者与已锁定状态冲突时允许、拒绝还是停机 | 复现不足（arm64 一处） | 低 |
+| C26 | errseq_t 与调用点静态描述符 | 每观察者游标只报一次错；每个埋点一条可枚举元数据 | 复现弱；偏底层 | 低 |
+
+## 候选小节
+
+### C01 意图日志与可重放的延迟操作（优先级：高）
+
+- **定义**：跨多个事务才能完成的更新，先在日志里记一条「意图」，做一部分，再记一条「完成」；崩溃后读日志，凡有意图没完成的按类型重放。每种可延迟操作是一行 ops 表。
+- **内核实例**：XFS 的 `struct xfs_defer_op_type`（`fs/xfs/libxfs/xfs_defer.h:49`）、`xfs_defer_add`（`fs/xfs/libxfs/xfs_defer.c:840`）、恢复侧按日志项类型查表的 `xlog_recover_item_ops[]`（`fs/xfs/xfs_log_recover.c:1803`）**[已核]**。槽位含 `create_intent`、`create_done`、`finish_item`、`recover_work`、`cancel_item`，`fs/xfs/libxfs/xfs_defer.h:52-62` 上确认了这五个槽位；声明了 10 个对外的 `xfs_defer_op_type` 实例（`fs/xfs/libxfs/xfs_defer.h:69-78`，含 rt 变体）加 1 个 static 的 `xfs_barrier_defer_type`（`fs/xfs/libxfs/xfs_defer.c:231`），「约 11 个」属实 **[已核]**。
+- **同族线索**：btrfs 回放入口 `replay_one_buffer`（`fs/btrfs/tree-log.c:2769`）、jbd2 恢复 `do_one_pass`（`fs/jbd2/recovery.c:588`）、dm-integrity 日志 `write_journal`（`drivers/md/dm-integrity.c:1106`）**[已核：只确认位置存在，没有读结构，不能据此说同构]**。jbd2 句柄开始时按 `h_total_credits` 向事务预留额度（`fs/jbd2/transaction.c:460`、`:316`）**[已核]**。
+- **补勘到的第二个实例（2026-12-14）**：dm 的脏区日志。`struct dm_dirty_log_type` 有 `mark_region`、`clear_region` 两个槽位（`include/linux/dm-dirty-log.h:29`、`:86-87`），`rh_inc` 在写之前调 `mark_region`（`drivers/md/dm-region-hash.c:506-521`），写完后 `clear_region` 并 `flush`（`drivers/md/dm-region-hash.c:487-502`），崩溃后只重做仍标脏的区域（`dm_rh_recovery_start`，`drivers/md/dm-region-hash.c:648`）。这是「意图先记、完成再清」的配对，在 md/dm 与 XFS 两个独立子系统里都有；但恢复动作是统一的重新同步，不是按类型分派的 `finish_item`，也没有幂等重放的契约，所以只能说前半（意图与完成配对）复现，后半（按类型重放）仍只有 XFS。md 的 write-intent 位图与 `raid5-ppl.c` 未读，不计入。
+- **没进一级**：复现不足。确认「意图与完成配对加按类型重放」的只有 XFS 一家，「意图与完成配对」这一半另见 dm 脏区日志；btrfs、jbd2 是否同构没读；可迁移性待定（业务要自带持久化日志与幂等重放，代价大）。
+- **升级要补什么**：补勘 md（`raid5-ppl.c`、write-intent bitmap）、dm（`dm-integrity`、`dm-region-hash` 的 dirty log）、btrfs tree-log，逐个回答三问：有没有「意图记录」与「完成记录」配对；恢复时是否按类型分派；`finish_item` 是否要求幂等。任意两家同构就可升级。
+- **与一级卡的边界（2026-12-14 核对）**：`shapes/S19-settle-at-boundary.md` 第 3 节规则 S19-R12 引用了同一个 `struct xfs_defer_op_type`，并记下「在该结构附近未找到 `finish_item` 要求幂等的注释」，所以「`finish_item` 必须幂等」这一条在源码里没有证据，本候选不能把它当作已核事实。S08 不含持久化与崩溃重放。
+- **业务用途**：发件箱与 Saga 日志。每种业务步骤一行：创建意图、完成、重放、取消。是 S08「可逆步骤梯」的持久化版本，补的是进程崩溃后的补偿。
+
+### C02 读入即校验（优先级：中，复现性核对后由高下调）
+
+- **定义**：把「这类数据长什么样才算合法」的校验器绑定到数据类型上；所有读入和写出路径必经校验，其余代码可以假设拿到的是合法的。
+- **内核实例（已核；2026-12-14 逐个读过调用路径，见复现性判断）**：XFS 的 `struct xfs_buf_ops`（`fs/xfs/xfs_buf.h:139`），读完成处调用 `verify_read`（`fs/xfs/xfs_buf.c:1174`），写发出前 `xfs_buf_verify_write` 调 `verify_write`（`fs/xfs/xfs_buf.c:1391-1395`），写前校验失败即 `xfs_force_shutdown(..., SHUTDOWN_CORRUPT_INCORE)`（`fs/xfs/xfs_buf.c:1459-1460`）；btrfs 按 key 类型分派的 `check_leaf_item`（`fs/btrfs/tree-checker.c:1951`），由 `btrfs_check_leaf` 在读路径（`fs/btrfs/disk-io.c:444-447`）和写前算校验和处（`fs/btrfs/disk-io.c:289-293`）调用；cfg80211 的 `valid_regdb`（`net/wireless/reg.c:814`），只在加载 `regulatory.db` 固件时调用（`net/wireless/reg.c:1011`、`:1082`）。另有用户态边界的 `copy_struct_from_user`（`include/linux/uaccess.h:395`）**[已核]**。
+- **复现性判断（亲自核对后下调）**：XFS 与 btrfs 是同一种结构：校验在块 I/O 的读写两个方向上由存储层自己调用，调用方不需要记得。cfg80211 不是这种结构：它是对一整块外部固件的一次性入口校验，没有绑定到数据类型，也没有「读写必经」的接口，只是该数据只有固件加载一条入口。XFS 一侧也不是绝对必经：`bp->b_ops` 为空时跳过校验（`fs/xfs/xfs_buf.c:1173`、`:1394`）。ext4 是第四处：`ext4_validate_block_bitmap`（`fs/ext4/balloc.c:399`）、`ext4_validate_inode_bitmap`（`fs/ext4/ialloc.c:79`）、`__ext4_ext_check`（`fs/ext4/extents.c:455`）靠各读取点自己调用，用 `set_buffer_verified` 记已校验，属于「约定」而非「类型绑定」。因此按同构标准只有 XFS 与 btrfs 两个子系统，其余是松散的同类，原先的「三个独立子系统，均已核」不成立。
+- **已核实的计数**：XFS 在行首定义的 `const struct xfs_buf_ops` 共 31 个（另有 5 个 `static`）；`check_leaf_item` 的 `switch` 里有 20 个 `case` 标签（`fs/btrfs/tree-checker.c:1951-2008`，原笔记写 14 个，有误）；Rust 的 `UserSlice` 经 `reader`、`writer` 消费自身，一次只能拆成一读一写（`rust/kernel/uaccess.rs:80`、`:177-195`）。
+- **没进一级**：同构的子系统只有 2 个，加上 ext4 的松散同类也不到 3 个；缺的是可迁移性的收口。XFS 是「类型决定校验器」，btrfs 是「switch 加 case」，后者漏加 case 就放行（`fs/btrfs/tree-checker.c:2008-2015` 的 `switch` 在 `BTRFS_RAID_STRIPE_KEY` 之后直接结束、没有 `default` 分支，未列出的 key 类型 `ret` 保持 0 而返回 `BTRFS_TREE_BLOCK_CLEAN`，已核），两种编码强度不同。
+- **升级要补什么**：先定下一种推荐编码（类型绑定 ops）；确认「读接口签名必须带校验器」这条能在构建期检查；ext4 已补勘（见上），但它是调用方自己调用的松散形态，不能算类型绑定；还需要找第三个「存储层在读写路径上自己调校验器」的子系统（候选：f2fs、ocfs2 的 `ocfs2_validate_*`）。
+- **业务用途**：入库校验。外部系统、消息、第三方回包的每种数据类型绑定一个校验器，数据访问层强制调用，业务代码不再重复判空判范围。
+
+### C03 按角色切分的接口面（优先级：高）
+
+- **定义**：同一种资源拆成几面：提供者填 ops 注册，消费者按名字取不透明句柄，无注册中心的板级场景再加一份静态 machine 表。引用方向是单向的：消费者头文件不引用提供者头文件，提供者与 machine 头文件可以引用消费者头文件（核对结果见下）。
+- **内核实例**：`struct clk_ops`（`include/linux/clk-provider.h:234`）与消费侧 `clk_get`（`include/linux/clk.h:411`）；`struct regulator_ops`（`include/linux/regulator/driver.h:159`）、machine 侧 `struct regulator_init_data`（`include/linux/regulator/machine.h:280`）；`struct gpiod_lookup_table`（`include/linux/gpio/machine.h:43`）；另核对到 nvmem（`include/linux/nvmem-consumer.h`、`include/linux/nvmem-provider.h`）、reset（`include/linux/reset.h`、`include/linux/reset-controller.h`）、interconnect（`include/linux/interconnect.h`、`include/linux/interconnect-provider.h`）、pinctrl（`include/linux/pinctrl/consumer.h`、`include/linux/pinctrl/pinctrl.h`）、iio（`include/linux/iio/consumer.h`、`include/linux/iio/driver.h`）都有 provider 与 consumer 两面的头文件 **[已核]**，加上 clk、regulator、gpio 共 8 个子系统，笔记 z10 10.3 的 8 个属实。
+- **复现性判断（亲自核对 include 关系后修正）**：8 个子系统的消费者头文件都没有 `#include` 对应的提供者头文件，这一点成立；但「互不引用」不成立：`include/linux/regulator/driver.h` 与 `include/linux/regulator/machine.h` 都 `#include <linux/regulator/consumer.h>`，`include/linux/interconnect-provider.h` 引用 `include/linux/interconnect.h`。所以规则应写成「消费者不依赖提供者」。machine 面只有 regulator、gpio、pinctrl 三家有独立头文件，clk、nvmem、reset、interconnect、iio 没有，所以「三面」只是可选的第三面。此外 phy 把 `struct phy_ops`（`include/linux/phy/phy.h:99`）和 `phy_get`（`include/linux/phy/phy.h:278`）放在同一个头文件里，核实了笔记的说法。
+- **相关**：符号命名空间 `EXPORT_SYMBOL_NS`（`include/linux/export.h:91`）与 modpost 构建期检查（`scripts/mod/modpost.c:1771` 的 `but does not import it` 报错，即使用了符号却没有导入其命名空间）**[已核]**；Rust 三层隔离的文档规则「驱动不得直接用 C 绑定」（`Documentation/rust/general-information.rst:81`）**[已核]**；该规则靠约定，binder 是例外：`drivers/android/binder/` 下的 Rust 文件里有 68 处 `bindings::`，已核。
+- **没进一级**：复现已够（8 个子系统都有消费者与提供者分头的头文件），但与 S01、S02 邻接，且还没有写成能机器检查的规则。phy 只有一个头文件（见上），说明分头不是硬规则。
+- **升级要补什么**：把它写成依赖方向规则：消费者包不得 import 提供者包，业务包不得 import 底层 SDK 包；给出构建期检查的写法（依赖检查工具）。再选一个内核里确实被机器强制的实例（modpost 命名空间）作为强制侧证据。
+- **业务用途**：模块依赖方向的静态检查。支付渠道的「注册方」「调用方」「静态配置」三个包分开，调用方只持有句柄。
+
+### C04 注册即验收（优先级：中，证据偏薄，补勘未找到第二个实例）
+
+- **定义**：实现者注册时，引擎先挂一个占位对象并跑引擎自带的已知答案测试，通过后才对外可见；查找者遇到占位对象就等待。
+- **内核实例**：crypto 的查找侧对未测试算法返回 `-EAGAIN`（`crypto/api.c:236-240`），默认给查找加 `CRYPTO_ALG_TESTED` 要求（`crypto/api.c:260-261`），测试线程 `cryptomgr_test`（`crypto/algboss.c:173`），等待带超时 `wait_for_completion_killable_timeout`（`crypto/api.c:213`），测试向量表 `alg_test_descs[]`（`crypto/testmgr.c:4061`）**[已核]**。
+- **旁证（不同形状）**：`DEBUG_TEST_DRIVER_REMOVE` 在 probe 成功后立刻 remove 再 probe（`drivers/base/dd.c:669` 的 `test_remove` 受 `CONFIG_DEBUG_TEST_DRIVER_REMOVE` 控制，`drivers/base/dd.c:754-763` 在 probe 成功后 `device_remove` 再 `goto re_probe`）**[已核]**。这是「放大错误」，不是「验收门槛」，不算同一实例。
+- **补勘（2026-12-14）**：没有找到第二个实例，两个近似项都不算：TPM 的 `tpm_chip_register` 先调 `tpm_chip_bootstrap`，失败就不注册（`drivers/char/tpm/tpm-chip.c:587-593`），但那是启动设备，不是引擎自带的已知答案用例；`tcp_register_congestion_control` 先调 `tcp_validate_congestion_control`（`net/ipv4/tcp_cong.c:93-99`），只检查必填槽位是否齐全，不跑测试。
+- **没进一级**：复现不足。只有 crypto 一个子系统有「过测试才可见」；regmap 的 KUnit 是 core 自测、没有强制路径的说法没有回源，这里不再作为依据。
+- **升级要补什么**：再找两个子系统，要求「实现者注册后，引擎自己跑一遍它带的用例，未通过则不可被选中」。可搜 `selftest`、`self_test`、`register.*test` 的注册路径，例如 drm、media、clocksource 的启动自检。找不到就保持二级。
+- **业务用途**：插件式扩展点（风控规则、支付渠道适配器）注册时置为「未验证」，自测通过后才可被调度；FIPS 式分级后果（失败停机、不在白名单则禁用）可对应合规模式。
+
+### C05 看门狗与期限（优先级：高，证据已比预期多）
+
+- **定义**：每个长时间的义务（一次请求、一个任务、一个等待）都有引擎持有的期限，到期由引擎执行统一的超时处置（上报、摘下、重试、降级），而不是靠义务方自己记得超时。
+- **内核实例（均已核；九处的处置方式已于 2026-12-14 逐个读过，见下表）**：clocksource 的 `clocksource_watchdog`（`kernel/time/clocksource.c:424`）；块层请求超时 `blk_mq_check_expired`（`block/blk-mq.c:1708`），nvme 的超时处置 `nvme_timeout`（`drivers/nvme/host/pci.c:1844`）；RCU 停滞检测 `check_cpu_stall`（`kernel/rcu/tree_stall.h:772`）；软锁检测 `is_softlockup`（`kernel/watchdog.c:719`）；挂起任务 `check_hung_task`（`kernel/hung_task.c:226`）；工作队列 `wq_watchdog_timer_fn`（`kernel/workqueue.c:7675`）；sched_ext 的 `scx_watchdog_workfn`（`kernel/sched/ext.c:2828`）；drm_sched 的 `timedout_job` 槽位（`include/drm/gpu_scheduler.h:461`）。
+- **已核实的补充**：`.timedout_job =` 在 14 个文件里出现，其中 13 个是驱动、1 个是测试桩 `drivers/gpu/drm/scheduler/tests/mock_scheduler.c`（原笔记 z11 11.9 的 14 个文件，计数属实）；sched_ext 超时后调 `scx_exit(sch, SCX_EXIT_ERROR_STALL, ...)`（`kernel/sched/ext.c:2816`），由 `scx_disable_workfn`（`kernel/sched/ext.c:4358`）卸掉 BPF 调度器；clocksource 判不稳后 `clocksource_change_rating(cs, 0)` 降级并重选（`kernel/time/clocksource.c:701-704`）。
+- **逐点对照（喂、阈值、处置）**：
+
+| 监控点 | 谁来喂 | 阈值来源 | 超时后做什么 |
+|---|---|---|---|
+| blk-mq | 请求完成即撤销；发出时 `blk_add_timer`（`block/blk-mq.c:1384`） | `q->rq_timeout`，缺省 30 秒（`block/blk-mq.c:4656` 的 `blk_queue_rq_timeout`），可按请求覆盖（`block/blk-timeout.c:138`） | 调驱动槽位 `mq_ops->timeout`，返回 `BLK_EH_DONE` 或 `BLK_EH_RESET_TIMER` 重新计时（`block/blk-mq.c:1657-1669`） |
+| nvme | 同上，请求完成 | `nvme_io_timeout` 30 秒、`admin_timeout` 60 秒（`drivers/nvme/host/core.c:51`、`:56`） | `nvme_timeout` 先发 abort 命令，受 `abort_limit` 限制，不行就 `nvme_dev_disable` 加复位（`drivers/nvme/host/pci.c:1913`、`:1978`） |
+| clocksource | 自己的定时器每 `WATCHDOG_INTERVAL` 重挂，拿另一时钟源作参照（`kernel/time/clocksource.c:113`、`:593`） | 编译期常量 `WATCHDOG_THRESHOLD`、`WATCHDOG_MAX_SKEW`（`:119`、`:150`） | 置 `CLOCK_SOURCE_UNSTABLE`，内核线程把评分降到 0 并重选（`:202-219`、`:701-704`） |
+| RCU 停滞 | 宽限期推进时重设 `jiffies_stall`（`kernel/rcu/tree_stall.h:207-210`） | `rcu_cpu_stall_timeout`，Kconfig 缺省 21 秒，夹在 3 到 300（`:111-125`） | 打印栈；`scx_rcu_cpu_stall` 先踢 BPF 调度器，`sysctl_panic_on_rcu_stall` 才 panic（`:162-176`） |
+| 软锁 | 每 CPU 的 hrtimer 排一个停机线程 `softlockup_fn` 更新时间戳（`kernel/watchdog.c:763-767`，`kernel/watchdog.c:804` 的 `hrtimer_forward_now` 按采样周期重排） | `watchdog_thresh * 2`（`kernel/watchdog.c:630-633`） | 打印、`add_taint`，仅 `softlockup_panic` 时 panic（`kernel/watchdog.c:862-886`） |
+| 挂起任务 | 任务自己的上下文切换计数变化即视为活着（`kernel/hung_task.c:105` 的 `t->nvcsw`、`kernel/hung_task.c:125` 的 `last_switch_count`） | `sysctl_hung_task_timeout_secs`，缺省取 Kconfig（`kernel/hung_task.c:53`） | 打印并限次；`sysctl_hung_task_panic` 才 panic（`kernel/hung_task.c:243-268`） |
+| 工作队列 | 池的 `last_progress_ts` 与 `wq_watchdog_touched`（`kernel/workqueue.c:7675-7720`） | `wq_watchdog_thresh`，缺省 30 秒，0 关闭（`:7583`、`:7677`） | `BUG: workqueue lockup` 加 `show_all_workqueues`，可选 panic（`:7745-7760` 一带） |
+| sched_ext | 任务每次被运行重置 `runnable_at`，外加每半个超时周期的 `scx_watchdog_workfn`（`kernel/sched/ext.c:2810`，`kernel/sched/ext.c:2841` 的 `scx_watchdog_timeout` 除二重排） | BPF 调度器声明 `timeout_ms`，缺省上限 30 秒（`kernel/sched/ext.c:5160-5163`；上限常量 `SCX_WATCHDOG_MAX_TIMEOUT` 在 `kernel/sched/ext_internal.h:13`） | `scx_exit(SCX_EXIT_ERROR_STALL)`，卸载 BPF 调度器、回到内置调度（`kernel/sched/ext.c:2816` 的 `scx_exit(sch, SCX_EXIT_ERROR_STALL`，`kernel/sched/ext.c:4358` 的 `scx_disable_workfn`） |
+| drm_sched | 作业入队时 `drm_sched_start_timeout`，每个作业完成再重挂（`drivers/gpu/drm/scheduler/sched_main.c:403-409`、`:507`） | 驱动初始化时给 `sched->timeout`（`drivers/gpu/drm/scheduler/sched_main.c:1324`） | 调驱动槽位 `timedout_job`，按返回的 `RESET`、`NO_HANG`、`ENODEV` 决定是否重新计时（`drivers/gpu/drm/scheduler/sched_main.c:537-578`） |
+
+- **对照得出的结论**：三件套「声明期限、引擎监控、超时槽位」只在 blk-mq（含 nvme）、drm_sched 两个子系统里成立，处置由驱动在槽位里决定；sched_ext 由实现者声明期限，但处置是引擎固定的卸载；其余五处是引擎内置的检测器，处置固定为打印，panic 只是可选项。喂的方式也分三种：请求完成即喂（blk-mq、drm_sched）、被监控者自己产生进度（RCU、软锁、挂起任务、工作队列、sched_ext）、与参照物比较（clocksource）。
+- **没进一级**：不是复现不足，是只归一了一半。有「超时槽位」的只有 blk-mq 与 drm_sched 两家，其余是内置检测器，上表已列出期限来源、监控者和处置的差别。
+- **升级要补什么**：再找一个也带超时槽位的子系统（候选：mmc、usb 的 URB 超时；scsi 的 `eh_timed_out`（`include/scsi/scsi_host.h:357`）走的是 blk-mq 的超时，不算独立），凑到三家就可以按「声明期限、引擎监控、超时槽位」成卡，其余检测器写成旁注。
+- **与一级卡的边界（2026-12-14 核对）**：`shapes/S01-slot-table.md` 第 3 节规则 R7 引用了 `BLK_EH_DONE/RESET_TIMER` 作为裁决码，只覆盖「超时槽位的返回值」，没有覆盖期限声明与引擎监控。其余一级卡里没有看门狗或期限监控的实例（对 `watchdog`、`hung_task`、`BLK_EH` 搜索 S12、S13、S16 均无命中）。
+- **业务用途**：异步任务执行器、对账、审批超时：每个在途义务带截止时间，由引擎统一扫描并调用超时处置槽位，与 S16、S27 配合。
+
+### C06 惰性物化（优先级：中，按正文证据由高下调）
+
+- **定义**：先建立「壳」（区间与规则），第一次被访问时才由回调真正填充；回调返回按位组合的结果码，引擎据此决定重试、失败或继续。
+- **内核实例**：缺页入口 `handle_mm_fault`（`mm/memory.c:6589`）**[已核]**；`vm_operations_struct` 的 `fault`、`page_mkwrite` 槽位（`include/linux/mm.h:766`、`:774`），结果码 `enum vm_fault_reason`（`include/linux/mm_types.h:1618`），`.fault =` 在 .c 与 .h 文件里共 224 处，其中 `drivers/gpu/drm` 占 105 处 **[已核]**。userfaultfd、DAX、drm 的 fault 回调属同一接口，未单独核对。
+- **没进一级**：复现集中在 mm 与文件系统的同一个 `vm_ops` 接口，换到别的机制（例如 `anon_inode`）才算独立；同时它的结果码部分与 C14 重叠，而「建壳加首次访问填充」本身只是惯用的懒加载。
+- **升级要补什么**：找至少两个不经 `vm_ops` 的懒加载实例，例如 firmware 请求、EROFS 或 overlayfs 的延迟创建；并确认「结果码由引擎解释」这一点能与 C14 合并成一张卡。
+- **业务用途**：聚合根先建壳、首次访问时由处理器装载，处理器返回结构化结果码（已完成、需重试、失败需补偿）。
+
+### C07 协作式回收（优先级：高）
+
+- **定义**：缓存所有者不自己决定何时释放，只登记两个回调：「现有多少可释放」和「请释放 N 个」；引擎按压力、对象数和代价系数决定向谁回收多少，按批调用。
+- **内核实例**：`do_shrink_slab`（`mm/shrinker.c:371`），`count_objects` 的契约注释（`include/linux/shrinker.h:63`）**[已核]**。`shrinker_alloc` 与 `shrinker_register` 两段式：`fs/super.c:380` 先 `shrinker_alloc`，`fs/super.c:791`、`:867` 再 `shrinker_register` **[已核]**。list_lru 的 `enum lru_status`（`include/linux/list_lru.h:19`）**[已核]**，是回调裁决码（见 C14）。
+- **补勘（2026-12-14）找到了大量独立使用者**：`shrinker_alloc(` 在 41 个 `.c` 文件里调用，分布在 drm（`drivers/gpu/drm/ttm/ttm_pool.c:1346`、`drivers/gpu/drm/i915/gem/i915_gem_shrinker.c:432`、`drivers/gpu/drm/msm/msm_gem_shrinker.c:284` 等 6 个驱动）、md/dm（`drivers/md/raid5.c:7681`、`drivers/md/dm-bufio.c:2590`、`drivers/md/bcache/btree.c:829`）、virtio（`drivers/virtio/virtio_balloon.c:906`，并设置 `scan_objects`、`count_objects`，`:910-911`）、xen（`drivers/xen/xenbus/xenbus_probe_backend.c:304`）、net/sunrpc（`net/sunrpc/auth.c:875-882`），以及 xfs、nfsd、nfs、gfs2、ext4、btrfs、f2fs 等十余个文件系统。这些都按 `include/linux/shrinker.h:58-76` 的同一份契约填 `count_objects` 与 `scan_objects`，返回值含 `SHRINK_EMPTY`、`SHRINK_STOP`。
+- **没进一级**：原先写的「复现不足」不成立，复现已够（至少 drm、md、virtio、xen、net、fs 六类互相独立的使用者）；这些使用者共用 mm 里这一个引擎，与 S01 的结构相同，实例数不是障碍。剩下的理由是与 S27「双水位背压」相邻，生命周期两段式已在 S15，以及「引擎决定回收量」的公式是否可抽成槽位还没核对。
+- **升级要补什么**：核对 `do_shrink_slab` 里回收量的公式（`mm/shrinker.c:371` 起）能否抽象成一个槽位，并划清与 S27、S15 的边界；子系统数已不是缺口，可考虑升级。
+- **业务用途**：多个缓存和连接池共享内存预算时，各自只登记「持有量、可释放量」，由统一调度者决定收缩谁。
+
+### C08 影子代际快照（优先级：低）
+
+- **定义**：每个控制面对象带代际位，全局一个当前代位；提交时只翻转全局位，数据面一次读取就看到整批变更，失败时丢弃新一代。
+- **内核实例**：nf_tables 的 `nft_genmask_cur` 与 `nft_genmask_next`（`include/net/netfilter/nf_tables.h:1569`、`:1574`）**[已核]**。`struct nft_chain` 同时带 `genmask` 位（`include/net/netfilter/nf_tables.h:1153`）和当前代、未来代两份规则 blob 指针 `blob_gen_0`、`blob_gen_1`（`include/net/netfilter/nf_tables.h:1143-1144`），可见它是代际位加副本指针并用，不是只用代际位 **[已核]**。
+- **没进一级**：已并入 S11「校验后原子提交」的设计旋钮；单独成卡只有 nf_tables 一个子系统的证据，复现不足。
+- **与一级卡的边界（2026-12-14 核对）**：已被覆盖。`shapes/S11-validate-then-commit.md` 第 2 节「设计旋钮」第 1 条「副本的粒度」已写 nf_tables 用 `nft_genmask_next` 给新对象打标，并说明放弃时是逆序回退而非丢弃副本。本候选只多了「全局只翻一位、读者一次看到整批」这一点。
+- **升级要补什么**：除 nf_tables 外再找一个用代际位而非副本指针做原子切换的子系统（候选：RCU 保护的配置替换、dm 换表 `dm_swap_table` 在 `drivers/md/dm.c:2857` 的 `dm_swap_table` 已核存在但机制是挂起换表，不同）。找不到就保持为 S11 的旋钮。
+- **业务用途**：定价表、配置中心的「待生效版本」：写入生成 N+1 版，提交原子切换，读路径永远读到一个完整版本。
+
+### C09 路径由 core 规划，实现者只写相邻的弧（优先级：中）
+
+- **定义**：状态机的「地图」由 core 持有，实现者只实现「从状态 A 单步迁移到相邻状态 B」；请求从 A 到 Z 时 core 查二维表求下一跳，循环调用。
+- **内核实例**：VFIO 迁移的 `vfio_mig_get_next_state`（`drivers/vfio/vfio_main.c:664`）**[已核]**；调用 `vfio_mig_get_next_state` 的驱动有 6 个：`drivers/vfio/pci/qat/main.c`、`drivers/vfio/pci/mlx5/main.c`、`drivers/vfio/pci/hisilicon/hisi_acc_vfio_pci.c`、`drivers/vfio/pci/xe/main.c`、`drivers/vfio/pci/virtio/migrate.c`、`drivers/vfio/pci/pds/vfio_dev.c`，笔记的 6 个属实 **[已核]**。mac80211 不是规划：`_sta_info_move_state`（`net/mac80211/sta_info.c:1351-1375`）只检查新旧状态是否相邻，不相邻返回 `-EINVAL`，路径由调用方一步步写出（`net/mac80211/cfg.c:1953-1996` 里连续的 `sta_info_move_state` 调用） **[已核]**；FPGA 只有状态枚举 `enum fpga_mgr_states`（`include/linux/fpga/fpga-mgr.h:35`），未读其迁移，不作实例。
+- **没进一级**：复现不足（实质只有 VFIO，其它两处是有序阶段而非规划）；与仓库里已有的 statemachine 形状的边界还没划清，statemachine 要求画出每条边，这里只画相邻边。
+- **升级要补什么**：mac80211 已核实不由 core 规划（见上），只能算 VFIO 单实例（6 个驱动共用同一个规划函数，仍是一个子系统）。需要一个能说清「何时用规划器而不是 statemachine」的判据。
+- **与一级卡的边界（2026-12-14 核对）**：部分被覆盖。`shapes/S23-rule-table.md` 第 2 节「设计旋钮」的「决策表即状态转移表」变体已引用 VFIO 的 `vfio_from_fsm_table`（`drivers/vfio/vfio_main.c:737`），即本候选规划函数所查的那张表；S23 没有讲「core 沿表多跳规划」这一点。
+- **业务用途**：长事务的状态迁移：订单从已支付直接到已关闭，引擎规划出冻结、释放库存、退款的中间步骤，业务只写相邻状态对的动作。
+
+### C10 「阶段-准入」矩阵（优先级：中）
+
+- **定义**：对象生命周期用单调递增的阶段表示，等待写成「等到阶段不低于某值」；另有一张以阶段为下标的表，声明每个阶段哪几类新加入者必须等待。
+- **内核实例**：btrfs 事务有一张按阶段索引的被阻塞类型表，定义在 `fs/btrfs/transaction.c:116`（`btrfs_blocked_trans_types`） **[已核]**。
+- **使用点**：加入事务时按当前阶段查这张表决定是否阻塞，见 `fs/btrfs/transaction.c:290`（`btrfs_blocked_trans_types[cur_trans->state] & type`） **[已核]**。
+- **旁证**：FPGA、RDMA CM、Xen 各有有序状态枚举，但没有准入表 **[已核：三个枚举存在，即 `fpga_mgr_states`（`include/linux/fpga/fpga-mgr.h:35`）、`ib_cm_state`（`include/rdma/ib_cm.h:17`）、`xenbus_state`（`include/xen/interface/io/xenbus.h:17`）；「没有准入表」未逐个读]**。
+- **没进一级**：复现不足。准入矩阵只有 btrfs 一处，其余只是有序阶段。
+- **与一级卡的边界（2026-12-14 核对）**：部分被覆盖。`shapes/S23-rule-table.md` 第 2 节「设计旋钮」的「决策表即状态转移表」变体已引用 `btrfs_blocked_trans_types`，把它当成一种按状态索引的决策表；本候选独有的是「阶段单调推进加等待某阶段」。
+- **升级要补什么**：找第二个按阶段声明准入的子系统（候选：jbd2、XFS 日志）；或把「有序阶段加等待某阶段」单独成卡，矩阵当旋钮。
+- **业务用途**：结算批次的阶段控制：每个阶段声明新入账是否允许、是否并入下一批，其他任务等待批次到达某阶段。
+
+### C11 堆叠委托（优先级：中）
+
+- **定义**：上层对象对大多数操作原样转发给下层，只在需要的操作上自己处理；转发做成可复用的函数。
+- **内核实例**：中断控制器的向父级转发族，其中一个在 `kernel/irq/chip.c:1332`（`irq_chip_mask_parent`） **[已核]**。
+- **内核实例**：overlayfs 在写之前先保证下层对象已复制到上层，入口在 `fs/overlayfs/copy_up.c:1201`（`ovl_copy_up_flags`） **[已核]**。
+- **补充核对（2026-12-14，只确认入口存在与方向）**：backing-file 把读、写、mmap 转给底层文件，入口 `fs/backing-file.c:187`（`backing_file_read_iter`）、`:250`（`backing_file_write_iter`）、`:325`（`backing_file_mmap`）；ecryptfs 目录遍历转给底层文件 `iterate_dir(lower_file, ...)`（`fs/ecryptfs/file.c:135`）；dm 的线性映射构造函数 `linear_ctr`（`drivers/md/dm-linear.c:30`）。这三处的语义没有逐个读，同构性仍未成立。
+- **没进一级**：复现表面上有三处，但语义不同，一个是转发，一个是写前复制，一个是映射串联，同构性没成立。
+- **升级要补什么**：确认三者能共享同一抽象，并找出可机器检查的规则，例如「转发族必须覆盖全部槽位」。
+- **业务用途**：分层配置或租户覆盖：读穿透到基线，首次写入前复制到租户层，多级代理默认转发。
+
+### C12 把处理委托给进程外的实现（优先级：高，由中上调）
+
+- **定义**：内核（引擎）遇到自己无法决定的事，把它打包成带标识的请求放进队列，由用户态进程读出、处理、回写；引擎持有等待、超时、中断和清理。
+- **内核实例（四处，分属三个子系统）**：FUSE 的 `__fuse_request_send` 与 `__fuse_simple_request`（`fs/fuse/dev.c:588`、`:663`）；nfqueue 的 `__nfqnl_enqueue_packet`（`net/netfilter/nfnetlink_queue.c:904`）；块层的 ublk，每个请求对应 `struct ublk_io`（`drivers/block/ublk_drv.c:198`），经 io_uring 命令往返（`drivers/block/ublk_drv.c:3254` 的 `ublk_ch_uring_cmd_local`，按 `UBLK_IO_FETCH_REQ`、`UBLK_IO_COMMIT_AND_FETCH_REQ` 分派）**[已核]**。OVS 的 `ovs_dp_upcall`（`net/openvswitch/datapath.c:329`）同属 net，已确认入口存在，未读其回写和清理，不计入独立子系统 **[已核：仅入口]**。
+- **没进一级**：任务给定的初始判断是复现不足（只有 nfqueue 与 OVS，同在 net）。加上 FUSE 与 ublk 后，已有 fs、net、block 三个独立子系统。2026-12-14 逐家读了请求标识、回写、超时、用户态消失四项，结论是骨架部分同构，等待与超时部分不同构：
+
+| 项 | FUSE | nfqueue | ublk |
+|---|---|---|---|
+| 请求标识 | `req->in.h.unique`（`fs/fuse/dev.c:377`），回写时按它查哈希（`:1515`） | `entry->id = ++queue->id_sequence`（`net/netfilter/nfnetlink_queue.c:922`），回写按 id 查（`:1497`） | 复用块层 `req->tag`，每个 tag 一个 `ublk_io`（`drivers/block/ublk_drv.c:1694`） |
+| 等待方式 | 同步请求阻塞等答复 `request_wait_answer`（`fs/fuse/dev.c:588-600`） | 不阻塞，报文挂起，回写后 `nfqnl_reinject`（`net/netfilter/nfnetlink_queue.c:1536`） | 不阻塞，块层请求挂起，经 io_uring 命令提交结果 |
+| 超时 | 可选，`fc->timeout.req_timeout` 到期 `fuse_abort_conn`（`fs/fuse/dev.c:100-127`） | 没有每请求超时，队列满时按 `NFQA_CFG_F_FAIL_OPEN` 放行（`net/netfilter/nfnetlink_queue.c:936-949`） | 借块层超时，`ublk_timeout` 只对非特权设备杀服务进程，其余重新计时（`drivers/block/ublk_drv.c:2032-2051`） |
+| 用户态消失 | `fuse_abort_conn` 统一以错误结束全部在途请求（`fs/fuse/dev.c:2451-2512`） | 监听到 `NETLINK_URELEASE` 销毁实例，`nfqnl_flush` 以 `NF_DROP` 回注（`net/netfilter/nfnetlink_queue.c:1279-1290`、`net/netfilter/nfnetlink_queue.c:486`） | 进入 nosrv 状态，按 `UBLK_F_USER_RECOVERY` 等标志停设备或排队等恢复（`drivers/block/ublk_drv.c:2492-2506` 的 `ublk_nosrv_should_stop_dev` 分支） |
+
+- **结论**：共同骨架是「带唯一标识的请求入队、用户态按标识回写、引擎在用户态消失时统一处置在途请求」三件；「引擎持有等待与超时」不是共同点，只有 FUSE 满足。升一级时骨架应只写前三件，超时和等待做旋钮。
+- **升级要补什么**：核对用户态消失后三家的处置能否归成一个旋钮（统一失败、丢弃、排队等恢复）；OVS 若要作为第四个实例，需读它的回写与清理。
+- **业务用途**：规则引擎不能决定时转人工或外部系统，待决队列加回写接口加超时策略；或把某个领域接口翻译成消息对接外部实现（传输可换）。
+
+### C13 分层覆盖的参数来源（优先级：中）
+
+- **定义**：设备或租户参数由一条固定的由低到高的来源链依次覆盖：默认值、型号初始化、自描述、修正钩子、收尾补全；每层只写自己知道的字段。
+- **内核实例**：spi-nor 的 `spi_nor_init_params`（`drivers/mtd/spi-nor/core.c:3117`）**[已核]**；钩子结构 `struct spi_nor_fixups`（`drivers/mtd/spi-nor/core.h:428`）有 6 个钩子，`drivers/mtd/spi-nor` 下有 29 个该类型的实例，计数属实；厂商级与型号级两层钩子依次调用，例如 `default_init`（`drivers/mtd/spi-nor/core.c:2797-2801`）、`late_init`（`drivers/mtd/spi-nor/core.c:2950-2960`）**[已核]**；devlink 的参数按生效时机分类（`include/net/devlink.h:490` 的 `struct devlink_param` **[已核]**，分类是 `enum devlink_param_cmode` 的运行期、驱动初始化、永久三种，`include/uapi/linux/devlink.h:235-238`，`struct devlink_param` 的 `supported_cmodes` 位图声明支持哪些，`include/net/devlink.h:495`，已核）。
+- **没进一级**：复现不足。严格的「固定来源链」只有 spi-nor；devlink 参数是另一种（生效时机分类），不是覆盖链。
+- **升级要补什么**：找第二个有显式覆盖顺序的子系统，例如 MTD NAND、PHY 的 quirk 加自描述；确认钩子顺序有无机器检查。
+- **业务用途**：配置优先级：平台默认、租户模板、实例自描述、修正钩子、运行期补全。
+
+### C14 框架持循环的遍历加回调裁决码（优先级：中）
+
+- **定义**：遍历由框架持有，回调不控制流程，只返回枚举裁决，框架据此继续、跳过、重试或停止。
+- **内核实例**：`struct mm_walk_ops`（`include/linux/pagewalk.h:70`）、`walk_page_range`（`mm/pagewalk.c:598`）、`enum lru_status`（`include/linux/list_lru.h:19`）、`struct seq_operations`（`include/linux/seq_file.h:31`）**[已核]**。shrinker 的 `SHRINK_STOP`（`include/linux/shrinker.h:58`，`mm/shmem.c:738` 返回它）、`vm_fault_t`（`mm/memory.c:6589`）、`mmu_notifier` 在不可阻塞时返回 `-EAGAIN`（`mm/mmu_notifier.c:444-457`）**[已核]**。
+- **没进一级**：复现不足。05.17 列的五个接口全在 mm，实质是一个子系统；seq_file 在 fs，但它是游标回调，没有裁决码，只算相邻。与 S18、S22 的裁决返回值也有重叠。
+- **升级要补什么**：在 mm 之外找「回调返回继续、跳过、停止」枚举的遍历接口（如 fs 的 `dir_context`、`xa_for_each` 类、netlink dump），数出独立子系统数。
+- **与一级卡的边界（2026-12-14 核对）**：部分被覆盖。`shapes/S01-slot-table.md` 第 3 节规则 R7「槽位返回值只能是引擎定义的裁决码」已引用 `enum lru_status`、`SHRINK_STOP` 和 `BLK_EH_DONE/RESET_TIMER`；本候选独有的是「遍历由框架持有」这一半。
+- **业务用途**：管道节点的返回值不是「下一步」而是裁决枚举，由引擎推进；可作为已有形状的返回值规范。
+
+### C15 查找结果携带下一步动作（优先级：中）
+
+- **定义**：查找返回的对象里直接存着处理函数，调用方不再按类型分支，直接调用。
+- **内核实例**：路由结果 `struct dst_entry`（`include/net/dst.h:26`）的 `input`、`output`，构造时赋值 `rt->dst.input = ip_local_deliver`（`net/ipv4/route.c:1668`）**[已核]**。`net/` 下 `struct dst_ops` 的实例 10 个、`struct neigh_ops` 的实例 7 个（例如 `net/ipv4/route.c:154`、`net/ipv4/arp.c:131-147`），计数属实 **[已核]**。
+- **没进一级**：复现集中在 net，且与策略模式接近，新意有限；强制手段弱（没有检查必须设置 `input`）。
+- **升级要补什么**：在 net 之外找一例（如 VFS 的 `inode->i_op` 在 lookup 时按类型设置，或 irq 的 `handle_irq` 流处理器），确认它们的槽位也是「由查找或创建一方决定」。
+- **与一级卡的边界（2026-12-14 核对）**：`shapes/S07-neutral-ir.md` 第 8 节只把 `dst` 带下一步函数当作「数据加动作」旋钮的对照，并注明未回源，没有一张一级卡把它作为形状覆盖。
+- **业务用途**：规则或路由决策的结果直接带处理器，调用方 `result.handle(ctx)`，避免下游再次 switch。
+
+### C16 模板实例化与依赖级联失效（优先级：中）
+
+- **定义**：名字表达式（如 `cbc(aes)`）被解析为「模板名加参数」，模板的 `create` 回调抓取下层并组装实例；下层被更优实现取代时，依赖它的实例级联移除、下次按新最优重建。
+- **内核实例**：`crypto_alg_finish_registration`（`crypto/algapi.c:245`）**[已核]**；名字解析入口 `cryptomgr_schedule_probe`（`crypto/algboss.c:75`）、级联移除 `crypto_remove_spawns`（`crypto/algapi.c:165`），`crypto/` 下 `.create =` 共 42 处，计数属实 **[已核：入口存在，「深度优先遍历」未读函数体]**。
+- **没进一级**：复现不足，只有 crypto 一处；与 C04 共用同一套注册查找，不算独立。
+- **升级要补什么**：找 crypto 之外「按表达式实例化加依赖级联」的子系统（候选：dm 的 target 串联、BPF 的 struct_ops 链接）；或把它并入 C04 成为一张「注册表三件套」。
+- **业务用途**：由配置字符串组合装饰器链（限流、重试、渠道 A），底层策略被替换时，缓存的组合对象自动失效。
+
+### C17 稳定句柄（优先级：中）
+
+- **定义**：外部引用用不会被复用的句柄（文件描述符、带代际的索引）代替会被复用的数字编号，避免拿到别人的对象。
+- **内核实例**：`pidfd_open`（`kernel/pid.c:688`）、`xa_store`（`lib/xarray.c:1729`）、匿名 inode 的 `anon_inode_getfile`（`fs/anon_inodes.c:200`）**[已核]**。pidfd 的 3 个入口：`pidfd_open`、`pidfd_getfd`（`kernel/pid.c:688`、`:947`）和 `pidfd_send_signal`（`kernel/signal.c:4063`）**[已核]**。笔记说「xarray 取代 idr」与源码不符：`struct idr` 底层只是改建在 xarray 上（`include/linux/idr.h:20-24` 仍是 `idr_rt`，`lib/idr.c:8` 引用 `xarray.h`），源码里仍有 396 行引用 `idr_alloc` 或 `DEFINE_IDR`，所以只能说 idr 与 xarray 并存。笔记说 anon_inode 有 103 处使用：重新数，`anon_inode_getfile`、`anon_inode_getfd`、`anon_inode_create_getfile`、`anon_inode_create_getfd` 的调用在 `fs/anon_inodes.c` 之外有 85 处，口径对不上，以 85 为准。
+- **没进一级**：部分已并入 S15（两段式生命周期里的「发布」）；
+- **与一级卡的边界（2026-12-14 核对）**：`shapes/S15-two-phase-lifecycle.md` 第 2 节「设计旋钮」第 4 条已讲 fd 号在 `fd_install` 前槽位为空、不能被抢占，第 8 节「遗留问题」说明 pidfd 证据弱、不计入独立子系统。本候选的「防编号复用」一侧没有被任何一级卡覆盖。三个实例各讲不同侧面（防复用、编号分配、对象即 fd），拆开看每个都偏弱。
+- **升级要补什么**：说清它与 S15 的边界：S15 管「何时可见」，本候选管「用什么引用」。需要一条可检查的规则，例如「对外 API 不得暴露裸自增编号」。
+- **业务用途**：订单、任务对外引用用不可复用的令牌，防止编号复用导致误操作。
+
+### C18 压力度量加阈值触发器（优先级：中）
+
+- **定义**：引擎持续累计「任务因资源而停滞」的时间，使用者以「阈值加窗口」注册触发器并等待。
+- **内核实例**：`psi_trigger_create`（`kernel/sched/psi.c:1295`）**[已核]**。只有两个调用点：`kernel/cgroup/cgroup.c:4017` 与 `kernel/sched/psi.c:1568` **[已核]**。另见 `vmpressure_register_event`（`mm/vmpressure.c:374`）是内存压力的事件注册，属于 mm 与 cgroup 内部，不算第二个子系统。
+- **没进一级**：复现不足（实质一个子系统）。
+- **升级要补什么**：找第二个子系统的「指标加阈值通知」，例如 devlink health、thermal 的 trip point、`vmpressure`。
+- **业务用途**：容量与积压的压力指标加阈值告警，配合 S27 背压。
+
+### C19 一致性收敛式版本切换（优先级：中）
+
+- **定义**：新版本生效不是全局瞬间切换，每个执行者在自己的安全点逐个切换，全体确认后才算完成，中途可回退。
+- **内核实例**：livepatch 的 `klp_try_switch_task`（`kernel/livepatch/transition.c:305`）**[已核]**；三态常量 `KLP_TRANSITION_IDLE`、`KLP_TRANSITION_UNPATCHED`、`KLP_TRANSITION_PATCHED`（`include/linux/livepatch.h:22-24`），每任务的 `patch_state` 字段（`include/linux/sched.h:1573`），在 `kernel/livepatch/` 的 `patch.c`、`transition.c`、`core.c` 三个文件里使用 **[已核]**。
+- **没进一级**：复现不足，只有 livepatch。
+- **与一级卡的边界（2026-12-14 核对）**：livepatch 已作为实例出现在 `shapes/S16-gate-and-drain.md` 第 4 节「内核实例」表（每任务 `patch_state`，安全点收敛），第 8 节也核对了 `klp_try_switch_task`；另在 `shapes/S10-three-phase-negotiation.md` 第 4 节表里作为半例。S16 管的是「排空」，本候选强调的「逐执行者确认后才算完成」是否已被 S16 的该行覆盖，需要对照后再定。
+- **升级要补什么**：找第二个「逐执行者确认」的机制（RCU 宽限期、dm 的挂起换表在 `drivers/md/dm.c:2857` 的 `dm_swap_table` 已核存在，但是全局挂起，不属同类）。
+- **业务用途**：配置热更新、滚动升级：每个工作进程在处理完当前请求后拉取并确认，全体确认才视为生效。
+
+### C20 零开销开关（优先级：低）
+
+- **定义**：开关很少变、判断点极其频繁时，把判断改写进指令流，热路径里没有分支。
+- **内核实例**：`DEFINE_STATIC_KEY_FALSE`（`include/linux/jump_label.h:385`）、x86 的 `apply_alternatives`（`arch/x86/kernel/alternative.c:680`）**[已核]**。z07 7.5 自己标注证据不足、建议降级（`survey/z07-async-orchestration.md:310`，已对照笔记原文）；`include/linux/static_call.h:187` 的 `DEFINE_STATIC_CALL` 另有 static call，未读 **[已核]**。
+- **没进一级**：可迁移性待定。业务系统做不到指令级改写，最接近的是预编译好的路由表，价值偏性能技巧。
+- **升级要补什么**：先判断是否降级为「不算形状」；业务侧需要一个不依赖指令改写的等价物。
+- **业务用途**：灰度开关在发布时一次性改写路由表，而不是每次请求查配置中心。
+
+### C21 保证前进的预留池（优先级：低）
+
+- **定义**：预先留够最小份额，过载时关键路径仍能前进，在允许睡眠时不会返回失败。
+- **内核实例**：`mempool_alloc_noprof`（`mm/mempool.c:552`）**[已核]**；含 `mempool_create` 或 `mempool_init` 的 `.c` 文件分布：drivers 59、fs 17、block 6、net 4、mm 3，笔记的前三项属实 **[已核]**。
+- **没进一级**：机制偏底层，业务版本就是「为关键路径保留配额」。**S26 并没有讲到 mempool**：`shapes/S26-hierarchical-charge.md` 第 2 节「设计旋钮」的「预留与实际使用是否分开」讲的是 jbd2 日志额度的预留，与本候选的「保证前进的最小池」相关但不同，原先「已在 S26 提到」的说法不准确。
+- **升级要补什么**：业务侧的预留配额与 S26 的软限硬限区别说清后再决定是否独立。
+- **业务用途**：支付落账、回滚补偿预留连接和线程份额。
+
+### C22 每 CPU 增量与阈值折叠（优先级：低）
+
+- **定义**：热路径只写本地小增量，超阈值或批满才合并到共享状态，读精确值要付额外代价。
+- **内核实例**：`__mod_zone_page_state`（`mm/vmstat.c:345`）**[已核]**；同类结构存在：`struct per_cpu_pages`（`include/linux/mmzone.h:744`）、`struct folio_batch`（`include/linux/pagevec.h:28`）、`struct mmu_gather`（`include/asm-generic/tlb.h:321`），只确认定义，未读阈值折叠逻辑 **[已核：仅定义]**。
+- **没进一级**：偏性能技巧，业务价值只在「读精确值要付代价」这条约定。与一级卡的关系：`shapes/S26-hierarchical-charge.md` 第 2 节「骨架」第 1 步和「设计旋钮」的「快路径的批量与误差」已覆盖每 CPU 预取加折回的做法；`shapes/S19-settle-at-boundary.md` 第 1 节只在业务信号里提到「本地累加、批量落库」，没有内核实例。
+- **升级要补什么**：无明显缺口，除非业务系统有高并发计数场景，否则保持低。
+- **业务用途**：高并发计数、日志、指标的本地累积和批量合并。
+
+### C23 描述符自描述设备（优先级：低）
+
+- **定义**：设备自带描述，core 解析成通用的表，之后按表把原始数据转成通用事件，驱动只在差异处挂钩。
+- **内核实例**：HID 的 `hid_parse_report`（`drivers/hid/hid-core.c:1004`）**[已核]**；`struct hid_driver` 在 140 个 `.c`、`.h` 文件里出现，扣除定义它的头文件即 139 个使用方，其中 137 个文件定义了该类型的变量，笔记属实 **[已核]**。USB 描述符、virtio 配置空间、设备树属同类，在别的分区，未核对。
+- **没进一级**：复现不足（核实的只有 HID），同类实例未核对。
+- **升级要补什么**：核对 USB 描述符、virtio 配置空间的解析是否同样是「解析成表，驱动只挂差异」。
+- **业务用途**：由外部系统的数据字典驱动通用解析，业务只在字段映射处挂钩。
+
+### C24 令牌桶（优先级：低）
+
+- **定义**：同一算法（令牌随时间补充，够则扣减）作为限速单元。
+- **内核实例**：`tbf_dequeue`（`net/sched/sch_tbf.c:276`）、`nft_limit_eval`（`net/netfilter/nft_limit.c:32`）**[已核]**；htb 的三态 `HTB_CANT_SEND`、`HTB_MAY_BORROW`、`HTB_CAN_SEND`（`net/sched/sch_htb.c:71-73`）；sparx5 的 police 里有令牌相关计算（`drivers/net/ethernet/microchip/sparx5/sparx5_police.c:13-24` 的 `pup_tokens`）；mlxsw 的 `drivers/net/ethernet/mellanox/mlxsw/spectrum_policer.c` 存在，未读 **[已核：仅位置]**。
+- **没进一级**：没有统一框架，三处各自实现，内核没有给出「限额槽位」，只有算法重复。
+- **升级要补什么**：这不是可补的缺口，业务侧的限流应并入 S26 与 S27；除非找到共享的令牌桶库。
+- **业务用途**：接口限流与配额，业务应直接用现成限流库。
+
+### C25 晚到成员兼容性矩阵（优先级：低）
+
+- **定义**：已锁定的系统能力与晚加入成员冲突时，用独立标志声明每项能力允许哪种冲突，以及冲突时拒绝成员还是停机。
+- **内核实例**：arm64 的 `ARM64_CPUCAP_PERMITTED_FOR_LATE_CPU`（`arch/arm64/include/asm/cpufeature.h:273`）**[已核]**；`ARM64_CPUCAP_PANIC_ON_CONFLICT`（`arch/arm64/include/asm/cpufeature.h:277`）在 `arch/arm64/kernel/cpufeature.c:2488` 被读出，冲突时 `cpu_die_early`（`arch/arm64/kernel/cpufeature.c:3669`）**[已核]**。
+- **没进一级**：复现不足，只有 arm64；与 S06 的能力协商相邻。
+- **升级要补什么**：找 x86 或 KVM 的同类（CPUID 一致性检查），确认是否同一骨架。
+- **业务用途**：已发布的合约版本与后加入的租户或节点不兼容时的策略声明。
+
+### C26 errseq_t 与调用点静态描述符（优先级：低）
+
+- **定义**：前者是错误码加计数器，每个观察者保存自己的游标，同一错误对每个订阅者只报一次；后者是每个调试调用点编译出一条放进专用 section 的元数据，运行期按条开关。
+- **内核实例**：`errseq_set`（`lib/errseq.c:62`）、`_ddebug` 的 section 边界 `__start___dyndbg`（`lib/dynamic_debug.c:42`）**[已核]**。z14 自己标注复现弱（`survey/z14-lib-idioms.md:215` 与 `survey/z14-lib-idioms.md:225` 两个小节标题，已对照笔记原文）。
+- **没进一级**：复现弱，偏底层，两个互不相关的东西并在一起也说明它们各自都不成形状。
+- **升级要补什么**：分别找第二个子系统；业务侧对应「事件序号加消费者游标」与「埋点清单」。
+- **业务用途**：同一错误对多个消费者各报一次；审计埋点一条可枚举元数据。
+
+## 不算形状的两类东西
+
+### 一、行级惯用法
+
+它们是「一行只有一种写法」的规则，靠宏、类型和 checkpatch 之类的工具强制，归 `shapes/enforcement.md` 讲，这里只指路。笔记条目编号已对照 `survey/z14-lib-idioms.md` 与 `survey/z17-rust.md` 的标题；其中宏在源码里确认存在：`container_of`（`include/linux/container_of.h:19`）、`ERR_PTR`（`include/linux/err.h:39`）、`kmalloc_obj`（`include/linux/slab.h:1008`）、`static_assert`（`include/linux/build_bug.h:79`）、`GENMASK`（`include/linux/bits.h:51`）、`read_poll_timeout`（`include/linux/iopoll.h:143`）、`DO_ONCE`（`include/linux/once.h:46`） **[已核：仅确认存在，各条描述未逐字核]**。
+
+| 惯用法 | 一句话 | 笔记条目 |
+|---|---|---|
+| 侵入式容器 | 链表节点嵌在业务对象里，用成员名回算对象 | z14 14.1 |
+| 错误通道 | 返回 0 或负 errno，指针返回把错误编进地址 | z14 14.2；Rust 版见 z17 17.9 |
+| goto 集中出口 | 多出口要清理时 goto 到按获取顺序倒排的标签链 | z14 14.3 |
+| 类型化分配 | 分配宏接收类型而非字节数，乘法和上限检查在宏内 | z14 14.8；Rust 版见 z17 17.10 |
+| 编译期断言 | 不变式写成编译期失败，比较要求类型严格 | z14 14.9 |
+| 声明掩码 | 用 `GENMASK`、`BIT` 声明字段，统一存取 | z14 14.10 |
+| 轮询加超时 | 「重复到条件成立或超时」只有一种写法 | z14 14.11 |
+| 只做一次与限速 | 「只做一次」「每窗口至多 N 次」由宏持有状态 | z14 14.14 |
+
+### 二、反例：什么时候不该套形状
+
+- **库化趋势（z20 20.14）**：固定算法（哈希、AES）作为库函数直接调用，体系结构优化经头文件加静态分支内联进去（核对：`lib/crypto/sha256.c:146` 的 `sha256_blocks_generic` 通用实现，`lib/crypto/sha256.c:162` 的 `#define sha256_blocks` 在没有架构实现时回落到它）**[已核]**。内核没有用注册表，因为大多数调用者只需要 `sha256()`，没有按名字动态选择的需求，走名字查找和请求对象是纯开销。注册表只作为库之上的薄封装，留给确实要动态选择的调用者。业务上同理：渠道固定时不必为它做注册中心。
+- **TCP 状态机不是表驱动（z03 种子假设核对）**：`tcp_set_state`（`net/ipv4/tcp.c:2997`）只做记账和钩子，收包处理是 `switch (sk->sk_state)`（`net/ipv4/tcp_input.c:7170` 的 `tcp_rcv_state_process` 内，`:7179`、`:7268` 两处 `switch (sk->sk_state)`）**[已核]**；只有「关闭」一条迁移是表（`net/ipv4/tcp.c:3075` 的 `new_state[]`，已核）。内核没有用表，因为每个状态下的处理夹着大量与报文内容相关的分支，无法压成「状态加事件到动作」的一格。业务状态机若每格都要写大段条件逻辑，也别硬套 statemachine。
+- **令牌桶（z04 04.19）**：同一算法在 tbf、htb、nft_limit 各自实现（见 C24），内核没有提取统一的限额槽位，因为各处挂接点和时间源不同，共享的只是一行算术。这里的教训是：算法相同不等于形状相同，没有共享骨架就不要强行抽槽位。
+
+## 独立核对记录
+
+**独立核对（2026-12-14）**：引用共 242 条（核对前 82 条，其余为核实笔记引用与补勘时新增）；行号修正 3 条（C04 旁证的 dd.c 单行引用扩成测试移除的完整区间；C02 的 tree-checker 的 switch 区间起点后移一行；C 小节反例里 TCP 的两处 `switch (sk->sk_state)` 并非收包处理，换成 `tcp_rcv_state_process` 内的三处）；说法按源码改写 10 条（btrfs `check_leaf_item` 的 `case` 数 14 改 20；C02 「三个独立子系统」改为两个；C03 「互不引用」改为单向；C07 「复现不足」改为复现已够；idr「被 xarray 取代」改为并存；anon_inode「103 处」改 85 处；C21 「已在 S26 提到」更正；C22 对 S19 的说法收窄；C08 补上 nft_chain 同时用副本指针；C12 的「复现条件成立」改为骨架同构、等待与超时不同构）；删除证据 1 条（C04 的 regmap KUnit 说法，没有回源）；另有 4 处绝对路径改成从源码根开始的路径；「笔记引用，未复核」原有 29 条（不含图例），核实 29 条，剩余 0 条，其中文末「行级惯用法」表的 8 个条目只核到笔记标题和宏存在，描述未逐字核；复现性判断修改 6 个（C01、C02、C03、C05、C07、C12），优先级按正文证据调整 4 个（C02、C04、C06 由高改中，C08 由中改低）。未能核实：OVS upcall 的回写与清理；md write-intent 位图与 `raid5-ppl.c` 是否同构；C10 旁证里 FPGA、RDMA CM、Xen「没有准入表」；C11 三处的同构性；C16 `crypto_remove_spawns` 是否深度优先；C23 之外各候选「同类实例在别的分区」的说法；C05 里 wq 与 RCU 的「喂」只读到时间戳更新点，未读全部更新路径。
