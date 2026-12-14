@@ -23,7 +23,7 @@
 ### 骨架（引擎持有，业务代码不能改）
 1. 作用域有一个起点和一个终点，由引擎规定：设备的一次绑定、一个所有者对象的整个寿命、一个代码块，或一次事务。业务代码不能自己决定释放发生在哪一刻。
 2. 业务代码调用该资源的「获取入口」。入口在一次调用里完成三件事：获取资源、登记释放动作、返回资源。登记失败时，入口立即执行释放动作再返回错误，不留下未登记的资源（`include/linux/device/devres.h:169-181`，`__devm_add_action_or_reset`）。
-3. 作用域内每个获取入口把释放动作登记到同一条链上，释放时的遍历顺序与登记顺序相反：devres 按登记顺序追加（`drivers/base/devres.c:136`，`list_add_tail`）、释放时反向遍历（`drivers/base/devres.c:503`，`list_for_each_entry_safe_reverse`），drmm 头插（`drivers/gpu/drm/drm_managed.c:118-128`，`add_dr` 里的 `list_add`，在 `:122`）、释放时正向遍历（`drivers/gpu/drm/drm_managed.c:65-81`，`list_for_each_entry_safe`，在 `:69`）。
+3. 作用域内每个获取入口把释放动作登记到同一条链上，释放时的遍历顺序与登记顺序相反：devres 按登记顺序追加（`drivers/base/devres.c:136`，`list_add_tail`）、释放时反向遍历（`drivers/base/devres.c:503`，`list_for_each_entry_safe_reverse`），drmm 头插（`drivers/gpu/drm/drm_managed.c:118-128`，`add_dr` 里的 `list_add`，在 `:123`）、释放时正向遍历（`drivers/gpu/drm/drm_managed.c:65-81`，`list_for_each_entry_safe`，在 `:70`）。
 4. 作用域结束时，不管是正常结束还是中途失败，引擎遍历链，对每个登记项调用一次释放动作（`drivers/base/devres.c:517-537`，`devres_release_all` 调 `release_nodes`；`drivers/gpu/drm/drm_managed.c:65-81`，`drm_managed_release`）。
 5. 释放动作的签名没有返回值（`include/linux/device/devres.h:19`，`dr_release_t`；`include/drm/drm_managed.h:13`，`drmres_release_t`，都是 `typedef void (*...)`），引擎对释放失败没有任何处理分支。
 6. 成功交出资源（所有权转移）时，业务代码显式告诉引擎「这个别释放了」，引擎把保护解除（`include/linux/cleanup.h:227-230`，`no_free_ptr`、`return_ptr`）。
@@ -60,6 +60,10 @@
 | R11 | 业务落地新增：释放动作失败要记入补偿失败表，并且不能影响其余资源的释放 | 内核没有对应物 | **迁移新增** |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S09-scoped-resource.md](examples/S09-scoped-resource.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 设备驱动模型（devres） | `drivers/base/devres.c` | 各子系统的 `devm_*` 获取入口；自定义资源用 `devm_add_action_or_reset(dev, fn, data)` | `devm_` 开头的调用共 37145 处（重跑 `rg -o "devm_[a-z0-9_]+\("`，笔记 z19 的 36,569 口径不同）；`devm_kzalloc(` 7307 处 | `drivers/base/devres.c:496-508,517-537`；`include/linux/device/devres.h:169-181` |

@@ -83,6 +83,10 @@
 | R13 | 背压沿链向上游逐跳传递，由每一级只看自己的下游水位，不需要全局通知 | 块层与网络都是本级自己停；pipeliner 逐跳回传（同上文档 4.3 节） | **迁移新增** |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S27-watermark-backpressure.md](examples/S27-watermark-backpressure.md)
+<!-- example:end -->
+
 
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|

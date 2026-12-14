@@ -67,6 +67,10 @@
 | R11 | 校验函数拿不到写接口：校验只读 | 内核里没有，DRM 的 `atomic_check` 拿到的是可写的 state | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S11-validate-then-commit.md](examples/S11-validate-then-commit.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | DRM atomic | `drivers/gpu/drm/drm_atomic.c:1647`（`drm_atomic_check_only`）、`:1760`（`drm_atomic_commit`）；`drivers/gpu/drm/drm_atomic_helper.c:2245`（默认 commit）、`:1983-2000`（提交尾部阶段） | 各对象的 `atomic_duplicate_state`、`atomic_destroy_state`、`atomic_check`、`atomic_commit_tail` | `.atomic_duplicate_state =` 共 263 个文件 345 处（`rg` 复核，笔记为 265/349） | 有只校验模式；提交错误集封闭；私有对象也能进同一事务（`drivers/gpu/drm/drm_atomic.c:931,1006`） |

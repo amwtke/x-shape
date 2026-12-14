@@ -15,11 +15,11 @@
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="P01-myluncher.svg" alt="MyLuncher 顺序步骤链"><br><a href="https://github.com/amwtke/MyLuncher"><b>MyLuncher 顺序步骤链</b></a><br>一件事拆成几个步骤，引擎按声明的顺序挨个执行（上面那条线）。步骤之间不直接传话，都读写下面那个橙色的上下文；某一步说「到此为止」或者抛出异常，后面的就不再执行。</td>
-<td width="50%" valign="top"><img src="P02-statemachine.svg" alt="statemachine 审批流状态机"><br><a href="https://github.com/amwtke/statemachine"><b>statemachine 审批流状态机</b></a><br>点是业务状态，带箭头的线是允许的转移，和 BA 画的审批流程图一一对应。橙色是当前所在的状态，从它出发只能走画出来的线，图上没有的转移会被拒绝。下面那条弧线是退回重走，右上带芯的环是终态。</td>
+<td width="50%" valign="top"><img src="P01-myluncher.svg" alt="MyLuncher 顺序步骤链"><br><a href="../examples/P01-myluncher.md"><b>MyLuncher 顺序步骤链</b></a><br>一件事拆成几个步骤，引擎按声明的顺序挨个执行（上面那条线）。步骤之间不直接传话，都读写下面那个橙色的上下文；某一步说「到此为止」或者抛出异常，后面的就不再执行。</td>
+<td width="50%" valign="top"><img src="P02-statemachine.svg" alt="statemachine 审批流状态机"><br><a href="../examples/P02-statemachine.md"><b>statemachine 审批流状态机</b></a><br>点是业务状态，带箭头的线是允许的转移，和 BA 画的审批流程图一一对应。橙色是当前所在的状态，从它出发只能走画出来的线，图上没有的转移会被拒绝。下面那条弧线是退回重走，右上带芯的环是终态。</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="P03-pipeliner.svg" alt="pipeliner 流式数据流图"><br><a href="https://github.com/amwtke/pipeliner"><b>pipeliner 流式数据流图</b></a><br>每个点是一段处理，线是数据的流向，整张图和 BA 画的数据流图一一对应。数据可以分叉，也可以在橙色那样的节点汇合；每段只管自己这一步，上下游之间的缓冲和背压由框架负责。</td>
+<td width="50%" valign="top"><img src="P03-pipeliner.svg" alt="pipeliner 流式数据流图"><br><a href="../examples/P03-pipeliner.md"><b>pipeliner 流式数据流图</b></a><br>每个点是一段处理，线是数据的流向，整张图和 BA 画的数据流图一一对应。数据可以分叉，也可以在橙色那样的节点汇合；每段只管自己这一步，上下游之间的缓冲和背压由框架负责。</td>
 <td width="50%"></td>
 </tr>
 </table>

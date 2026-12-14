@@ -79,6 +79,10 @@
 | R15 | **迁移新增**：命中计数归引擎，规则行内不得自带计数 | nf_tables 引擎记链级计数（`net/netfilter/nf_tables_core.c:178`），但规则级计数是一个表达式种类（`net/netfilter/nft_counter.c`），部分归引擎 | 业务里引擎统一记账 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S23-rule-table.md](examples/S23-rule-table.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | nf_tables | `nft_do_chain`（`net/netfilter/nf_tables_core.c:250-346`）；校验 `nft_chain_validate`（`net/netfilter/nf_tables_api.c:4091`）、`nf_tables_validate`（`:10003`） | `struct nft_expr_ops`（`include/net/netfilter/nf_tables.h:953-990`），含 `eval/init/validate/dump` | 带 `nft_expr_ops` 的 .c 共 49 个（已复核，源码根下 `rg -l nft_expr_ops --glob '*.c'`，笔记原写 48）；`nft_*.c` 51 个；调用 `nft_chain_validate_hooks/dependency` 的 .c 共 22 个（已复核） | 求值、校验、原子切换三者齐全 |

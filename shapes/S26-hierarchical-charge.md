@@ -80,6 +80,10 @@
 | R14 | 根节点不记账、不设限 | `try_charge` 对 `mem_cgroup_is_root` 直接返回 0（`mm/memcontrol.c:2551-2556`）；pids 的循环条件 `parent_pids(p)` 排除根（`kernel/cgroup/pids.c:170`） | 引擎结构保证 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S26-hierarchical-charge.md](examples/S26-hierarchical-charge.md)
+<!-- example:end -->
+
 
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|

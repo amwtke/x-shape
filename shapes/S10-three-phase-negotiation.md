@@ -60,6 +60,10 @@
 | R11 | 取消和确认必须幂等，用同一个协商号做键 | 内核是进程内直接调用，不会重复；业务里有超时重试，必须补上 | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S10-three-phase-negotiation.md](examples/S10-three-phase-negotiation.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | cgroup 迁移 | `kernel/cgroup/cgroup.c:2693`（`cgroup_migrate_execute`） | `can_attach`、`cancel_attach`、`attach` | 3 个文件同时实现前两者：pids、cpuset、sched/core（`rg` 复核） | 完整三段，含提交点注释 |

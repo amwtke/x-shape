@@ -66,6 +66,10 @@
 | R12 | **迁移新增**：运行时覆盖必须明确是「替换」「并入」还是「翻转」，不允许异或式合并 | 内核 USB 用异或（`drivers/usb/core/quirks.c:765`），是反例 | 业务里在 builder 上显式选择 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S05-quirk-table.md](examples/S05-quirk-table.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | USB 核心 | `usb_detect_quirks`（`drivers/usb/core/quirks.c:753`） | `usb_quirk_list[]` 行：`USB_DEVICE(vid,pid)` 加 `.driver_info = USB_QUIRK_*` | 140 行（已复核，`:193-611`）；19 个标志 | 另有接口表 `:613`、AMD 专表 `:621`、运行时参数 `:26-173` |

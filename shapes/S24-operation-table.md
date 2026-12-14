@@ -70,6 +70,10 @@
 | D10 | 处理函数签名固定，入参已在内核内存里、已校验 | DRM 为 `(dev, data, file_priv)`（`drivers/gpu/drm/drm_ioctl.c:804`） | 函数指针类型 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S24-operation-table.md](examples/S24-operation-table.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | NFS 服务端复合请求 | `fs/nfsd/nfs4proc.c:3087-3146` | `struct nfsd4_operation`（`fs/nfsd/xdr4.h:1047-1060`）：函数、释放、标志、名字、应答估算、stateid 钩子；9 个标志位 | 64 行（本卡复跑 `\.op_func`，行范围 3582-4040）；`OP_MODIFIES_SOMETHING` 40 行、`OP_CACHEME` 10 行 | `fs/nfsd/nfs4proc.c:3582` |

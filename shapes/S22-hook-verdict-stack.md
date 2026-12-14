@@ -66,6 +66,10 @@
 | R10 | **迁移新增**：可否决钩子与仅通知钩子分开声明，后者的返回值被引擎忽略 | 内核由 `int`/`void` 区分（R2） | 业务里在清单行里标记 `VETO` 或 `OBSERVE`，`build()` 时检查 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S22-hook-verdict-stack.md](examples/S22-hook-verdict-stack.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | LSM | `call_int_hook`（`security/security.c:463`，缺省值取自 `LSM_RET_DEFAULT`，`:422`）、`security_add_hooks`（`security/lsm_init.c:367`） | `LSM_HOOK_INIT(name, fn)` 数组（`include/linux/lsm_hooks.h:136`） | 273 个钩子（已复核）；`call_int_hook(`/`call_void_hook(` 267 次（已复核，`rg -c` 于 `security.c`） | 返回非缺省即停 |

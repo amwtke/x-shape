@@ -69,6 +69,10 @@
 | S28-R12 | 数据字典每一行恰好对应表里一行，行数相等（迁移新增） | 无直接对应；设备树 CI 对应校验见 `make dt_binding_check`（z15 15.9，未回源） | 迁移新增，build() 时检查 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S28-declarative-field-table.md](examples/S28-declarative-field-table.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | netlink | `lib/nlattr.c` 的 `validate_nla`（`:393`）、`__nla_validate_parse`（`:604`） | `nla_policy[]` 加 `NLA_POLICY_*` 宏 | 291 个 .c 含 policy 表（已复核）；`NLA_POLICY_` 123 个 .c | `include/net/netlink.h:346,431-483`（`nla_policy`、`NLA_POLICY_RANGE` 至 `NLA_POLICY_MAX_LEN`） |

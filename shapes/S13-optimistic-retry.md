@@ -68,6 +68,10 @@
 | R7 | 循环的输入在重做时必须还在（迁移新增） | netfilter 重放用保留的原始报文重新克隆（`net/netfilter/nfnetlink.c:386-390`），不是用已被消费的副本 | 迁移新增：内核里是实现细节，业务系统里要求请求对象不可变 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S13-optimistic-retry.md](examples/S13-optimistic-retry.md)
+<!-- example:end -->
+
 
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|

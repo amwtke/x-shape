@@ -83,6 +83,10 @@
 | R10 | 被挂起的单元在自己被移除时必须从名单摘掉（迁移新增） | 内核在绑定成功路径与设备移除路径都调 `driver_deferred_probe_del`（定义 `drivers/base/dd.c:146`；绑定路径 `drivers/base/dd.c:478`；移除路径 `drivers/base/core.c:3881`，在设备删除函数内），业务系统里单元可被取消，名单必须随之清理 | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S14-deferred-readiness.md](examples/S14-deferred-readiness.md)
+<!-- example:end -->
+
 
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|

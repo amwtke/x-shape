@@ -73,6 +73,10 @@
 | R9 | 进入与退出必须成对，退出不得遗漏 | `blk_queue_enter` 对 `blk_queue_exit`（`block/blk-core.c:304、369`） | C 侧仅约定；Rust 的 `RevocableGuard` 持有 `_rcu_guard: rcu::Guard` 字段，值被丢弃时随字段释放读侧锁而退出（`rust/kernel/revocable.rs:235-241`；本身没有单独的 `Drop` 实现） |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S16-gate-and-drain.md](examples/S16-gate-and-drain.md)
+<!-- example:end -->
+
 
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|

@@ -62,6 +62,10 @@
 | R10 | 缺省补全发生在登记时，对副本进行，不改调用者的表 | target `memcpy` 后补默认（`drivers/target/target_core_configfs.c:486` 的 `memcpy`，`:487` 调用 `target_set_default_ops`，其定义在 `:438-463`） | 仅约定；RDMA 的合并规则是「已有非空则不覆盖」（`drivers/infiniband/core/device.c:2687-2692`） |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S01-slot-table.md](examples/S01-slot-table.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | VFS 文件 | `fs/open.c`、`fs/read_write.c` | `struct file_operations`（`include/linux/fs.h:1926`），另有 inode、address_space、dentry、super 四张表 | 含该结构的 `fs/**/*.c` 166 个（本卡复跑） | `fs/ext4/file.c:958` 通用实现与自写实现混用 |

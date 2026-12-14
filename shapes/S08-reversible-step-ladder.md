@@ -59,6 +59,10 @@
 | R9 | 手写阶梯形态下：标签名写动作、按获取顺序倒排、一个标签一条释放 | `Documentation/process/coding-style.rst:526-595`；`drivers/base/dd.c:776-788` 的 `dev_groups_failed`、`probe_failed` 等 `*_failed` 标签；`kernel/fork.c:2478-2535` 的 `bad_fork_core_free`、`bad_fork_free` 等 `bad_fork_*` 标签 | 仅约定；checkpatch 只检查标签缩进，未找到针对 `err1` 命名的检查 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S08-reversible-step-ladder.md](examples/S08-reversible-step-ladder.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | CPU 热插拔 | `kernel/cpu.c` | `startup`/`teardown` 两个函数加枚举位置 | `cpuhp_setup_state*` 调用 311 处（本次独立核对：在源码根下 `rg -c 'cpuhp_setup_state\w*\(' -g '*.c' -g '*.h'` 求和，248 个文件；原卡写 326） | `kernel/cpu.c:1021-1039,1380-1397`；`include/linux/cpuhotplug.h:57-248` |

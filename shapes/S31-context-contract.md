@@ -75,6 +75,10 @@
 | C16 | 被断言的上下文由引擎提供证明，而不是由槽位自称 | Rust 的 `Devres::access(&self, dev: &Device<Bound>)`（`rust/kernel/devres.rs:226`）要求出示凭证 | 类型；C 里同类约束只有运行期断言 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S31-context-contract.md](examples/S31-context-contract.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | VFS 契约表 | `Documentation/filesystems/locking.rst` | 各 ops 表的槽位，列：锁、能否阻塞、rcu-walk | `inode_operations` 表 25 行（本卡数，本次复数一致）；文档头要求改接口者必须同步更新（`Documentation/filesystems/locking.rst:3-9`，`update this file`） | `Documentation/filesystems/locking.rst:59-135` |

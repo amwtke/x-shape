@@ -72,6 +72,10 @@
 | R9 | （迁移新增）对外可见的状态字只能在「发布」「撤销发布」两处改写，业务代码不得直接改 | 内核对应物：`reg_state` 在 `register_netdevice`（`net/core/dev.c:11444`）、`unregister_netdevice_many_notify`（`net/core/dev.c:12407`）、`netdev_run_todo`（`net/core/dev.c:11722`）、`free_netdev`（`net/core/dev.c:12234`）里改写；另有 `init_dummy_netdev` 直接赋 `NETREG_DUMMY`（`net/core/dev.c:11524`），不走注册流程 | 迁移后在 `build()` 里检查：状态字不暴露 setter |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S15-two-phase-lifecycle.md](examples/S15-two-phase-lifecycle.md)
+<!-- example:end -->
+
 
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|

@@ -75,6 +75,10 @@
 | R13 | 兜底实现与原生实现语义必须一致，兜底是基准 | `04.13` 的约定：软件路径是语义基准，卸载必须与之一致（笔记归纳，未回源核对） | 内核里无机器检查；迁移新增：同一组用例对原生和兜底各跑一遍 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S06-capability-negotiation.md](examples/S06-capability-negotiation.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 网络设备特性 | `net/core/dev.c:11003`（求值）、`:4019`（出口兜底） | `hw_features` 等声明字段，`ndo_fix_features`、`ndo_set_features`、`ndo_features_check` | `.ndo_fix_features` 65 个 .c、`.ndo_set_features` 105 个 .c（本次 `rg -l` 复核） | 求值顺序见 `net/core/dev.c:11013-11032` |

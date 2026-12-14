@@ -62,6 +62,10 @@
 | R10（迁移新增） | 超时后迟到的结果不得再触发完成回调 | 内核里 `usb_kill_urb` 先 `atomic_inc(&urb->reject)` 置拒绝标志，再 `usb_hcd_unlink_urb` 并等回调结束（`drivers/usb/core/urb.c:708-717`），语义相近 | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S18-request-completion.md](examples/S18-request-completion.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | USB | `drivers/usb/core/urb.c`、`hcd.c`、`message.c` | `struct urb` 里的 `complete`、`context`，`usb_fill_*_urb` 填充 | `usb_submit_urb(` 出现在 250 个 `.c` 文件（独立核对复跑：源码根下 `rg -l -g "*.c" "usb_submit_urb\("`，原写 221） | `drivers/usb/core/urb.c:376-385`、`drivers/usb/core/hcd.c:1630-1666`、`include/linux/usb.h:1663-1664` |

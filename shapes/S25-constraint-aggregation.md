@@ -66,6 +66,10 @@
 | R10 | **迁移新增**：聚合函数与顺序无关要有测试：把请求乱序重放，结果必须相同 | 内核无对应检查；PCI 的投票合并 `merge_result` 违反了它（`drivers/pci/pcie/err.c:24-46`） | 业务里写成属性测试 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S25-constraint-aggregation.md](examples/S25-constraint-aggregation.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | PM QoS（电源管理） | `pm_qos_update_target`（`kernel/power/qos.c:98`） | `struct pm_qos_request` 句柄；约束对象 `cpu_latency_constraints`（`:215`）、`cpu_wakeup_latency_constraints`（`:420`）、设备的恢复延迟、频率上下限（`freq_constraints_init`，`:549`） | `cpu_latency_qos_add_request` 出现在 31 个 .c 文件（已复核，`rg -l`） | 变化才通知 |

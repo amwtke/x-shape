@@ -50,7 +50,7 @@
 |---|---|---|---|
 | S19-R1 | 记一笔必须便宜、不阻塞：只做无锁入队或置位，不分配内存、不睡眠、不调业务逻辑 | `kernel/task_work.c:73-78`（`try_cmpxchg` 头插）；`kernel/irq_work.c:57-67`（`irq_work_claim` 里 `IRQ_WORK_PENDING` 已置位则不重复入队） | 仅约定。登记点所在的上下文（中断、持锁）本身限制了能做什么，没有对登记函数的静态检查 |
 | S19-R2 | 登记可以失败，失败必须有回退：目标流已退出时返回错误，调用方不能丢记录 | `kernel/task_work.c:75-76` 返回 `-ESRCH`；`io_uring/tw.c:261-264` 回退到 `io_fallback_tw` | 返回值错误码；回退路径仅约定 |
-| S19-R3 | 边界点是少数、固定、由引擎拥有；待办种类是封闭集合，登记方只能置已有的位 | `include/linux/irq-entry-common.h:30-34`（`EXIT_TO_USER_MODE_WORK` 掩码）；`:213-228`（`__exit_to_user_mode_prepare` 只读掩码决定是否进循环） | 位集合在头文件里集中定义；入口处 `lockdep_assert_irqs_disabled()`（`:219`）；新增一类待办要改掩码，评审可见 |
+| S19-R3 | 边界点是少数、固定、由引擎拥有；待办种类是封闭集合，登记方只能置已有的位 | `include/linux/irq-entry-common.h:30-34`（`EXIT_TO_USER_MODE_WORK` 掩码）；`:215-229`（`__exit_to_user_mode_prepare` 只读掩码决定是否进循环） | 位集合在头文件里集中定义；入口处 `lockdep_assert_irqs_disabled()`（`:219`）；新增一类待办要改掩码，评审可见 |
 | S19-R4 | 边界处理是循环到清空，不是只跑一遍；处理函数产生的新记录在同一边界内被处理 | `kernel/entry/common.c:48,82`（`while (ti_work & …)` 末尾重读标志）；`kernel/task_work.c:205-221`（`for (;;)` 内注释写明 `work->func()` 可再 `task_work_add`，链空了才退出） | 结构保证（循环写在引擎里）；无外部检查 |
 | S19-R5 | 处理函数运行在引擎放宽过的上下文，业务不用自己判断「现在能不能睡」 | `kernel/entry/common.c:50`（先 `local_irq_enable_exit_to_user`）；`include/linux/resume_user_mode.h:38-40`（`resume_user_mode_work` 的注释「Called without locks」）；`kernel/task_work.c:235`（每项之后 `cond_resched`） | 运行时 lockdep（睡眠与锁检查）；处理函数签名固定，只拿记录自身 |
 | S19-R6 | 有预算，且预算用完后必须仍处于「已调度」状态，保证下一轮继续，不能静默丢 | `net/core/dev.c:7935-7949`（预算或时间用完就 break，剩余链表并回 `poll_list` 并重新触发软中断）；`net/core/dev.c:7757`（满额的实例由引擎置 `repoll`）；`kernel/rcu/tree.c:2581`（`bl = max(blimit, pending >> div)`，积压越多预算越大） | 运行时告警：处理超出预算 `netdev_err_once`（`net/core/dev.c:7715-7717`）、预算耗尽后又被驱动调度 `pr_warn_once`（`net/core/dev.c:7751-7752`）；文档 `Documentation/networking/napi.rst` |
@@ -62,6 +62,10 @@
 | S19-R12 | **迁移新增**：处理函数必须幂等，且失败不得丢记录（保留并重试，或转入死信） | 内核处理函数多数无返回值，失败处理各自为政；xfs 的回调表是 `struct xfs_defer_op_type`（`fs/xfs/libxfs/xfs_defer.h:49-67`，含 `finish_item`）；笔记称 `finish_item` 要求幂等或可续做（z21 21.13），在该结构附近未找到这样的注释（`fs/xfs/libxfs/xfs_defer.h:106-114` 是 `xfs_defer_capture` 的注释，只说明延迟链可被摘出后续做），未核实 | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S19-settle-at-boundary.md](examples/S19-settle-at-boundary.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 通用入口 + task_work | `kernel/entry/common.c:41-86`（`__exit_to_user_mode_loop`）；`kernel/task_work.c:59,200`（`task_work_add`、`task_work_run`） | `struct callback_head` 节点 + 回调函数 + `TWA_*` 通知方式 | `task_work_add(` 出现在 30 个 `.c` 文件，`set_notify_resume(` 4 个文件（本卡 `rg -l` 重新统计） | 已回源 |

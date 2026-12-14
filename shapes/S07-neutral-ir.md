@@ -61,6 +61,10 @@
 | R10 | 通用循环由 core 持有，去向只答「这一段是什么」，循环体不得自行推进位置 | `iomap_iter`（`fs/iomap/iter.c:61`）调 `iomap_begin`（`:110`）；位置只经 `iomap_iter_advance`（`:23`，`iter->pos += count` 在 `:27`，`fs/iomap` 里 `iter->pos +=` 仅此一处）推进；循环写法 `fs/iomap/buffered-io.c:600` | `WARN_ON_ONCE`：`iomap_iter_advance` 拒绝超出剩余长度的推进（`fs/iomap/iter.c:26`），`iomap_iter` 把旧语义的正数 `iter->status` 当作 `-EIO`（`fs/iomap/iter.c:90`）；循环体写法仅约定 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S07-neutral-ir.md](examples/S07-neutral-ir.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 网络规则（tc、nft、flowtable、ethtool 到硬件） | `include/net/flow_offload.h`、`net/sched/cls_api.c` | 前端翻译为 `flow_rule`；驱动在 `ndo_setup_tc` 里消费 | 至少 4 个前端；40 个驱动 .c 用访问器；51 个驱动 .c 有 `.ndo_setup_tc`（本次 `rg` 复核） | `include/net/flow_offload.h:441-444`（`struct flow_rule`）、`net/sched/cls_flower.c:463-505`（`fl_hw_replace_filter`） |

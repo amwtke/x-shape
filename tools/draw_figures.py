@@ -21,7 +21,8 @@
    "items": [ ... ]}
 
 编号 Snn 是 31 个形状，图的文件名跟规格卡同名，点进去是规格卡。编号 Pnn 是作者已有的
-三个形状，规格里要多写 "slug"（文件名用）和 "link"（点进去的地址）。
+三个形状，规格里要多写 "slug"（文件名用）和 "link"（仓库地址）；点进去是
+shapes/examples/ 下同名的源码走读页，没有走读页时才用 "link"。
 
 坐标系：画布 400 x 300，原点在左上角。元素尽量落在 x 20..380、y 20..280 之内。
 顶层可选 "zoom": 1.15 和 "shift": [dx, dy]：整张图绕画布中心放大、再平移，用来把
@@ -496,9 +497,13 @@ def out_name(sid, cards, spec=None):
 
 
 def target(sid, spec, cards, base):
-    """图点进去的详细页：S 图是规格卡，P 图是规格里给的 link。"""
+    """图点进去的详细页：S 图是规格卡；P 图是它的源码走读页，没有走读页时用规格里给的 link。"""
     if sid in cards:
         return base + cards[sid]
+    if spec.get('slug'):
+        page = 'examples/%s-%s.md' % (sid, spec['slug'])
+        if os.path.isfile(os.path.join(SHAPES, page)):
+            return base + page
     return spec.get('link', '')
 
 

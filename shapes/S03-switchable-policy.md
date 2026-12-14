@@ -71,6 +71,10 @@
 | R13 | 新策略接入前必须通过同一套契约测试 | 内核里 crypto 有注册即验收（`CRYPTO_ALG_TESTED` 在 `crypto/algapi.c:343` 先清除、`:395` 测试通过后才置位），其他子系统没有 | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S03-switchable-policy.md](examples/S03-switchable-policy.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | TCP 拥塞控制 | `net/ipv4/tcp_cong.c:93`（`tcp_register_congestion_control`）、`:412`（`tcp_set_congestion_control`）、`:281`（`tcp_set_default_congestion_control`） | `tcp_congestion_ops`（`include/net/tcp.h:1275`） | `tcp_register_congestion_control(` 出现在 20 个文件（独立核对时在内核根目录 `rg -l` 实测，含引擎与 BPF 入口） | 已读 |

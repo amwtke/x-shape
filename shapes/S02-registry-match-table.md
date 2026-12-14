@@ -69,6 +69,10 @@
 | R12 | 变体数据对象不可变，不在入口函数里被改写 | 内核里表是 const | 迁移新增（Java 里用不可变对象） |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S02-registry-match-table.md](examples/S02-registry-match-table.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 驱动模型（platform 等） | `drivers/base/driver.c:225` 的 `driver_register`，`drivers/base/bus.c:725` 的 `bus_add_driver`，`drivers/base/dd.c:667` 的 `really_probe` | `of_device_id[]` 加 probe（`include/linux/platform_device.h:234` 的 `struct platform_driver`） | `module_platform_driver(` 3761 行/3758 文件（本次 rg） | 已读 |

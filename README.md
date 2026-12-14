@@ -10,7 +10,7 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 
 ## 形状一览
 
-每个形状一张点线图，画的是它的结构，点图或名字进详细页。前三个是作者已有的形状（各自的仓库），后面 31 个是从内核提炼的（规格卡）。带读图说明的大图见 [shapes/figures/README.md](shapes/figures/README.md)。
+每个形状一张点线图，画的是它的结构，点图或名字进详细页。前三个是作者已有的形状，点进去是用仓库自带例子写的源码走读；后面 31 个是从内核提炼的，点进去是规格卡，卡的第 4 节链接到它的源码走读。带读图说明的大图见 [shapes/figures/README.md](shapes/figures/README.md)，全部走读页的索引见 [shapes/examples/README.md](shapes/examples/README.md)。
 
 <!-- gallery:begin -->
 
@@ -18,9 +18,9 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 
 <table>
 <tr>
-<td width="25%" align="center" valign="top"><a href="https://github.com/amwtke/MyLuncher"><img src="shapes/figures/P01-myluncher.svg" alt="MyLuncher 顺序步骤链" width="200"></a><br><a href="https://github.com/amwtke/MyLuncher">MyLuncher 顺序步骤链</a></td>
-<td width="25%" align="center" valign="top"><a href="https://github.com/amwtke/statemachine"><img src="shapes/figures/P02-statemachine.svg" alt="statemachine 审批流状态机" width="200"></a><br><a href="https://github.com/amwtke/statemachine">statemachine 审批流状态机</a></td>
-<td width="25%" align="center" valign="top"><a href="https://github.com/amwtke/pipeliner"><img src="shapes/figures/P03-pipeliner.svg" alt="pipeliner 流式数据流图" width="200"></a><br><a href="https://github.com/amwtke/pipeliner">pipeliner 流式数据流图</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/examples/P01-myluncher.md"><img src="shapes/figures/P01-myluncher.svg" alt="MyLuncher 顺序步骤链" width="200"></a><br><a href="shapes/examples/P01-myluncher.md">MyLuncher 顺序步骤链</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/examples/P02-statemachine.md"><img src="shapes/figures/P02-statemachine.svg" alt="statemachine 审批流状态机" width="200"></a><br><a href="shapes/examples/P02-statemachine.md">statemachine 审批流状态机</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/examples/P03-pipeliner.md"><img src="shapes/figures/P03-pipeliner.svg" alt="pipeliner 流式数据流图" width="200"></a><br><a href="shapes/examples/P03-pipeliner.md">pipeliner 流式数据流图</a></td>
 <td width="25%"></td>
 </tr>
 </table>
@@ -134,18 +134,21 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 |---|---|
 | `shapes/README.md` | 31 个一级形状的总表、从业务文档选型的三步法、规格卡模板、写卡规程、核对状态 |
 | `shapes/Snn-*.md` | 31 张规格卡。每张含骨架、槽位、唯一写法规则、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
+| `shapes/examples/` | 每个形状一页源码走读：引擎怎么走、一个实现者填了什么、写错了谁发现。31 页的代码逐字摘自 Linux 7.0，3 页摘自三个已有仓库自带的例子 |
 | `shapes/figures/` | 每个形状一张点线图（SVG）和总览页 `shapes/figures/README.md`；`src/` 下是画图用的规格文件 |
 | `shapes/existing-shapes-in-kernel.md` | MyLuncher、statemachine、pipeliner 三个已有形状在内核里的对应物，以及可以借鉴的做法 |
 | `shapes/enforcement.md` | 内核的七层强制栈，以及它怎样映射成 harness 的分层（第 8 章是本项目的提议） |
 | `shapes/candidates.md` | 26 个二级候选：有苗头，但证据或可迁移性还不够进一级 |
 | `survey/` | 21 个分区的勘探笔记、三个已有仓库的分析（z00）、两个内核版本的趋势统计（z19）。笔记是线索，不是证据 |
 | `tools/cite_check.py` | 把文档里的每个 `路径:行号` 对到源码上的只读脚本 |
+| `tools/excerpt_check.py` | 核对走读页里的每个代码块是不是所标源码位置的逐字摘录 |
+| `tools/link_examples.py` | 生成走读页索引，并在每张规格卡第 4 节插入指向走读页的链接 |
 | `tools/draw_figures.py` | 从 `shapes/figures/src/` 的规格文件生成形状图、总览页，并把图插进规格卡 |
 
 ## 怎么用
 
 1. **选型**。拿到业务文档，按 `shapes/README.md` 的「选型」一节走三步：文档里出现了什么，用判别问题在相近的形状里定一个，对照常见组合看有没有漏的。一份文档通常同时用到好几个形状。
-2. **读卡**。第 2 节是骨架和槽位；第 3 节是规则，每条都写明内核怎样强制，没有机器强制的标「仅约定」；第 2 节末尾的「设计旋钮」是落地前必须定下来的选择，内核各子系统在这些地方做法不一。
+2. **读卡**。先看 `shapes/examples/` 下同名的源码走读，用一处真实代码把骨架、槽位、强制点过一遍，再读卡。卡的第 2 节是骨架和槽位；第 3 节是规则，每条都写明内核怎样强制，没有机器强制的标「仅约定」；第 2 节末尾的「设计旋钮」是落地前必须定下来的选择，内核各子系统在这些地方做法不一。
 3. **约束 agent**。把卡的第 7 节（选型判据、硬规则、验收办法）放进 agent 的上下文。硬规则每条都写成了能检查的形式。
 4. **做成框架**。卡的第 5 节列出了哪些规则可以在定义对象 `build()` 时检查。规则尽量放在靠前的层：类型、构建期、静态检查，其次才是运行期断言、测试和评审。分层办法见 `shapes/enforcement.md` 第 8、9 章。
 
@@ -194,6 +197,13 @@ MyLuncher 管顺序步骤，statemachine 管状态图，pipeliner 管数据流�
 
 ```
 python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/S08-reversible-step-ladder.md
+```
+
+核对走读页的代码摘录和引用：
+
+```
+python3 -I tools/excerpt_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
+python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 ```
 
 在不区分大小写的文件系统上解压内核源码，会有 13 对只差大小写的文件互相覆盖（netfilter 的 `xt_*`、`ipt_*`、`ip6t_*` 头文件和源文件，以及一个 litmus 测试），每对只留下一个。本仓库的引用没有落在这些文件上。

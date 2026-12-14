@@ -61,6 +61,10 @@
 | S20-R11 | **迁移新增**：订阅者不得被生产者按名字引用；订阅在启动期集中登记，登记之后链不可变（对应内核「调用期间链不能变」，S20-R5） | 内核订阅者各自在初始化函数里登记，没有集中表 | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S20-notifier-chain.md](examples/S20-notifier-chain.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 通用通知链 | `kernel/notifier.c`（四种链、robust 调用、`_unique_prio`）；`include/linux/notifier.h` | `struct notifier_block { notifier_call, next, priority }` | 四种链头类型各自独立；robust 只有 blocking 与 raw 两种（`include/linux/notifier.h:178-181`） | 已回源 |

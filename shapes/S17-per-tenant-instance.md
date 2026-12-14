@@ -65,6 +65,10 @@
 | R11 | 层级租户：创建时沿父链逐级计数，失败时已计数的部分原路退回 | `inc_ucount` 失败时从起点退到失败点（`kernel/ucount.c:214-236`） | 引擎结构保证 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S17-per-tenant-instance.md](examples/S17-per-tenant-instance.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 网络命名空间 | `net/core/net_namespace.c` | `struct pernet_operations`：`init`、`pre_exit`、`exit`、`exit_batch`、`exit_rtnl`、`id`、`size` | 183 个 .c 文件调用 `register_pernet_subsys/device`；定义约 200 处（独立核对：`rg -n "struct pernet_operations \w+ (__ro_after_init )?= \{" -g '*.c' .` 实测 200，原笔记 208，偏差 3.8%，在容许范围内） | `include/net/net_namespace.h:459-491`；`net/core/net_namespace.c:120、436、1305` |

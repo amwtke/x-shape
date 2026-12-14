@@ -64,6 +64,10 @@
 | R12（迁移新增） | 消费者里要发起外部调用，用 S18 请求，结果作为新事件回来，不在消费者里同步等待 | 内核里 hub 的完成回调就是这样把 URB 结果变成事件位（`drivers/usb/core/hub.c:773-810`） | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S21-event-bits-single-consumer.md](examples/S21-event-bits-single-consumer.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | USB hub（位） | `drivers/usb/core/hub.c` | `event_bits`/`change_bits` 位图；`hub_event` 消费，`port_event` 逐端口处理 | 每个 hub 一个工作项；位图声明在 `drivers/usb/core/hub.h:37-38`（`event_bits`、`change_bits`） | 生产 `drivers/usb/core/hub.c:773-810,708-727`，消费 `:5874-5975`，停机 `:1390-1417,1797-1811` |

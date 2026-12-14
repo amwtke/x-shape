@@ -80,6 +80,10 @@
 | R15 | 迁移新增：消息体与文件的每个版本固定一份样例，样例永不修改，每次发布全部回放 | 对应 `lib/tests/usercopy_kunit.c` 对三种大小关系的覆盖 | 迁移新增 |
 
 ## 4. 内核实例
+<!-- example:begin -->
+源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S29-extensible-contract.md](examples/S29-extensible-contract.md)
+<!-- example:end -->
+
 | 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 系统调用层（clone3、openat2、perf、sched 等） | `include/linux/uaccess.h:347-416` | 每个调用的 `SIZE_VERn` 常量、有效标志掩码 | 28 个 .c 直接调用 `copy_struct_from_user(`（本次 `rg -l` 复核；笔记说「约 15 处」，口径不同） | `fs/open.c:1397-1405`；`kernel/fork.c:2806-2819`；`kernel/events/core.c:13521-13524`（perf 的大小检查，见第 2 节 1） |
