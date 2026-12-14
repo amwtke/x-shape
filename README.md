@@ -8,6 +8,114 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 
 选内核做样本的原因：几千名贡献者、三千六百万行代码，但写一个驱动几乎没有结构上的自由度。core 掌握控制流和不变式，贡献者只填有类型的槽位，偏离会被工具链拒绝。
 
+## 形状一览
+
+每个形状一张点线图，画的是它的结构，点图或名字进详细页。前三个是作者已有的形状（各自的仓库），后面 31 个是从内核提炼的（规格卡）。带读图说明的大图见 [shapes/figures/README.md](shapes/figures/README.md)。
+
+<!-- gallery:begin -->
+
+**已有的三个形状**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="https://github.com/amwtke/MyLuncher"><img src="shapes/figures/P01-myluncher.svg" alt="MyLuncher 顺序步骤链" width="200"></a><br><a href="https://github.com/amwtke/MyLuncher">MyLuncher 顺序步骤链</a></td>
+<td width="25%" align="center" valign="top"><a href="https://github.com/amwtke/statemachine"><img src="shapes/figures/P02-statemachine.svg" alt="statemachine 审批流状态机" width="200"></a><br><a href="https://github.com/amwtke/statemachine">statemachine 审批流状态机</a></td>
+<td width="25%" align="center" valign="top"><a href="https://github.com/amwtke/pipeliner"><img src="shapes/figures/P03-pipeliner.svg" alt="pipeliner 流式数据流图" width="200"></a><br><a href="https://github.com/amwtke/pipeliner">pipeliner 流式数据流图</a></td>
+<td width="25%"></td>
+</tr>
+</table>
+
+**A 多实现**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S01-slot-table.md"><img src="shapes/figures/S01-slot-table.svg" alt="S01 槽位表" width="200"></a><br><a href="shapes/S01-slot-table.md">S01 槽位表</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S02-registry-match-table.md"><img src="shapes/figures/S02-registry-match-table.svg" alt="S02 注册与匹配表" width="200"></a><br><a href="shapes/S02-registry-match-table.md">S02 注册与匹配表</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S03-switchable-policy.md"><img src="shapes/figures/S03-switchable-policy.svg" alt="S03 可切换策略" width="200"></a><br><a href="shapes/S03-switchable-policy.md">S03 可切换策略</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S04-claim-chain.md"><img src="shapes/figures/S04-claim-chain.svg" alt="S04 认领链" width="200"></a><br><a href="shapes/S04-claim-chain.md">S04 认领链</a></td>
+</tr>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S05-quirk-table.md"><img src="shapes/figures/S05-quirk-table.svg" alt="S05 例外表" width="200"></a><br><a href="shapes/S05-quirk-table.md">S05 例外表</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S06-capability-negotiation.md"><img src="shapes/figures/S06-capability-negotiation.svg" alt="S06 能力协商与回退" width="200"></a><br><a href="shapes/S06-capability-negotiation.md">S06 能力协商与回退</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S07-neutral-ir.md"><img src="shapes/figures/S07-neutral-ir.svg" alt="S07 中立中间表示" width="200"></a><br><a href="shapes/S07-neutral-ir.md">S07 中立中间表示</a></td>
+<td width="25%"></td>
+</tr>
+</table>
+
+**B 多步骤**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S08-reversible-step-ladder.md"><img src="shapes/figures/S08-reversible-step-ladder.svg" alt="S08 可逆步骤梯" width="200"></a><br><a href="shapes/S08-reversible-step-ladder.md">S08 可逆步骤梯</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S09-scoped-resource.md"><img src="shapes/figures/S09-scoped-resource.svg" alt="S09 作用域资源" width="200"></a><br><a href="shapes/S09-scoped-resource.md">S09 作用域资源</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S10-three-phase-negotiation.md"><img src="shapes/figures/S10-three-phase-negotiation.svg" alt="S10 三段式协商" width="200"></a><br><a href="shapes/S10-three-phase-negotiation.md">S10 三段式协商</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S11-validate-then-commit.md"><img src="shapes/figures/S11-validate-then-commit.svg" alt="S11 校验后原子提交" width="200"></a><br><a href="shapes/S11-validate-then-commit.md">S11 校验后原子提交</a></td>
+</tr>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S12-escalation-ladder.md"><img src="shapes/figures/S12-escalation-ladder.svg" alt="S12 升级阶梯" width="200"></a><br><a href="shapes/S12-escalation-ladder.md">S12 升级阶梯</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S13-optimistic-retry.md"><img src="shapes/figures/S13-optimistic-retry.svg" alt="S13 乐观重试环" width="200"></a><br><a href="shapes/S13-optimistic-retry.md">S13 乐观重试环</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S14-deferred-readiness.md"><img src="shapes/figures/S14-deferred-readiness.svg" alt="S14 依赖就绪与聚合装配" width="200"></a><br><a href="shapes/S14-deferred-readiness.md">S14 依赖就绪与聚合装配</a></td>
+<td width="25%"></td>
+</tr>
+</table>
+
+**C 生命周期**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S15-two-phase-lifecycle.md"><img src="shapes/figures/S15-two-phase-lifecycle.svg" alt="S15 两段式生命周期" width="200"></a><br><a href="shapes/S15-two-phase-lifecycle.md">S15 两段式生命周期</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S16-gate-and-drain.md"><img src="shapes/figures/S16-gate-and-drain.svg" alt="S16 关闸排空" width="200"></a><br><a href="shapes/S16-gate-and-drain.md">S16 关闸排空</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S17-per-tenant-instance.md"><img src="shapes/figures/S17-per-tenant-instance.svg" alt="S17 每租户实例" width="200"></a><br><a href="shapes/S17-per-tenant-instance.md">S17 每租户实例</a></td>
+<td width="25%"></td>
+</tr>
+</table>
+
+**D 异步与事件**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S18-request-completion.md"><img src="shapes/figures/S18-request-completion.svg" alt="S18 请求对象与完成回调" width="200"></a><br><a href="shapes/S18-request-completion.md">S18 请求对象与完成回调</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S19-settle-at-boundary.md"><img src="shapes/figures/S19-settle-at-boundary.svg" alt="S19 边界兑现" width="200"></a><br><a href="shapes/S19-settle-at-boundary.md">S19 边界兑现</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S20-notifier-chain.md"><img src="shapes/figures/S20-notifier-chain.svg" alt="S20 事件通知链" width="200"></a><br><a href="shapes/S20-notifier-chain.md">S20 事件通知链</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S21-event-bits-single-consumer.md"><img src="shapes/figures/S21-event-bits-single-consumer.svg" alt="S21 事件位与单消费者" width="200"></a><br><a href="shapes/S21-event-bits-single-consumer.md">S21 事件位与单消费者</a></td>
+</tr>
+</table>
+
+**E 规则与裁决**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S22-hook-verdict-stack.md"><img src="shapes/figures/S22-hook-verdict-stack.svg" alt="S22 钩子点与裁决栈" width="200"></a><br><a href="shapes/S22-hook-verdict-stack.md">S22 钩子点与裁决栈</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S23-rule-table.md"><img src="shapes/figures/S23-rule-table.svg" alt="S23 规则表" width="200"></a><br><a href="shapes/S23-rule-table.md">S23 规则表</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S24-operation-table.md"><img src="shapes/figures/S24-operation-table.svg" alt="S24 操作定义表" width="200"></a><br><a href="shapes/S24-operation-table.md">S24 操作定义表</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S25-constraint-aggregation.md"><img src="shapes/figures/S25-constraint-aggregation.svg" alt="S25 约束聚合" width="200"></a><br><a href="shapes/S25-constraint-aggregation.md">S25 约束聚合</a></td>
+</tr>
+</table>
+
+**F 配额与流控**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S26-hierarchical-charge.md"><img src="shapes/figures/S26-hierarchical-charge.svg" alt="S26 层级配额记账" width="200"></a><br><a href="shapes/S26-hierarchical-charge.md">S26 层级配额记账</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S27-watermark-backpressure.md"><img src="shapes/figures/S27-watermark-backpressure.svg" alt="S27 双水位背压" width="200"></a><br><a href="shapes/S27-watermark-backpressure.md">S27 双水位背压</a></td>
+<td width="25%"></td>
+<td width="25%"></td>
+</tr>
+</table>
+
+**G 接口契约**
+
+<table>
+<tr>
+<td width="25%" align="center" valign="top"><a href="shapes/S28-declarative-field-table.md"><img src="shapes/figures/S28-declarative-field-table.svg" alt="S28 声明式字段表" width="200"></a><br><a href="shapes/S28-declarative-field-table.md">S28 声明式字段表</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S29-extensible-contract.md"><img src="shapes/figures/S29-extensible-contract.svg" alt="S29 可扩展接口契约" width="200"></a><br><a href="shapes/S29-extensible-contract.md">S29 可扩展接口契约</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S30-single-source.md"><img src="shapes/figures/S30-single-source.svg" alt="S30 单一事实源" width="200"></a><br><a href="shapes/S30-single-source.md">S30 单一事实源</a></td>
+<td width="25%" align="center" valign="top"><a href="shapes/S31-context-contract.md"><img src="shapes/figures/S31-context-contract.svg" alt="S31 上下文契约" width="200"></a><br><a href="shapes/S31-context-contract.md">S31 上下文契约</a></td>
+</tr>
+</table>
+
+<!-- gallery:end -->
+
 ## 形状是什么
 
 一个形状由五个要素组成，判定标准见 `survey/README.md` 第 2 节。
@@ -26,11 +134,13 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 |---|---|
 | `shapes/README.md` | 31 个一级形状的总表、从业务文档选型的三步法、规格卡模板、写卡规程、核对状态 |
 | `shapes/Snn-*.md` | 31 张规格卡。每张含骨架、槽位、唯一写法规则、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
+| `shapes/figures/` | 每个形状一张点线图（SVG）和总览页 `shapes/figures/README.md`；`src/` 下是画图用的规格文件 |
 | `shapes/existing-shapes-in-kernel.md` | MyLuncher、statemachine、pipeliner 三个已有形状在内核里的对应物，以及可以借鉴的做法 |
 | `shapes/enforcement.md` | 内核的七层强制栈，以及它怎样映射成 harness 的分层（第 8 章是本项目的提议） |
 | `shapes/candidates.md` | 26 个二级候选：有苗头，但证据或可迁移性还不够进一级 |
 | `survey/` | 21 个分区的勘探笔记、三个已有仓库的分析（z00）、两个内核版本的趋势统计（z19）。笔记是线索，不是证据 |
 | `tools/cite_check.py` | 把文档里的每个 `路径:行号` 对到源码上的只读脚本 |
+| `tools/draw_figures.py` | 从 `shapes/figures/src/` 的规格文件生成形状图、总览页，并把图插进规格卡 |
 
 ## 怎么用
 

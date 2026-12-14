@@ -1,0 +1,128 @@
+# 形状图
+
+每个形状一张点线图，只画结构，不写字。图例：
+
+- 实心点：已经存在的东西（一个实现、一个步骤、一个对象）。
+- 空心环：由核心规定、等着被填的位置，或者还没发生、已经不在的状态。
+- 实线：引擎走的控制流或已经建立的绑定；虚线：可能发生、被跳过或被撤回的那部分。
+- 短粗线：闸门或界线；外框：作用域、租户或容器；叉号：被拒绝。
+- 橙色：这个形状要讲的那一处。
+
+图由 `tools/draw_figures.py` 从 `shapes/figures/src/` 下的规格文件生成，要改图就改规格文件再重跑脚本。
+底色只区分族，没有别的含义。
+
+## 已有的三个形状
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="P01-myluncher.svg" alt="MyLuncher 顺序步骤链"><br><a href="https://github.com/amwtke/MyLuncher"><b>MyLuncher 顺序步骤链</b></a><br>一件事拆成几个步骤，引擎按声明的顺序挨个执行（上面那条线）。步骤之间不直接传话，都读写下面那个橙色的上下文；某一步说「到此为止」或者抛出异常，后面的就不再执行。</td>
+<td width="50%" valign="top"><img src="P02-statemachine.svg" alt="statemachine 审批流状态机"><br><a href="https://github.com/amwtke/statemachine"><b>statemachine 审批流状态机</b></a><br>点是业务状态，带箭头的线是允许的转移，和 BA 画的审批流程图一一对应。橙色是当前所在的状态，从它出发只能走画出来的线，图上没有的转移会被拒绝。下面那条弧线是退回重走，右上带芯的环是终态。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="P03-pipeliner.svg" alt="pipeliner 流式数据流图"><br><a href="https://github.com/amwtke/pipeliner"><b>pipeliner 流式数据流图</b></a><br>每个点是一段处理，线是数据的流向，整张图和 BA 画的数据流图一一对应。数据可以分叉，也可以在橙色那样的节点汇合；每段只管自己这一步，上下游之间的缓冲和背压由框架负责。</td>
+<td width="50%"></td>
+</tr>
+</table>
+
+## A 多实现
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S01-slot-table.svg" alt="S01 槽位表"><br><a href="../S01-slot-table.md"><b>S01 槽位表</b></a><br>左边是核心，中间一列空心环是它规定的槽位，核心只通过槽位往下调。右边橙色的实现者把自己的函数填进去（环里的点）；没填的那个槽位留空，由核心走默认行为。</td>
+<td width="50%" valign="top"><img src="S02-registry-match-table.svg" alt="S02 注册与匹配表"><br><a href="../S02-registry-match-table.md"><b>S02 注册与匹配表</b></a><br>右边是登记进来的实现，各自带一个匹配键（中间的橙色环）。左边是出现的对象，核心拿对象去对键，对上就绑定，所以连线按键走，不按位置走。最下面那个对象暂时没人认领，等有实现登记时再配。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S03-switchable-policy.svg" alt="S03 可切换策略"><br><a href="../S03-switchable-policy.md"><b>S03 可切换策略</b></a><br>左边的核心同一时刻只接一个策略（橙色，粗线）。另外两个已经登记在同一条轨道上，随时可以换上去；换的动作由核心做，调用方不知道现在用的是哪个。</td>
+<td width="50%" valign="top"><img src="S04-claim-chain.svg" alt="S04 认领链"><br><a href="../S04-claim-chain.md"><b>S04 认领链</b></a><br>请求从左边进来，沿链逐个问「这是不是你的」。前两个说不是，就接着往下问；橙色那个认领了，由它处理并给出结果，后面的不再问（虚线）。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S05-quirk-table.svg" alt="S05 例外表"><br><a href="../S05-quirk-table.md"><b>S05 例外表</b></a><br>粗线是所有对象都走的通用路径。上面那一小排是例外表：只有被表点名的那个对象（橙色）绕出去走一段特殊处理再并回来，其余对象不受影响，通用路径里也不出现对它的判断。</td>
+<td width="50%" valign="top"><img src="S06-capability-negotiation.svg" alt="S06 能力协商与回退"><br><a href="../S06-capability-negotiation.md"><b>S06 能力协商与回退</b></a><br>左右两方各报自己会什么。两边都会的（橙色）才启用；左边想要而右边不会的那一项（空心环）不报错，由下面那条虚线上的通用实现补上。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S07-neutral-ir.svg" alt="S07 中立中间表示"><br><a href="../S07-neutral-ir.md"><b>S07 中立中间表示</b></a><br>左边三个来源都只翻译成中间那一个表示（橙色），右边三个去向都只从它读。两侧互不认识，加一个来源或去向只多一条线。</td>
+<td width="50%"></td>
+</tr>
+</table>
+
+## B 多步骤
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S08-reversible-step-ladder.svg" alt="S08 可逆步骤梯"><br><a href="../S08-reversible-step-ladder.md"><b>S08 可逆步骤梯</b></a><br>上面一条轨是「做」，一步步往上走；每一步都用一根横档连着自己的「撤销」。走到橙色那一步失败，引擎掉头，沿下面那条轨按相反顺序把做过的撤销执行一遍。</td>
+<td width="50%" valign="top"><img src="S09-scoped-resource.svg" alt="S09 作用域资源"><br><a href="../S09-scoped-resource.md"><b>S09 作用域资源</b></a><br>每个框是一个作用域，资源（点）在哪一层拿到就归哪一层。离开作用域时由框负责释放，里层先放、外层后放，顺序和获取相反；代码里不出现手写的释放。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S10-three-phase-negotiation.svg" alt="S10 三段式协商"><br><a href="../S10-three-phase-negotiation.md"><b>S10 三段式协商</b></a><br>上面是协调者，下面是三个互相独立的参与方。先逐个问「行不行」（实线）；右边橙色那个说不行，协调者就对已经答应的两个逐个发撤回（虚线），最后要么三个都生效，要么一个都不生效。</td>
+<td width="50%" valign="top"><img src="S11-validate-then-commit.svg" alt="S11 校验后原子提交"><br><a href="../S11-validate-then-commit.md"><b>S11 校验后原子提交</b></a><br>上面的实线是外面看得到的现行状态。修改先在下面的副本上做（虚线和空心环），校验不过就整份丢掉（叉号），现行状态毫发无损；通过橙色的提交点之后一次换上去，提交点之后不再允许失败。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S12-escalation-ladder.svg" alt="S12 升级阶梯"><br><a href="../S12-escalation-ladder.md"><b>S12 升级阶梯</b></a><br>底下的细线是正常运行。出了问题先用代价最小的手段（最小的点），治好了就落回正常运行（虚线）；治不好才升一级，手段越来越重，橙色是最后一招。先试哪个、什么时候升级由引擎定，不由各个处理者自己决定。</td>
+<td width="50%" valign="top"><img src="S13-optimistic-retry.svg" alt="S13 乐观重试环"><br><a href="../S13-optimistic-retry.md"><b>S13 乐观重试环</b></a><br>不加锁，先读一份快照（左），照着它算（上），提交前核对快照是否还成立（右边的环）。成立就出去；中途被别人改过（橙色）就沿下半圈回去重来，重来的只是自己这一圈，不挡别人。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S14-deferred-readiness.svg" alt="S14 依赖就绪与聚合装配"><br><a href="../S14-deferred-readiness.md"><b>S14 依赖就绪与聚合装配</b></a><br>中间的大环是整体，三根辐条是它声明要等的部件。左边两个已经到位；右边那个位置还空着，所以整体保持「未就绪」，既不报错也不空转。橙色的部件一到，引擎自己把整体装起来；任何一个部件离开，整体先拆。</td>
+<td width="50%"></td>
+</tr>
+</table>
+
+## C 生命周期
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S15-two-phase-lifecycle.svg" alt="S15 两段式生命周期"><br><a href="../S15-two-phase-lifecycle.md"><b>S15 两段式生命周期</b></a><br>从左到右是一个对象的一生。上坡是私下准备，准备完的最后一步才公开（橙色顶点），使用者只在公开期间拿得到它（下面三条细线）；下坡先撤下公开，等手里还握着它的使用者都放手，最后才释放。两端的空心环表示此时对象不存在。</td>
+<td width="50%" valign="top"><img src="S16-gate-and-drain.svg" alt="S16 关闸排空"><br><a href="../S16-gate-and-drain.md"><b>S16 关闸排空</b></a><br>两条横线之间是处理通道。要做维护时先把闸（橙色）关上，新来的停在闸外排队；已经在里面的不打断，让它们走完。等里面一个都不剩，才动手改，改完开闸。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S17-per-tenant-instance.svg" alt="S17 每租户实例"><br><a href="../S17-per-tenant-instance.md"><b>S17 每租户实例</b></a><br>上面橙色的是只写一次的定义：这个模块在一个租户里要建什么、拆什么。下面每个框是一个租户，框里是照定义建出来的同一套东西，彼此隔离。右边虚线框是刚开出来的新租户，引擎正在按同一份定义给它建一套；状态不许放在框外面。</td>
+<td width="50%"></td>
+</tr>
+</table>
+
+## D 异步与事件
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S18-request-completion.svg" alt="S18 请求对象与完成回调"><br><a href="../S18-request-completion.md"><b>S18 请求对象与完成回调</b></a><br>左边发起方把请求做成一个对象（橙色）交出去就返回，不等。请求自己带着「完成后找谁」（挂在下面的小环）。右边执行完，沿下面那条线回来兑现这个回调，不管成功、失败还是取消，都恰好一次。</td>
+<td width="50%" valign="top"><img src="S19-settle-at-boundary.svg" alt="S19 边界兑现"><br><a href="../S19-settle-at-boundary.md"><b>S19 边界兑现</b></a><br>上面的线是正在进行的操作，途中产生的对外动作先不做，只记一笔（空心环）。到了橙色的边界，再把攒下的一次兑现出去（右边三个点）。边界之前失败，记下的直接作废，外面什么都没看见。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S20-notifier-chain.svg" alt="S20 事件通知链"><br><a href="../S20-notifier-chain.md"><b>S20 事件通知链</b></a><br>左边橙色的是事件的发出方，它只管往链上喊一声，不知道也不关心谁在听。下面挂着的是各自登记上来的订阅者，引擎按登记时声明的次序挨个叫；谁挂上、谁摘掉，发出方的代码都不用改。</td>
+<td width="50%" valign="top"><img src="S21-event-bits-single-consumer.svg" alt="S21 事件位与单消费者"><br><a href="../S21-event-bits-single-consumer.md"><b>S21 事件位与单消费者</b></a><br>左边的生产者谁都可以随时置位，同一位被置多少次都只算一次（两条线进同一格）。中间那一列是待处理的事件位。右边橙色的唯一消费者一次把它们全部取走清零，再挨个处理；因为只有它一个在处理，处理逻辑里不需要再加锁。</td>
+</tr>
+</table>
+
+## E 规则与裁决
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S22-hook-verdict-stack.svg" alt="S22 钩子点与裁决栈"><br><a href="../S22-hook-verdict-stack.md"><b>S22 钩子点与裁决栈</b></a><br>横线是核心的主流程，空心环是它在固定位置开的钩子。钩子上面叠着几个互不认识的检查模块，引擎挨个问；橙色那个说不行，裁决到此为止，后面的不再问，主流程被拦下（短粗线），后面的操作没有发生。怎么合并各家的意见由引擎规定，模块自己不决定。</td>
+<td width="50%" valign="top"><img src="S23-rule-table.svg" alt="S23 规则表"><br><a href="../S23-rule-table.md"><b>S23 规则表</b></a><br>每一行是一条规则：空心环是条件，实心点是动作。输入从左上进来，引擎顺着左边的脊线从上往下一行行比；橙色那行第一个对上，执行它的动作并得出结论，下面的行不再看（虚线）。改规则就是改表，引擎不动。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S24-operation-table.svg" alt="S24 操作定义表"><br><a href="../S24-operation-table.md"><b>S24 操作定义表</b></a><br>一行定义一个操作：前面两个小环是它声明的属性，后面的点是处理函数。请求从左边进来，先过一道所有操作共用的检查（竖线），核心按行里的声明统一把关，再跳到被点名的那一行（橙色）。加一个操作就是加一行。</td>
+<td width="50%" valign="top"><img src="S25-constraint-aggregation.svg" alt="S25 约束聚合"><br><a href="../S25-constraint-aggregation.md"><b>S25 约束聚合</b></a><br>左边每个点是一个使用方提的要求，大小不一。谁也不直接去动右边的资源，都只把要求交给中间的聚合点；聚合点按固定规则合出一个生效值（这里是取最严的那个，橙色）再去设资源。有人撤回要求，重新合一遍，资源自动回到其余人里最严的那个。</td>
+</tr>
+</table>
+
+## F 配额与流控
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S26-hierarchical-charge.svg" alt="S26 层级配额记账"><br><a href="../S26-hierarchical-charge.md"><b>S26 层级配额记账</b></a><br>一棵额度树：叶子是实际消耗的地方，上面每一层都有自己的上限。记一笔账要从叶子沿粗线一级一级往上记，每一级都得装得下。这里橙色那一级已经顶到上限（挡在上行线上的短粗线），这笔账到它为止被拒，下面已经记上的要退回去；兄弟分支不受影响。</td>
+<td width="50%" valign="top"><img src="S27-watermark-backpressure.svg" alt="S27 双水位背压"><br><a href="../S27-watermark-backpressure.md"><b>S27 双水位背压</b></a><br>中间的框是缓冲，里面的点是积压。涨到上面那条橙色线（高水位）就把入口关上；要一直排到下面那条线（低水位）以下才重新放行，两条线之间的距离防止开开关关。</td>
+</tr>
+</table>
+
+## G 接口契约
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S28-declarative-field-table.svg" alt="S28 声明式字段表"><br><a href="../S28-declarative-field-table.md"><b>S28 声明式字段表</b></a><br>左边是外面送来的原始输入，乱而不可信。中间一列橙色的环是声明出来的字段表：每个字段是什么类型、允许什么范围，一行一个。引擎拿输入逐项对表，对不上的在这里就被拒绝；过了表的（右边排齐的点）才交给业务代码，业务代码里不再写校验。</td>
+<td width="50%" valign="top"><img src="S29-extensible-contract.svg" alt="S29 可扩展接口契约"><br><a href="../S29-extensible-contract.md"><b>S29 可扩展接口契约</b></a><br>上面一行是新版本的接口，下面是只认识旧版本的对方。前三个字段两边一致，位置永远不动；新字段（橙色）只许接在末尾，旧的一方看不到它们，按缺省值处理（下面的小环）。最右边两个空心环是预留位，现在必须填零，谁填了别的就拒绝，这样将来才有地方可长。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S30-single-source.svg" alt="S30 单一事实源"><br><a href="../S30-single-source.md"><b>S30 单一事实源</b></a><br>左边橙色的三个点是只写一遍的清单。右边三组东西都是从它展开出来的，所以形状各异，但个数和内容永远对得上（每组都是三个点）。要加一项只改左边，右边不许手写。</td>
+<td width="50%" valign="top"><img src="S31-context-contract.svg" alt="S31 上下文契约"><br><a href="../S31-context-contract.md"><b>S31 上下文契约</b></a><br>左边是核心，它在两种场合调用业务代码。外面的大框是宽松场合，可以做右上角那个会等待的动作。里面的小框是受限场合：橙色的回调是在这里面被叫起来的，它再去做那个会等待的动作就越界了（叉号）。每个槽位在哪种场合被调用、允许做什么，是契约的一部分。</td>
+</tr>
+</table>
