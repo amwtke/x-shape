@@ -1,9 +1,9 @@
-# Spring 里的形状
+# Spring 里的构形
 
-> 14 个形在 Spring 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 Spring 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | `WebMvcConfigurer` | 接口里的方法全是 default 空实现，实现者只覆盖要改的那几个，其余走框架默认。 | [源码](https://github.com/spring-projects/spring-framework/blob/main/spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurer.java) |
 | X01 | S01 | `AbstractPlatformTransactionManager` | 事务流程固定在基类，子类必填 `doBegin`、`doCommit` 等；`doSuspend` 选填，默认抛 `TransactionSuspensionNotSupportedException`。 | [源码](https://github.com/spring-projects/spring-framework/blob/main/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java) |

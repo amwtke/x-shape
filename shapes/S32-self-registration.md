@@ -21,7 +21,7 @@
 - **与 S02 的区别**：S32 解决「清单怎么形成」（谁来收集），S02 解决「清单形成后怎么用」（按钥匙查哪一项）。同一张自注册的清单，可以收集后按顺序全部执行（本卡），也可以收集后按钥匙查找（S02）。第 2 节的设计旋钮把这两种用法分开写。
 - **容易混淆的一点**：「启动完就释放的代码」和「自注册」是两件事，常出现在同一处，但前者不收集任何东西。内核的写法对应见第 2 节开头。
 
-## 2. 形状
+## 2. 构形
 先分清内核里两个经常一起出现的写法。`__init` 展开成 `__section(".init.text")`（`include/linux/init.h:45` 的 `__init`），只管把函数放进一个启动后释放的段，不收集、不登记；释放发生在 `kernel_init` 里调用 `free_initmem()` 的时候（`init/main.c:1591`）。「收集起来统一执行」靠另一组宏：`module_init()` 与各级 `*_initcall()` 把一个函数指针放进 `.initcallN.init` 段（`include/linux/init.h:277` 的 `__define_initcall`）。一个入口函数通常两者都用：函数标 `__init`，指针由 `*_initcall()` 登记。
 
 ### 框架这边：固定的流程（业务代码不能改）
@@ -94,7 +94,7 @@ static int __init pm_sysrq_init(void)
 
 subsys_initcall(pm_sysrq_init);
 ```
-由形状决定的行：`__init` 属于「启动后释放」那一件事（R7）；`subsys_initcall(pm_sysrq_init)` 属于「自注册」这一件事，选第 4 级（R1、R2）；返回 `0` 是返回约定（R5）。
+由构形决定的行：`__init` 属于「启动后释放」那一件事（R7）；`subsys_initcall(pm_sysrq_init)` 属于「自注册」这一件事，选第 4 级（R1、R2）；返回 `0` 是返回约定（R5）。
 
 没有核实的实例：`EXPORT_SYMBOL` 现在先放进 `.export_symbol` 段由构建工具处理（`include/linux/export.h:33`），运行时由模块加载器二分查找（`kernel/module/main.c:371` 的 `bsearch`），属于「按钥匙查」；`__ex_table` 只确认了链接脚本里有这个段（`include/asm-generic/vmlinux.lds.h:678`），没有读查表代码。
 
@@ -109,7 +109,7 @@ subsys_initcall(pm_sysrq_init);
 | 「出问题时能按名字临时关掉某一个」 | 配置里一个屏蔽名单，执行器按类全名跳过 |
 
 ### 落地草图
-示意，未编译；这一张卡例外，使用注解加扫描，因为注解加扫描正是这个形状在 Java 里的样子。风格与 MyLuncher 的 `@SortOrder` 加 `ProcessorCollector` 一致。
+示意，未编译；这一张卡例外，使用注解加扫描，因为注解加扫描正是这个构形在 Java 里的样子。风格与 MyLuncher 的 `@SortOrder` 加 `ProcessorCollector` 一致。
 ```java
 public interface StartupStep { void run(StartupContext ctx); }       // 标记接口，也是入口签名
 
@@ -141,8 +141,8 @@ StartupReport report = StartupRunner.builder(entries)
 - **按阶段启动**：缓存预热、消息订阅、对外开放接口三类初始化各自声明阶段，执行器保证基础设施先于业务、业务先于对外开放；同一阶段内的几个部件彼此不依赖。
 - **多团队各管各的**：订单、结算、风控三个团队各自在自己的包里新增启动步骤，合并代码时没有共同的清单文件可冲突。
 
-## 6. 与其它形状的关系
-- **与 MyLuncher**：作者的 `@SortOrder` 加 `ProcessorCollector` 已经是这个形状的一个业务实现。标记接口对应内核的 `initcall_t`，`@SortOrder` 对应级别宏，扫描类路径对应链接器收集段（`MyLuncher/src/main/java/runtime/processor/collector/ProcessorCollector.java:42` 的 `collectProcessor`）。有两点不同：MyLuncher 的优先级是任意整数，内核只有 8 级加几个 `_sync` 变体；同级内 MyLuncher 用类全名兜底，次序是确定的（同一文件 `:64-66`），内核同级内是链接顺序，有人在依赖它（R3）。MyLuncher 在运行期首次使用时才收集并抛错（同一文件 `:207-231`），内核的校验大多在构建期（R7）或根本没有（R9）。
+## 6. 与其它构形的关系
+- **与 MyLuncher**：作者的 `@SortOrder` 加 `ProcessorCollector` 已经是这个构形的一个业务实现。标记接口对应内核的 `initcall_t`，`@SortOrder` 对应级别宏，扫描类路径对应链接器收集段（`MyLuncher/src/main/java/runtime/processor/collector/ProcessorCollector.java:42` 的 `collectProcessor`）。有两点不同：MyLuncher 的优先级是任意整数，内核只有 8 级加几个 `_sync` 变体；同级内 MyLuncher 用类全名兜底，次序是确定的（同一文件 `:64-66`），内核同级内是链接顺序，有人在依赖它（R3）。MyLuncher 在运行期首次使用时才收集并抛错（同一文件 `:207-231`），内核的校验大多在构建期（R7）或根本没有（R9）。
 - **与 S02（注册与匹配表）**：自注册只回答清单怎么形成。清单形成之后，按钥匙查哪一项，是 S02 的内容。启动参数、设备树声明表、PCI 修正表都是「自注册形成清单，S02 查表」的组合；分级 initcall 与 LSM 则是「自注册形成清单，按序全部执行」，不经过匹配。判别问题：清单收集完之后，是全部执行，还是拿一个键去挑一项？前者只是 S32，后者同时是 S02。
 - **与 S30（集中声明、展开分发）**：方向相反。S30 是清单集中写一份，再展开成多处的配置；S32 是清单从各个部件里长出来，没有集中的一份。要不要有集中的一份，取决于有没有人需要在一处看到并审批全貌；需要审批时用 S30，需要「加一个不动别处」时用 S32。
 - **与 S14（依赖就绪）**：S32 的先后只靠级别，同级内不排序。部件之间有「必须先于」的依赖时，用 S14，让部件声明依赖，由引擎等到依赖就绪才执行。内核里同级依赖靠 Makefile 书写顺序勉强维持（R3 的依赖者），这正是 S14 要解决的问题。

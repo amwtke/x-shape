@@ -10,7 +10,7 @@
 
 所以 Linux 是最好的「标本」：代码公开、规模大、历史长，同一个做法能在很多子系统里重复看到。但在多数情况下它不是做法的「源头」。同样重要的是，也有做法是 Linux 从外面学来的，下文有三个例子。
 
-本页的外部事实都给了出处链接，查不到出处的候选已经删掉。形的编号（X01 等）见 [shapes/README.md](../README.md)。
+本页的外部事实都给了出处链接，查不到出处的候选已经删掉。构形的编号（X01 等）见 [shapes/README.md](../README.md)。
 
 ## 三个例子，内核里确实都有
 
@@ -102,19 +102,19 @@ MySQL 常说的三层是连接层、Server 层、存储引擎层（这是教科�
 | Linux | 系统调用入口 `ksys_read`（`fs/read_write.c:706`）调 `vfs_read`（`fs/read_write.c:717`） | `struct file_operations`（`include/linux/fs.h:1926`）；`vfs_read` 通过 `file->f_op->read` 调下去（`fs/read_write.c:572`） | ext4、xfs、btrfs 等文件系统，各填一张表 |
 | MySQL | Server 层：解析、优化、执行 | [`handlerton` 与 `handler`](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.h) | InnoDB、MyISAM、Memory 等存储引擎，各实现一遍 |
 
-所以分层不是一个单独的形：层与层的分界就是一张接口表，对到 X01 的 S01。一张函数指针表隔开上下两层的做法，在上文「同一个祖先」那张表里已经追到了 1975 年的 Unix 第六版。MySQL 的存储引擎接口有没有参照过 VFS，没有查到出处，这里不下结论。
+所以分层不是一个单独的构形：层与层的分界就是一张接口表，对到 X01 的 S01。一张函数指针表隔开上下两层的做法，在上文「同一个祖先」那张表里已经追到了 1975 年的 Unix 第六版。MySQL 的存储引擎接口有没有参照过 VFS，没有查到出处，这里不下结论。
 
 ### 自己管内存
 
 InnoDB 在 Linux 上默认用 `O_DIRECT` 打开数据文件（MySQL 8.4 手册 [`innodb_flush_method`](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html) 一项：系统支持就用 `O_DIRECT`，否则用 `fsync`）。带这个标志的读写在内核里走另一条分支，不经过页缓存（`mm/filemap.c:2964` 的 `IOCB_DIRECT`，所在函数是 `mm/filemap.c:2956` 的 `generic_file_read_iter`）。于是 InnoDB 要自己在用户态缓存数据页，这就是缓冲池。它绕开了内核的页缓存，接着把页缓存要解决的问题又解决了一遍，长出来的结构可以逐项对上：
 
-| 要解决的问题 | Linux 内核 | InnoDB 缓冲池 | 对到的形 |
+| 要解决的问题 | Linux 内核 | InnoDB 缓冲池 | 对到的构形 |
 |---|---|---|---|
-| 内存不够时先淘汰谁 | 活跃、不活跃两类 LRU 链（`include/linux/mmzone.h:316` 的 `enum lru_list`）；不活跃链上的页再被访问才升到活跃链（`mm/swap.c:455` 的 `folio_mark_accessed`，上方 `mm/swap.c:449` 的注释 `inactive,referenced` 一行）。这是经典的两条链实现，内核另有多代 LRU，这里不展开 | LRU 链分 young、old 两段，新读入的页插在两段的交界处，默认 old 段占八分之三（[手册](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool.html)） | 具体算法，不单独立形 |
+| 内存不够时先淘汰谁 | 活跃、不活跃两类 LRU 链（`include/linux/mmzone.h:316` 的 `enum lru_list`）；不活跃链上的页再被访问才升到活跃链（`mm/swap.c:455` 的 `folio_mark_accessed`，上方 `mm/swap.c:449` 的注释 `inactive,referenced` 一行）。这是经典的两条链实现，内核另有多代 LRU，这里不展开 | LRU 链分 young、old 两段，新读入的页插在两段的交界处，默认 old 段占八分之三（[手册](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool.html)） | 具体算法，不单独立为构形 |
 | 空闲页快没了怎么办 | 后台线程 `kswapd`（`mm/vmscan.c:7280`）负责回收，干到 `pgdat_balanced`（`mm/vmscan.c:6756`）为真才睡；后台来不及时，申请内存的进程自己做直接回收（`mm/page_alloc.c:4846` 的 `__alloc_pages_direct_reclaim`） | 后台的 page cleaner 线程每秒沿 LRU 尾部刷脏、腾出空闲页；不够用时，用户线程在 [`buf_LRU_get_free_block()`](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0lru.cc) 里自己淘汰或刷一页，再不行就睡一会儿重试 | X13 的 S27：后台先行，触底才让前台自己承担 |
 | 脏页太多怎么办 | 两个阈值：脏页超过后台阈值就启动后台回写（`mm/page-writeback.c:1839` 的 `wb_start_background_writeback`；阈值来自 `mm/page-writeback.c:75` 的 `dirty_background_ratio`，默认 10）；脏页继续涨、逼近更高的 `vm_dirty_ratio`（`mm/page-writeback.c:92`，默认 20）时，写入者在 `balance_dirty_pages`（`mm/page-writeback.c:1802`）里被限速 | 两个阈值：脏页比例超过 `innodb_max_dirty_pages_pct_lwm` 就提前刷盘，接近 `innodb_max_dirty_pages_pct` 时加大力度（[手册](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool-flushing.html)） | X13 的 S27：两条线 |
 | 正在用的页不能被回收 | 页的引用计数，使用前先 `folio_try_get`（`include/linux/page_ref.h:262`），计数已经归零的页拿不到 | 页的 [`buf_fix_count`](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/buf0buf.h) 大于 0 时不能淘汰 | X10 的 S15，只对上「有人在用就不能拆」这一半 |
-| 大小不一的块怎么分 | 伙伴系统：`mm/page_alloc.c:957` 的注释 `The concept of a buddy system`，释放入口是 `mm/page_alloc.c:978` 的 `__free_one_page` | 压缩页的分配器，文件头写着「Binary buddy allocator for compressed pages」（[buf0buddy.cc](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0buddy.cc)） | 具体算法，不单独立形 |
+| 大小不一的块怎么分 | 伙伴系统：`mm/page_alloc.c:957` 的注释 `The concept of a buddy system`，释放入口是 `mm/page_alloc.c:978` 的 `__free_one_page` | 压缩页的分配器，文件头写着「Binary buddy allocator for compressed pages」（[buf0buddy.cc](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0buddy.cc)） | 具体算法，不单独立为构形 |
 
 这个例子说明两件事。第一，「出自 Linux」在这里有一部分是字面意义上的：`O_DIRECT` 和 `fsync` 是内核给的机制，属于上文第一种关系。第二，表里的相似属于第三种关系：只要自己管一块有限的内存，后面又是慢得多的磁盘，就绕不开淘汰顺序、后台清理的线、前台兜底、引用计数这几样东西。没有证据表明 InnoDB 的这些结构是照着 Linux 写的，本页也没有去考证两段 LRU 和伙伴算法各自最早的出处，所以这张表只做对照，不谈谁学谁。
 
@@ -132,14 +132,14 @@ InnoDB 在 Linux 上默认用 `O_DIRECT` 打开数据文件（MySQL 8.4 手册 [
 
 Linux 虽然多数时候不是源头，仍然是研究架构做法的好样本，理由有四点。
 
-- 同一个问题在不同子系统里被独立解决了很多次。同一个做法在多个子系统里各出现一次，才能判断它是反复出现的形，而不是某个子系统的特例。每张规格卡的第 4 节列出了各子系统的实例。
+- 同一个问题在不同子系统里被独立解决了很多次。同一个做法在多个子系统里各出现一次，才能判断它是反复出现的构形，而不是某个子系统的特例。每张规格卡的第 4 节列出了各子系统的实例。
 - 贡献者多、互相不认识，靠口头约定行不通，所以很多规则被做成了机器检查：编译期断言、sparse、lockdep、modpost、checkpatch。这是本目录最想借的东西，详见 [enforcement.md](../enforcement.md)。
 - 代码和历史全部公开，每个说法都能指到具体的文件和行号，别人可以复核。本页的内核引用就是这样核对的。
 - 1991 年至今持续演化，留到现在的做法经过了长时间的考验，被淘汰的做法在邮件列表和提交记录里有迹可查。
 
 ## 对使用者意味着什么
 
-- 借的是形、规则和检查方式，不借 C 语言的写法。`container_of`、链接段、`goto` 清理这些是 C 的手段；在 Java 里对应的是 `interface`、注解、启动时校验。形不变，手段换一套。
-- 在业界软件里看到同样的形，说明这个形可以放心使用，不必靠「因为内核这么写」来论证。论证要落在它解决的问题上：同一个问题，别人也走到了同一个答案。
+- 借的是构形、规则和检查方式，不借 C 语言的写法。`container_of`、链接段、`goto` 清理这些是 C 的手段；在 Java 里对应的是 `interface`、注解、启动时校验。构形不变，手段换一套。
+- 在业界软件里看到同样的构形，说明这个构形可以放心使用，不必靠「因为内核这么写」来论证。论证要落在它解决的问题上：同一个问题，别人也走到了同一个答案。
 - 想知道某个做法「到底从哪来」，先分清它属于哪一种关系：直接调用内核机制的，去读内核文档和手册页；有更早祖先的，去找原始论文或 RFC；各自独立长成的，只需要看两边是不是面对了同一个问题。
 

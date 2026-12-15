@@ -1,12 +1,12 @@
-# 作者已有的三个形状在 Linux 7.0 里的对应物
+# 作者已有的三个构形在 Linux 7.0 里的对应物
 
-> **一句话**：MyLuncher（顺序步骤）、statemachine（状态机）、pipeliner（数据流图）三个形状，内核里都有对应物，但内核的写法在「校验强度」上整体弱于作者的仓库，在「谁来持有顺序、谁来规划路径、谁来管缓冲区」上有几处值得借鉴。
+> **一句话**：MyLuncher（顺序步骤）、statemachine（状态机）、pipeliner（数据流图）三个构形，内核里都有对应物，但内核的写法在「校验强度」上整体弱于作者的仓库，在「谁来持有顺序、谁来规划路径、谁来管缓冲区」上有几处值得借鉴。
 > **材料**：`survey/z00-existing-shapes.md`（只作线索；三个仓库的每一句描述都已回到仓库源码核对）；内核一侧引用 z03–z13、z18、z21 的笔记，并回到源码重新核对。
-> **引用约定**：`路径:行号` 的路径相对 `linux-7.0` 根；三个仓库的引用写成 `仓库名/.../文件名:行号`（如 `MyLuncher/.../baseservice/AbstractService.java:28-49`）；行号均在写本文时用 Read 或 Grep 复核过；仍未复核的条目会写「未核实」。形状编号 Snn 指 `shapes/README.md` 总表。
+> **引用约定**：`路径:行号` 的路径相对 `linux-7.0` 根；三个仓库的引用写成 `仓库名/.../文件名:行号`（如 `MyLuncher/.../baseservice/AbstractService.java:28-49`）；行号均在写本文时用 Read 或 Grep 复核过；仍未复核的条目会写「未核实」。构形编号 Snn 指 `shapes/README.md` 总表。
 
 ## 0. 先看结论
 
-| 作者的形状 | 内核里的对应物 | 内核做得更好、值得借鉴 | 作者的仓库做得更严格 |
+| 作者的构形 | 内核里的对应物 | 内核做得更好、值得借鉴 | 作者的仓库做得更严格 |
 |---|---|---|---|
 | MyLuncher（顺序步骤） | 蓝牙阶段表、分级 initcall、CPU 热插拔阶梯、DRM 提交尾部；真正的「责任链」是总表 S04 | 按阶段分表并按能力选子表；每步带撤销、引擎逆序回滚；顺序取自位置而非数字；流水线边界可整体替换 | 顺序步骤的跳过由框架按 ctx 的 ignore 列表（优先级整数）统一过滤，不必进步骤函数体（`MyLuncher/.../baseservice/AbstractService.java:52-60`）；内核的跳过散在步骤函数体内 |
 | statemachine（状态机） | TCPM、SCSI、NVMe、mac80211、VFIO 等「一个状态变量加一个转移函数」 | 延时加条件转移；核心规划多步路径；上升可失败、下降不得失败 | 建图期的唯一性、可达性、终态检查；内核几乎没有静态转移表 |
@@ -77,7 +77,7 @@ static int hci_init_stage_sync(struct hci_dev *hdev,
 
 **(c) 顺序来自表内位置或链接顺序，不来自优先级数字。** 调度类是最彻底的例子：没有任何整数优先级，顺序是链接脚本里 section 的排列（`__sched_class_highest` 到 `__sched_class_lowest`，`include/asm-generic/vmlinux.lds.h:153-162`；stop、dl、rt、fair、ext、idle），比较靠地址（`kernel/sched/sched.h:2752` 的 `sched_class_above` 就是 `(a) < (b)`），启动时用 `BUG_ON` 校验相邻关系（`kernel/sched/core.c:8605-8611`）。CPU 热插拔则是枚举序（`enum cpuhp_state`，`include/linux/cpuhotplug.h:57`），动态使用者只能挂在 `CPUHP_AP_ONLINE_DYN`（`include/linux/cpuhotplug.h:243`）这个占位上，不能假设自己的绝对序号。对照：netfilter 的钩子倒是用整数 `priority`（`include/linux/netfilter.h:98-110`，注册时 `WARN_ON(orig_ops[i]->priority < prio)` 守顺序，`net/netfilter/core.c:186`），所以内核两种做法都有；MyLuncher 的 `@SortOrder` 不检查重复值（自动发现时重复值靠 `thenComparing` 按类名定先后，`MyLuncher/.../collector/ProcessorCollector.java:64-66`；手工 `builder` 路径上靠 `sorted` 的稳定排序保持加入顺序，`MyLuncher/.../baseservice/AbstractService.java:28`），这一点内核的 `BUG_ON`/`WARN_ON` 式校验可以补上。一个注意事项：`kernel/sched/sched.h:2705` 的注释写 `REVERSE`（「laid out in REVERSE order」），与当前链接脚本（`__stop_sched_class` 在前、`__idle_sched_class` 在后）和 `<` 比较看起来不一致，疑为过时注释（未找到修订记录），以链接脚本为准。
 
-**(d) 整条流水线可以被整体替换或重排的边界。** DRM 的 `commit_tail` 先做固定的 fence、依赖等待，然后在一个明确的位置分叉：驱动有 `atomic_commit_tail` 就调它，否则调默认实现（`drivers/gpu/drm/drm_atomic_helper.c:2071-2074`）。默认序列是 disables、planes、enables、fake_vblank、hw_done、wait_for_vblanks、cleanup_planes（`drivers/gpu/drm/drm_atomic_helper.c:1983-1998`）；`drm_atomic_helper_commit_tail_rpm` 版本顺序不同（`drivers/gpu/drm/drm_atomic_helper.c:2013`）；`vkms_atomic_commit_tail` 自己排，并用 `wait_for_flip_done` 替换 `wait_for_vblanks`（`drivers/gpu/drm/vkms/vkms_drv.c:65-90`）。形状上的关键是三点：可替换的边界只有一个；各阶段函数都是导出的，可复用；不可省的阶段由文档约定（自排时必须调 `hw_done` 再 `cleanup_planes`），机器并不检查，所以这类边界在迁移时需要补一条「替换后必须包含的阶段」的构建期检查。
+**(d) 整条流水线可以被整体替换或重排的边界。** DRM 的 `commit_tail` 先做固定的 fence、依赖等待，然后在一个明确的位置分叉：驱动有 `atomic_commit_tail` 就调它，否则调默认实现（`drivers/gpu/drm/drm_atomic_helper.c:2071-2074`）。默认序列是 disables、planes、enables、fake_vblank、hw_done、wait_for_vblanks、cleanup_planes（`drivers/gpu/drm/drm_atomic_helper.c:1983-1998`）；`drm_atomic_helper_commit_tail_rpm` 版本顺序不同（`drivers/gpu/drm/drm_atomic_helper.c:2013`）；`vkms_atomic_commit_tail` 自己排，并用 `wait_for_flip_done` 替换 `wait_for_vblanks`（`drivers/gpu/drm/vkms/vkms_drv.c:65-90`）。构形上的关键是三点：可替换的边界只有一个；各阶段函数都是导出的，可复用；不可省的阶段由文档约定（自排时必须调 `hw_done` 再 `cleanup_planes`），机器并不检查，所以这类边界在迁移时需要补一条「替换后必须包含的阶段」的构建期检查。
 
 ### 1.4 「责任链」在内核里是 S04，不是 MyLuncher 这一类
 
@@ -186,7 +186,7 @@ while (new_state != mvdev->mig_state) {
 
 ## 3. 数据流图（对应 pipeliner）
 
-pipeliner 的事实（已回到源码核对）：用 `PipelineGraph.builder` 声明 pipeline、stream 边、闸门；`build()` 做结构校验（id 非空唯一、长度限制、边与闸门引用的 pipeline 存在，`pipeliner/.../graph/PipelineGraph.java:81-118`），`plan()` 做语义校验，违规抛 `PlanException`（`validate` 查端口声明、自环、一个端口至多一条 stream 边、有 source 的 pipeline 不能有入边、一个 pipeline 一个 runner，`pipeliner/.../plan/Planner.java:240-264`；stream 边成环，`pipeliner/.../plan/Planner.java:360`；闸门两侧不在同一个 run，`pipeliner/.../plan/Planner.java:127-137`；run 之间循环依赖，`pipeliner/.../plan/Planner.java:165-169`）；`registerGraph` 立即 plan（`GraphRegistry.register` 里调 `new Planner(options).plan(graph)`，`pipeliner/.../runtime/GraphRegistry.java:19-22`）；starter 在启动时对每个图调 `engine::registerGraph`（`pipeliner/.../spring/PipelinerAutoConfiguration.java:99`）；失败即应用启动失败（`pipeliner/docs/user-guide.md:485`）；`Chunk` 的行列表不可修改（`pipeliner/.../api/Chunk.java:18`），但 `Row` 本身可变；runner 实现 `RowRunner.process(Row, Collector, RunContext)` 或 `BatchRunner.process(List<Row>, ...)`（`pipeliner/.../api/RowRunner.java:5`），「`runner` 不保留跨 chunk 的状态」只是约定，框架不检查（`pipeliner/docs/user-guide.md:40`）；背压逐跳：`commit.lua` 里下游通道 `XLEN` 到高水位则上游提交被拒（`pipeliner/.../lua/commit.lua:9-14`），被拒的线程带着算好的结果，由 `waitForRoom` 等到所有输出通道低于低水位再重试（`pipeliner/.../worker/ClusterPipelineWorker.java:216-227`）；默认高低水位 64 与 32（`pipeliner/.../engine/RuntimeConfig.java:37-38`）；另有 master 的全局 Redis 内存限流（`pipeliner/.../master/BackpressureMonitor.java:64-80`）。它的主体是分布式运行时，形状只是最上面一层。
+pipeliner 的事实（已回到源码核对）：用 `PipelineGraph.builder` 声明 pipeline、stream 边、闸门；`build()` 做结构校验（id 非空唯一、长度限制、边与闸门引用的 pipeline 存在，`pipeliner/.../graph/PipelineGraph.java:81-118`），`plan()` 做语义校验，违规抛 `PlanException`（`validate` 查端口声明、自环、一个端口至多一条 stream 边、有 source 的 pipeline 不能有入边、一个 pipeline 一个 runner，`pipeliner/.../plan/Planner.java:240-264`；stream 边成环，`pipeliner/.../plan/Planner.java:360`；闸门两侧不在同一个 run，`pipeliner/.../plan/Planner.java:127-137`；run 之间循环依赖，`pipeliner/.../plan/Planner.java:165-169`）；`registerGraph` 立即 plan（`GraphRegistry.register` 里调 `new Planner(options).plan(graph)`，`pipeliner/.../runtime/GraphRegistry.java:19-22`）；starter 在启动时对每个图调 `engine::registerGraph`（`pipeliner/.../spring/PipelinerAutoConfiguration.java:99`）；失败即应用启动失败（`pipeliner/docs/user-guide.md:485`）；`Chunk` 的行列表不可修改（`pipeliner/.../api/Chunk.java:18`），但 `Row` 本身可变；runner 实现 `RowRunner.process(Row, Collector, RunContext)` 或 `BatchRunner.process(List<Row>, ...)`（`pipeliner/.../api/RowRunner.java:5`），「`runner` 不保留跨 chunk 的状态」只是约定，框架不检查（`pipeliner/docs/user-guide.md:40`）；背压逐跳：`commit.lua` 里下游通道 `XLEN` 到高水位则上游提交被拒（`pipeliner/.../lua/commit.lua:9-14`），被拒的线程带着算好的结果，由 `waitForRoom` 等到所有输出通道低于低水位再重试（`pipeliner/.../worker/ClusterPipelineWorker.java:216-227`）；默认高低水位 64 与 32（`pipeliner/.../engine/RuntimeConfig.java:37-38`）；另有 master 的全局 Redis 内存限流（`pipeliner/.../master/BackpressureMonitor.java:64-80`）。它的主体是分布式运行时，构形只是最上面一层。
 
 内核没有与它整体对应的东西，只有零散的片段。分两张表看：一张是「图」本身（节点、边、校验），一张是「引擎持有循环」与流控。
 
@@ -224,7 +224,7 @@ pipeliner 的事实（已回到源码核对）：用 `PipelineGraph.builder` 声
 - 带预算的轮询：`net_rx_action` 持全局预算和时间片（`net/core/dev.c:7890-7896`），驱动的 `poll` 超额返回会被报错（`net/core/dev.c:7716`）。
 - 令牌：块层拿不到 tag 就睡眠等待，天然限流（`block/blk-mq-tag.c:137,184-191`）。
 - 信用额：drm_sched 每提交一个 job 加 `credit_count`，完成时减（`drivers/gpu/drm/scheduler/sched_main.c:1260,373`）。
-- 发送队列的停与醒：宏把「停、复查、醒」的屏障位置固化（`include/net/netdev_queues.h:217-325`）。采用率（口径与 `shapes/enforcement.md` 3.9 节相同，按 `drivers` 下的 `.c` 文件计数）：用 `netif_txq_*`、`netif_subqueue_*` 这组封装宏的文件 18 个，直接调 `netif_stop_queue(`、`netif_stop_subqueue(` 或 `netif_tx_stop_queue(` 的 395 个，说明形状封装得对，存量迁移却很慢。
+- 发送队列的停与醒：宏把「停、复查、醒」的屏障位置固化（`include/net/netdev_queues.h:217-325`）。采用率（口径与 `shapes/enforcement.md` 3.9 节相同，按 `drivers` 下的 `.c` 文件计数）：用 `netif_txq_*`、`netif_subqueue_*` 这组封装宏的文件 18 个，直接调 `netif_stop_queue(`、`netif_stop_subqueue(` 或 `netif_tx_stop_queue(` 的 395 个，说明构形封装得对，存量迁移却很慢。
 
 pipeliner 同样是逐跳水位加全局限流，结构相同，而且已经有高低两档水位：高水位（默认 64）时 `commit.lua` 里 `XLEN` 达到阈值即拒绝提交（`pipeliner/.../lua/commit.lua:9-14`）；被拒的线程由 `waitForRoom` 等输出通道降到低水位（默认 32）以下才重试，用作迟滞（`pipeliner/.../worker/ClusterPipelineWorker.java:216-227`）；配置见（`pipeliner/.../engine/RuntimeConfig.java:37-38,72-73`；`pipeliner/docs/backpressure.md` 第 4.1 节）；全局内存限流超限后暂停读库，降到上限的 80% 才解除（`pipeliner/.../master/BackpressureMonitor.java:77-78`）；master 还会在输入通道到高水位且输出未满时给 pipeline 加并行度（`pipeliner/.../master/BackpressureMonitor.java:53`）。差别在响应方式：内核多数是让调用者睡眠或停队列，pipeliner 是拒绝上游提交。内核 S27 的三水位里「低水位就唤醒后台、min 才让调用者同步付代价」这个分层，pipeliner 没有对应：它的低水位只用来解除拒绝，自动加并行度挂在高水位上，没有「提前启动后台」和「最低水位同步兜底」这两档。
 
@@ -234,11 +234,11 @@ pipeliner 同样是逐跳水位加全局限流，结构相同，而且已经有�
 
 ## 4. 三个仓库都没有覆盖的空白，对应哪张卡
 
-下表逐项取自 `survey/z00-existing-shapes.md` 5.2 的空白表（共 11 行有内容，加上总表另列的「版本演进」）。三个已有形状自己没有规格卡（它们是变体 P01、P02、P03）；下表列的是规格卡 S01 到 S31 里对应这些空白的那一部分，其余的卡（如 S04、S05、S07、S12）对应的是别的常见结构。卡的编号与名字以 `shapes/README.md` 总表为准；这些卡现在归在 14 个形（X01 到 X14）下面。
+下表逐项取自 `survey/z00-existing-shapes.md` 5.2 的空白表（共 11 行有内容，加上总表另列的「版本演进」）。三个已有构形自己没有规格卡（它们是变体 P01、P02、P03）；下表列的是规格卡 S01 到 S31 里对应这些空白的那一部分，其余的卡（如 S04、S05、S07、S12）对应的是别的常见结构。卡的编号与名字以 `shapes/README.md` 总表为准；这些卡现在归在 14 个构形（X01 到 X14）下面。
 
 | 空白（z00 5.2 的措辞） | 三个仓库的现状 | 对应的卡 | 为什么是它 |
 |---|---|---|---|
-| 回滚与补偿 | MyLuncher 无（`MyLuncher/.../baseservice/AbstractService.java:39-45` 只记录并重抛；`MyLuncher/src` 下无 rollback/undo/compensate）；statemachine 的 Spring 层有单次 `fire` 的事务回滚，自动推进每步一个事务、失败后标 `FAILED` 由 `resume` 续跑，无跨步骤补偿（`statemachine/README.md:99,113`；`statemachine/.../flow/DefaultFlowEngine.java:222-250,284-308`）；pipeliner 无对已写入外部系统的回滚，靠至少一次投递加幂等或版本化写（`pipeliner/docs/consistency.md:24`）；另有 `retryRun`、`rerunFrom` 重算（`pipeliner/docs/consistency.md:201`；`pipeliner/docs/operations.md:41-42`） | S08 可逆步骤梯；多方参与时用 S10 三段式协商；S09 作用域资源 | S08 是 1.3(b) 的形状：一张表、每步带撤销、引擎逆序回滚，对应 MyLuncher 的单链；S10 处理参与方互相独立的情形 |
+| 回滚与补偿 | MyLuncher 无（`MyLuncher/.../baseservice/AbstractService.java:39-45` 只记录并重抛；`MyLuncher/src` 下无 rollback/undo/compensate）；statemachine 的 Spring 层有单次 `fire` 的事务回滚，自动推进每步一个事务、失败后标 `FAILED` 由 `resume` 续跑，无跨步骤补偿（`statemachine/README.md:99,113`；`statemachine/.../flow/DefaultFlowEngine.java:222-250,284-308`）；pipeliner 无对已写入外部系统的回滚，靠至少一次投递加幂等或版本化写（`pipeliner/docs/consistency.md:24`）；另有 `retryRun`、`rerunFrom` 重算（`pipeliner/docs/consistency.md:201`；`pipeliner/docs/operations.md:41-42`） | S08 可逆步骤梯；多方参与时用 S10 三段式协商；S09 作用域资源 | S08 是 1.3(b) 的构形：一张表、每步带撤销、引擎逆序回滚，对应 MyLuncher 的单链；S10 处理参与方互相独立的情形 |
 | 规则表与决策表 | MyLuncher 示例把长度阈值写成常量（`MyLuncher/.../password/PasswordPolicy.java:6-7`），statemachine 采购示例把金额阈值写成常量（`statemachine/.../procurement/ProcurementStateMachine.java:63-67`）；pipeliner 未核实 | S23 规则表；特殊对象的例外用 S05 例外表 | 规则是数据而引擎持有遍历，BA 给的决策表可以一行对一行 |
 | 多实现注册（按 key 选一个） | MyLuncher 是同接口全部按序执行（`MyLuncher/.../baseservice/AbstractService.java:29-35`）；`StateMachineRegistry` 按 code 选机器，不是选实现（`statemachine/.../statemachine/StateMachineRegistry.java:19-46`） | S02 注册与匹配表；运行时切换用 S03；每个实现者一张回调表用 S01 接口表 | 「按 key 选一个」与「全部执行」是两回事，前者才是 S02/S01 的骨架 |
 | 对象生命周期 | 只有 pipeliner 有 `Lifecycle` 与 `ComponentFactory`（`pipeliner/.../api/Lifecycle.java`；`pipeliner/.../api/ComponentFactory.java`）；MyLuncher 仅有队列批消费基类自带的 `startUp`/`stopAndShutDown`，管的是它自己的线程，不是步骤对象（`MyLuncher/.../defaultprocessor/AbstractServiceQueueAsync.java:27-33`） | S15 两段式生命周期；排空用 S16 关闸排空；每租户状态用 S17 每租户实例；S09 作用域资源 | 2.4 末尾的 netdev、css 就是 S15：发布是最后一步，释放只有一个出口 |

@@ -1,9 +1,9 @@
-# Spark 里的形状
+# Spark 里的构形
 
-> 14 个形在 Spark 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 Spark 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | `TableProvider`、`ScanBuilder`、`Batch`、`PartitionReaderFactory` | 数据源实现这组 DataSource V2 接口，Spark 的读路径只通过接口调用，不认具体实现。 | [源码](https://github.com/apache/spark/blob/master/sql/catalyst/src/main/java/org/apache/spark/sql/connector/read/Batch.java)、[源码](https://github.com/apache/spark/blob/master/sql/catalyst/src/main/java/org/apache/spark/sql/connector/catalog/TableProvider.java) |
 | X01 | S02 | `DataSourceRegister.shortName()` | 数据源用短名登记，`format("parquet")` 这类调用按短名查到对应实现。 | [源码](https://github.com/apache/spark/blob/master/sql/core/src/main/scala/org/apache/spark/sql/sources/interfaces.scala)、[源码](https://github.com/apache/spark/blob/master/sql/core/src/main/scala/org/apache/spark/sql/execution/datasources/DataSource.scala) |

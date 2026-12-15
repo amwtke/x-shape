@@ -19,7 +19,7 @@
 - **不适用**：步骤清单固定、每一步的补偿动作各不相同，并且要求能整体「下线」把同一张表倒着走，用 S08；多方先协商再执行，用 S10；资源本身要等引用都走完才能回收（对象的最终释放只有一个出口），用 S15。
 - **与 S08 的区别（最易混淆）**：S09 在获取资源的那一刻动态登记释放动作，绑在某个作用域上，登记几个取决于运行时实际申请了几个，作用域结束时逆序释放；S08 是静态声明的一张步骤表，每步写明「做」和「撤销」，引擎按表走。判别问题：「要退的东西是流程启动前就能逐项列出来的吗？」能，用 S08；申请几个、申请什么要看运行时数据，用 S09。固定流程用 S08，数量不定的资源用 S09。两者可嵌套：S08 某一步的「做」里循环申请 N 个资源，这 N 个的释放用 S09。
 
-## 2. 形状
+## 2. 构形
 ### 框架这边：固定的流程（业务代码不能改）
 1. 作用域有一个起点和一个终点，由引擎规定：设备的一次绑定、一个所有者对象的整个寿命、一个代码块，或一次事务。业务代码不能自己决定释放发生在哪一刻。
 2. 业务代码调用该资源的「获取入口」。入口在一次调用里完成三件事：获取资源、登记释放动作、返回资源。登记失败时，入口立即执行释放动作再返回错误，不留下未登记的资源（`include/linux/device/devres.h:169-181`，`__devm_add_action_or_reset`）。
@@ -132,7 +132,7 @@ Outcome<Order> o = ORDER_SCOPE.run(new OrderCtx(req), scope -> {
 - **租户级资源**：租户的专属队列、连接配额挂在租户作用域上，请求结束不释放，租户注销时才逆序释放。
 - **临时切换身份**：以另一租户身份执行一段后台逻辑，离开代码块自动恢复原身份。
 
-## 6. 与其它形状的关系
+## 6. 与其它构形的关系
 - **与 MyLuncher**：MyLuncher 的步骤失败只会记入 Context 并中止，没有补偿（`survey/z00-existing-shapes.md` 3.1 节）。S09 给它的 Context 加一条作用域链：步骤里每次获取就登记释放，整条责任链结束或中途失败时由引擎逆序释放。
 - **与 statemachine**：状态机里一次迁移内的预占和释放可以用 S09，对象存活期间的持有（跨多次迁移）用「所有者对象」型作用域，对应 `drmm_` 的做法。
 - **与 pipeliner**：单个数据批次处理中的临时资源（临时文件、连接）用 S09，管道本身的启停不用。
@@ -161,5 +161,5 @@ Outcome<Order> o = ORDER_SCOPE.run(new OrderCtx(req), scope -> {
 - **规则的覆盖面**：规则 R3、R4 只在 `cleanup.h` 注释里，无机器检查；违例样本只核实了 `kernel/trace/ftrace.c:6723` 一处，344 处 `= NULL` 形式未逐一判定。
 - **笔记计数未复核**：`dev_err_probe` 归一化增长 21 倍来自笔记 z19；`devm_clk_get_*`、`devm_regulator_*`、`devm_reset_*` 各变体计数为笔记数字，本卡只重跑了 `devm_clk_get_enabled(`。
 - **Rust 部分**：17.2、17.8 条目只核对了行号存在（`rust/kernel/devres.rs:112` 的 `Devres`、`:127` 的 `new`、`:226` 的 `access`；`rust/kernel/driver.rs:170` 的 `pin_data`、`:238` 的 `PinnedDrop`），`Devres` 持有 `Arc<Revocable<T>>`（`rust/kernel/devres.rs:112` 起的字段），`Revocable` 的撤销语义、`pin_init!` 的撤销守卫（见 S08 卡）未再次通读；Rust 侧与 C 侧的释放顺序一致，靠的是语言规则（局部变量逆序析构），笔记标注为推断。
-- **与笔记不一致之处**：(1) 笔记称 `devm_add_action_or_reset` 为 950 次（任务要点）或 972 行（z01 01.6），重跑 `rg -o` 得 972 次，以 972 为准；(2) 笔记 z01 称 devres「按注册逆序」释放，drmm 实现不同：头插加正向遍历，效果相同但机制不同；(3) 笔记 z09 09.4 把 `prepare_creds` 的守卫说成会 `abort_creds`，实际 `DEFINE_CLASS(prepare_creds, ...)` 的退出表达式是 `put_cred`（`include/linux/cred.h:282-285`），commit 之前离开作用域只是放掉副本，不是调用 `abort_creds`；(4) 笔记 z01 说 `drivers/iio/adc/ad4134.c:346-472` 是「完整的」托管 probe，实际 probe 在 `:410-473`，`:346-408` 是被它调用的两个辅助函数，并且 `ad4134_clock_select` 对 `xtal` 和 `clkin` 各重复获取了一次（`:388-390,395-397`，疑似笔误，与本形状无关）。
+- **与笔记不一致之处**：(1) 笔记称 `devm_add_action_or_reset` 为 950 次（任务要点）或 972 行（z01 01.6），重跑 `rg -o` 得 972 次，以 972 为准；(2) 笔记 z01 称 devres「按注册逆序」释放，drmm 实现不同：头插加正向遍历，效果相同但机制不同；(3) 笔记 z09 09.4 把 `prepare_creds` 的守卫说成会 `abort_creds`，实际 `DEFINE_CLASS(prepare_creds, ...)` 的退出表达式是 `put_cred`（`include/linux/cred.h:282-285`），commit 之前离开作用域只是放掉副本，不是调用 `abort_creds`；(4) 笔记 z01 说 `drivers/iio/adc/ad4134.c:346-472` 是「完整的」托管 probe，实际 probe 在 `:410-473`，`:346-408` 是被它调用的两个辅助函数，并且 `ad4134_clock_select` 对 `xtal` 和 `clkin` 各重复获取了一次（`:388-390,395-397`，疑似笔误，与本构形无关）。
 - **独立核对（2026-12-14）**：引用共 80 条；改写为完整路径 28 条；行号修正 0 条；说法按源码改写 2 条（`drivers/gpu/drm/drm_drv.c:798-814` 里的函数是 `devm_drm_dev_init` 与 `devm_drm_dev_init_release`，不是 `__devm_drm_dev_alloc`；`include/linux/clk.h:626-631` 的文档属于 `devm_clk_get_optional`，其中 `dummy clk` 指 NULL 时钟）；删除证据 0 条；补标识符 14 条；计数抽查 4 个、修正 0 个（`devm_clk_get_enabled(` 397、`no_free_ptr(` 191、`devm_` 开头调用 37473 对 37145、`__free(...) = NULL;` 344/191 均在 5% 内）。未能核实：regulator 可选型缺失返回错误一条（笔记）、`dev_err_probe` 归一化增长 21 倍（笔记）、Rust 侧逆序析构（推断）。

@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """build_shapes.py — 把 shapes/catalog.json 展开到目录里所有需要它的地方。
 
-shapes/catalog.json 是形状目录的唯一清单：14 个形（X01–X14）各自回答什么问题、有哪些变体、
+shapes/catalog.json 是构形目录的唯一清单：14 个构形（X01–X14）各自回答什么问题、有哪些变体、
 对应哪些设计模式、容易和谁混；35 个变体（S01–S32、P01–P03）各自的一句话和例子。
 下面这些内容都从它生成，不要手改（标记之间的部分每次运行都会被重写）:
 
-  1. shapes/Xnn-<slug>.md      每个形一页。页面不存在时生成整页骨架；已存在时只重写
+  1. shapes/Xnn-<slug>.md      每个构形一页。页面不存在时生成整页骨架；已存在时只重写
                                 <!-- gen:NAME:begin --> … <!-- gen:NAME:end --> 之间的块，
                                 其余小节（内核实例、用法、示意代码）是手写的，不动。
-  2. 「你早就见过它」           读 shapes/compare/<软件>.md 里核对过的对照表，按形分发到各页，
+  2. 「你早就见过它」           读 shapes/compare/<软件>.md 里核对过的对照表，按构形分发到各页，
                                 并重写 shapes/compare/README.md（总览矩阵）。
-                                清单里给各个设计模式手挑的业界例证也从这些表里取，写进各形页面的
+                                清单里给各个设计模式手挑的业界例证也从这些表里取，写进各构形页面的
                                 「对应的设计模式」和 shapes/compare/design-patterns.md 的 gen:industry 块。
-  3. shapes/README.md、README.md  重写其中 gen:catalog 块（14 个形的总表）。
-  4. 规格卡卡头                 把「族」换成「属于：<形>」的链接。
-  5. 源码走读页                 在页头下面插入「这个形状是什么」（一句话、生活和业务里的例子）。
+  3. shapes/README.md、GUIDE.md   重写其中 gen:catalog 块（14 个构形的总表）。
+  4. 规格卡卡头                 把「族」换成「属于：<构形>」的链接。
+  5. 源码走读页                 在页头下面插入「这个构形是什么」（一句话、生活和业务里的例子）。
 
 用法（在仓库根目录，可重复运行）:
   python3 -I tools/build_shapes.py            全部重做
@@ -120,7 +120,7 @@ class Catalog:
 # ---------- 对照表 ----------
 
 def load_compare(cat, problems):
-    """读 shapes/compare/<软件>.md 的表，返回 {形: [(软件键, 软件名, 变体, 在哪里, 怎么对上的, 出处)]}。"""
+    """读 shapes/compare/<软件>.md 的表，返回 {构形: [(软件键, 软件名, 变体, 在哪里, 怎么对上的, 出处)]}。"""
     rows = {e['id']: [] for e in cat.shapes}
     counts = {}
     for key, name in SOFTWARE:
@@ -188,17 +188,17 @@ def seen_body(cat, e, rows):
 
 def write_compare_index(cat, rows, counts, changed):
     L = ['# 和业界软件、设计模式的对照', '',
-         '形状是从 Linux 内核里提炼的，但它们不是内核独有的。这个目录把 14 个形放到常见的业务支撑软件和 23 个设计模式里去对，'
+         '构形是从 Linux 内核里提炼的，但它们不是内核独有的。这个目录把 14 个构形放到常见的业务支撑软件和 23 个设计模式里去对，'
          '看哪些能直接对上。', '',
-         '- [23 个设计模式与形状的对照](design-patterns.md)',
+         '- [23 个设计模式与构形的对照](design-patterns.md)',
          '- [Linux 与业界：这些做法是从哪儿来的](linux-and-industry.md)',
          '- 各软件一页，逐行给出处：' + '、'.join('[%s](%s.md)' % (n, k) for k, n in SOFTWARE if k in counts),
          '',
          '## 总览', '',
-         '格子里的数字是这个软件里核对过的对应物有几处，空着表示没有找到明显的对应物。具体是什么，点软件名看，或者看各个形的页面里「你早就见过它」一节。',
+         '格子里的数字是这个软件里核对过的对应物有几处，空着表示没有找到明显的对应物。具体是什么，点软件名看，或者看各个构形的页面里「你早就见过它」一节。',
          '']
     keys = [(k, n) for k, n in SOFTWARE if k in counts]
-    L.append('| 形 | ' + ' | '.join('[%s](%s.md)' % (n.replace(' 生态', ''), k) for k, n in keys) + ' |')
+    L.append('| 构形 | ' + ' | '.join('[%s](%s.md)' % (n.replace(' 生态', ''), k) for k, n in keys) + ' |')
     L.append('|---|' + '---:|' * len(keys))
     for e in cat.shapes:
         cells = []
@@ -211,7 +211,7 @@ def write_compare_index(cat, rows, counts, changed):
     write(os.path.join(CMP, 'README.md'), '\n'.join(L), changed)
 
 
-# ---------- 形的页面 ----------
+# ---------- 构形的页面 ----------
 
 def gof_summary(e):
     by = {}
@@ -225,6 +225,8 @@ def gof_summary(e):
 
 def head_body(cat, e):
     return '\n'.join([
+        '<img src="figures/%s-%s.svg" alt="%s：%s" width="620">' % (e['id'], e['slug'], cat.xname(e), e['sub']),
+        '',
         '> **回答的问题**：' + e['question'],
         '> **变体**：' + '、'.join(cat.vlink(v['id']) for v in e['variants']),
         '> **对应的设计模式**：' + gof_summary(e),
@@ -265,7 +267,7 @@ GOF_ORDER = ['抽象工厂', '生成器', '工厂方法', '原型', '单例', '�
 
 
 def eg_rows(e, g, rows, problems=None):
-    """某个形的某个模式下手挑的业界例证：每个都必须对上对照表里恰好一行。"""
+    """某个构形的某个模式下手挑的业界例证：每个都必须对上对照表里恰好一行。"""
     mine = rows.get(e['id'], [])
     out = []
     for a in g.get('eg', []):
@@ -299,7 +301,7 @@ def build_patterns(cat, rows, changed):
         for g in e['gof']:
             for r in eg_rows(e, g, rows):
                 by.setdefault(g['p'].split(' ')[0], []).append((e, g, r))
-    L = ['| 模式 | 对应的形 | 软件 | 在哪里 | 怎么对上的 | 出处 |', '|---|---|---|---|---|---|']
+    L = ['| 模式 | 对应的构形 | 软件 | 在哪里 | 怎么对上的 | 出处 |', '|---|---|---|---|---|---|']
     for name in GOF_ORDER:
         for e, g, r in by.get(name, []):
             L.append('| %s | [%s](../%s)（%s，%s） | [%s](%s.md) | %s | %s | %s |' % (
@@ -318,7 +320,9 @@ def xpage_skeleton(cat, e):
     return '\n'.join([
         '# %s：%s' % (cat.xname(e), e['sub']), '',
         block('head', ''), '',
-        '## 这个形是什么', '', block('what', ''), '',
+        '## 这个构形是什么', '', block('what', ''), '',
+        '## 来历', '', TODO, '',
+        '## 使用场景', '', TODO, '',
         '## 你早就见过它', '', block('seen', ''), '',
         '## 用起来是什么样', '', TODO, '',
         '## 变体：怎么选', '', block('variants', ''), '',
@@ -349,7 +353,7 @@ def catalog_body(cat, base):
         if not es:
             continue
         L += ['**%s：%s**' % (g, GROUP_NOTE[g]), '',
-              '| 形 | 回答的问题 | 你在哪儿见过 | 变体 |', '|---|---|---|---|']
+              '| 构形 | 回答的问题 | 你在哪儿见过 | 变体 |', '|---|---|---|---|']
         for e in es:
             seen = '内核：%s<br>业界：%s' % (e['kernel'], '、'.join(a['say'] for a in e.get('anchors', [])[:4]))
             L.append('| [**%s**](%s%s)<br>%s | %s | %s | %s |' % (
@@ -360,7 +364,7 @@ def catalog_body(cat, base):
 
 
 def build_indexes(cat, changed):
-    for p, base in ((os.path.join(SHAPES, 'README.md'), ''), (os.path.join(ROOT, 'README.md'), 'shapes/')):
+    for p, base in ((os.path.join(SHAPES, 'README.md'), ''), (os.path.join(ROOT, 'GUIDE.md'), 'shapes/')):
         s = read(p)
         if '<!-- gen:catalog:begin -->' not in s:
             print('  %s has no gen:catalog block, left unchanged' % os.path.relpath(p, ROOT))
@@ -391,11 +395,11 @@ def page_what(cat, vid, own_heading):
     sib = [x['id'] for x in e['variants'] if x['id'] != vid]
     L = []
     if own_heading:
-        L += ['## 这个形状是什么', '', v['what'], '']
+        L += ['## 这个构形是什么', '', v['what'], '']
     L += ['- **生活里**：' + v['life'], '- **业务里**：' + v['biz']]
     line = '- **属于**：[%s](../%s)，%s。' % (cat.xname(e), cat.xfile(e), e['sub'])
     if sib:
-        line += '同一个形下的其它变体：' + '、'.join(cat.vlink(x, '../') for x in sib) + '。'
+        line += '同一个构形下的其它变体：' + '、'.join(cat.vlink(x, '../') for x in sib) + '。'
     L.append(line)
     L.append('- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；'
              '第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。')
@@ -409,14 +413,14 @@ def link_pages(cat, changed):
             continue
         p = os.path.join(EX, name)
         s = read(p)
-        has_own = re.search(r'^## 这个形状是什么[ \t]*\n(?!\n*<!-- gen:what:begin -->)', s, flags=re.M) is not None \
-            and '<!-- gen:what:begin -->\n## 这个形状是什么' not in s
+        has_own = re.search(r'^## 这个构形是什么[ \t]*\n(?!\n*<!-- gen:what:begin -->)', s, flags=re.M) is not None \
+            and '<!-- gen:what:begin -->\n## 这个构形是什么' not in s
         if '<!-- gen:what:begin -->' in s:
-            own = '<!-- gen:what:begin -->\n## 这个形状是什么' in s
+            own = '<!-- gen:what:begin -->\n## 这个构形是什么' in s
             new = set_block(s, 'what', page_what(cat, vid, own), name)
         elif has_own:
-            # 页面自己写了「这个形状是什么」（P01–P03）：把例子插在这一节的第一段后面
-            m = re.search(r'^## 这个形状是什么[ \t]*\n+[^\n]+\n', s, flags=re.M)
+            # 页面自己写了「这个构形是什么」（P01–P03）：把例子插在这一节的第一段后面
+            m = re.search(r'^## 这个构形是什么[ \t]*\n+[^\n]+\n', s, flags=re.M)
             new = s[:m.end()] + '\n' + block('what', page_what(cat, vid, False)) + '\n' + s[m.end():]
         else:
             m = re.search(r'^## ', s, flags=re.M)

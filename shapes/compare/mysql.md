@@ -1,9 +1,9 @@
-# MySQL 里的形状
+# MySQL 里的构形
 
-> 14 个形在 MySQL 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 MySQL 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | `struct handlerton`、`class handler` | SQL 层只通过这两个接口访问表，每个存储引擎各自实现其中的虚方法。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.h) |
 | X01 | S02 | `ha_resolve_by_name()` | 按引擎名在已登记的存储引擎插件里查出实现，名字写 DEFAULT 时取默认引擎。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.cc) |
@@ -57,19 +57,19 @@
 | X14 | S31 | `CF_DISALLOW_IN_RO_TRANS`、`ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION` | 命令的标志位声明它不能在只读事务里执行，分发时检查并报这个错。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_parse.cc) |
 | X14 | S31 | `ER_COMMIT_NOT_ALLOWED_IN_SF_OR_TRG` | 存储函数和触发器里不允许提交，运行时发现就报这个错。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.cc) |
 
-## 三层结构和内存管理对到哪些形
+## 三层结构和内存管理对到哪些构形
 
-MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培训材料里常见的概括，官方手册没有这三个名字。手册给的是带可插拔存储引擎的分层架构图（[Overview of MySQL Storage Engine Architecture](https://dev.mysql.com/doc/refman/8.4/en/pluggable-storage-overview.html)），图里画的部件是连接器（connectors）、接口、可插拔的存储引擎，以及底下带文件和日志的文件系统；手册说应用和 DBA 通过「存储引擎之上的连接器 API 和服务层」访问数据库，存储引擎才是真正在底层数据上动手的部件。下面按这个常见说法，看每一层对到哪些形。
+MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培训材料里常见的概括，官方手册没有这三个名字。手册给的是带可插拔存储引擎的分层架构图（[Overview of MySQL Storage Engine Architecture](https://dev.mysql.com/doc/refman/8.4/en/pluggable-storage-overview.html)），图里画的部件是连接器（connectors）、接口、可插拔的存储引擎，以及底下带文件和日志的文件系统；手册说应用和 DBA 通过「存储引擎之上的连接器 API 和服务层」访问数据库，存储引擎才是真正在底层数据上动手的部件。下面按这个常见说法，看每一层对到哪些构形。
 
-| 层 | 这一层和别的层靠什么接 | 对到的形 | 本页的例证 |
+| 层 | 这一层和别的层靠什么接 | 对到的构形 | 本页的例证 |
 |---|---|---|---|
 | 连接层 | 连接怎么处理、账户怎么验证，都是先定接口再按名字或配置选实现 | X01 的 S03、S02 | `thread_handling`、`Connection_handler`、`acl_user->plugin` |
 | Server 层 | 一条语句的固定阶段由框架走完，子类只填各阶段的方法；命令的属性集中在一张表里 | X05 的 P01、X03 的 S24 | `Sql_cmd_dml::execute()`、`sql_command_flags[]` |
 | 存储引擎层 | 一张接口表，Server 层只通过它调引擎；引擎按名字登记，可以切换，能力自己声明，提交时配合两阶段 | X01 的 S01、S02、S03，另有 X04 的 S06、X06 的 S10 | `struct handlerton`、`class handler`、`ha_resolve_by_name()`、`default_storage_engine`、`table_flags()`、`ha_commit_trans` |
 
-分层本身不是一个单独的形。层与层的分界就是一张接口表（X01 的 S01），上层只通过它调下层。这和 Linux 里「系统调用、VFS、具体文件系统」的分法是同一个结构，内核那一侧的出处见 [Linux 与业界](linux-and-industry.md) 里「一个完整的例子：MySQL」一节。
+分层本身不是一个单独的构形。层与层的分界就是一张接口表（X01 的 S01），上层只通过它调下层。这和 Linux 里「系统调用、VFS、具体文件系统」的分法是同一个结构，内核那一侧的出处见 [Linux 与业界](linux-and-industry.md) 里「一个完整的例子：MySQL」一节。
 
-| MySQL 自己管内存的哪一块 | 做法 | 对到的形 | 本页的例证 |
+| MySQL 自己管内存的哪一块 | 做法 | 对到的构形 | 本页的例证 |
 |---|---|---|---|
 | 缓冲池的空闲页 | 后台 page cleaner 沿 LRU 尾部刷脏腾页，用户线程在不够时自己动手 | X13 的 S27（部分） | `innodb_lru_scan_depth`、`buf_LRU_get_free_block()` |
 | 缓冲池的脏页 | 脏页比例或 redo 用量越过低水位就提前刷，到高水位更激进 | X13 的 S27 | `innodb_max_dirty_pages_pct_lwm`、`innodb_adaptive_flushing_lwm` |
@@ -78,7 +78,7 @@ MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培�
 | 一条语句里的小块内存 | 全从 arena 里分，处理完整块释放 | X05 的 S09（部分） | `MEM_ROOT`、`THD::mem_root` |
 | 连接占用的内存 | 单连接一层上限、全部连接合计一层上限 | X13 的 S26（部分） | `connection_memory_limit`、`global_connection_memory_limit` |
 
-有两处和 Linux 内核里的做法算法相同，但不单独立形（内核一侧的对照同样见上面那一节）。一是缓冲池 LRU 分成 young 和 old 两段，新读入的页先插在中间（手册称 [midpoint insertion](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool.html)），`innodb_old_blocks_pct` 默认 37，`innodb_old_blocks_time` 默认 1000 毫秒（见 [参数表](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html)）。二是压缩页用的伙伴分配器，源码文件头写的是「Binary buddy allocator for compressed pages」（[buf0buddy.cc](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0buddy.cc)）。这两项是具体算法，本目录的形讲的是框架和业务代码怎么分工，所以不单独立形。
+有两处和 Linux 内核里的做法算法相同，但不单独立为构形（内核一侧的对照同样见上面那一节）。一是缓冲池 LRU 分成 young 和 old 两段，新读入的页先插在中间（手册称 [midpoint insertion](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool.html)），`innodb_old_blocks_pct` 默认 37，`innodb_old_blocks_time` 默认 1000 毫秒（见 [参数表](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html)）。二是压缩页用的伙伴分配器，源码文件头写的是「Binary buddy allocator for compressed pages」（[buf0buddy.cc](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0buddy.cc)）。这两项是具体算法，本目录的构形讲的是框架和业务代码怎么分工，所以不单独立为构形。
 
 ## 没有对上的
 

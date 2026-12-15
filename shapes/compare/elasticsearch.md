@@ -1,9 +1,9 @@
-# Elasticsearch 里的形状
+# Elasticsearch 里的构形
 
-> 14 个形在 Elasticsearch 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 Elasticsearch 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | `ActionPlugin`、`IngestPlugin`、`MapperPlugin` 等接口 | 每个接口是一组 default 方法，插件只覆盖自己要贡献的那几个。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/plugins/ActionPlugin.java) [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/plugins/Plugin.java) |
 | X01 | S02 | `RepositoryPlugin.getRepositories`、`RepositoriesModule` | 各插件登记仓库 type 对应的工厂，按 type 查表，同一 type 重复登记会被拒绝。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/repositories/RepositoriesModule.java) |

@@ -1,9 +1,9 @@
-# Kafka 里的形状
+# Kafka 里的构形
 
-> 14 个形在 Kafka 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 Kafka 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | `Partitioner`、`Transformation`、`ConsumerRebalanceListener` | 框架定接口，必须实现的方法与有默认实现的方法分开写，实现类按配置里的类名装载。 | [源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/clients/producer/Partitioner.java)、[源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/clients/consumer/ConsumerRebalanceListener.java) |
 | X01 | S02 | `sasl.mechanism`（PLAIN、SCRAM-SHA-256 等） | 机制名是钥匙，配置里按机制名挑各自的登录模块与 JAAS 配置，部分对应。 | [文档](https://kafka.apache.org/44/security/authentication-using-sasl/)、[源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/common/config/SaslConfigs.java) |
@@ -47,7 +47,7 @@
 ## 没有对上的
 
 - X02 的 S14、S17，X05 的 S08，X03 的 S05：Kafka 里没有查到明显的对应物，本页没有硬配。
-- 同一个形下面，上表没出现的变体都没有核对到可靠对应物。
+- 同一个构形下面，上表没出现的变体都没有核对到可靠对应物。
 
 ## 核对记录
 

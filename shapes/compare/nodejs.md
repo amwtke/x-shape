@@ -1,9 +1,9 @@
-# Node.js 生态 里的形状
+# Node.js 生态 里的构形
 
-> 14 个形在 Node.js 生态 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 Node.js 生态 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | Node 核心 `readable._read()`、`writable._write()`、`_final()`、`_destroy()` | 实现流只填这几个下划线方法，缓冲和背压由基类管。 | [文档](https://nodejs.org/api/stream.html) |
 | X01 | S02 | Express `app.engine(ext, fn)` | 按文件扩展名登记模板引擎，渲染时按扩展名取。 | [源码](https://github.com/expressjs/express/blob/master/lib/application.js) |

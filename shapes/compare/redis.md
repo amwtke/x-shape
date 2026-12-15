@@ -1,9 +1,9 @@
-# Redis 里的形状
+# Redis 里的构形
 
-> 14 个形在 Redis 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 Redis 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | `ae_epoll.c`、`ae_kqueue.c`、`ae_evport.c`、`ae_select.c` | 四个文件各自实现同一组 `aeApi*` 函数，`ae.c` 按宏在编译期 `#include` 其中一个。 | [源码](https://github.com/redis/redis/blob/unstable/src/ae.c)、[源码](https://github.com/redis/redis/blob/unstable/src/ae_epoll.c) |
 | X01 | S01 | `RedisModule_CreateDataType()`、`RedisModuleTypeMethods` | 模块交一张方法表（`rdb_load`、`rdb_save`、`aof_rewrite`、`free` 等），Redis 只通过这张表操作这种类型。 | [文档](https://redis.io/docs/latest/develop/reference/modules/modules-native-types/)、[源码](https://github.com/redis/redis/blob/unstable/src/redismodule.h) |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把形状规格卡里的每个 `路径:行号` 对到内核源码上。
+"""把构形规格卡里的每个 `路径:行号` 对到内核源码上。
 
 用法:
   python3 -I tools/cite_check.py [--summary|--problems|--suspects] 内核源码根 卡.md [卡.md ...]

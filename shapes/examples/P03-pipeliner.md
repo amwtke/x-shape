@@ -3,7 +3,7 @@
 > 仓库：https://github.com/amwtke/pipeliner｜实例：仓库自带的净需求示例（`pipeliner-example` 里的 `NetDemandGraphConfig`）
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
-## 这个形状是什么
+## 这个构形是什么
 
 把 BA 画的数据流图还原成由 pipeline 组成的有向图：节点只回答「一批行进来，出去什么行」，框架负责缓冲、并行、重试和背压。
 
@@ -218,7 +218,7 @@ if (highWatermark < lowWatermark) bad.add("highWatermark (" + highWatermark + ")
 
 ## 4. 元素对照
 
-| 形状的元素 | 仓库里的位置 |
+| 构形的元素 | 仓库里的位置 |
 |---|---|
 | 固定流程：工作循环（读、处理、提交） | `pipeliner/.../ClusterPipelineWorker.java:176-181` 的 `processor.process`、`commit` |
 | 固定流程：提交被拒后等待再重试 | `pipeliner/.../ClusterPipelineWorker.java:202-213` 的 `waitForRoom`；`:217-227` 的 `getLowWatermark` |
@@ -232,10 +232,10 @@ if (highWatermark < lowWatermark) bad.add("highWatermark (" + highWatermark + ")
 | 规则：水位参数的相对大小 | `pipeliner/.../RuntimeConfig.java:73` 的 `highWatermark` |
 | 规则：runner 无状态 | 只靠约定，见 `pipeliner/.../RowRunner.java:3-4` 的 `RowRunner` 注释 |
 
-## 5. 与内核形状的关系
+## 5. 与内核构形的关系
 
 - 内核里没有与它整体对应的东西，只有零散的片段，分「图」和「引擎持有循环与流控」两类，见 [existing-shapes-in-kernel.md 第 3 章](../existing-shapes-in-kernel.md)。
 - 图一侧：media controller 的 entity、pad、link 在 `media_pipeline_start` 时才逐 pad 校验；DAPM 的 route 用字符串声明，名字在运行时才查；该文档 3.1 节列了这些。这里是在定义时用 `build()` 加 `plan()` 校验。
 - 流控一侧：发送队列的停与醒、页回收的三水位，都是「高水位停、低水位醒」一类的做法（该文档 3.2 节）；对应规格卡 [S27 双水位背压](../S27-watermark-backpressure.md)。
 - 引擎持有循环、节点只回答局部问题，在内核里是 iomap、seq_file、页表遍历一类（该文档 3.2 节）。
-- 该文档写明，pipeliner 的主体是分布式运行时，形状只是最上面一层。
+- 该文档写明，pipeliner 的主体是分布式运行时，构形只是最上面一层。

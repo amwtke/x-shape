@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """draw_figures.py — 把 shapes/figures/src/Snn.json 画成手绘风格的点线图（SVG）。
 
-每个变体一张图，图里没有文字：墨色的点和线画在米色卡片上，底色按形所在的大类区分，
-橙色只标一处，即这个变体要讲的那个点。哪个变体属于哪个形、分在哪一类，读 shapes/catalog.json。图怎么读，写在规格文件的 read 字段里，
+每个变体一张图，图里没有文字：墨色的点和线画在米色卡片上，底色按构形所在的大类区分，
+橙色只标一处，即这个变体要讲的那个点。哪个变体属于哪个构形、分在哪一类，读 shapes/catalog.json。图怎么读，写在规格文件的 read 字段里，
 由本脚本汇总进 shapes/figures/README.md。
 
+另外画两样首页用的图：每个构形一张封面 shapes/figures/Xnn-<slug>.svg（左边是它第一个变体的点线图，
+右边是编号、名字、一句话和来历），以及横幅 shapes/figures/banner.svg。封面上的字取自 shapes/catalog.json。
+
 用法（在仓库根目录）:
-  python3 -I tools/draw_figures.py              画全部，并重写 shapes/figures/README.md、
-                                                shapes/figures/index.html 和首页 README.md 里
-                                                gallery 标记之间的缩略图表
+  python3 -I tools/draw_figures.py              画全部（点线图、14 张封面、横幅），并重写
+                                                shapes/figures/README.md、shapes/figures/index.html
+                                                和首页 README.md 里 gallery 标记之间的封面墙
   python3 -I tools/draw_figures.py S08 S27      只画这几张（不动 README）
   python3 -I tools/draw_figures.py --sheet OUT.html [S08 ...]
                                                 另外生成一页并排预览，供人工检查
@@ -21,7 +24,7 @@
    "items": [ ... ]}
 
 编号 Snn 是从内核提炼的变体，图的文件名跟规格卡同名，点进去是规格卡。编号 Pnn 是作者已有的
-三个形状，规格里要多写 "slug"（文件名用）和 "link"（仓库地址）；点进去是
+三个构形，规格里要多写 "slug"（文件名用）和 "link"（仓库地址）；点进去是
 shapes/examples/ 下同名的源码走读页，没有走读页时才用 "link"。
 
 坐标系：画布 400 x 300，原点在左上角。元素尽量落在 x 20..380、y 20..280 之内。
@@ -69,16 +72,29 @@ GROUP_COLORS = {'结构': '#D97757', '流程': '#E3B56A', '时序': '#BCD1CA', '
 ID_RE = r'[SP]\d\d'
 GALLERY_BEGIN, GALLERY_END = '<!-- gallery:begin -->', '<!-- gallery:end -->'
 LEGEND = ('实心点是已经存在的东西，空心环是等着被填的位置，虚线是被跳过或撤回的部分，'
-          '短粗线是闸门或界线，外框是作用域，橙色是这个形状要讲的那一处。')
+          '短粗线是闸门或界线，外框是作用域，橙色是这个变体要讲的那一处。')
 MARK_BEGIN, MARK_END = '<!-- figure:begin -->', '<!-- figure:end -->'
 
 
+def cover_lines(e):
+    """封面上那句话怎么折行：目录里手工给了 cover_lines 就用它，但拼起来必须等于 sub。"""
+    lines = e.get('cover_lines')
+    if not lines:
+        return None
+    if ''.join(lines) != e['sub'] or len(lines) > 2:
+        raise SystemExit('%s: cover_lines must be at most two lines that join back to sub' % e['id'])
+    return lines
+
+
 def load_groups():
-    """读 shapes/catalog.json：每个形一组，返回 [{id, title, sub, page, color, ids}]。"""
+    """读 shapes/catalog.json：每个构形一组，返回 [{id, title, sub, page, color, ids}]。"""
     with open(os.path.join(SHAPES, 'catalog.json'), encoding='utf-8') as f:
         d = json.load(f)
     return [{'id': e['id'], 'title': '%s %s' % (e['id'], e['name']), 'sub': e['sub'],
              'page': '%s-%s.md' % (e['id'], e['slug']), 'color': GROUP_COLORS[e['group']],
+             'name': e['name'], 'group': e['group'], 'from': e.get('from', []),
+             'lines': cover_lines(e),
+             'cover': '%s-%s.svg' % (e['id'], e['slug']),
              'ids': [v['id'] for v in e['variants']]} for e in d['shapes']]
 
 
@@ -425,6 +441,19 @@ class Fig:
             ds.append(self.capsule(sub(c, v), add(c, v), w))
         return '<path d="%s" fill="%s"/>' % (' '.join(ds), self.color(it))
 
+    def body(self):
+        """图里各个元素的 SVG 片段，按固定的先后叠放。"""
+        out = []
+        for kind in ('frame', 'line', 'node', 'bar', 'cross'):
+            for it in self.spec['items']:
+                if it['t'] == kind:
+                    out.append('    ' + getattr(self, kind)(it))
+        known = {'frame', 'line', 'node', 'bar', 'cross'}
+        for it in self.spec['items']:
+            if it['t'] not in known:
+                raise SystemExit('%s: unknown item type %r' % (self.sid, it['t']))
+        return out
+
     def svg(self):
         fam = family_of(self.sid)
         rng = self.rng()
@@ -432,15 +461,7 @@ class Fig:
         q, total = rrect_pts(x, y, w, h, 7, 6.0)
         card = poly_d(wobble_closed(q, total, rng, 1.8, (150, 260)))
         rot = rng.uniform(-0.7, 0.7)
-        body = []
-        for kind in ('frame', 'line', 'node', 'bar', 'cross'):
-            for it in self.spec['items']:
-                if it['t'] == kind:
-                    body.append('    ' + getattr(self, kind)(it))
-        known = {'frame', 'line', 'node', 'bar', 'cross'}
-        for it in self.spec['items']:
-            if it['t'] not in known:
-                raise SystemExit('%s: unknown item type %r' % (self.sid, it['t']))
+        body = self.body()
         title = html.escape(label(self.sid, self.spec))
         zoom = float(self.spec.get('zoom', 1.0))
         shift = self.spec.get('shift', [0, 0])
@@ -454,6 +475,150 @@ class Fig:
             '  <g transform="translate(200 150) scale(%.3f) translate(%.1f %.1f)">' % (
                 zoom, shift[0] - 200, shift[1] - 150),
         ] + body + ['  </g>', '  </g>', '  </g>', '</svg>', ''])
+
+
+# ---------- covers and banner ----------
+
+FONT = ("'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',"
+        "'Source Han Sans SC',sans-serif")
+MONO = "'SF Mono',SFMono-Regular,ui-monospace,Menlo,Consolas,'Liberation Mono',monospace"
+CW, CH = 960, 540                    # 封面的画布
+PAPER = (36, 66, 452, 408)           # 封面左边那张纸
+TX0, TX1 = 532, 920                  # 封面右边文字栏的左右边界
+BW, BH = 1600, 480                   # 横幅的画布
+CREAM, MUTE = '#FAF9F5', '#B0AEA5'
+GROUP_ORDER = ('结构', '流程', '时序', '横切')
+CLOSERS = '，。、；：？！）」』》'
+
+
+def text_units(t):
+    """估算一段字有多宽，单位是一个汉字。"""
+    return sum(1.0 if ord(c) > 0x2E7F else 0.56 for c in t)
+
+
+def wrap(t, limit):
+    """按宽度折行；标点不放在行首。"""
+    lines, cur = [], ''
+    for c in t:
+        if cur and text_units(cur + c) > limit and c not in CLOSERS:
+            lines.append(cur)
+            cur = ''
+        cur += c
+    if cur:
+        lines.append(cur)
+    if len(lines) > 1 and text_units(lines[-1]) < 2.5:      # 最后一行只剩一两个字，往上匀
+        whole = ''.join(lines)
+        return wrap(whole, text_units(whole) / len(lines) + 1.2)
+    return lines
+
+
+def cover_svg(fam, spec):
+    """一个构形的封面：左边是它第一个变体的点线图，右边是编号、名字、一句话和来历。"""
+    fig = Fig(spec)
+    rng = fig.rng()
+    x, y, w, h = PAPER
+    q, total = rrect_pts(x, y, w, h, 7, 6.0)
+    paper = poly_d(wobble_closed(q, total, rng, 1.8, (150, 260)))
+    rot = rng.uniform(-0.7, 0.7)
+    body = fig.body()
+    zoom = float(spec.get('zoom', 1.0))
+    shift = spec.get('shift', [0, 0])
+    sc = 1.04
+    ox, oy = x + w / 2 - 200 * sc, y + h / 2 - 150 * sc
+    ink = COLORS['ink']
+    alt = html.escape('%s：%s' % (fam['title'], fam['sub']))
+    T = ['  <g font-family="%s" fill="%s">' % (FONT, ink),
+         '    <text x="%d" y="106" font-family="%s" font-size="32" font-weight="700" letter-spacing="1.5">%s</text>' % (
+             TX0, MONO, fam['id']),
+         '    <text x="%d" y="104" text-anchor="end" font-size="23" font-weight="600" opacity="0.7">%s · %d 个变体</text>' % (
+             TX1, html.escape(fam['group']), len(fam['ids']))]
+    name = fam['name']
+    T.append('    <text x="%d" y="200" font-size="64" font-weight="800">%s</text>' % (TX0 - 2, html.escape(name)))
+    yy = 256
+    for ln in (fam['lines'] or wrap(fam['sub'], 13.0))[:2]:
+        T.append('    <text x="%d" y="%d" font-size="30" opacity="0.9">%s</text>' % (TX0, yy, html.escape(ln)))
+        yy += 43
+    T += ['    <rect x="%d" y="350" width="%d" height="2" opacity="0.22"/>' % (TX0, TX1 - TX0),
+          '    <text x="%d" y="392" font-size="22" font-weight="600" letter-spacing="6" opacity="0.6">来历</text>' % TX0]
+    rows, cur = [], ''
+    for item in fam['from']:                      # 来历按项折行，一行放不下就另起一行
+        nxt = cur + ' · ' + item if cur else item
+        if cur and text_units(nxt) > 15.0:
+            rows.append(cur)
+            cur = item
+        else:
+            cur = nxt
+    rows.append(cur)
+    yy = 432
+    for ln in rows[:2]:
+        T.append('    <text x="%d" y="%d" font-size="26" font-weight="500">%s</text>' % (TX0, yy, html.escape(ln)))
+        yy += 38
+    T.append('  </g>')
+    return '\n'.join([
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" role="img" aria-label="%s">' % (CW, CH, alt),
+        '  <title>%s</title>' % alt,
+        '  <rect width="%d" height="%d" rx="30" fill="%s"/>' % (CW, CH, fam['color']),
+        '  <g transform="rotate(%.2f %d %d)">' % (rot, x + w // 2, y + h // 2),
+        '  <path d="%s" fill="%s" opacity="0.14" transform="translate(7 9)"/>' % (paper, ink),
+        '  <path d="%s" fill="%s"/>' % (paper, COLORS['card']),
+        '  <g transform="translate(%.1f %.1f) scale(%.3f)">' % (ox, oy, sc),
+        '  <g transform="translate(200 150) scale(%.3f) translate(%.1f %.1f)">' % (zoom, shift[0] - 200, shift[1] - 150),
+    ] + body + ['  </g>', '  </g>', '  </g>'] + T + ['</svg>', ''])
+
+
+def banner_svg():
+    """首页横幅：左边是标题，右边是一个四臂长短不一的 X，每一臂是一个大类，臂上的点是这一类的构形。"""
+    rng = random.Random(20261215)
+    counts = [sum(1 for g in GROUPS if g['group'] == name) for name in GROUP_ORDER]
+    nvar = sum(len(g['ids']) for g in GROUPS)
+    cx, cy, first, gap = 1236.0, 232.0, 68.0, 55.0
+    dirs = [(-0.80, -0.60), (0.80, 0.60), (0.80, -0.60), (-0.80, 0.60)]     # 左上、右下、右上、左下
+    lines, dots, labels = [], [], []
+    for name, n, d in zip(GROUP_ORDER, counts, dirs):
+        col = GROUP_COLORS[name]
+        end = (cx + d[0] * (first + gap * (n - 1)), cy + d[1] * (first + gap * (n - 1)))
+        q, total = resample([(cx + d[0] * 28, cy + d[1] * 28), end], 2.5)
+        q = wobble(q, total, rng, 1.4)
+        lines.append('  <path d="%s" fill="%s"/>' % (poly_d(ribbon(q, lambda t: 4.2)), CREAM))
+        for i in range(n):
+            c = (cx + d[0] * (first + gap * i), cy + d[1] * (first + gap * i))
+            dots.append('  <path d="%s" fill="%s"/>' % (smooth_closed_d(blob_pts(c, 17, rng)), col))
+        tip = (end[0] + d[0] * 40, end[1] + d[1] * 40)
+        anchor = 'end' if d[0] < 0 else 'start'
+        labels.append('  <text x="%.0f" y="%.0f" text-anchor="%s" font-size="27" font-weight="600" fill="%s">%s'
+                      '<tspan fill="%s" font-weight="400" dx="10">%d</tspan></text>' % (
+                          tip[0], tip[1] + 9, anchor, col, name, MUTE, n))
+    ring = '  <path d="%s" fill="%s" stroke="%s" stroke-width="7.5" stroke-linejoin="round"/>' % (
+        smooth_closed_d(blob_pts((cx, cy), 26, rng)), COLORS['ink'], CREAM)
+    alt = 'x-shape：%d 个构形，让每一行代码只有一种写法' % len(GROUPS)
+    return '\n'.join([
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" role="img" aria-label="%s">' % (BW, BH, alt),
+        '  <title>%s</title>' % alt,
+        '  <rect x="1.5" y="1.5" width="%d" height="%d" rx="34" fill="%s" stroke="#34332F" stroke-width="3"/>' % (
+            BW - 3, BH - 3, COLORS['ink']),
+        '  <g font-family="%s">' % FONT,
+        '  <text x="96" y="124" font-family="%s" font-size="30" font-weight="600" letter-spacing="3" fill="%s">'
+        '<tspan fill="%s">x</tspan>-shape</text>' % (MONO, MUTE, COLORS['accent']),
+        '  <text x="92" y="250" font-size="108" font-weight="800" fill="%s">%d 个构形</text>' % (CREAM, len(GROUPS)),
+        '  <text x="96" y="322" font-size="40" font-weight="500" fill="%s">让每一行代码只有一种写法</text>' % CREAM,
+        '  <text x="96" y="392" font-size="23" fill="%s">从 Linux 7.0 内核源码里提炼，下分 %d 个变体</text>' % (MUTE, nvar),
+    ] + lines + dots + [ring] + labels + ['  </g>', '</svg>', ''])
+
+
+def write_covers(specs):
+    """每个构形一张封面，再加一张横幅。封面用这个构形第一个变体的点线图。"""
+    n = 0
+    for fam in GROUPS:
+        ids = family_ids(fam, specs)
+        if not ids:
+            continue
+        with open(os.path.join(FIG, fam['cover']), 'w', encoding='utf-8') as f:
+            f.write(cover_svg(fam, specs[ids[0]]))
+        n += 1
+    with open(os.path.join(FIG, 'banner.svg'), 'w', encoding='utf-8') as f:
+        f.write(banner_svg())
+    print('drew %d cover(s) and the banner' % n)
+
 
 
 # ---------- files ----------
@@ -520,17 +685,20 @@ def warn_bounds(spec):
 
 
 def write_readme(specs, cards):
-    L = ['# 形状图', '',
-         '每个形状一张点线图，只画结构，不写字。图例：',
+    L = ['# 构形图', '',
+         '每个变体一张点线图，只画结构，不写字。图例：',
          '',
          '- 实心点：已经存在的东西（一个实现、一个步骤、一个对象）。',
          '- 空心环：由核心规定、等着被填的位置，或者还没发生、已经不在的状态。',
          '- 实线：引擎走的控制流或已经建立的绑定；虚线：可能发生、被跳过或被撤回的那部分。',
          '- 短粗线：闸门或界线；外框：作用域、租户或容器；叉号：被拒绝。',
-         '- 橙色：这个形状要讲的那一处。',
+         '- 橙色：这个变体要讲的那一处。',
          '',
          '图由 `tools/draw_figures.py` 从 `shapes/figures/src/` 下的规格文件生成，要改图就改规格文件再重跑脚本。',
-         '图按形分组，每个形下面是它的各个变体。底色只区分大类（结构、流程、时序、横切），没有别的含义。', '']
+         '图按构形分组，每个构形下面是它的各个变体。底色只区分大类（结构、流程、时序、横切），没有别的含义。',
+         '',
+         '同一个目录里还有首页用的两样图，也由这个脚本生成：横幅 `banner.svg`，和 14 个构形各一张的封面 `Xnn-*.svg`。'
+         '封面左边是这个构形第一个变体的点线图，右边的字取自 `shapes/catalog.json`。', '']
     for fam in GROUPS:
         ids = family_ids(fam, specs)
         if not ids:
@@ -554,43 +722,30 @@ def write_readme(specs, cards):
 
 
 def write_root_gallery(specs, cards):
-    """重写仓库首页 README.md 里 gallery 标记之间的缩略图表；每张图链接到详细页。"""
+    """重写仓库首页 README.md 里 gallery 标记之间的封面墙：14 个构形各一张，点进去是它的页面。"""
     p = os.path.join(ROOT, 'README.md')
     with open(p, encoding='utf-8') as f:
         s = f.read()
     if GALLERY_BEGIN not in s or GALLERY_END not in s:
         print('  README.md has no gallery markers, left unchanged')
         return
-    L = [GALLERY_BEGIN]
+    L = [GALLERY_BEGIN, '<p align="center">']
     for fam in GROUPS:
-        ids = family_ids(fam, specs)
-        if not ids:
+        if not family_ids(fam, specs):
             continue
-        L += ['', '**[%s](shapes/%s)**：%s' % (fam['title'], fam['page'], fam['sub']), '', '<table>']
-        for i in range(0, len(ids), 4):
-            L.append('<tr>')
-            row = ids[i:i + 4]
-            for sid in row:
-                sp = specs[sid]
-                link = target(sid, sp, cards, 'shapes/')
-                name = html.escape(label(sid, sp))
-                L.append('<td width="25%%" align="center" valign="top"><a href="%s"><img src="shapes/figures/%s" '
-                         'alt="%s" width="200"></a><br><a href="%s">%s</a></td>' % (
-                             link, out_name(sid, cards, sp), name, link, name))
-            L += ['<td width="25%"></td>'] * (4 - len(row))
-            L.append('</tr>')
-        L.append('</table>')
-    L += ['', GALLERY_END]
+        L.append('<a href="shapes/%s"><img src="shapes/figures/%s" width="49%%" alt="%s"></a>' % (
+            fam['page'], fam['cover'], html.escape('%s：%s' % (fam['title'], fam['sub']))))
+    L += ['</p>', GALLERY_END]
     new = re.sub(re.escape(GALLERY_BEGIN) + r'.*?' + re.escape(GALLERY_END), lambda m: '\n'.join(L), s, flags=re.S)
     if new != s:
         with open(p, 'w', encoding='utf-8') as f:
             f.write(new)
-    print('updated the gallery in README.md')
+    print('updated the cover wall in README.md')
 
 
 def write_index(specs, cards):
     """本地浏览用的总览页 shapes/figures/index.html。"""
-    out = ['<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>形状图总览</title><style>',
+    out = ['<!DOCTYPE html><html lang="zh"><meta charset="utf-8"><title>构形图总览</title><style>',
            'body{margin:0;padding:28px 36px 60px;background:#F5F3EC;color:#141413;'
            'font:15px/1.6 -apple-system,"PingFang SC",sans-serif}',
            'h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:34px 0 12px}'
@@ -598,7 +753,7 @@ def write_index(specs, cards):
            'main{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:22px}',
            'figure{margin:0}img{width:100%;display:block;border-radius:6px}a{color:inherit}',
            'figcaption b{display:block;margin:8px 0 2px}figcaption{color:#3d3d3a;font-size:14px}',
-           '</style><h1>形状图总览</h1><p class="lead">%s</p>' % LEGEND]
+           '</style><h1>构形图总览</h1><p class="lead">%s</p>' % LEGEND]
     for fam in GROUPS:
         ids = family_ids(fam, specs)
         if not ids:
@@ -675,6 +830,7 @@ def main(argv):
             f.write(Fig(spec).svg())
     print('drew %d figure(s)' % len(specs))
     if not ids:
+        write_covers(specs)
         write_readme(specs, cards)
         write_index(specs, cards)
         print('wrote shapes/figures/README.md and index.html')

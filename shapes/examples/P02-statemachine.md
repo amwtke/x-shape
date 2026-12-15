@@ -3,7 +3,7 @@
 > 仓库：https://github.com/amwtke/statemachine｜实例：仓库自带的企业采购审批流程（`statemachine-sample-procurement`）
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
-## 这个形状是什么
+## 这个构形是什么
 
 把 BA 画的审批流程图一对一还原成声明式的状态（阶段）与转移，引擎负责检查定义、执行转移和自动推进。
 
@@ -213,7 +213,7 @@ if (!errors.isEmpty()) {
 
 ## 4. 元素对照
 
-| 形状的元素 | 仓库里的位置 |
+| 构形的元素 | 仓库里的位置 |
 |---|---|
 | 固定流程：转移表查找 | `statemachine/.../DefaultStateMachine.java:231-240` 的 `requireTransition` |
 | 固定流程：guard、action、listener 顺序 | `statemachine/.../DefaultStateMachine.java:170-181` 的 `fire` |
@@ -228,7 +228,7 @@ if (!errors.isEmpty()) {
 | 规则：终态无出边、阶段可达 | `statemachine/.../StateMachineBuilder.java:199-200` 的 `终态[`；`:220-225` 的 `checkReachability` |
 | 规则：guard 互补、业务条件正确 | 摘录里没有机器检查 |
 
-## 5. 与内核形状的关系
+## 5. 与内核构形的关系
 
 - 内核里没有对应的状态机引擎，只有「一个状态变量加一个转移函数」的写法，普查见 [existing-shapes-in-kernel.md 第 2 章](../existing-shapes-in-kernel.md)。
 - 最接近的是 SCSI、NVMe、mac80211 一类：转移集中在一个函数里，函数内按旧状态、新状态做白名单；转移关系写在代码里，不是一张可枚举的表。

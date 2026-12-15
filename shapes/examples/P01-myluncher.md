@@ -3,14 +3,14 @@
 > 仓库：https://github.com/amwtke/MyLuncher｜实例：仓库自带的密码校验示例（`src/main/java/example/password`）
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
-## 这个形状是什么
+## 这个构形是什么
 
 把一件事拆成几个步骤，引擎按声明的顺序挨个执行，步骤之间只通过一个共享的上下文对象传话。
 
 <!-- gen:what:begin -->
 - **生活里**：体检：按体检单上的顺序一项项做，结果都写在同一张单子上。
 - **业务里**：密码校验的八道检查；下单前的一串校验与计算；报文的解析→校验→转换→落库。
-- **属于**：[X05 步骤链与撤销](../X05-steps-and-undo.md)，按固定顺序一步步做，失败按相反顺序退回。同一个形下的其它变体：[S08 可逆步骤梯](../S08-reversible-step-ladder.md)、[S09 作用域资源](../S09-scoped-resource.md)。
+- **属于**：[X05 步骤链与撤销](../X05-steps-and-undo.md)，按固定顺序一步步做，失败按相反顺序退回。同一个构形下的其它变体：[S08 可逆步骤梯](../S08-reversible-step-ladder.md)、[S09 作用域资源](../S09-scoped-resource.md)。
 - **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
 <!-- gen:what:end -->
 
@@ -188,7 +188,7 @@ private ProcessorPipeline(Collection<? extends DefaultProcessor<R, C>> processor
 
 ## 4. 元素对照
 
-| 形状的元素 | 仓库里的位置 |
+| 构形的元素 | 仓库里的位置 |
 |---|---|
 | 固定流程：按优先级升序排列 | `MyLuncher/.../AbstractService.java:28` 的 `Comparator.comparing(Processor::getPriority)` |
 | 固定流程：逐步调用，共享上下文 | `MyLuncher/.../AbstractService.java:34` 的 `processor.process(processContext)` |
@@ -202,7 +202,7 @@ private ProcessorPipeline(Collection<? extends DefaultProcessor<R, C>> processor
 | 规则：步骤列表非空 | `MyLuncher/.../ProcessorPipeline.java:23-24` 的 `processors.isEmpty()` |
 | 规则：优先级不查重 | 只靠约定；排序见 `MyLuncher/.../ProcessorCollector.java:66` 的 `thenComparing` |
 
-## 5. 与内核形状的关系
+## 5. 与内核构形的关系
 
 - 内核里最接近的是顺序步骤一类：蓝牙初始化阶段表、CPU 热插拔状态阶梯、DRM 提交尾部；对照见 [existing-shapes-in-kernel.md 第 1 章](../existing-shapes-in-kernel.md)。
 - 顺序的来源不同：这里是运行时按 `@SortOrder` 整数排序；该文档列出的内核对应物，顺序多取自数组下标、枚举序或函数体内的语句顺序。

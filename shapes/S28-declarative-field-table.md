@@ -22,7 +22,7 @@
 - 与 S29 的区别：S28 管当下怎样声明和校验字段，S29 管字段将来怎样增加而不破坏老客户端；两者的交界是「新老字段的严格度分界」，见第 2 节旋钮 2。
 - 与 S23 的区别：S23 的行是「条件加动作」，可以跨字段；S28 的行只描述单个字段自己的合法性。跨字段的约束（A 填了则 B 必填）放 S23 或处理函数，不塞进字段行。
 
-## 2. 形状
+## 2. 构形
 ### 框架这边：固定的流程（业务代码不能改）
 综合 `fs/fs_parser.c:104-132`（`__fs_parse`）、`fs/fs_context.c:118-145`（`vfs_parse_fs_param`，末尾 `invalf`）、`lib/nlattr.c:393-433`（`validate_nla`）、`rust/macros/module.rs:204-292`（`EXPECTED_KEYS` 与有序字段解析）：
 1. 按键（名字或编号）在表里查行。查不到，进入「未知键」处理：拒绝并点名，或按表级策略忽略。
@@ -87,7 +87,7 @@
 | Rust `module!` | `rust/macros/module.rs:204-292`（`parse_ordered_fields` 一类的有序字段解析，`EXPECTED_KEYS`） | `key: value` 声明块 | 样本级使用（z17 17.14） | `rust/macros/module.rs:251`（`duplicated key`）、`rust/macros/module.rs:264`（`EXPECTED_KEYS`）、`rust/macros/module.rs:275`（`missing required key`）、`rust/macros/module.rs:289`（`ordered_keys`） |
 
 ### 最小真实示例
-挂载参数表（`fs/fuse/inode.c:775-796`，节选，`fuse_fs_parameters`）。表由形状决定：每行一个参数，类型由宏决定，`OPT_*` 是行的编号；处理函数只对返回的编号做 `switch`。
+挂载参数表（`fs/fuse/inode.c:775-796`，节选，`fuse_fs_parameters`）。表由构形决定：每行一个参数，类型由宏决定，`OPT_*` 是行的编号；处理函数只对返回的编号做 `switch`。
 ```c
 enum { OPT_SOURCE, OPT_SUBTYPE, OPT_FD, OPT_ROOTMODE, /* ... */ OPT_ERR };   /* 775-787，原文每项一行 */
 static const struct fs_parameter_spec fuse_fs_parameters[] = {               /* 789 */
@@ -100,7 +100,7 @@ static const struct fs_parameter_spec fuse_fs_parameters[] = {               /* 
 	opt = fs_parse(fsc, fuse_fs_parameters, param, &result);                 /* 822 */
 	if (opt < 0) return opt;           /* 未知键、类型不符在这里被引擎拒绝 */
 ```
-同一形状的 sysctl 一行（`fs/dcache.c:202-211`，节选）：`.procname = "dentry-negative"`、`.data = &dentry_negative_policy`、`.mode = 0644`、`.proc_handler = proc_dointvec_minmax`、`.extra1 = SYSCTL_ZERO`、`.extra2 = SYSCTL_ONE`。范围由 `extra1/extra2` 给出，处理函数里没有 `if`。注意 fuse 的 `OPT_*` 枚举和表分两处手写，没有覆盖检查，这正是 S30 要解决的问题。
+同一构形的 sysctl 一行（`fs/dcache.c:202-211`，节选）：`.procname = "dentry-negative"`、`.data = &dentry_negative_policy`、`.mode = 0644`、`.proc_handler = proc_dointvec_minmax`、`.extra1 = SYSCTL_ZERO`、`.extra2 = SYSCTL_ONE`。范围由 `extra1/extra2` 给出，处理函数里没有 `if`。注意 fuse 的 `OPT_*` 枚举和表分两处手写，没有覆盖检查，这正是 S30 要解决的问题。
 
 ## 5. 迁移到业务系统
 ### 业务元素到代码元素
@@ -144,7 +144,7 @@ if (!r.ok()) return Response.badRequest(r.errors());   // 每条：键、原因�
 - 租户配置中心：每个配置项一行，带类型、范围、是否允许热更新、谁能改，管理页面和校验用同一张表。
 - 动态表单：表单字段表同时驱动前端渲染（导出）和后端校验，避免两边各写一套。
 
-## 6. 与其它形状的关系
+## 6. 与其它构形的关系
 - **与 MyLuncher、statemachine、pipeliner**：三个仓库都是「声明、校验、不可变对象、引擎驱动」，S28 是同一套路用在接口字段上；`build()` 期报错和「一个业务元素一行声明」与作者风格一致。pipeliner 里 pipeline id、port、dataset 名字符串是散落的字符串，可改用 S28 的键枚举。
 - **与 S30 的区别（重复一次，便于核对）**：S28 回答「一个接口的字段怎样声明和校验」；S30 回答「一份清单怎样只写一次、其余全部展开」。字段表本身常是 S30 的事实源：键枚举、对外文档、前端表单、示例报文都应由这张表展开，不再各写一遍。内核里的反例就在 S28 的实例里：`fs/fuse/inode.c:775-796` 的 `OPT_SOURCE` 等枚举和 `fuse_fs_parameters` 参数表分两处手写。反过来，YNL 由规格生成 `nla_policy`，是 S30 的展开点生成 S28 的表。判别：问「这张表的每一行有没有被引擎逐字段校验」，有是 S28；问「这份清单有没有在别处重复一遍」，有是 S30。
 - **常一起用**：S24（操作表的参数规格列就是一张 S28 的表）；S29（字段怎样演进）；S11（先校验、后提交）。

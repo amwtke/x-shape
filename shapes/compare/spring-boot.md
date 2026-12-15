@@ -1,9 +1,9 @@
-# Spring Boot 里的形状
+# Spring Boot 里的构形
 
-> 14 个形在 Spring Boot 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
-> 形和变体的含义见 [形状目录](../README.md)。
+> 14 个构形在 Spring Boot 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 构形和变体的含义见 [构形目录](../README.md)。
 
-| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+| 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
 |---|---|---|---|---|
 | X01 | S01 | `AbstractHealthIndicator.doHealthCheck()` | 部分对应：基类定好 `health()` 流程并把异常记为 DOWN，子类只写一个必填的检查方法；4.0 起在 spring-boot-health 模块。 | [源码](https://github.com/spring-projects/spring-boot/blob/main/module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/AbstractHealthIndicator.java)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/health/AbstractHealthIndicator.java) |
 | X01 | S03 | `spring.cache.type` | 部分对应：同一缓存抽象的多家实现都备着，用此属性指定一家；启动时选定，运行中不能换。 | [文档](https://docs.spring.io/spring-boot/reference/io/caching.html) |
@@ -35,7 +35,7 @@
 - X06 先验后提交：Spring Boot 启动失败时只是关闭上下文并交给 FailureAnalyzer 报告，没有「在副本上准备、一次性替换」的机制，原候选行已删。
 - X07 重试与升级：Boot 自己没有重试循环或升级阶梯，重试属于 Spring Framework 与 Spring Retry。
 - X09 数据流图：Boot 只负责装配，数据流图在 Spring Batch、Spring Integration 等独立项目里。
-- X11 异步与延后：任务执行与调度的自动配置只是把 Framework 的机制接上，Boot 自己没有这一形的机制。
+- X11 异步与延后：任务执行与调度的自动配置只是把 Framework 的机制接上，Boot 自己没有这一构形的机制。
 - X14 上下文契约：`spring.jpa.open-in-view` 默认开启时会在启动日志给出警告（3.5 源码确认，设置成显式值即消除），但这是对默认值的提醒，不是声明调用前提再由工具检查，原候选行已删。
 - X13 S27 与 X05 S09 等其余变体：Boot 层面没有贴切的对应物。
 
