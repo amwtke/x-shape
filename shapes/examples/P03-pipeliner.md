@@ -7,25 +7,32 @@
 
 把 BA 画的数据流图还原成由 pipeline 组成的有向图：节点只回答「一批行进来，出去什么行」，框架负责缓冲、并行、重试和背压。
 
+<!-- gen:what:begin -->
+- **生活里**：工厂流水线：每个工位只做一道工序，传送带负责运送和排队。
+- **业务里**：对账、ETL、净需求计算、日志加工、风控特征计算。
+- **属于**：[X09 数据流图](../X09-dataflow-graph.md)，数据一批批流过由节点连成的图。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 什么时候用，业务文档里出现下面的信号：
 
 - 业务文档配了一张数据流图：方框是「某某计算」，箭头标着数据从哪来、到哪去，有些箭头要等上一块全部落表后才能走。
 - 数据量大到一次装不进内存，需要分批处理，并且要多个实例并行。
 - 上下游处理速度不同，需要有人管「下游慢了上游怎么办」。
 
-骨架（引擎持有）：
+框架这边（固定的流程）：
 
 - 图的构建与校验：pipeline、stream 边、闸门（gate）的结构检查，再由 `Planner` 做语义检查并切成 run；
 - 工作循环：读一个 chunk、交给 runner 处理、提交输出，失败重试，超过次数进死信；
 - 缓冲与背压：各 pipeline 之间用有长度限制的通道，下游满了上游提交被拒并等待。
 
-槽位（业务代码填）：
+业务这边（要填的扩展点）：
 
 - 一个 runner 类：`RowRunner` 一次一行，或 `BatchRunner` 一次一个 chunk，从 `Collector` 往下游发行；
 - 图的声明：用 builder 写出有哪些 pipeline、怎么连、哪里设闸门；
 - 数据源与落点的描述（示例里用 `JdbcSources`、`JdbcSinks`）。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 
 每个 pipeline 在每个 pod 上有若干个工作线程，每个线程跑一个 `ClusterPipelineWorker`。一次处理一个 chunk：读入、交给 runner、提交输出。
 
@@ -87,7 +94,7 @@ redis.call('XDEL', KEYS[1], ARGV[2])
 - 背压的低水位在 `waitForRoom` 里判断：所有输出通道长度都低于 `getLowWatermark()` 才继续，否则睡 200 毫秒再查。
 - 默认水位在 `pipeliner/.../RuntimeConfig.java:37-38` 的 `highWatermark = 64`、`lowWatermark = 32`。
 
-## 2. 槽位：仓库里的例子填了什么
+## 2. 业务这边：仓库里的例子写了什么
 
 净需求示例声明了八个 pipeline、两条 stream 边、四个闸门。下面只摘其中 `big-net` 到 `core-grade` 这一段，加上两个 runner。
 
@@ -143,13 +150,13 @@ public void process(Row row, Collector out, RunContext ctx) throws Exception {
 读法：
 
 - 图是 builder 一次写完：`PipelineGraph.builder(Demo.GRAPH)` 开头，`.build()` 收尾，中间每个 `.pipeline(id, ...)` 是一个节点。
-- 槽位一：每个 pipeline 指定一个 runner 类。`big-net` 用 `.batch(BigNetRunner.class)`，一次拿一个 chunk 的行列表；`core-grade` 用 `.row(CoreGradeRunner.class)`，一次一行。
-- 槽位二：runner 只做「进来的行，算出什么行，`out.emit`」。`CoreGradeRunner` 读 `gd`，算出 `core`、`refurbishable`、`scrap` 后发出一行；落库、分批、重试都不出现在这个方法里。
+- 扩展点一：每个 pipeline 指定一个 runner 类。`big-net` 用 `.batch(BigNetRunner.class)`，一次拿一个 chunk 的行列表；`core-grade` 用 `.row(CoreGradeRunner.class)`，一次一行。
+- 扩展点二：runner 只做「进来的行，算出什么行，`out.emit`」。`CoreGradeRunner` 读 `gd`，算出 `core`、`refurbishable`、`scrap` 后发出一行；落库、分批、重试都不出现在这个方法里。
 - 数据流图的边：`.edge("big-net", "core-grade")` 是一条 stream 边，上游 chunk 直接送进下游；`gd-fix.big` 表示 `gd-fix` 的 `big` 端口。
 - 闸门是另一类边：`.gate(..., g -> g.after(...).before(...))` 在 `after` 列出的 pipeline 和 `before` 列出的 pipeline 之间放一道闸；示例里的四道分别用 `externalCountOf`、`barrier`、`condition`、`manual` 四种类型。
 - 分批粒度也在声明里：`.chunkRows(rows(5000))` 是每个 chunk 的行数，`.chunkKey("material_id")` 也写在同一处。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 
 校验分两层：`build()` 查结构，`Planner` 查语义；图一登记就立刻 plan。
 
@@ -213,12 +220,12 @@ if (highWatermark < lowWatermark) bad.add("highWatermark (" + highWatermark + ")
 
 | 形状的元素 | 仓库里的位置 |
 |---|---|
-| 骨架：工作循环（读、处理、提交） | `pipeliner/.../ClusterPipelineWorker.java:176-181` 的 `processor.process`、`commit` |
-| 骨架：提交被拒后等待再重试 | `pipeliner/.../ClusterPipelineWorker.java:202-213` 的 `waitForRoom`；`:217-227` 的 `getLowWatermark` |
-| 骨架：高水位拒绝提交 | `pipeliner/.../commit.lua:12` 的 `XLEN`、`return -1` |
-| 槽位：行级、批级 runner | `pipeliner/.../RowRunner.java:5` 的 `RowRunner.process`；`pipeliner/.../BatchRunner.java:7` 的 `BatchRunner.process` |
-| 槽位：图的声明 | `pipeliner/.../NetDemandGraphConfig.java:37` 的 `PipelineGraph.builder`；`:48-56` 的 `.pipeline` |
-| 槽位：stream 边、闸门 | `pipeliner/.../NetDemandGraphConfig.java:87-88` 的 `.edge`；`:89-93` 的 `.gate` |
+| 固定流程：工作循环（读、处理、提交） | `pipeliner/.../ClusterPipelineWorker.java:176-181` 的 `processor.process`、`commit` |
+| 固定流程：提交被拒后等待再重试 | `pipeliner/.../ClusterPipelineWorker.java:202-213` 的 `waitForRoom`；`:217-227` 的 `getLowWatermark` |
+| 固定流程：高水位拒绝提交 | `pipeliner/.../commit.lua:12` 的 `XLEN`、`return -1` |
+| 扩展点：行级、批级 runner | `pipeliner/.../RowRunner.java:5` 的 `RowRunner.process`；`pipeliner/.../BatchRunner.java:7` 的 `BatchRunner.process` |
+| 扩展点：图的声明 | `pipeliner/.../NetDemandGraphConfig.java:37` 的 `PipelineGraph.builder`；`:48-56` 的 `.pipeline` |
+| 扩展点：stream 边、闸门 | `pipeliner/.../NetDemandGraphConfig.java:87-88` 的 `.edge`；`:89-93` 的 `.gate` |
 | 规则：结构校验 | `pipeliner/.../PipelineGraph.java:81-118` 的 `build` |
 | 规则：语义校验、成环、闸门死锁 | `pipeliner/.../Planner.java:240-264` 的 `validate`；`:360` 的 `cycle through stream edges`；`:131` 的 `runOf` |
 | 规则：登记即 plan | `pipeliner/.../GraphRegistry.java:20` 的 `new Planner(options).plan(graph)` |

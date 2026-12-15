@@ -1,7 +1,7 @@
 # S27 双水位背压（Dual-watermark Backpressure）
 
 > **一句话**：缓冲区或资源池有一组有序的阈值。余量跌破低水位就唤醒后台工作者，它一直干到高水位才停，不是回到低水位就停；生产者在触及最低水位之前不受影响，触及之后被节流或必须自己同步干活。让生产者停和让生产者继续用的是两个不同的阈值，避免来回抖动。
-> **族**：F 配额与流控｜**填补的空白**：配额背压（调速一半；记账一半见 S26）｜**证据**：5 个独立子系统（内存分配与回收、脏页写回、网络发送队列、块层令牌与 rq_qos、tty 输入缓冲），置信度 高（形状）；采用率偏低（见第 8 节）
+> **属于**：[X13 限额与流控](X13-limits-and-backpressure.md)｜**填补的空白**：配额背压（调速一半；记账一半见 S26）｜**证据**：5 个独立子系统（内存分配与回收、脏页写回、网络发送队列、块层令牌与 rq_qos、tty 输入缓冲），置信度 高（形状）；采用率偏低（见第 8 节）
 > **来源笔记**：z05 05.2；z05 05.7；z05 05.8；z03 03.4；z03 03.7；z08 08.2；z08 概览表（rq_qos）；z06 06.14；z12 12.14；z10 10.12
 
 <!-- figure:begin -->
@@ -31,7 +31,7 @@
 
 下文的水位都按「余量」（还剩多少空间）计，满足 最低 < 低 < 高。如果业务上用「已积压多少」计，方向相反：积压到「高积压线」相当于余量跌到低水位，降到「低积压线」才恢复相当于余量回到高水位。
 
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 
 1. **配置期定水位**：用一个基数加间隔推出三条线，天然有序（`mm/page_alloc.c:6485-6486` 的 `_watermark[WMARK_LOW]`、`_watermark[WMARK_HIGH]`：低 = 最低 + 间隔，高 = 低 + 间隔）。
 2. **生产者快路径只和低水位比**：余量够就直接用，不唤醒任何人，成本是一次比较（`mm/page_alloc.c:5218` 的 `ALLOC_WMARK_LOW` 取低水位标志，`:3915` 的 `zone_watermark_fast` 比较）。
@@ -43,16 +43,16 @@
 8. **后台干不动：判定无望，把压力交给同步路径**：连续失败次数达到上限后，不再唤醒后台（`kswapd_test_hopeless` 比较 `kswapd_failures` 与 `MAX_RECLAIM_RETRIES`，`mm/vmscan.c:7427-7430`；计数 `atomic_inc_return(&pgdat->kswapd_failures)` 在 `:7124`）。
 9. **绕过资格**：干回收活的执行者自己不受水位约束，否则会死锁（`kswapd` 线程设 `PF_MEMALLOC | PF_KSWAPD`，`mm/vmscan.c:7299`；`ALLOC_NO_WATERMARKS` 直接放行，`mm/page_alloc.c:3932-3934`）。
 
-### 槽位（业务代码要填的）
+### 业务这边：要填的扩展点
 
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 水位值 | 最低、低、高三条线，或「基数加间隔」 | 是 | 无缺省 | 配置期；`build()` 校验有序 |
 | 余量度量 | 返回当前余量的函数，必须每次返回最新值 | 是 | 无缺省 | 生产者每次检查、消费者每次完成时 |
-| 后台工作者 | 被唤醒后做回收或消费的执行体，带「干到哪条线」的目标 | 是 | 无缺省 | 骨架第 3、6 步 |
-| 节流方式 | 生产者越线后怎么办：停、睡眠、按比例放慢、自己干活 | 是 | 无缺省 | 骨架第 4、5 步 |
+| 后台工作者 | 被唤醒后做回收或消费的执行体，带「干到哪条线」的目标 | 是 | 无缺省 | 固定流程第 3、6 步 |
+| 节流方式 | 生产者越线后怎么办：停、睡眠、按比例放慢、自己干活 | 是 | 无缺省 | 固定流程第 4、5 步 |
 | 唤醒生产者 | 消费者完成后如何通知被停的生产者 | 否 | 由引擎在余量回到「恢复线」时唤醒 | 消费者完成路径 |
-| 绕过资格 | 哪类执行者不受水位约束 | 否 | 无人可绕过 | 骨架第 9 步 |
+| 绕过资格 | 哪类执行者不受水位约束 | 否 | 无人可绕过 | 固定流程第 9 步 |
 | 向上游传播 | 本级停了之后上游怎么知道 | 否 | 不传播，上游自己撞到本级的线 | 生产者提交处 |
 
 ### 设计旋钮
@@ -66,7 +66,7 @@
 
 ## 3. 唯一写法规则
 
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 阈值有序，并在配置时保证 | 内存水位由「最低 + 间隔」逐级推出，不存在乱序输入（`_watermark[WMARK_LOW]` 等三行，`mm/page_alloc.c:6485-6487`）；脏页后台线不小于上限时强制取上限的一半（`bg_thresh = thresh / 2`，`mm/page-writeback.c:402-403`）；PSI 的窗口与阈值创建时校验，`threshold_us` 不得大于 `window_us`（`kernel/sched/psi.c:1329,1340`） | 推导或创建期校验。例外：网络发送队列的停线与恢复线由驱动各自传入，宏不检查 `start_thrs >= stop_thrs`，只在注释里说「可以相等或更高」（`include/net/netdev_queues.h:243-245`） |
 | R2 | 停的阈值与醒的阈值不同，间隔就是防抖 | 内存：低水位唤醒、高水位才睡（`pgdat_balanced`，`mm/vmscan.c:6756-6790`）；tty：余量小于 128 才停（`TTY_THRESHOLD_THROTTLE`），积压降到 128 以内才放（`TTY_THRESHOLD_UNTHROTTLE`，`drivers/tty/n_tty.c:66-67,234-250,255-281`）；thermal：越线后阈值下移一个迟滞量（`move_to_trips_reached`，`drivers/thermal/thermal_core.c:447`）；真实驱动例：`netif_txq_maybe_stop` 停线 1、恢复线 2（`drivers/net/ethernet/xilinx/xilinx_axienet_main.c:969-970`）；`netif_txq_completed_wake` 恢复线 2（`drivers/net/ethernet/xilinx/xilinx_axienet_main.c:884-886`） | 仅约定。允许相等，驱动可以把两线设成同一个值而退化成单阈值 |
@@ -84,11 +84,11 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S27-watermark-backpressure.md](examples/S27-watermark-backpressure.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S27-watermark-backpressure.md](examples/S27-watermark-backpressure.md)
 <!-- example:end -->
 
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 内存分配与回收 | `mm/page_alloc.c`、`mm/vmscan.c` | 参数 `min_free_kbytes`、`watermark_scale_factor`；无回调 | 每个内存节点一个后台线程 | `__zone_watermark_ok`，`mm/page_alloc.c:3602`；`wake_all_kswapds`，`:4470-4500`；慢路径 `:4796-4850`；`:6433-6487` 的 `_watermark`；`pgdat_balanced`，`mm/vmscan.c:6756`；`kswapd_try_to_sleep`，`:7183`；`kswapd`，`:7280`；`wakeup_kswapd`，`:7361` |
 | 脏页写回 | `mm/page-writeback.c`、`fs/fs-writeback.c` | 两个 sysctl（后台比例、上限比例）；文件系统在写入处调用节流函数 | 节流函数被 13 个 `.c` 文件调用（本卡重跑 `rg -l`，笔记写 24 与分项 13 不符） | `dirty_freerun_ceiling`，`mm/page-writeback.c:813`；`balance_dirty_pages`，`:1802-1978`；`balance_dirty_pages_ratelimited_flags`，`:2045` |
@@ -133,11 +133,11 @@
 ```java
 WatermarkBuffer<OrderEvent> buf = WatermarkBuffer.<OrderEvent>builder("order-events")
     .capacity(10_000)
-    .headroom(q -> q.capacity() - q.size())                  // 槽位：余量度量
+    .headroom(q -> q.capacity() - q.size())                  // 扩展点：余量度量
     .marks(Marks.minLowHigh(500, 2_000, 4_000))              // 按余量；build() 校验 min < low < high <= capacity
-    .worker(Worker.drainUntil(Mark.HIGH, batch -> handler.handle(batch)))   // 槽位：后台工作者，目标是高水位
-    .throttle(Throttle.PROPORTIONAL.maxWait(Duration.ofSeconds(2)))         // 槽位：节流方式，等待上限必填
-    .bypass(Priority.CRITICAL)                               // 槽位：来自枚举
+    .worker(Worker.drainUntil(Mark.HIGH, batch -> handler.handle(batch)))   // 扩展点：后台工作者，目标是高水位
+    .throttle(Throttle.PROPORTIONAL.maxWait(Duration.ofSeconds(2)))         // 扩展点：节流方式，等待上限必填
+    .bypass(Priority.CRITICAL)                               // 扩展点：来自枚举
     .build();
 
 // 业务只写这一句；唤醒后台、停后复查、消费后唤醒生产者都在引擎里
@@ -181,7 +181,7 @@ switch (a.kind()) {
 | 软硬 | 水位是软的（R12） | 明确写了软：高水位只在提交前检查，实际长度 ≈ 高水位 + 单次提交的输出块数 |
 | 最后兜底 | 同步节流有上限（R11） | 全局 Redis 内存监测：达到上限暂停所有读库的 pipeline，回落到 80% 以下解除（`memoryThrottle` 里 `used >= limit` 与 `used < limit * 0.8`），标志带过期时间防止 master 挂掉后永远限流（`setGlobalThrottle(true, ttl)`，`pipeliner/.../BackpressureMonitor.java:65-80`） |
 
-  结论：pipeliner 的通道水位是 S27 的一个**两线、开关式、生产者轮询**的变体，已经具备「停与醒不同阈值」「配置期校验有序」「逐跳传递」。S27 比它多出的是：最低水位上的同步兜底、按比例放慢、消费者主动唤醒，以及把「后台工作者干到哪条线」写成槽位。把 S27 引入 pipeliner 时，不需要改通道水位，只需要在 BUSY 等待处支持按比例的等待和上限。
+  结论：pipeliner 的通道水位是 S27 的一个**两线、开关式、生产者轮询**的变体，已经具备「停与醒不同阈值」「配置期校验有序」「逐跳传递」。S27 比它多出的是：最低水位上的同步兜底、按比例放慢、消费者主动唤醒，以及把「后台工作者干到哪条线」写成扩展点。把 S27 引入 pipeliner 时，不需要改通道水位，只需要在 BUSY 等待处支持按比例的等待和上限。
 - **与 MyLuncher**：责任链里某一环调用下游慢服务时，可以在该环前加一个 S27 的缓冲区；链本身不需要变。
 - **与 statemachine**：状态机里的异步活动（Activity）提交过多时，用 S27 限制在途数；状态机保证单个流程的顺序，不管整体速度。
 - **常一起用**：S18（完成回调就是消费者唤醒生产者的位置）、S19（压力超限的事件放到安全点再处理）、S21（单消费者串行执行）、S26（前置准入）。
@@ -221,12 +221,12 @@ switch (a.kind()) {
 - **脏页路径不是「后台干到高水位」**：后台写回在降到后台阈值以下就停（`wb_over_bg_thresh`，`fs/fs-writeback.c:2214`），没有停与醒的间隔；它靠连续曲线节流补偿，不需要滞回。这与「停和醒用不同阈值」不冲突，但说明该规则只适用于开关式节流。
 - **笔记 03.7 的计数复核通过**：18 与 395 重跑一致。
 - **笔记 06.14（PSI）**：只接入两个文件，本卡不计入实例，只引用它的创建期校验。
-- **笔记 03.4（带预算的轮询）**：它是消费者侧的「每轮最多处理多少」，属于后台工作者槽位的一个旋钮，没有单独列为 S27 的规则；预算耗尽后由引擎接管重排队的细节未重读。
+- **笔记 03.4（带预算的轮询）**：它是消费者侧的「每轮最多处理多少」，属于后台工作者扩展点的一个旋钮，没有单独列为 S27 的规则；预算耗尽后由引擎接管重排队的细节未重读。
 - **笔记 12.14（tty）**：只读了 `n_tty.c` 的节流与解除节流（`n_tty_check_throttle`、`n_tty_check_unthrottle`，`drivers/tty/n_tty.c:234-281`），驱动层 `throttle`/`unthrottle` 回调和「驱动停止发送」没有读，tty 一项证据偏弱。
 - **thermal（笔记 10.12）**：只用 `drivers/thermal/thermal_core.c:447` 的 `td->threshold` 一行说明迟滞阈值，没有读 governor 的升降级逻辑。
 - **pipeliner 一侧**：BUSY 的判断已由独立核对读过（`XLEN` 与高水位 `hw` 比较，`>=` 返回 -1，`pipeliner/.../commit.lua:12`）；低水位条件取自 `pipeliner/.../ClusterPipelineWorker.java:222`（`getLowWatermark` 比较，`>=` 视为没有空间）。「暂停读库」的执行点是 worker 对源 pipeline 检查 `globalThrottle` 后睡 500 毫秒（`globalThrottle`，`pipeliner/.../ClusterPipelineWorker.java:107`），本卡原文未引用，核对时补读。
 - **自适应阈值**：只核实了块层 wbt 的缩放函数和脏页的速率重估，没有核实内存水位是否会随负载动态调整（`watermark_boost` 一类机制未读）。
 - **业务一侧**：`Admission`、`Throttle` 这类 API 没有在作者的三个仓库里找到先例，是示意。
-- **独立核对改动（2026-12-14）**：（1）骨架第 3 步原写「余量在高水位以上就不唤醒」，源码条件是 `kswapd_test_hopeless` 或（`pgdat_balanced` 且无 `pgdat_watermark_boosted`），已改写（`mm/vmscan.c:7386-7388`）。（2）R2 的 tty 原写「积压降到 128 以下才放」，源码是 `chars_in_buffer > 128` 就不放，即 128 以内放，已改（`drivers/tty/n_tty.c:255-281`）。（3）`MAX_PAUSE` 的定义在 `mm/page-writeback.c:49`（`max(HZ/5, 1)`），原引的 1915-1930 行没有它；`MEMCG_MAX_HIGH_DELAY_JIFFIES` 的取 min 在 `mm/memcontrol.c:2318`；脏页速率重估函数是 `wb_update_dirty_ratelimit`（`mm/page-writeback.c:1330`），已分别改引。（4）原稿里裸写的 234-281 行号曾被解析到 `fs/fs-writeback.c`，已改为写全路径 `drivers/tty/n_tty.c:234-281`。（5）pipeliner 对照：自动扩容的条件补上「输出通道都没满」（`outputsFree`，`pipeliner/.../BackpressureMonitor.java:48-53`）；原文「因为通道在 Redis 里，没有等待队列可挂」作者文档没有说明，改标为本卡推断、未核实；水位默认值与校验补了行号。`commit.lua` 此前未读，现已读（`XLEN`，`pipeliner/.../commit.lua:12`）。
+- **独立核对改动（2026-12-14）**：（1）固定流程第 3 步原写「余量在高水位以上就不唤醒」，源码条件是 `kswapd_test_hopeless` 或（`pgdat_balanced` 且无 `pgdat_watermark_boosted`），已改写（`mm/vmscan.c:7386-7388`）。（2）R2 的 tty 原写「积压降到 128 以下才放」，源码是 `chars_in_buffer > 128` 就不放，即 128 以内放，已改（`drivers/tty/n_tty.c:255-281`）。（3）`MAX_PAUSE` 的定义在 `mm/page-writeback.c:49`（`max(HZ/5, 1)`），原引的 1915-1930 行没有它；`MEMCG_MAX_HIGH_DELAY_JIFFIES` 的取 min 在 `mm/memcontrol.c:2318`；脏页速率重估函数是 `wb_update_dirty_ratelimit`（`mm/page-writeback.c:1330`），已分别改引。（4）原稿里裸写的 234-281 行号曾被解析到 `fs/fs-writeback.c`，已改为写全路径 `drivers/tty/n_tty.c:234-281`。（5）pipeliner 对照：自动扩容的条件补上「输出通道都没满」（`outputsFree`，`pipeliner/.../BackpressureMonitor.java:48-53`）；原文「因为通道在 Redis 里，没有等待队列可挂」作者文档没有说明，改标为本卡推断、未核实；水位默认值与校验补了行号。`commit.lua` 此前未读，现已读（`XLEN`，`pipeliner/.../commit.lua:12`）。
 - **独立核对：pipeliner 现有背压逐项确认**：通道高水位 64、低水位 32（`highWatermark`、`lowWatermark`，`pipeliner/.../RuntimeConfig.java:37-38`，`docs/backpressure.md` 4.1 与第 7 节）属实；到高水位提交被拒（`XLEN >= hw` 返回 -1，`pipeliner/.../commit.lua:12`；`highWatermark` 传入处，`pipeliner/.../ClusterPipelineWorker.java:200`）属实；被拒后每 200 毫秒轮询，所有输出通道长度都小于低水位才重试（`waitForRoom`，`pipeliner/.../ClusterPipelineWorker.java:216-228`）属实；全局内存监测达到上限置限流标志，降到上限的 80% 以下解除，标志带过期时间并每次推进续期（`memoryThrottle`，`pipeliner/.../BackpressureMonitor.java:65-80`）属实。未核实：文档说的「所有读库的 pipeline 暂停」只读到 worker 在源 pipeline 上检查 `globalThrottle` 后睡 500 毫秒（`pipeliner/.../ClusterPipelineWorker.java:107`），没有逐个核对各 pipeline 类型；扩容「只在一轮计算内有效」仅据文档 5.1 节，未读代码。
 - **独立核对（2026-12-14）**：引用共 105 条；改写为完整路径 7 条；行号修正 3 条；说法按源码改写 4 条；删除证据 0 条；补标识符约 75 条；计数抽查 3 个、修正 0 个（`balance_dirty_pages_ratelimited` 13 与卡一致；网络宏用户 18 与卡一致，口径见 R3；手写停队列实测 drivers/ 下 399、全树 418，卡写 395，差距 1% 未改数，仅补了口径）。未能核实：tty 驱动层回调、thermal governor、`watermark_boost` 机制，仍如上文所述未读。

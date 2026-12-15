@@ -1,7 +1,7 @@
 # S17 每租户实例（Per-tenant Instance）
 
 > **一句话**：每个模块登记「租户私有状态怎么建、怎么拆、占多大」；引擎为每个租户分配各模块的私有状态，新建时按登记顺序调 init、销毁时逆序调 exit，模块晚登记则由引擎对所有现存租户补调 init；模块只能通过租户句柄取自己的状态。
-> **族**：C 生命周期｜**填补的空白**：生命周期｜**证据**：5 个独立子系统（网络命名空间、LSM、cgroup、命名空间总集、class 订阅），其中完整具备「登记、顺序建、逆序拆、补调」四件套的只有网络命名空间一处，置信度 中高
+> **属于**：[X02 自注册与装配](X02-self-registration.md)｜**填补的空白**：生命周期｜**证据**：5 个独立子系统（网络命名空间、LSM、cgroup、命名空间总集、class 订阅），其中完整具备「登记、顺序建、逆序拆、补调」四件套的只有网络命名空间一处，置信度 中高
 > **来源笔记**：z03 03.3；z18 18.1、18.3、18.5、18.6、18.11；z09 09.3；z01 01.12；z07「本分区特别问题的回答」（copy_process）
 
 <!-- figure:begin -->
@@ -25,17 +25,17 @@
 - 对象本身有上线、下线、发布的两段式要求：用 S15；S17 可嵌套在 S15 的创建阶段里。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 引擎持有按登记顺序排列的模块登记表，登记和取消登记都在引擎的写锁下进行。
-2. 登记时引擎校验声明（有大小必须有编号，反之亦然），分配该模块的编号，并保证租户句柄上的槽位数组够长。
+2. 登记时引擎校验声明（有大小必须有编号，反之亦然），分配该模块的编号，并保证租户句柄上的扩展点数组够长。
 3. 新建租户：引擎按登记顺序，对每个模块先分配私有状态（按声明的大小，清零），挂到租户句柄的编号位置，再调模块的 init。
 4. 任一模块 init 失败：引擎只清理该模块自己的分配，再对已经成功的模块按逆序执行拆除，整个租户创建失败。失败的那个模块的 exit 不会被调用。
 5. 销毁租户：引擎先调所有模块的「预退出」，等在途读者走完一个宽限期，再按逆序调 exit，最后释放引擎分配的私有状态。
 6. 模块在已有租户之后才登记：引擎对每个现存租户补调一遍分配加 init；任何一个租户失败，对已经成功的租户撤销，登记失败。
 7. 模块取消登记：引擎对所有现存租户调 exit 并释放状态，回收编号。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 状态大小与编号 | 私有状态占多大，用什么编号取 | 有私有状态则必填 | 无大小则引擎不分配，模块自己管 | 登记时一次声明 |
 | init | 建立本模块在该租户上的初始状态 | 否 | 缺省视为成功 | 新建租户或补调时，参数是租户句柄 |
@@ -50,14 +50,14 @@
 - **模块晚登记**：网络命名空间对现存租户补调 init 并带回滚（`__register_pernet_operations`，`net/core/net_namespace.c:1305-1331`）；LSM 只在启动期登记，没有晚登记；class 订阅会回放已存在的设备，但回放时忽略 `add_dev` 的返回值（`drivers/base/class.c:504-508`），失败不回滚。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 租户范围的数据不得放在模块全局变量里，只放引擎分配的私有状态；全局变量只允许存编号 | `ipgre_net_id` 只存编号，数据在 `struct ip_tunnel_net`（`net/ipv4/ip_gre.c:1085-1090`） | 仅约定；树里仍有违例的难度在于难以机器识别，本卡未排查 |
 | R2 | 状态只经引擎给的访问器取，不自己保存指针 | `net_generic(net, id)`（`include/net/netns/generic.h:40`），头文件规则第 3、4 条（`:15-22`）禁止修改指针和长期持有 | 仅约定（注释规则） |
 | R3 | 租户句柄显式传递，init、exit 的参数就是句柄 | `int (*init)(struct net *net)`、`void (*exit)(struct net *net)`（`include/net/net_namespace.h:483-485`）；LSM 访问器 `selinux_cred(cred)` 取 `cred->security + selinux_blob_sizes.lbs_cred`（`security/selinux/include/objsec.h:182-185`） | 类型：签名只给句柄 |
 | R4 | 声明的编号与大小必须成对 | `register_pernet_operations` 里 `WARN_ON(!!ops->id ^ !!ops->size)` 并返回 `-EINVAL`（`net/core/net_namespace.c:1375-1381`）；`id`、`size` 为 `const` 成员（`include/net/net_namespace.h:489-490`） | 运行期检查加类型 |
 | R5 | 创建时按登记顺序 init；失败时引擎逆序撤销已完成的模块，不由模块自己处理别的模块 | `setup_net` 顺序遍历并在失败时 `ops_undo_list`（`net/core/net_namespace.c:436-463`），`ops_undo_list` 用 `list_for_each_entry_continue_reverse`（`:219-256`）从失败项之前逆序走 | 引擎结构保证 |
-| R6 | init 失败的模块自己只负责清理自己中途分配的东西；引擎不调它的 exit | `ops_init` 失败时置空槽位并 `kfree` 分配的状态，不调 exit（`ops_init`，`net/core/net_namespace.c:120-152`）；`out_undo` 之后的注释写明只对「init 没有失败的」模块执行 exit（`net/core/net_namespace.c:458-459`） | 引擎结构保证；模块的 init 内部回滚仅约定 |
+| R6 | init 失败的模块自己只负责清理自己中途分配的东西；引擎不调它的 exit | `ops_init` 失败时置空扩展点并 `kfree` 分配的状态，不调 exit（`ops_init`，`net/core/net_namespace.c:120-152`）；`out_undo` 之后的注释写明只对「init 没有失败的」模块执行 exit（`net/core/net_namespace.c:458-459`） | 引擎结构保证；模块的 init 内部回滚仅约定 |
 | R7 | exit 只处理 init 成功过的状态，但必须能处理 init 里已经创建了一半子对象的状态（init 成功不等于每个子项都就绪） | 笔记 18.3：cgroup 的 `offline_css` 对未上线的 css 直接返回（`kernel/cgroup/cgroup.c:5755-5763` 判断 `css_is_online`）；`css_create` 在 `online_css` 失败时跳过 offline，走 `err_list_del`/`err_free_css` 直接 free（`kernel/cgroup/cgroup.c:5833-5838`） | 引擎里的状态位判断；模块侧仅约定 |
 | R8 | 销毁分阶段：先拦新入口，再等读者，再释放 | `ops_undo_list` 先 `pre_exit`，再 `synchronize_rcu`，再 `exit`，最后释放（`net/core/net_namespace.c:219-257`） | 引擎结构保证 |
 | R9 | 模块晚登记时由引擎补调，失败整体撤销；模块自己不遍历现存租户 | `__register_pernet_operations` 对 `for_each_net` 调 `ops_init`，失败走 `out_undo`（`net/core/net_namespace.c:1305-1331`） | 引擎结构保证 |
@@ -66,10 +66,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S17-per-tenant-instance.md](examples/S17-per-tenant-instance.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S17-per-tenant-instance.md](examples/S17-per-tenant-instance.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 网络命名空间 | `net/core/net_namespace.c` | `struct pernet_operations`：`init`、`pre_exit`、`exit`、`exit_batch`、`exit_rtnl`、`id`、`size` | 183 个 .c 文件调用 `register_pernet_subsys/device`；定义约 200 处（独立核对：`rg -n "struct pernet_operations \w+ (__ro_after_init )?= \{" -g '*.c' .` 实测 200，原笔记 208，偏差 3.8%，在容许范围内） | `include/net/net_namespace.h:459-491`；`net/core/net_namespace.c:120、436、1305` |
 | LSM | `security/lsm_init.c`、`security/security.c` | `struct lsm_blob_sizes`：每类对象（cred、file、inode、task 等）一个 `lbs_*` 大小；`lsm_blob_size_update` 汇总、`lsm_prepare` 回写偏移 | 启动期静态汇总，无晚登记，无 exit | `include/linux/lsm_hooks.h:104`；`lsm_blob_size_update`（`security/lsm_init.c:264-277`）；`lsm_prepare` 逐字段调用（`security/lsm_init.c:285-316`）；`blob_sizes`、`lsm_cred_alloc`（`security/security.c:82、208-210`） |
@@ -162,7 +162,7 @@ registry.close(t);                                   // 先停入口，再逆序
 
 ## 8. 遗留问题
 - **对主 agent 要点的纠正**：
-  1. 「init 失败时引擎逆序撤销已完成的模块；exit 必须能处理只初始化了一半的状态」：源码是前半句成立，后半句在网络命名空间里不成立。失败的模块不会被调 exit，引擎只释放它的状态并置空槽位（`ops_init`，`net/core/net_namespace.c:120-152`；`out_undo`，`net/core/net_namespace.c:457-459`）；「exit 容忍半初始化」只在 cgroup 的 `offline_css` 状态位判断和 `css_create` 的 `err_free_css` 路径出现（`kernel/cgroup/cgroup.c:5755-5763、5833-5838`）。卡中 R6 与 R7 分开写，R7 的证据偏弱。
+  1. 「init 失败时引擎逆序撤销已完成的模块；exit 必须能处理只初始化了一半的状态」：源码是前半句成立，后半句在网络命名空间里不成立。失败的模块不会被调 exit，引擎只释放它的状态并置空扩展点（`ops_init`，`net/core/net_namespace.c:120-152`；`out_undo`，`net/core/net_namespace.c:457-459`）；「exit 容忍半初始化」只在 cgroup 的 `offline_css` 状态位判断和 `css_create` 的 `err_free_css` 路径出现（`kernel/cgroup/cgroup.c:5755-5763、5833-5838`）。卡中 R6 与 R7 分开写，R7 的证据偏弱。
   2. 「模块在已有租户之后才登记，引擎替它补调 init」只有网络命名空间有完整实现；LSM 无晚登记；class 订阅会回放但忽略 `add_dev` 返回值，不回滚（`drivers/base/class.c:504-508`）；cgroup 控制器是编译期固定列表，不是登记；命名空间总集（nsproxy、IPC）是写死的清单（`ipc/namespace.c:84-100`）。所以「四件套」只有一个完整实例，复现性证据偏弱：卡头已如实写明。
   3. 「LSM blob 大小由 core 统一分配」属实，但是启动期静态汇总，并把偏移回写进各 LSM 自己的 `lbs_cred`、`lbs_file` 等字段（`lsm_prepare` 逐个调用 `lsm_blob_size_update`，`security/lsm_init.c:285-316`），核心仍是「模块声明大小，引擎分配」，没有 init、exit 回调。
   4. 「fork 逐个子系统复制」是固定清单，不是登记；逆序回滚用 `bad_fork_cleanup_security`、`bad_fork_free` 等标签（`kernel/fork.c:2478-2535`），顺序与 `copy_semundo`、`copy_files` 等的调用顺序（`kernel/fork.c:2208-2232`）一致，可作为「失败逆序回滚」的第二个实例，但不是 S17 的登记式引擎。

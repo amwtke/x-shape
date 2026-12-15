@@ -1,7 +1,7 @@
 # S20 事件通知链（Notifier Chain）
 
 > **一句话**：生产者拥有一条有类型的链，消费者带着优先级登记回调；生产者用（事件，载荷）调用整条链，消费者返回协议规定的几种结果之一。事件分两类：事前事件可以被否决，并有配对的回滚事件发给已经收到的人；事后事件是既成事实，不能拒绝。生产者不认识消费者。
-> **族**：D 异步与事件｜**填补的空白**：权限钩子中「事前否决」的一类（裁决如何合并由 S22 负责）｜**证据**：6 个以上独立子系统（通用通知链及其在网络设备、模块加载、cgroup、电源域、CPU 电源管理中的使用；mmu_notifier；fsnotify；设备模型的 uevent 与总线通知；等待队列/epoll；tracepoint），置信度 高（骨架与返回协议），中（「事前/事后」的划分在内核里不严格，见第 3、8 节）
+> **属于**：[X12 钩子](X12-hooks.md)｜**填补的空白**：权限钩子中「事前否决」的一类（裁决如何合并由 S22 负责）｜**证据**：6 个以上独立子系统（通用通知链及其在网络设备、模块加载、cgroup、电源域、CPU 电源管理中的使用；mmu_notifier；fsnotify；设备模型的 uevent 与总线通知；等待队列/epoll；tracepoint），置信度 高（骨架与返回协议），中（「事前/事后」的划分在内核里不严格，见第 3、8 节）
 > **来源笔记**：z07 7.3、7.4；z03 03.14、03.16；z01 01.11、01.12；z05 05.13；z02 02.10、02.11；z09 09.9
 
 <!-- figure:begin -->
@@ -21,7 +21,7 @@
 - **与 S22 的区别**：S20 的否决规则很简单：任何一个消费者否决，调用立即停止并返回错误；S22 的引擎持有一套合并规则，多方裁决要按规则合成一个结论。只有「一票否决」就够用时用 S20，需要更丰富的合并就用 S22。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. **链是生产者拥有的有类型对象**：链头的类型决定回调运行的上下文（原子、可阻塞、raw、SRCU 四种，`struct atomic_notifier_head` 等四个结构，`include/linux/notifier.h:60-78`），登记函数和调用函数都绑定在链头类型上，混用无法编译。
 2. **登记**：消费者交一个节点（回调、优先级、数据），引擎按优先级降序插入；同一节点重复登记被拒绝（`notifier_chain_register` 里 `WARN` 加 `-EEXIST`，`kernel/notifier.c:22-25`）；个别链提供「同优先级只许一个」的登记函数（`_unique_prio` 变体，对应 `unique_priority` 参数与 `-EBUSY`，`kernel/notifier.c:27-30`）。
 3. **调用**：生产者以（事件，载荷）调用整条链。引擎依次调用回调，每个回调返回协议规定的值；返回值带 `NOTIFY_STOP_MASK` 停止位则立即 `break` 并把该值返回给生产者（`notifier_call_chain`，`kernel/notifier.c:65-97`）。
@@ -29,8 +29,8 @@
 5. **事前事件带回滚调用（robust）**：生产者用「事前事件，回滚事件」一起调用；某个回调返回停止位时，引擎对**已经成功的前缀**按同一顺序再调用一遍回滚事件，不含停止者本身（`notifier_call_chain_robust`，`kernel/notifier.c:114-125`，`nr-1`；`nr_calls` 在 `notifier_call` 调用之后才递增（`kernel/notifier.c:85-88`），所以 `nr` 含停止者、`nr-1` 把它去掉）。
 6. **事后事件只告知**：生产者通常忽略返回值，例如网络设备「已启动」事件（`call_netdevice_notifiers(NETDEV_UP, dev)`，`net/core/dev.c:1730`）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 回调 `notifier_call(nb, event, data)` | 按事件分支处理，返回协议值 | 是 | 无 | 生产者调用时，运行在链类型规定的上下文 |
 | 优先级 | 同一事件内谁先被调用 | 否 | 0，同优先级按登记先后（后登记的排在同级之后，`kernel/notifier.c:27-28` 的 `n->priority > (*nl)->priority` 才 break） | 登记时 |
@@ -46,7 +46,7 @@
 - **回滚事件怎么配对**：robust 调用（`MODULE_STATE_COMING`/`GOING`，`kernel/module/main.c:3293-3294`；`CGROUP_LIFETIME_ONLINE`/`OFFLINE`，`kernel/cgroup/cgroup.c:5920-5922`；`NETDEV_OFFLOAD_XSTATS_ENABLE`/`DISABLE`，`net/core/dev.c:9170-9171`）；成对的 start/end（mmu_notifier：start 失败时引擎遍历订阅者对实现了 `invalidate_range_end` 的补发 end，`mm/mmu_notifier.c:501-514`）；或没有回滚，事前事件的订阅者只允许校验（`NETDEV_PRE_UP`，`net/core/dev.c:1689-1692`，否决后直接返回，已同意者不会收到任何后续事件）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | S20-R1 | 事件集合是封闭枚举，每个事件写明能否否决、载荷类型 | `include/linux/netdevice.h:3145-3189`（`enum netdev_cmd`，注释如 `:3146` 的「不能否决 up/down」、`PRECHANGEMTU` 的「notify before」） | 仅约定。违例：`NETDEV_CHANGEMTU` 注释写「已发生」，但 `net/core/dev.c:9918-9927`（`__netif_set_mtu` 回退）检查它的返回值并回退 MTU 再通知；`NETDEV_REGISTER` 被否决会注销设备（`:11479-11487`），所以枚举注释并不可靠 |
 | S20-R2 | 返回值只用协议规定的值；错误码经转换函数包装与取回，不自造返回值 | `include/linux/notifier.h:185-205`（`NOTIFY_DONE/OK/STOP/BAD`，`notifier_from_errno`，`notifier_to_errno`）；调用点 `net/core/dev.c:9909-9911`、`kernel/cpu_pm.c:37` | 仅约定。回调返回 `int`，类型不限制取值；`NOTIFY_BAD` 约等于 `-EPERM` 的对应 |
@@ -62,10 +62,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S20-notifier-chain.md](examples/S20-notifier-chain.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S20-notifier-chain.md](examples/S20-notifier-chain.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 通用通知链 | `kernel/notifier.c`（四种链、robust 调用、`_unique_prio`）；`include/linux/notifier.h` | `struct notifier_block { notifier_call, next, priority }` | 四种链头类型各自独立；robust 只有 blocking 与 raw 两种（`include/linux/notifier.h:178-181`） | 已回源 |
 | 网络设备 | `net/core/dev.c:2236-2250`（`call_netdevice_notifiers_info`，`raw_notifier_call_chain`，先 per-netns 链后全局链，持 RTNL，链是 raw）；`:2266`（robust 版本） | 订阅者的 `notifier_call` 加 `switch (event)` | `register_netdevice_notifier(_net\|_dev_net)?(` 出现在 161 个 `.c` 文件（本卡重新统计）；事件枚举约 40 个（`include/linux/netdevice.h:3145-3189`） | 已回源。注意：笔记称 netdevice 链是 blocking，源码是 raw，见第 8 节 |

@@ -1,7 +1,7 @@
 # S30 单一事实源（Single Source of Truth）
 
 > **一句话**：一份清单（钩子、状态、类型、操作、事件、字段）只写一次，形式可以是宏清单、规格文件或一张表；枚举、名字字符串、分发表、校验、空桩、文档、对外绑定、测试都由预处理器、构建期脚本或链接器从它展开，新增一项等于加一行。
-> **族**：G 接口契约｜**填补的空白**：无（本形状不对应七项空白，对应「同一份清单多处不一致」这一类缺陷）｜**证据**：8 个以上独立子系统（LSM、BPF、tracepoint、KVM x86、USB TCPM、nl80211、netlink YNL、系统调用表、atomic、链接段注册表、PCI、模块设备表、ASoC），置信度 高（生成物防手改一项除外，见第 8 节）
+> **属于**：[X03 表驱动](X03-table-driven.md)｜**填补的空白**：无（本形状不对应七项空白，对应「同一份清单多处不一致」这一类缺陷）｜**证据**：8 个以上独立子系统（LSM、BPF、tracepoint、KVM x86、USB TCPM、nl80211、netlink YNL、系统调用表、atomic、链接段注册表、PCI、模块设备表、ASoC），置信度 高（生成物防手改一项除外，见第 8 节）
 > **来源笔记**：z09 09.1、09.6、09.9；z20 20.3、20.5、「种子之外的发现」；z12 12.4、12.5；z21 21.18；z04 04.12、「1. YNL」；z13 13.1、13.2、13.4、13.9、13.12、13.14；z06 06.1；z10 10.7；z11 11.14；z05 05.14；z14 14.15、「4. ForEachMacros」
 
 <!-- figure:begin -->
@@ -22,7 +22,7 @@
 - 与 S02、S01 的区别：它们讲「实现者怎样登记」，S30 讲「清单本身怎样只写一次」；S02 的匹配表（如模块设备表）在内核里同时被 S30 用来生成用户态的自动加载别名。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 综合 `include/linux/lsm_hook_defs.h`、`include/linux/bpf_types.h`、`arch/x86/include/asm/kvm-x86-ops.h`、`tools/net/ynl/ynl-regen.sh`、`Kbuild:57-84`（`check_sha1`、`prepare`）：
 1. 清单文件只含条目，本身不做任何事。LSM 的清单是 273 行 `LSM_HOOK(返回类型, 默认值, 名字, 参数...)`（`include/linux/lsm_hook_defs.h`，按行首计数已复核）。
 2. 每个消费者在自己的位置先定义「一项怎样展开」，再引入清单，用完撤销定义。LSM 的 9 处引入（全树对 `lsm_hook_defs.h` 的 `#include` 只有这 9 行）分别生成：函数指针联合体 `union security_list_options`（`include/linux/lsm_hooks.h:38-41`）、按钩子分组的静态调用表结构 `struct lsm_static_calls_table`（`include/linux/lsm_hooks.h:67-72`）、静态调用与 static key 的定义 `DEFINE_LSM_STATIC_CALL`（`security/security.c:118-124`）、静态调用表的初始化 `INIT_LSM_STATIC_CALL`（`security/security.c:138-150`）、默认值常量 `LSM_RET_DEFAULT`（`security/security.c:422-430`）、BPF 函数原型 `bpf_lsm_##NAME`（`include/linux/bpf_lsm.h:17-20`）、BPF 空桩 `__weak noinline`（`kernel/bpf/bpf_lsm.c:24-31`）、BPF 的 BTF 钩子集合 `BTF_SET_START`（`kernel/bpf/bpf_lsm.c:33-37`）、BPF 的钩子数组 `LSM_HOOK_INIT`（`security/bpf/hooks.c:10-15`）。
@@ -31,8 +31,8 @@
 5. 防漂移：生成物带水印或校验和，漂移使构建失败（内核只在 atomic 上做到，见 R4）。
 6. 新增一项只在清单里加一行，所有展开点自动跟随。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 清单条目 | 一行一项，带必要的列（名字、类型、默认值、必填性） | 是 | 不可缺 | 展开时；`LSM_HOOK`、`BPF_PROG_TYPE`、`KVM_X86_OP*`、`S(状态名)`（`drivers/usb/typec/tcpm/tcpm.c:37` 的 `FOREACH_STATE`，137 项） |
 | 展开点宏 | 每个消费者对一项的展开方式 | 每个消费者一个 | 未定义则编译失败：`arch/x86/include/asm/kvm-x86-ops.h:2-4` 在缺宏时 `BUILD_BUG_ON(1)` | 引入清单前定义、之后撤销 |
@@ -50,7 +50,7 @@
 5. **怎样保证每个展开点覆盖了每一项**：宏未定义即编译失败；数组长度断言；未覆盖则链接失败（`net/wireless/nl80211.c:18292-18295`，`__missing_selector` 只声明不定义，`SELECTOR`）；启动期 `WARN_ON`（`arch/x86/kvm/x86.c:10008`，只告警，是最弱的一种）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | S30-R1 | 清单文件里只放清单，不放逻辑 | `lsm_hook_defs.h` 只有注释和 `LSM_HOOK` 行；`kvm-x86-ops.h` 只有条目加注释（文件末尾另有三行 `#undef`） | 缺展开宏时 `BUILD_BUG_ON(1)` 编译失败（`arch/x86/include/asm/kvm-x86-ops.h:2-4`），其余仅约定 |
 | S30-R2 | 每个展开点必须处理清单的每一项，不写兜底分支 | `bpf_types.h` 的三种宏在每个引入点都必须定义，不用的定义为空（`include/linux/bpf.h:2568-2576`、`kernel/bpf/syscall.c:71-82`）；DAPM 三张表长度必须等于类型数（`sound/soc/soc-dapm.c:1781-1782,2451`，`BUILD_BUG_ON(ARRAY_SIZE(...)`）；nl80211 的组合选择子缺项则链接失败（`net/wireless/nl80211.c:18292-18295` 的 `__missing_selector`） | 编译期或链接期。违例：KVM x86 的必填 op 缺失只 `WARN_ON`（`arch/x86/kvm/x86.c:10008`）；`struct kvm_x86_ops` 有字段而清单未登记不检查（z20 20.3，未回源）。DAPM 只断言长度，不断言每项都填了（未填则为 0） |
@@ -65,10 +65,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S30-single-source.md](examples/S30-single-source.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S30-single-source.md](examples/S30-single-source.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | LSM | 预处理，反复引入同一清单 | 一行 `LSM_HOOK(...)` | 273 行，9 处引入（已复核） | `include/linux/lsm_hook_defs.h`；9 处引入：`include/linux/lsm_hooks.h:40,70`（联合体、静态调用表结构）、`security/security.c:123,150,429`（静态调用定义、表初始化、默认值）、`include/linux/bpf_lsm.h:19`（原型）、`kernel/bpf/bpf_lsm.c:30,35`（空桩、BTF 集合）、`security/bpf/hooks.c:13`（钩子数组） |
 | BPF 类型 | 预处理，每个消费者重定义三个宏 | 一行 `BPF_PROG_TYPE/MAP_TYPE/LINK_TYPE` | 80 行；`include/linux`、`kernel/bpf` 下 8 处引入（`include/linux/bpf.h:2571`、`kernel/bpf/syscall.c:76,2273,3361`、`kernel/bpf/verifier.c:41`、`kernel/bpf/btf.c:5999,6008,6015`，各处都是 `#include <linux/bpf_types.h>`） | `include/linux/bpf_types.h` |
@@ -152,7 +152,7 @@ DictCheck.of(OrderStatus.class)
 ## 6. 与其它形状的关系
 - **与 MyLuncher、statemachine、pipeliner**：statemachine 的 Phase 与 Event 枚举已经是「业务词汇的唯一落点」，S30 把它推广到所有要与枚举保持一致的表，并补上覆盖检查；MyLuncher 的处理器清单可以用同一枚举作为键，加覆盖检查，防止漏登记。
 - **与 S28 的区别（重复一次，便于核对）**：S28 回答「一个接口的字段怎样声明和校验」，主角是引擎按行逐字段校验、结构化报错；S30 回答「一份清单怎样只写一次、其余全部展开」，主角是展开与覆盖。S28 的表常是 S30 的事实源（字段表展开出键枚举、文档、导出）。内核里 YNL 是二者的接合点：YAML 规格是 S30 的事实源，生成的 `nla_policy` 表是 S28 的字段表。
-- **常一起用**：S24（操作表以操作枚举为键，由 S30 保证每个操作都有行）；S01（每个实现者的槽位表以槽位枚举为键）；S23（规则表的动作名来自枚举）。
+- **常一起用**：S24（操作表以操作枚举为键，由 S30 保证每个操作都有行）；S01（每个实现者的接口表以扩展点枚举为键）；S23（规则表的动作名来自枚举）。
 - **容易混淆**：S02（按 key 注册实现者，key 的清单是 S30 的事实源，但注册行为属 S02）；S29（编号只追加属 S29 的契约，S30 负责让清单只写一次）。
 
 ## 7. 给 coding agent 的约束

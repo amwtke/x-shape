@@ -1,0 +1,92 @@
+# MySQL 里的形状
+
+> 14 个形在 MySQL 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 形和变体的含义见 [形状目录](../README.md)。
+
+| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+|---|---|---|---|---|
+| X01 | S01 | `struct handlerton`、`class handler` | SQL 层只通过这两个接口访问表，每个存储引擎各自实现其中的虚方法。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.h) |
+| X01 | S02 | `ha_resolve_by_name()` | 按引擎名在已登记的存储引擎插件里查出实现，名字写 DEFAULT 时取默认引擎。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.cc) |
+| X01 | S02 | `acl_user->plugin`、`my_plugin_lock_by_name()` | 账户记录里存着认证插件名，登录时按这个名字找到认证插件来验证；`authentication_policy` 限定建账户可选的插件。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/auth/sql_authentication.cc)、[文档](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html) |
+| X01 | S03 | `default_storage_engine` | 多个存储引擎并存，由这个会话级系统变量指定新表默认用哪一个，运行中可以改。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sys_vars.cc) |
+| X01 | S03 | `thread_handling`、`Connection_handler` | 抽象类定下连接处理接口，内置每连接一线程和单线程两种实现，由此变量选；线程池是企业版插件。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/conn_handler/connection_handler_manager.cc)、[文档](https://dev.mysql.com/doc/refman/8.4/en/thread-pool.html) |
+| X02 | S32 | `mysql_declare_plugin` 与 `mysql_declare_plugin_end` | 每个插件在自己的源文件里声明一张描述符数组，以全零项结尾，服务器加载时读取。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/include/mysql/plugin.h) |
+| X02 | S32 | `sys_var(&all_sys_vars, ...)` 构造函数 | 每个 Sys_var_* 静态对象构造时把自己接到全局变量链上，加变量不用改总清单。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sys_vars.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/set_var.cc) |
+| X03 | S28 | `Sys_var_ulong`、`VALID_RANGE`、`DEFAULT` | 每个系统变量一处声明名字、作用域、取值范围、默认值，通用代码统一校验。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sys_vars.cc) |
+| X03 | S24 | `sql_command_flags[]`、`CF_AUTO_COMMIT_TRANS` | 每种 SQL 命令的属性位集中在一张数组里，执行前按位判断要不要隐式提交等。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_parse.cc)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_parse.h) |
+| X03 | S30 | `share/messages_to_clients.txt`、`comp_err` | 面向客户端的错误码和消息只在这个清单维护，comp_err 从它生成 mysqld_error.h 和各语言消息文件。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/utilities/comp_err.cc)、[源码](https://github.com/mysql/mysql-server/blob/8.4/share/messages_to_clients.txt) |
+| X03 | S23 | `mysql.user`、`mysql.db`、`mysql.tables_priv` | 权限规则存在这几张授权表里，CREATE USER、GRANT、REVOKE 改的是这些表。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/grant-tables.html) |
+| X04 | S06 | `CLIENT_PROTOCOL_41`、`CLIENT_DEPRECATE_EOF` | 部分对应：握手时服务器发出自己的 capability flags，客户端回复自己要用的位，据此决定协议细节。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/include/mysql_com.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/auth/sql_authentication.cc) |
+| X04 | S06 | `handler::cond_push()`、`table_flags()` | 引擎用 table_flags 声明能力，cond_push 返回引擎处理不了的剩余条件，由 SQL 层自己过滤。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.h) |
+| X04 | S29 | `Format_description_event` | binlog 开头的这个事件记录写入方版本和各事件的头长度，读的一方据此解析不同版本写的日志。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/libs/mysql/binlog/event/control_events.h) |
+| X05 | P01 | `Sql_cmd_dml::execute()`、`execute_inner()` | execute() 固定依次做 prepare、开表、查权限、锁表、execute_inner（先优化后执行），子类填 precheck、prepare_inner 等虚方法。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_select.cc)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_cmd_dml.h) |
+| X05 | S08 | InnoDB undo log、`ROLLBACK TO SAVEPOINT` | undo 记录说明如何撤销对聚簇索引记录的最近一次修改；回滚到保存点只撤销保存点之后的修改。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-undo-logs.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/savepoint.html) |
+| X05 | S08 | 原子 DDL，`mysql.innodb_ddl_log` | DDL 分准备、执行、提交、善后四步，准备时写的日志定义了前滚和回滚的办法，崩溃后据此收场。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/atomic-ddl.html) |
+| X05 | S09 | `MEM_ROOT`、`THD::mem_root` | 部分对应：生命期相近的小块内存都从 arena 里分，命令处理完整块释放，没有逐项的归还动作。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/include/my_alloc.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_parse.cc) |
+| X06 | S10 | `ha_commit_trans` 的两阶段提交 | 多个引擎都改了数据且都支持 prepare 时，先各自 prepare，再统一提交；否则各引擎独立提交。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.cc) |
+| X06 | S10 | `XA PREPARE`、`XA COMMIT`、`XA ROLLBACK` | 事务先进入 PREPARED 状态，再由外部协调者决定提交还是回滚。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/xa-states.html) |
+| X06 | S10 | `prepare_inplace_alter_table()` 等三个 handler 方法 | 在线 DDL 分准备、`inplace_alter_table()`、`commit_inplace_alter_table()` 三段，最后一段的 commit 参数为假时撤销。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.h) |
+| X06 | S11 | `ALTER TABLE ... ALGORITHM=COPY` | 部分对应：手册只在主键重建处写明，数据先拷进临时表，建好后改名换掉原表。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html) |
+| X07 | S13 | 错误 1213 `ER_LOCK_DEADLOCK` | 死锁时事务被回滚并返回此错误，手册要求应用随时准备把整个事务重发。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-deadlocks-handling.html)、[源码](https://github.com/mysql/mysql-server/blob/8.4/share/messages_to_clients.txt) |
+| X07 | S13 | `replica_transaction_retries` | 复制应用线程遇到死锁等暂时性错误，自己把事务重试若干次（默认 10）再放弃；旧名 `slave_transaction_retries` 是已弃用别名。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sys_vars.cc) |
+| X07 | S12 | `btr_cur_optimistic_insert()`、`btr_cur_pessimistic_insert()` | 部分对应：B 树插入先走轻的乐观路径，返回 DB_FAIL 才升级到重的悲观路径。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/row/row0ins.cc) |
+| X07 | S12 | `innodb_force_recovery` | 取值 1 到 6，大值包含小值的功能，手册要求从 1 起逐级加大。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/forcing-innodb-recovery.html) |
+| X08 | P02 | XA 状态 `ACTIVE`、`IDLE`、`PREPARED`、`ER_XAER_RMFAIL` | 状态有固定的推进路线，在不允许的状态下发命令会返回 XAER_RMFAIL。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/xa-states.html)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/xa.cc) |
+| X09 | P03 | `RowIterator`、`TableScanIterator`、`FilterIterator`、`HashJoinIterator` | 部分对应：8.0 起查询计划是一棵迭代器树，由根向下逐层拉取行。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/iterators/row_iterator.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/iterators/hash_join_iterator.h) |
+| X09 | P03 | `Binlog Dump` 线程、I/O 线程、relay log、`replica_parallel_workers` | 主库 dump 线程发送，副本 I/O 线程写入 relay log，协调线程再分给多个 worker 并行回放。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/replication-threads.html) |
+| X10 | S16 | 元数据锁（MDL） | 在线 DDL 要等持有表锁的事务结束；它排队等的时候，后来的事务也被挡在它后面。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-performance.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/metadata-locking.html) |
+| X10 | S15 | 组复制成员状态 `RECOVERING`、`ONLINE` | 部分对应：新成员先做分布式恢复，手册说只有 ONLINE 才算与组完全同步并参与其中。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/group-replication-server-states.html) |
+| X10 | S15 | InnoDB purge | 部分对应：被删除的行要等没有读视图和回滚再需要它，才物理清除。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-purge-configuration.html) |
+| X10 | S15 | `buf_fix_count` | 部分对应：缓冲池页的这个计数大于 0 表示有人在用，此时不在 LRU 链上，也不能变回空闲页。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/buf0buf.h) |
+| X11 | S21 | binlog 组提交 `BINLOG_FLUSH_STAGE`、`SYNC_STAGE`、`COMMIT_STAGE` | 事务按阶段排队，由组提交 leader 带着整批依次推进 flush、sync、commit。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/binlog.cc) |
+| X11 | S21 | InnoDB page cleaner 线程、`innodb_page_cleaners` | 部分对应：修改过的脏页留在缓冲池，由专门的 page cleaner 线程统一刷盘。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool-flushing.html) |
+| X11 | S19 | InnoDB change buffer | 二级索引页不在缓冲池时只缓存改动，等该页被读进缓冲池再合并。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-change-buffer.html) |
+| X12 | S22 | `BEFORE INSERT` 触发器与 `SIGNAL` | BEFORE 触发器失败则这一行不执行，整条语句失败；SIGNAL 是主动报错的办法。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/trigger-syntax.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/signal.html) |
+| X12 | S22 | `validate_password` 组件 | 部分对应：设置明文密码的语句先过强度策略检查，不合格返回错误并拒绝。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/validate-password.html) |
+| X12 | S20 | `Trans_observer`（`before_commit`、`after_commit` 等） | 插件登记这组事务回调挂进提交流程，组复制插件用 `register_trans_observer()` 登记。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/replication.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/plugin/group_replication/src/plugin.cc) |
+| X12 | S20 | `AFTER` 触发器 | 只有 BEFORE 触发器和行操作都成功之后才执行。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/trigger-syntax.html) |
+| X13 | S27 | `innodb_max_dirty_pages_pct_lwm`、`innodb_max_dirty_pages_pct` | 脏页比例到低水位就开始提前刷盘，到高水位（默认 90）则激进刷盘；低水位设 0 关闭提前刷。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool-flushing.html) |
+| X13 | S27 | `innodb_max_purge_lag`、`innodb_max_purge_lag_delay` | 部分对应：purge 滞后超过阈值就给 INSERT、UPDATE、DELETE 加延时，延时有上限。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-purge-configuration.html) |
+| X13 | S27 | `group_replication_flow_control_mode` 等三个变量 | 部分对应：认证队列或应用队列超过阈值（默认 25000）就触发流控，默认模式 QUOTA，只有一条线。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/plugin/group_replication/src/plugin.cc)、[文档](https://dev.mysql.com/doc/refman/8.4/en/group-replication-flow-control.html) |
+| X13 | S27 | `innodb_lru_scan_depth`、`buf_LRU_get_free_block()` | 部分对应：page cleaner 每秒沿 LRU 尾部刷脏腾空闲页；不够用时用户线程自己淘汰或刷一页，仍不行就睡眠重试。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool-flushing.html)、[源码](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0lru.cc) |
+| X13 | S27 | `innodb_adaptive_flushing_lwm` | 部分对应：redo 日志用量越过这个低水位就启用自适应刷脏，按 redo 生成速度调节刷盘，免得日志写满。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool-flushing.html) |
+| X13 | S26 | `max_connections`、`MAX_USER_CONNECTIONS` | 部分对应：新连接先过全局总数检查，再过账户级限制，任何一处超限就拒绝。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/conn_handler/connection_handler_manager.cc)、[文档](https://dev.mysql.com/doc/refman/8.4/en/user-resources.html) |
+| X13 | S26 | `connection_memory_limit`、`global_connection_memory_limit` | 部分对应：单连接一层、合计一层，超限分别报 ER_CONN_LIMIT、ER_GLOBAL_CONN_LIMIT 并拒绝查询；合计要先开 `global_connection_memory_tracking`。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html) |
+| X13 | S25 | `tmp_table_size`、`max_heap_table_size` | 部分对应：仅内存引擎用 MEMORY 时取两者较小值；默认的 TempTable 引擎只看 tmp_table_size。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/internal-temporary-tables.html) |
+| X14 | S31 | `mysql_mutex_assert_owner()`、`mysql_mutex_assert_not_owner()` | 断言调用时必须持有或不得持有这把锁，只在定义了 SAFE_MUTEX 的调试构建里生效。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/include/mysql/psi/mysql_mutex.h) |
+| X14 | S31 | `CF_DISALLOW_IN_RO_TRANS`、`ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION` | 命令的标志位声明它不能在只读事务里执行，分发时检查并报这个错。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_parse.cc) |
+| X14 | S31 | `ER_COMMIT_NOT_ALLOWED_IN_SF_OR_TRG` | 存储函数和触发器里不允许提交，运行时发现就报这个错。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.cc) |
+
+## 三层结构和内存管理对到哪些形
+
+MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培训材料里常见的概括，官方手册没有这三个名字。手册给的是带可插拔存储引擎的分层架构图（[Overview of MySQL Storage Engine Architecture](https://dev.mysql.com/doc/refman/8.4/en/pluggable-storage-overview.html)），图里画的部件是连接器（connectors）、接口、可插拔的存储引擎，以及底下带文件和日志的文件系统；手册说应用和 DBA 通过「存储引擎之上的连接器 API 和服务层」访问数据库，存储引擎才是真正在底层数据上动手的部件。下面按这个常见说法，看每一层对到哪些形。
+
+| 层 | 这一层和别的层靠什么接 | 对到的形 | 本页的例证 |
+|---|---|---|---|
+| 连接层 | 连接怎么处理、账户怎么验证，都是先定接口再按名字或配置选实现 | X01 的 S03、S02 | `thread_handling`、`Connection_handler`、`acl_user->plugin` |
+| Server 层 | 一条语句的固定阶段由框架走完，子类只填各阶段的方法；命令的属性集中在一张表里 | X05 的 P01、X03 的 S24 | `Sql_cmd_dml::execute()`、`sql_command_flags[]` |
+| 存储引擎层 | 一张接口表，Server 层只通过它调引擎；引擎按名字登记，可以切换，能力自己声明，提交时配合两阶段 | X01 的 S01、S02、S03，另有 X04 的 S06、X06 的 S10 | `struct handlerton`、`class handler`、`ha_resolve_by_name()`、`default_storage_engine`、`table_flags()`、`ha_commit_trans` |
+
+分层本身不是一个单独的形。层与层的分界就是一张接口表（X01 的 S01），上层只通过它调下层。这和 Linux 里「系统调用、VFS、具体文件系统」的分法是同一个结构，内核那一侧的出处见 [Linux 与业界](linux-and-industry.md) 里「一个完整的例子：MySQL」一节。
+
+| MySQL 自己管内存的哪一块 | 做法 | 对到的形 | 本页的例证 |
+|---|---|---|---|
+| 缓冲池的空闲页 | 后台 page cleaner 沿 LRU 尾部刷脏腾页，用户线程在不够时自己动手 | X13 的 S27（部分） | `innodb_lru_scan_depth`、`buf_LRU_get_free_block()` |
+| 缓冲池的脏页 | 脏页比例或 redo 用量越过低水位就提前刷，到高水位更激进 | X13 的 S27 | `innodb_max_dirty_pages_pct_lwm`、`innodb_adaptive_flushing_lwm` |
+| 脏页统一刷盘、二级索引改动缓存 | 改动先留在内存，由固定的线程或时机统一落盘、合并 | X11 的 S21、S19 | page cleaner 线程、change buffer |
+| 正在被使用的缓冲池页 | 计数大于 0 就不能淘汰 | X10 的 S15（部分） | `buf_fix_count` |
+| 一条语句里的小块内存 | 全从 arena 里分，处理完整块释放 | X05 的 S09（部分） | `MEM_ROOT`、`THD::mem_root` |
+| 连接占用的内存 | 单连接一层上限、全部连接合计一层上限 | X13 的 S26（部分） | `connection_memory_limit`、`global_connection_memory_limit` |
+
+有两处和 Linux 内核里的做法算法相同，但不单独立形（内核一侧的对照同样见上面那一节）。一是缓冲池 LRU 分成 young 和 old 两段，新读入的页先插在中间（手册称 [midpoint insertion](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool.html)），`innodb_old_blocks_pct` 默认 37，`innodb_old_blocks_time` 默认 1000 毫秒（见 [参数表](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html)）。二是压缩页用的伙伴分配器，源码文件头写的是「Binary buddy allocator for compressed pages」（[buf0buddy.cc](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/buf/buf0buddy.cc)）。这两项是具体算法，本目录的形讲的是框架和业务代码怎么分工，所以不单独立形。
+
+## 没有对上的
+
+- X02 的 S14（依赖就绪后重试）和 S17（每租户实例）：MySQL 服务器是单实例，没有找到明显的对应物，本次未核对。
+- X03 的 S05（例外表）、X04 的 S07（中立中间表示）、X11 的 S18、X01 的 S04：没有核对出明确的对应物，不硬填。（X05 的 P01 和 S09 后来补上了，见上表。）
+- InnoDB 的 doublewrite buffer：它防的是页写到一半（torn page），先写双写区再写到位；这里没有「在副本上准备、校验通过后一次切换」的结构，和 X06 的 S11 对不上，不列行。
+- X14 的互斥锁断言只在调试构建里起作用，发行版里是空语句。
+
+## 核对记录
+
+候选 44 行，保留 42 行（其中改写 25 行），删除 2 行，新增 1 行。2026-12-15 补充：新增 8 行（三层结构与内存管理）。这一批里出自源码的事实对照了从官方仓库 8.4 分支抓下来的原始文件；出自参考手册的事实，因为手册站点对直接抓取返回错误页，是通过网页抓取工具读到的页面内容核对的，没有拿到原始 HTML。

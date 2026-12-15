@@ -3,10 +3,21 @@
 > 规格卡：[S16 关闸排空](../S16-gate-and-drain.md)｜源码：Linux 7.0｜实例：USB 请求（URB）的 `usb_kill_urb`
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+要改一个正在被使用的东西：先关闸不让新的进来，等已经进来的全部做完，再改，改完开闸。
+
+- **生活里**：修路：先封路口，等路上的车都开出去，施工，完工后放行。
+- **业务里**：发版前先摘流量、等在途请求结束；日终切账期间暂停入账；改配置时先暂停消费。
+- **属于**：[X10 发布与下线](../X10-publish-and-retire.md)，建好了才露面；下线先摘牌、等用完、再拆。同一个形下的其它变体：[S15 两段式生命周期](../S15-two-phase-lifecycle.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是 USB 核心里取消一个在途请求的流程：`usb_kill_urb` 先把 `urb->reject` 加一关闸，再请主控器取消，最后等 `urb->use_count` 归零，排空后开闸。提交端在 `usb_hcd_link_urb_to_ep` 检查闸门，完成端在归还 URB 时唤醒等待者。实现者选 `drivers/usb/misc/appledisplay.c`：它的完成回调会重新提交 URB，断开时先 `usb_kill_urb` 再释放。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: drivers/usb/core/urb.c:703-720 -->
 ```c
 void usb_kill_urb(struct urb *urb)
@@ -56,7 +67,7 @@ if (unlikely(atomic_read(&urb->reject)))
 - 完成端 `atomic_dec(&urb->use_count)` 之后，只在 `urb->reject` 非零时 `wake_up(&usb_kill_urb_queue)`，没人在关闸时不付唤醒的成本。
 - 两侧各有一道 `smp_mb__after_atomic()`，注释说明它们成对：关闸端先写 `reject` 再读 `use_count`，完成端先写 `use_count` 再读 `reject`，所以不会出现双方都没看到对方的情况（R5：先关闸再排空，次序不能乱）。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: drivers/usb/misc/appledisplay.c:124-128 -->
 ```c
 retval = usb_submit_urb(pdata->urb, GFP_ATOMIC);
@@ -80,7 +91,7 @@ if (pdata) {
 - `appledisplay_disconnect` 里 `usb_kill_urb(pdata->urb)` 排在 `usb_free_urb(pdata->urb)` 之前，先关闸排空再改（释放）对象，这就是 R5 的顺序。
 - 驱动没有自己写 `reject` 或 `use_count`，闸门的计数和等待全在 `usb_kill_urb` 里；驱动只负责选对时机调用，并且选对调用上下文（`drivers/usb/core/urb.c:696-698` 的注释写明调用者必须能 `schedule()`，不能在中断上下文或持有自旋锁时调用，R3）。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: drivers/usb/core/urb.c:941-947 -->
 ```c
 int usb_wait_anchor_empty_timeout(struct usb_anchor *anchor,
@@ -100,11 +111,11 @@ int usb_wait_anchor_empty_timeout(struct usb_anchor *anchor,
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：关闸 | `drivers/usb/core/urb.c:708` 的 `atomic_inc(&urb->reject)` |
-| 骨架：排空 | `drivers/usb/core/urb.c:717` 的 `wait_event` 等 `use_count` 为零 |
-| 骨架：开闸 | `drivers/usb/core/urb.c:719` 的 `atomic_dec(&urb->reject)` |
-| 槽位：进入点 | `drivers/usb/core/hcd.c:1126` 的 `usb_hcd_link_urb_to_ep`，其中 `drivers/usb/core/hcd.c:1133` 的 `reject` 是检查点；`drivers/usb/misc/appledisplay.c:124` 的 `usb_submit_urb` |
-| 槽位：改动（释放对象） | `drivers/usb/misc/appledisplay.c:338` 的 `usb_free_urb`，排在 `:333` 的 `usb_kill_urb` 之后 |
+| 固定流程：关闸 | `drivers/usb/core/urb.c:708` 的 `atomic_inc(&urb->reject)` |
+| 固定流程：排空 | `drivers/usb/core/urb.c:717` 的 `wait_event` 等 `use_count` 为零 |
+| 固定流程：开闸 | `drivers/usb/core/urb.c:719` 的 `atomic_dec(&urb->reject)` |
+| 扩展点：进入点 | `drivers/usb/core/hcd.c:1126` 的 `usb_hcd_link_urb_to_ep`，其中 `drivers/usb/core/hcd.c:1133` 的 `reject` 是检查点；`drivers/usb/misc/appledisplay.c:124` 的 `usb_submit_urb` |
+| 扩展点：改动（释放对象） | `drivers/usb/misc/appledisplay.c:338` 的 `usb_free_urb`，排在 `:333` 的 `usb_kill_urb` 之后 |
 | R1 尝试进入且处理失败 | `drivers/usb/core/hcd.c:1134` 返回 `-EPERM`；C 侧没有 `__must_check`，仅约定 |
 | R5 先关闸再等再改 | `drivers/usb/core/urb.c:708` 的 `atomic_inc` 到 `:717` 的 `wait_event`；`drivers/usb/misc/appledisplay.c:333` 的 `usb_kill_urb` 到 `:338` 的 `usb_free_urb` |
 | R6 排空有时限 | `drivers/usb/core/urb.c:717` 的 `wait_event` 无时限；`:941` 的 `usb_wait_anchor_empty_timeout` 带时限 |

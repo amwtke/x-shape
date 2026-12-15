@@ -1,7 +1,7 @@
 # S19 边界兑现（Settle at the Boundary）
 
 > **一句话**：事情发生的位置不适合处理它（热路径、不能阻塞、调用栈很深、事务还没提交）时，只记一笔（置一个标志，或往上下文里挂一项）；引擎在少数几个固定的边界点（返回用户态、请求结束、事务提交、一批处理结束）循环处理挂起的记录，直到清空为止。
-> **族**：D 异步与事件｜**填补的空白**：无（补的是「不可回滚的副作用放到提交之后」这条作者既有偏好的引擎化形态）｜**证据**：6 个以上独立子系统（通用入口与 task_work、内存控制组、网络收包、io_uring、xfs 日志事务、nf_tables 事务、RCU），置信度 高（骨架），中（「记一笔不失败」在内核里并非处处成立，见第 3、8 节）
+> **属于**：[X11 异步与延后](X11-async-and-deferred.md)｜**填补的空白**：无（补的是「不可回滚的副作用放到提交之后」这条作者既有偏好的引擎化形态）｜**证据**：6 个以上独立子系统（通用入口与 task_work、内存控制组、网络收包、io_uring、xfs 日志事务、nf_tables 事务、RCU），置信度 高（骨架），中（「记一笔不失败」在内核里并非处处成立，见第 3、8 节）
 > **来源笔记**：z07 概览表（7.1、7.9、7.10）、z07「本分区特别问题的回答」；z18 18.10；z05 05.9、05.18；z03 03.4；z21 21.13；z04 04.3；z06 06.4（回源后降为背景，未作为实例）
 
 <!-- figure:begin -->
@@ -21,7 +21,7 @@
 - **与 S08 的区别**：S08 的步骤在当场按序执行，失败当场撤销；S19 的记录当场不执行，推迟到边界执行，并且一般不撤销（事务回滚时整批丢弃）。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. **记一笔**：发生点调用引擎的登记入口。登记只做无锁的链表头插入或置位，不睡眠、不做 I/O、不调用业务逻辑；登记成功后，引擎再给目标流打上「有活待做」的标志，让它走到边界时一定会看。
 2. **边界点由引擎拥有**：内核只有返回用户态、软中断一轮、事务提交、RCU 宽限期结束这样几个固定点，每个点由引擎在固定位置调用，业务代码不能自己再开一个。
 3. **循环到清空**：边界处理先摘下整条记录链，逐项调用处理函数；处理函数可能又登记新记录，引擎重新读取标志与队列，直到真的为空才离开边界（通用入口的 `while`、`task_work_run` 的 `for (;;)`）。
@@ -29,8 +29,8 @@
 5. **预算**：对「可能无限多」的记录（收包、RCU 回调），每轮边界处理有个数或时间预算，用完就停，并保证剩余部分仍处于「已调度」状态，下一轮继续。
 6. **欠账上限的兜底**：个别实现里欠账超过阈值时，登记点之外的上层路径会同步偿还一部分，避免欠账无限增长（内存控制组，见规则 S19-R7）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 记录的载体 | 嵌在宿主对象里的一个回调节点，或一个标志位 | 是 | 无 | 发生点的上下文，只准登记 |
 | 边界处理函数 | 兑现一条记录 | 是 | 无（没有回调的记录无法入队） | 边界点，宽松上下文，由引擎循环调用 |
@@ -46,7 +46,7 @@
 - **记录能否失败**：多数登记不失败；`task_work_add` 在目标任务已退出时返回 `-ESRCH`（`kernel/task_work.c:75-76`），调用方必须有回退（io_uring 退到 `io_fallback_tw`，`io_uring/tw.c:261-264`）。要保证不失败就要预留（把节点嵌在宿主对象里，登记时不分配内存）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | S19-R1 | 记一笔必须便宜、不阻塞：只做无锁入队或置位，不分配内存、不睡眠、不调业务逻辑 | `kernel/task_work.c:73-78`（`try_cmpxchg` 头插）；`kernel/irq_work.c:57-67`（`irq_work_claim` 里 `IRQ_WORK_PENDING` 已置位则不重复入队） | 仅约定。登记点所在的上下文（中断、持锁）本身限制了能做什么，没有对登记函数的静态检查 |
 | S19-R2 | 登记可以失败，失败必须有回退：目标流已退出时返回错误，调用方不能丢记录 | `kernel/task_work.c:75-76` 返回 `-ESRCH`；`io_uring/tw.c:261-264` 回退到 `io_fallback_tw` | 返回值错误码；回退路径仅约定 |
@@ -63,16 +63,16 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S19-settle-at-boundary.md](examples/S19-settle-at-boundary.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S19-settle-at-boundary.md](examples/S19-settle-at-boundary.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 通用入口 + task_work | `kernel/entry/common.c:41-86`（`__exit_to_user_mode_loop`）；`kernel/task_work.c:59,200`（`task_work_add`、`task_work_run`） | `struct callback_head` 节点 + 回调函数 + `TWA_*` 通知方式 | `task_work_add(` 出现在 30 个 `.c` 文件，`set_notify_resume(` 4 个文件（本卡 `rg -l` 重新统计） | 已回源 |
 | 内存控制组 | `mm/memcontrol.c:2530`（登记，`memcg_nr_pages_over_high += batch`）、`:2265`（兑现 `__mem_cgroup_handle_over_high`）；`include/linux/resume_user_mode.h:50,59`（边界调用 `task_work_run`、`mem_cgroup_handle_over_high`） | 进程里的欠账计数 `memcg_nr_pages_over_high` + 通知标志 | 仅 memcg 一处明显；同一边界里还挂着 `blkcg_maybe_throttle_current`（`include/linux/resume_user_mode.h:60`，只确认同边界，未读实现） | 已回源 |
 | 网络收包 | `net/core/dev.c:7890`（`net_rx_action`）、`:7695`（`__napi_poll`）、`:4942`（`____napi_schedule` 只入链并触发软中断） | `poll(napi, budget)` | `netif_napi_add` 出现在 241 个 `drivers/net` 文件，`napi_complete_done` 213 个（本卡重新统计） | 已回源 |
 | io_uring | `io_uring/tw.c:239-265`（`io_req_normal_work_add`） | 完成项节点 + 提交者任务 | 与 task_work 同一条边界 | 已回源 |
-| xfs 日志事务 | `fs/xfs/libxfs/xfs_defer.c:840`（`xfs_defer_add` 登记）、`:654`（`xfs_defer_finish_noroll` 循环兑现） | `struct xfs_defer_op_type` 回调表 | `xfs_defer_add(` 出现在 8 个文件（含头文件，本卡重新统计） | 已回源；ops 表各槽未逐项复核 |
+| xfs 日志事务 | `fs/xfs/libxfs/xfs_defer.c:840`（`xfs_defer_add` 登记）、`:654`（`xfs_defer_finish_noroll` 循环兑现） | `struct xfs_defer_op_type` 回调表 | `xfs_defer_add(` 出现在 8 个文件（含头文件，本卡重新统计） | 已回源；ops 表各扩展点未逐项复核 |
 | nf_tables 事务 | `net/netfilter/nf_tables_api.c:1223`（`nft_notify_enqueue` 入列）、`:10637`（`nft_commit_notify` 统一发）；`nft_notify_enqueue` 的定义在 `:1223` | 序列化好的通知包 | 通知入列点 7 处以上 | 已回源 |
 | RCU 回调 | `kernel/rcu/tree.c:2540`（`rcu_do_batch`） | `struct rcu_head` + 回调 | 只回源了批预算部分，宽限期与回调入队未逐行读 | 部分回源 |
 
@@ -134,7 +134,7 @@ ctx.settle().record(Debt.PAID_NOTICE, new PaidNotice(orderId));
 
 ## 6. 与其它形状的关系
 - **与 S20 的区别（反向复述）**：S19 的记录由「同一个执行流」登记并在自己的边界兑现；S20 是把事件广播给事先登记的、彼此不认识的其他模块。S19 的处理函数通常是「调用一次 S20 的链」这样的动作：先记一笔，提交之后再广播。判别：处理者是「本来就要走到这个边界的那条流自己」用 S19；是「一群事先登记的订阅者」用 S20。
-- **衔接作者既有风格「不可逆副作用放在提交之后」**：MyLuncher、statemachine、pipeliner 里是靠约定与步骤顺序做到的；S19 把它变成引擎保证：副作用不能当场执行，只能登记为 `AFTER_COMMIT` 种类，由引擎在提交成功后才调用（规则 S19-R9、R11）。statemachine 的 activity 和 pipeliner 的 sink 之类的外部副作用，可以由槽位函数登记而不是直接执行。
+- **衔接作者既有风格「不可逆副作用放在提交之后」**：MyLuncher、statemachine、pipeliner 里是靠约定与步骤顺序做到的；S19 把它变成引擎保证：副作用不能当场执行，只能登记为 `AFTER_COMMIT` 种类，由引擎在提交成功后才调用（规则 S19-R9、R11）。statemachine 的 activity 和 pipeliner 的 sink 之类的外部副作用，可以由扩展点函数登记而不是直接执行。
 - **与 S08（可逆步骤梯）**：S08 当场执行当场撤销；S19 推迟到边界且回滚时丢弃。需要「已经对外做了的事要撤销」用 S08；「还没对外做，等提交」用 S19。两者可以叠用：S08 的最后一步之后才是 S19 的边界。
 - **与 S11（校验后原子提交）**：S11 的提交点正是 S19 最常用的边界；nf_tables 的两阶段事务同时是两者的实例（通知入列属 S19，提交属 S11）。
 - **与 S18（请求对象）**：S18 的完成回调有「必须回到提交者上下文」的约束时（io_uring 的完成），用的就是 S19 的记一笔加边界兑现。
@@ -162,6 +162,6 @@ ctx.settle().record(Debt.PAID_NOTICE, new PaidNotice(orderId));
 
 ## 8. 遗留问题
 - **与主 agent 归纳要点的出入（以源码为准）**：（1）要点说 memcg「欠的回收工作在返回用户态的安全点偿还」，源码里还有同步兜底：欠账超过 `MEMCG_CHARGE_BATCH` 且允许阻塞时当场偿还一部分（`mm/memcontrol.c:2543-2546`），所以「只记账不偿还」不精确，已写成规则 S19-R7；非任务上下文（中断里）不走标志而是 `schedule_work`（`:2514`），即边界选择随上下文变。（2）要点说 NAPI「预算用完就保持调度状态」基本成立，但精确地说是由引擎（`net_rx_action`）把剩余实例并回待处理链表并重新触发软中断（`net/core/dev.c:7945-7949`，`net_rx_action` 末尾的 `list_splice` 与 `__raise_softirq_irqoff`），驱动在满预算时不得自己改状态（`net/core/dev.c:7723-7726`，`__napi_poll` 里「Drivers must not modify the NAPI state」的注释，`napi_disable_pending` 判断之前）。（3）「nf_tables 的通知在提交之后才发」：通知在 `nf_tables_commit` 遍历事务条目时入列（`nf_tables_table_notify`，`net/netfilter/nf_tables_api.c:10902`、`net/netfilter/nf_tables_api.c:10908`），在提交末尾 `nft_commit_notify` 统一发送（`net/netfilter/nf_tables_api.c:11082`），说法需精确为「入列在先，发送在提交边界」。
-- **证据偏弱**：RCU 回调（z06 06.4）只回源了 `rcu_do_batch` 的预算部分，没有读 `call_rcu` 入队和宽限期推进，未作为核心实例；xfs 的 `xfs_defer_op_type` 各槽与「幂等或可续做」的注释未逐项复核；nf_tables 失败路径是否确实不发通知没有逐行读 abort 路径（R11 的内核证据是间接的）；每 CPU 增量加阈值折叠（z05 05.9）本卡只用来说明「合并与阈值」旋钮，没有作为实例展开，它与 S19 的边界不同（阈值触发而非固定边界），算相邻模式。
+- **证据偏弱**：RCU 回调（z06 06.4）只回源了 `rcu_do_batch` 的预算部分，没有读 `call_rcu` 入队和宽限期推进，未作为核心实例；xfs 的 `xfs_defer_op_type` 各扩展点与「幂等或可续做」的注释未逐项复核；nf_tables 失败路径是否确实不发通知没有逐行读 abort 路径（R11 的内核证据是间接的）；每 CPU 增量加阈值折叠（z05 05.9）本卡只用来说明「合并与阈值」旋钮，没有作为实例展开，它与 S19 的边界不同（阈值触发而非固定边界），算相邻模式。
 - **规模数字**：本卡的 `rg -l` 计数是本次重新统计的；「`set_notify_resume` 4 个文件」包含头文件，口径是 `*.[ch]`。
 **独立核对（2026-12-14）**：引用共 66 条；改写为完整路径 10 条；行号修正 1 条（原先挂在 dev.c 名下的 11082 行，实为 `net/netfilter/nf_tables_api.c:11082` 的 `nft_commit_notify` 调用）；说法按源码改写 3 条（R11 abort 路径证据、R12 xfs 幂等注释、第 8 节 nf_tables 入列时机）；删除证据 0 条；补标识符 12 条；计数抽查 5 个（`task_work_add(` 30 个 .c、`set_notify_resume(` 4 个 `*.[ch]`、`netif_napi_add` 241、`napi_complete_done` 213、`xfs_defer_add(` 8）、修正 0 个。未能核实：RCU 回调入队与宽限期、xfs 回调幂等要求的出处、abort 路径除 `notify_list` 之外的细节。

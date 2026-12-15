@@ -3,10 +3,21 @@
 > 规格卡：[S22 钩子点与裁决栈](../S22-hook-verdict-stack.md)｜源码：Linux 7.0｜实例：netfilter 的钩子遍历与 IPv4 分片重组钩子
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+主流程在几个固定的检查点上依次询问所有登记的检查者，每个给出裁决（放行、拒绝、接管），任何一个拒绝就拒绝。
+
+- **生活里**：机场登机：值机、安检、边检、登机口，一关不过就上不了飞机。
+- **业务里**：下单前依次过黑名单、风控、限购、合规检查，任一不过即拒单；接口调用前的鉴权链。
+- **属于**：[X12 钩子](../X12-hooks.md)，主流程在固定的点上调用别人登记的回调：通知，或者拦截。同一个形下的其它变体：[S20 事件通知链](../S20-notifier-chain.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是 netfilter。引擎是 `net/netfilter/core.c` 的 `nf_hook_slow`：它按顺序调用挂在某个钩子点上的每个模块，把各自返回的裁决码翻译成「继续、丢弃、接管、入队」。实现者选的是 `net/ipv4/netfilter/nf_defrag_ipv4.c`，一个只有一个回调函数加一张两行表的小模块。读完能看到裁决码在哪里定义、模块怎样登记自己、引擎在哪里挡住未知裁决码和乱序的优先级。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: include/uapi/linux/netfilter.h:11-15 -->
 ```c
 #define NF_DROP 0
@@ -59,7 +70,7 @@ int nf_hook_slow(struct sk_buff *skb, struct nf_hook_state *state,
 - 裁决码是 `uapi` 里的具名宏（R1），`default` 分支对不认识的码 `WARN_ON_ONCE` 并返回 0，把未知值挡在引擎里。
 - 第一块里的 `NF_DROP` 为 0、`NF_ACCEPT` 为 1：裁决码的数值本身不参与合并，合并规则写在上面这个 `switch` 里（R2）。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 `nf_defrag_ipv4.c` 只做一件事：在 IPv4 包进入连接跟踪之前把分片重组起来。
 <!-- src: net/ipv4/netfilter/nf_defrag_ipv4.c:62-70 -->
 ```c
@@ -116,7 +127,7 @@ if (err == 0)
 - `ipv4_defrag_ops` 里每一行填了钩子函数 `.hook`、协议族 `.pf`、钩子点 `.hooknum` 和顺序 `.priority`；同一个函数登记在 `NF_INET_PRE_ROUTING` 和 `NF_INET_LOCAL_OUT` 两个钩子点上，优先级用具名常量 `NF_IP_PRI_CONNTRACK_DEFRAG`，而不是裸数字（R6）。
 - `nf_register_net_hooks` 把整张表交给引擎，模块不自己把函数插进链表。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: include/linux/netfilter.h:102-110 -->
 ```c
 /* User fills in from here down. */
@@ -176,11 +187,11 @@ static void hooks_validate(const struct nf_hook_entries *hooks)
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：钩子点上持有有序的模块数组 | `net/netfilter/core.c:622` 的 `e->num_hook_entries` 循环 |
-| 骨架：逐个调用并按裁决码分派 | `net/netfilter/core.c:623-624` 的 `nf_hook_entry_hookfn` 与 `switch` |
-| 骨架：空栈的缺省结果 | `net/netfilter/core.c:647` 的 `return 1` |
-| 槽位：钩子函数、钩子点、协议族、优先级 | `net/ipv4/netfilter/nf_defrag_ipv4.c:93-106` 的 `ipv4_defrag_ops` |
-| 槽位：登记入口 | `net/ipv4/netfilter/nf_defrag_ipv4.c:160` 的 `nf_register_net_hooks` |
+| 固定流程：钩子点上持有有序的模块数组 | `net/netfilter/core.c:622` 的 `e->num_hook_entries` 循环 |
+| 固定流程：逐个调用并按裁决码分派 | `net/netfilter/core.c:623-624` 的 `nf_hook_entry_hookfn` 与 `switch` |
+| 固定流程：空栈的缺省结果 | `net/netfilter/core.c:647` 的 `return 1` |
+| 扩展点：钩子函数、钩子点、协议族、优先级 | `net/ipv4/netfilter/nf_defrag_ipv4.c:93-106` 的 `ipv4_defrag_ops` |
+| 扩展点：登记入口 | `net/ipv4/netfilter/nf_defrag_ipv4.c:160` 的 `nf_register_net_hooks` |
 | R1 裁决是具名枚举 | `include/uapi/linux/netfilter.h:11-15`；未知值走 `net/netfilter/core.c:641-643` 的 `WARN_ON_ONCE` |
 | R2 合并规则由引擎定义 | `net/netfilter/core.c:624-644` 的 `switch`；不让模块自己合并只靠约定 |
 | R6 顺序显式声明 | `include/linux/netfilter.h:110` 的 `priority`；`net/netfilter/core.c:186` 的 `WARN_ON` 只在 `CONFIG_DEBUG_MISC` 下 |

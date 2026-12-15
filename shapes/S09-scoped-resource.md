@@ -1,7 +1,7 @@
 # S09 作用域资源（Scope-bound Resource）
 
 > **一句话**：获取资源的同时，把它的释放动作登记到一个作用域上；作用域结束时，无论正常还是失败，引擎按获取的逆序自动释放，业务代码不写释放和错误路径。
-> **族**：B 多步骤｜**填补的空白**：补偿回滚、生命周期｜**证据**：5 个以上独立子系统（设备驱动模型、DRM、锁与调度、内存分配、凭证、Rust 内核抽象），置信度 高
+> **属于**：[X05 步骤链与撤销](X05-steps-and-undo.md)｜**填补的空白**：补偿回滚、生命周期｜**证据**：5 个以上独立子系统（设备驱动模型、DRM、锁与调度、内存分配、凭证、Rust 内核抽象），置信度 高
 > **来源笔记**：z01 01.6、01.E1；z10 10.2、10.6；z11 11.8；z14 14.4、z14 特别问题 3；z06 06.6、z06 特别问题 3；z05 05.3；z09 09.4；z17 17.2、17.6、17.8；z19 devm 与 dev_err_probe 计数行
 
 <!-- figure:begin -->
@@ -20,7 +20,7 @@
 - **与 S08 的区别（最易混淆）**：S09 在获取资源的那一刻动态登记释放动作，绑在某个作用域上，登记几个取决于运行时实际申请了几个，作用域结束时逆序释放；S08 是静态声明的一张步骤表，每步写明「做」和「撤销」，引擎按表走。判别问题：「要退的东西是流程启动前就能逐项列出来的吗？」能，用 S08；申请几个、申请什么要看运行时数据，用 S09。固定流程用 S08，数量不定的资源用 S09。两者可嵌套：S08 某一步的「做」里循环申请 N 个资源，这 N 个的释放用 S09。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 作用域有一个起点和一个终点，由引擎规定：设备的一次绑定、一个所有者对象的整个寿命、一个代码块，或一次事务。业务代码不能自己决定释放发生在哪一刻。
 2. 业务代码调用该资源的「获取入口」。入口在一次调用里完成三件事：获取资源、登记释放动作、返回资源。登记失败时，入口立即执行释放动作再返回错误，不留下未登记的资源（`include/linux/device/devres.h:169-181`，`__devm_add_action_or_reset`）。
 3. 作用域内每个获取入口把释放动作登记到同一条链上，释放时的遍历顺序与登记顺序相反：devres 按登记顺序追加（`drivers/base/devres.c:136`，`list_add_tail`）、释放时反向遍历（`drivers/base/devres.c:503`，`list_for_each_entry_safe_reverse`），drmm 头插（`drivers/gpu/drm/drm_managed.c:118-128`，`add_dr` 里的 `list_add`，在 `:123`）、释放时正向遍历（`drivers/gpu/drm/drm_managed.c:65-81`，`list_for_each_entry_safe`，在 `:70`）。
@@ -28,8 +28,8 @@
 5. 释放动作的签名没有返回值（`include/linux/device/devres.h:19`，`dr_release_t`；`include/drm/drm_managed.h:13`，`drmres_release_t`，都是 `typedef void (*...)`），引擎对释放失败没有任何处理分支。
 6. 成功交出资源（所有权转移）时，业务代码显式告诉引擎「这个别释放了」，引擎把保护解除（`include/linux/cleanup.h:227-230`，`no_free_ptr`、`return_ptr`）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 获取入口族 | 每种资源一组命名成套的获取函数，名字后缀就是语义（启用型、可选型、批量型） | 是，每种资源一个族 | 无 | 业务在作用域内调用；入口把获取与登记合为一步 |
 | 释放动作 | 一个无返回值的函数，加一块它要用的数据 | 是（自定义资源时） | 无；标准资源的释放动作由入口内置 | 作用域结束时由引擎调用，每个登记项恰好一次 |
@@ -45,7 +45,7 @@
 - **释放动作能否失败**：内核所有实例的释放动作都不返回错误。需要释放可能失败的资源（例如远程退还额度），业务落地必须额外规定失败时记入补偿失败表，这一点内核没有对应物。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 每种资源只有一个获取入口族，名字成套，后缀表示语义（启用、可选、批量） | clk、regulator、gpio、reset 的 `devm_*` 家族（`drivers/clk/clk-devres.c:22` 的 `__devm_clk_get`，`:75-98` 的 `devm_clk_get_enabled` 等变体，z10 10.2 笔记）；`devm_clk_get_enabled(` 全树 397 处（重跑 `rg -o`），旧写法 `clk_prepare_enable(` 仍有 2681 处 | 仅约定与评审，旧写法没有被机器禁止 |
 | R2 | 作用域要选对：寿命长于绑定期的对象，不能把资源挂在绑定作用域上 | `drmm_` 存在的理由就是 DRM 设备可能比物理设备活得久（`drivers/gpu/drm/drm_managed.c:21-27`，文档写 `drm_device` 「can outlive the underlying physical device」）；`devm_drm_dev_init` 只用 `devm_add_action_or_reset` 登记 `devm_drm_dev_init_release`，让父设备在解绑时对 `drm_dev_put` 放一次引用（`drivers/gpu/drm/drm_drv.c:798-814`），真正的释放等引用归零后由 `drm_dev_release` 调 `drm_managed_release`（`:901-914`） | 仅约定；选错作用域内核里没有检查，后果是解绑后用户态还握着对象却已被释放（笔记 z11 11.8 的论述） |
@@ -61,10 +61,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S09-scoped-resource.md](examples/S09-scoped-resource.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S09-scoped-resource.md](examples/S09-scoped-resource.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 设备驱动模型（devres） | `drivers/base/devres.c` | 各子系统的 `devm_*` 获取入口；自定义资源用 `devm_add_action_or_reset(dev, fn, data)` | `devm_` 开头的调用共 37145 处（重跑 `rg -o "devm_[a-z0-9_]+\("`，笔记 z19 的 36,569 口径不同）；`devm_kzalloc(` 7307 处 | `drivers/base/devres.c:496-508,517-537`；`include/linux/device/devres.h:169-181` |
 | DRM 所有者对象 | `drivers/gpu/drm/drm_managed.c` | `drmm_kzalloc`、`drmm_add_action_or_reset`，作用域是 `drm_device` 的引用计数 | `drmm_kzalloc(` 110 处，对比 `devm_kzalloc(` 7307 处，仍是 DRM 局部做法 | `drivers/gpu/drm/drm_managed.c:21-38,65-81,118-163`；`drivers/gpu/drm/drm_drv.c:798-814,901-914` |

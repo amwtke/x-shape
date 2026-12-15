@@ -1,7 +1,7 @@
 # S18 请求对象与完成回调（Request Object + Completion）
 
 > **一句话**：每个异步操作是提交者分配的一个对象，里面带参数、完成回调与回调上下文、结果状态，以及途经各层的私有区；引擎保证完成回调在每条路径（成功、出错、取消、超时）上恰好调用一次，并规定回调在什么上下文执行；同步调用只是引擎在这个对象上搭的外观。
-> **族**：D 异步与事件｜**填补的空白**：无（与 S19、S21 互补，补的是「单个请求的一生」）｜**证据**：8 个以上独立子系统（USB、SPI、MMC、virtio、蓝牙命令、块层 request/bio、io_uring、crypto、drm_sched/dma_fence、sunrpc），置信度 高（骨架），中（「恰好一次」的强制手段各处差异大，且 sunrpc 有重启例外，见第 8 节）
+> **属于**：[X11 异步与延后](X11-async-and-deferred.md)｜**填补的空白**：无（与 S19、S21 互补，补的是「单个请求的一生」）｜**证据**：8 个以上独立子系统（USB、SPI、MMC、virtio、蓝牙命令、块层 request/bio、io_uring、crypto、drm_sched/dma_fence、sunrpc），置信度 高（骨架），中（「恰好一次」的强制手段各处差异大，且 sunrpc 有重启例外，见第 8 节）
 > **来源笔记**：z12 12.1、z12 种子之外的发现（第 4 条）；z08 08.1、z08 概览表（08.9）；z18 18.8、18.10；z20 20.12；z07 7.1；z06 06.3；z11 11.9、11.10；z21 21.2
 
 <!-- figure:begin -->
@@ -20,7 +20,7 @@
 - **与 S21 的区别（最易混淆）**：S18 的主语是**一个请求**，从提交到完成的一生，生命周期里只有「提交、在途、完成（或取消、超时）」几个固定节点；S21 的主语是**一个对象**（如一个订单、一个设备），上面会陆续来许多互不相同的事件，要由唯一的消费者按序处理。判别问题：「要追踪的是一次调用的结果，还是一个实体上不断到来的事件？」前者 S18，后者 S21。两者常叠用：支付回调作为一个事件进入 S21 的串行消费者，而发起支付本身是一个 S18 请求。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 提交者分配请求对象并填充：目标、参数、完成回调、回调上下文。对象里为途经的每一层预留私有区（USB 的 `hcpriv`、blk-mq 紧跟在 request 后面的私有数据、crypto 请求尾部的 `__ctx[]`）。
 2. 提交入口先做固定检查：回调为空、请求已在途、目标已失效、参数非法。任何一项不过就同步返回错误，**完成回调不会被调用**。
 3. 检查通过，引擎把对象标为在途，交给下层，立即返回；在途期间对象归引擎，提交者不再改它。
@@ -30,8 +30,8 @@
 7. 同步外观由引擎提供：在栈上放一个一次性完成信号，把它塞进回调上下文，提交后等待，超时则取消再返回。
 8. 多个子请求汇总到父请求：父对象持有「剩余未完成数」，每个子请求完成减一，减到零才调用父的完成回调；子请求的第一个错误记到父对象。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 请求填充 | 把目标、参数、回调、上下文写进对象 | 是 | 无 | 提交前，提交者自己的上下文 |
 | 完成回调 | 收到结果后的业务处理 | 是（USB 入口强制） | 提交被拒，返回 `-EINVAL` | 完成时，引擎规定的上下文，通常不可睡眠 |
@@ -48,7 +48,7 @@
 - **超时由谁管**：同步外观里由调用者给超时，到期后引擎先取消再返回 `-ETIMEDOUT`（`drivers/usb/core/message.c:68-85`）；blk-mq、drm_sched 由引擎的定时器触发实现者的超时回调，返回值决定重新计时还是收场（`include/linux/blk-mq.h:306-316` 的 `BLK_EH_DONE`、`BLK_EH_RESET_TIMER`；`drivers/gpu/drm/scheduler/sched_main.c:537-562` 的 `drm_sched_job_timedout` 调 `timedout_job`，返回 `DRM_GPU_SCHED_STAT_ENODEV` 时不重新计时，见 `:577-578`）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 完成回调在每条路径上恰好调用一次，出错、取消、超时也算 | USB 所有完成都经 `__usb_hcd_giveback_urb`，其中只有一处 `urb->complete(urb)`（`drivers/usb/core/hcd.c:1630-1657`）；dma_fence 用 `test_and_set_bit` 保证只有第一次 signal 生效（`drivers/dma-buf/dma-fence.c:370`）；bio 用原子计数，减到零才调用 `bi_end_io`（`block/bio.c:1717-1731` 的 `bio_remaining_done`，`:1752` 判断，`:1791-1792` 调用 `bi_end_io`） | 靠单一出口加原子标志。没有统一的机器检查；sunrpc 的 `rpc_call_done` 可以把任务重新启动，是例外（`net/sunrpc/sched.c:846-852`） |
 | R2 | 提交返回错误，就意味着完成回调不会被调用；提交返回成功，回调一定会来 | `usb_submit_urb` 入口的几项检查都在交给 HCD 之前，直接返回错误码（`drivers/usb/core/urb.c:376-385`，`urb->complete` 为空返回 `-EINVAL`）；交给 HCD 之后，`usb_hcd_submit_urb` 的注释写明「HCD guarantees that it either returns an error or calls giveback(), but not both」（`drivers/usb/core/hcd.c:1520-1523` 的 `giveback()`），出错路径还清掉 `urb->hcpriv`（`drivers/usb/core/hcd.c:1548-1551`），所以「返回错误则回调不来」有代码注释作依据；「返回成功则回调一定会来」只有 `Documentation/driver-api/usb/URB.rst:30-31` 的说明，是约定。例外：io_uring 把提交阶段的失败也变成一次带错误码的完成（`io_uring/io_uring.c:1475-1478`，`io_req_task_queue_fail`），这是另一种约定，同一个引擎内只能选一种 | 仅约定（返回值文档）；USB 另有 `WARN_ONCE` |
@@ -63,10 +63,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S18-request-completion.md](examples/S18-request-completion.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S18-request-completion.md](examples/S18-request-completion.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | USB | `drivers/usb/core/urb.c`、`hcd.c`、`message.c` | `struct urb` 里的 `complete`、`context`，`usb_fill_*_urb` 填充 | `usb_submit_urb(` 出现在 250 个 `.c` 文件（独立核对复跑：源码根下 `rg -l -g "*.c" "usb_submit_urb\("`，原写 221） | `drivers/usb/core/urb.c:376-385`、`drivers/usb/core/hcd.c:1630-1666`、`include/linux/usb.h:1663-1664` |
 | SPI | `drivers/spi/spi.c` | `spi_message` 的 `complete(void *context)` 与 `status` | `spi_sync(`/`spi_async(` 出现在 133 个文件（本次复核） | `include/linux/spi/spi.h:1216-1217`；同步外观 `drivers/spi/spi.c:4644-4697` |
@@ -103,7 +103,7 @@ static void usb_api_blocking_completion(struct urb *urb)
 |---|---|
 | 一次外部调用（支付、风控、物流下单） | 一个请求种类（枚举常量）加一个不可变的请求定义 |
 | 调用的入参与调用凭证 | 请求对象的参数字段，由提交方填充 |
-| 「结果回来后做什么」 | 完成回调槽位，只写业务结论，不做长耗时调用 |
+| 「结果回来后做什么」 | 完成回调扩展点，只写业务结论，不做长耗时调用 |
 | 回执号、业务单号 | 请求对象的 id，回调上下文里带回业务单 |
 | 「超时算失败还是算未知」 | 定义里的超时策略（枚举），由引擎执行 |
 | 「取消后还会不会收到结果」 | 定义里的取消模式（同步等待或异步通知） |
@@ -114,8 +114,8 @@ static void usb_api_blocking_completion(struct urb *urb)
 以下是示意，不是定稿 API。
 ```java
 RequestKind<PayReq, PayResult> PAY = RequestKind.<PayReq, PayResult>builder(Kinds.PAY_GATEWAY)
-    .submit((ctx, req) -> gateway.send(req, ctx.completionToken()))      // 槽位：发起，只许发起
-    .onComplete((ctx, res) -> orders.markPaid(ctx.get(Keys.ORDER_NO), res)) // 槽位：完成回调，不得阻塞
+    .submit((ctx, req) -> gateway.send(req, ctx.completionToken()))      // 扩展点：发起，只许发起
+    .onComplete((ctx, res) -> orders.markPaid(ctx.get(Keys.ORDER_NO), res)) // 扩展点：完成回调，不得阻塞
     .completionExecutor(CompletionExecutor.ENGINE_POOL)   // 规定回调的执行上下文
     .timeout(Duration.ofSeconds(30), OnTimeout.COMPLETE_AS_UNKNOWN)
     .cancelMode(CancelMode.ASYNC_NOTIFY)
@@ -132,7 +132,7 @@ PayResult r = engine.await(h, Duration.ofSeconds(5));          // 同步外观�
 ```
 ### 定义构建期应检查的规则
 - 每个请求种类必须有完成回调和超时策略，缺则 `build()` 抛出（R2、R6）。
-- 声明了回调执行上下文为「不可阻塞」的种类，回调槽位的类型不得带阻塞调用的句柄（R4，靠类型把可阻塞的客户端对象排除在 Context 之外）。
+- 声明了回调执行上下文为「不可阻塞」的种类，回调扩展点的类型不得带阻塞调用的句柄（R4，靠类型把可阻塞的客户端对象排除在 Context 之外）。
 - 拆单种类必须声明子请求种类，子请求不得自带「汇总」回调（R8）。
 - 取消模式与超时策略必须成对声明，且超时策略不得为空（R7、R10）。
 - 同一请求种类只允许一种提交失败约定：抛异常，或一律经完成回调送出（R2）。

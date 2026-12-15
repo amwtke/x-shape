@@ -3,10 +3,21 @@
 > 规格卡：[S30 单一事实源](../S30-single-source.md)｜源码：Linux 7.0｜实例：KVM x86 的 `kvm-x86-ops.h` 操作清单
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
-## 这个例子讲什么
-选的是 KVM x86 的回调清单：`arch/x86/include/asm/kvm-x86-ops.h` 只列条目，三个消费者各自定义「一项怎样展开」后引入它，分别生成声明、定义和运行期更新。AMD 的 `svm_x86_ops` 是填槽位的实现者。读完能看到清单、三个展开点、一个实现者，以及缺展开宏和缺必填回调各由谁发现。
+<!-- gen:what:begin -->
+## 这个形状是什么
 
-## 1. 骨架：清单与三个展开点
+一份清单只写一次，枚举、名字、分发表、文档这些需要它的地方都从这一份生成；加一项只改一处。
+
+- **生活里**：公司通讯录只维护一份，门禁、邮箱、考勤都从它同步。
+- **业务里**：错误码清单同时生成枚举、提示文案和文档；接口定义（OpenAPI、protobuf）同时生成服务端骨架、客户端和文档。
+- **属于**：[X03 表驱动](../X03-table-driven.md)，一行一个业务元素，加需求就是加一行。同一个形下的其它变体：[S24 操作定义表](../S24-operation-table.md)、[S28 声明式字段表](../S28-declarative-field-table.md)、[S23 规则表](../S23-rule-table.md)、[S05 例外表](../S05-quirk-table.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
+## 这个例子讲什么
+选的是 KVM x86 的回调清单：`arch/x86/include/asm/kvm-x86-ops.h` 只列条目，三个消费者各自定义「一项怎样展开」后引入它，分别生成声明、定义和运行期更新。AMD 的 `svm_x86_ops` 是填扩展点的实现者。读完能看到清单、三个展开点、一个实现者，以及缺展开宏和缺必填回调各由谁发现。
+
+## 1. 框架这边：清单与三个展开点
 <!-- src: arch/x86/include/asm/kvm-x86-ops.h:16-25 -->
 ```c
 KVM_X86_OP(check_processor_compatibility)
@@ -61,7 +72,7 @@ static inline void kvm_ops_update(struct kvm_x86_init_ops *ops)
 ```
 - `kvm_ops_update` 是第三个展开点，这里三个宏各不相同：`KVM_X86_OP` 多了 `WARN_ON(!kvm_x86_ops.func)`，`KVM_X86_OP_OPTIONAL` 直接更新，`KVM_X86_OP_OPTIONAL_RET0` 在回调为空时换成 `__static_call_return0`。清单里的标记在这里才产生三种不同的行为。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: arch/x86/kvm/svm/svm.c:5139-5146 -->
 ```c
 .vcpu_precreate = svm_vcpu_precreate,
@@ -96,7 +107,7 @@ static void svm_vm_destroy(struct kvm *kvm)
 - `.vm_size` 不在上面的清单摘录范围内，是 `struct kvm_x86_ops` 里的普通字段，不经过这套展开。
 - `vcpu_precreate` 在清单里是 `_RET0` 变体：实现者不填时，`kvm_ops_update` 会换成返回 0 的函数，所以这里填与不填都合法。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: arch/x86/include/asm/kvm-x86-ops.h:2-4 -->
 ```c
 #if !defined(KVM_X86_OP) || !defined(KVM_X86_OP_OPTIONAL)
@@ -118,12 +129,12 @@ BUILD_BUG_ON(1)
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架 1：清单只含条目 | `arch/x86/include/asm/kvm-x86-ops.h:16-25` 的 `KVM_X86_OP` 各行 |
-| 骨架 2：消费者先定义展开方式再引入 | `arch/x86/include/asm/kvm_host.h:2015-2019`、`arch/x86/kvm/x86.c:145-150`、`arch/x86/kvm/x86.c:10005-10013` |
-| 骨架 4：覆盖校验 | `arch/x86/include/asm/kvm-x86-ops.h:3` 的 `BUILD_BUG_ON`，`arch/x86/kvm/x86.c:10008` 的 `WARN_ON` |
-| 槽位：清单条目 | `arch/x86/include/asm/kvm-x86-ops.h:22` 的 `vm_init` 等 |
-| 槽位：展开点宏 | 三处 `#define KVM_X86_OP` |
-| 槽位：必填与选填标记 | `arch/x86/include/asm/kvm-x86-ops.h:23-25` 的 `KVM_X86_OP_OPTIONAL` 与 `KVM_X86_OP_OPTIONAL_RET0` |
+| 固定流程 1：清单只含条目 | `arch/x86/include/asm/kvm-x86-ops.h:16-25` 的 `KVM_X86_OP` 各行 |
+| 固定流程 2：消费者先定义展开方式再引入 | `arch/x86/include/asm/kvm_host.h:2015-2019`、`arch/x86/kvm/x86.c:145-150`、`arch/x86/kvm/x86.c:10005-10013` |
+| 固定流程 4：覆盖校验 | `arch/x86/include/asm/kvm-x86-ops.h:3` 的 `BUILD_BUG_ON`，`arch/x86/kvm/x86.c:10008` 的 `WARN_ON` |
+| 扩展点：清单条目 | `arch/x86/include/asm/kvm-x86-ops.h:22` 的 `vm_init` 等 |
+| 扩展点：展开点宏 | 三处 `#define KVM_X86_OP` |
+| 扩展点：必填与选填标记 | `arch/x86/include/asm/kvm-x86-ops.h:23-25` 的 `KVM_X86_OP_OPTIONAL` 与 `KVM_X86_OP_OPTIONAL_RET0` |
 | S30-R1 清单里不放逻辑 | `arch/x86/include/asm/kvm-x86-ops.h:16-25` |
 | S30-R2 每个展开点处理每一项 | 同一份清单被三处引入，不写兜底分支；必填缺失只有 `WARN_ON` |
 | S30-R3 先定义后撤销 | `arch/x86/include/asm/kvm-x86-ops.h:152-154` 的 `#undef`，`arch/x86/kvm/x86.c:10014` 的 `#undef __KVM_X86_OP` |

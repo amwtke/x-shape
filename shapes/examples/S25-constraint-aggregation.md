@@ -3,10 +3,21 @@
 > 规格卡：[S25 约束聚合](../S25-constraint-aggregation.md)｜源码：Linux 7.0｜实例：PM QoS 的 CPU 延迟约束
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
-## 这个例子讲什么
-选的是电源管理的 PM QoS：多个驱动各持一个 `struct pm_qos_request`，对「系统允许的 CPU 唤醒延迟」这一个共享的量提出上限，引擎取最小值作为生效值，只在值变化时才通知。槽位的实现者取 `drivers/spi/spi-fsl-qspi.c` 里一个很短的 SPI 控制器驱动。读完能看到：聚合函数、唯一的更新入口、驱动如何登记和撤销请求，以及写错时的 `WARN`。
+<!-- gen:what:begin -->
+## 这个形状是什么
 
-## 1. 骨架：引擎怎么走
+多方对同一个参数各提要求，框架取最严的作为生效值。谁提的要求谁负责撤，撤了框架自动重算。
+
+- **生活里**：合租房的空调温度：每人报一个能接受的范围，取大家都能接受的那一段。
+- **业务里**：同一接口的限流值同时受平台、商户、活动三方约束，取最小；订单被风控、客服、仓库任何一方挂起，就不能发货。
+- **属于**：[X13 限额与流控](../X13-limits-and-backpressure.md)，资源有限时，谁能用多少、快满了怎么办。同一个形下的其它变体：[S26 层级配额记账](../S26-hierarchical-charge.md)、[S27 双水位背压](../S27-watermark-backpressure.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
+## 这个例子讲什么
+选的是电源管理的 PM QoS：多个驱动各持一个 `struct pm_qos_request`，对「系统允许的 CPU 唤醒延迟」这一个共享的量提出上限，引擎取最小值作为生效值，只在值变化时才通知。扩展点的实现者取 `drivers/spi/spi-fsl-qspi.c` 里一个很短的 SPI 控制器驱动。读完能看到：聚合函数、唯一的更新入口、驱动如何登记和撤销请求，以及写错时的 `WARN`。
+
+## 1. 框架这边：固定的流程
 <!-- src: kernel/power/qos.c:58-74 -->
 ```c
 static int pm_qos_get_value(struct pm_qos_constraints *c)
@@ -73,14 +84,14 @@ if (c->notifiers)
 return 1;
 ```
 读法：
-- 后三块都在 `pm_qos_update_target` 函数体内（定义在 `kernel/power/qos.c:98`），增、改、撤共用这一个入口，对应骨架第 3 步；加锁和解锁在同一个函数里，`prev_value` 和 `curr_value` 都在这段临界区前后算出。
+- 后三块都在 `pm_qos_update_target` 函数体内（定义在 `kernel/power/qos.c:98`），增、改、撤共用这一个入口，对应固定流程第 3 步；加锁和解锁在同一个函数里，`prev_value` 和 `curr_value` 都在这段临界区前后算出。
 - `pm_qos_get_value` 的第一个 `if` 返回 `c->no_constraint_value`，是 R8 的无约束值；`case PM_QOS_MIN` 取 `plist_first`，`case PM_QOS_MAX` 取 `plist_last`，容器按值有序，所以结果与登记顺序无关（R2）。
 - `default:` 分支的 `WARN` 是 R2 的运行期强制：类型字段不是这两种就报警并返回缺省值。
-- `value == PM_QOS_DEFAULT_VALUE` 时用 `c->default_value`，这是「请求值」槽位里传入缺省标记的处理。
+- `value == PM_QOS_DEFAULT_VALUE` 时用 `c->default_value`，这是「请求值」扩展点里传入缺省标记的处理。
 - `PM_QOS_UPDATE_REQ` 先 `plist_del` 再落入 `PM_QOS_ADD_REQ` 重新插入，改请求等于撤掉旧值再登记新值，之后统一重算。
-- `if (prev_value == curr_value) return 0;` 是 R7：值没变就不通知；`c->notifiers` 是可选的变化响应槽位，返回 1 表示生效值变了。
+- `if (prev_value == curr_value) return 0;` 是 R7：值没变就不通知；`c->notifiers` 是可选的变化响应扩展点，返回 1 表示生效值变了。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 先看约束对象怎么定义，再看 SPI 控制器驱动怎么登记和撤销请求。
 <!-- src: kernel/power/qos.c:215-221 -->
 ```c
@@ -130,7 +141,7 @@ static void fsl_qspi_clk_disable_unprep(struct fsl_qspi *q)
 - 添加放在时钟使能函数里、撤销放在时钟关闭函数里，两处都以 `needs_wakeup_wait_mode(q)` 为条件，请求的生命周期与时钟的开关绑在一起。
 - 驱动不接触 `cpu_latency_constraints`，也不接触 `pm_qos_update_target`，R3 说的「资源只由引擎设置」在这里表现为驱动只持有句柄。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: kernel/power/qos.c:269-283 -->
 ```c
 void cpu_latency_qos_add_request(struct pm_qos_request *req, s32 value)
@@ -174,12 +185,12 @@ enum pm_qos_type {
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：约束对象 | `kernel/power/qos.c:215-221` 的 `cpu_latency_constraints`，类型为 `struct pm_qos_constraints` |
-| 骨架：请求句柄 | `drivers/spi/spi-fsl-qspi.c:509` 的 `cpu_latency_qos_add_request(&q->pm_qos_req, 0)` |
-| 骨架：唯一的更新入口 | `kernel/power/qos.c:98` 的 `pm_qos_update_target`，增、改、撤共用 |
-| 骨架：聚合 | `kernel/power/qos.c:58-74` 的 `pm_qos_get_value` |
-| 骨架：变化检测 | `kernel/power/qos.c:139-140` 的 `prev_value == curr_value` |
-| 槽位：约束类型与无约束值 | `kernel/power/qos.c:219-220` 的 `.no_constraint_value`、`.type = PM_QOS_MIN` |
+| 固定流程：约束对象 | `kernel/power/qos.c:215-221` 的 `cpu_latency_constraints`，类型为 `struct pm_qos_constraints` |
+| 固定流程：请求句柄 | `drivers/spi/spi-fsl-qspi.c:509` 的 `cpu_latency_qos_add_request(&q->pm_qos_req, 0)` |
+| 固定流程：唯一的更新入口 | `kernel/power/qos.c:98` 的 `pm_qos_update_target`，增、改、撤共用 |
+| 固定流程：聚合 | `kernel/power/qos.c:58-74` 的 `pm_qos_get_value` |
+| 固定流程：变化检测 | `kernel/power/qos.c:139-140` 的 `prev_value == curr_value` |
+| 扩展点：约束类型与无约束值 | `kernel/power/qos.c:219-220` 的 `.no_constraint_value`、`.type = PM_QOS_MIN` |
 | R1 请求方只动自己的请求 | `kernel/power/qos.c:274-277` 与 `:300-303` 的 `WARN` |
 | R2 聚合与顺序无关 | `pm_qos_get_value` 的首尾取值与 `default:` 的 `WARN` |
 | R7 变化才通知 | `kernel/power/qos.c:139-143` 的 `return 0` 与 `blocking_notifier_call_chain` |

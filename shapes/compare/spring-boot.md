@@ -1,0 +1,44 @@
+# Spring Boot 里的形状
+
+> 14 个形在 Spring Boot 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 形和变体的含义见 [形状目录](../README.md)。
+
+| 形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
+|---|---|---|---|---|
+| X01 | S01 | `AbstractHealthIndicator.doHealthCheck()` | 部分对应：基类定好 `health()` 流程并把异常记为 DOWN，子类只写一个必填的检查方法；4.0 起在 spring-boot-health 模块。 | [源码](https://github.com/spring-projects/spring-boot/blob/main/module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/AbstractHealthIndicator.java)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/health/AbstractHealthIndicator.java) |
+| X01 | S03 | `spring.cache.type` | 部分对应：同一缓存抽象的多家实现都备着，用此属性指定一家；启动时选定，运行中不能换。 | [文档](https://docs.spring.io/spring-boot/reference/io/caching.html) |
+| X01 | S04 | `FailureAnalyzer`、`FailureAnalyzers` | 启动失败时按次序逐个问各 FailureAnalyzer，第一个返回非 null 分析结果的负责报告。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/diagnostics/FailureAnalyzers.java) |
+| X02 | S32 | `AutoConfiguration.imports`（在 META-INF/spring/ 下） | 每个 jar 自带一份类名清单，启动时汇总；2.7 引入，3.0 起不再读 spring.factories 里的旧键。 | [文档](https://docs.spring.io/spring-boot/reference/features/developing-auto-configuration.html)、[文档](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.0-Migration-Guide) |
+| X02 | S32 | `spring.factories` 的 `ApplicationListener` 键、`SpringApplication.addListeners()` | 部分事件早于上下文创建，监听器不能靠 `@Bean`；各 jar 在 spring.factories 声明，启动时统一收集。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc)、[源码](https://github.com/spring-projects/spring-boot/blob/main/core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java) |
+| X02 | S32 | `ApplicationRunner`、`CommandLineRunner` | 声明成 bean 就会被收集，在 ApplicationStartedEvent 之后统一调用，可用 `@Order` 排序。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc) |
+| X02 | S14 | `@AutoConfigureAfter`、`@AutoConfigureBefore` | 部分对应：自动配置类之间声明先后，框架排序；只决定 bean 定义的先后，不决定创建先后。 | [文档](https://docs.spring.io/spring-boot/reference/features/developing-auto-configuration.html) |
+| X02 | S14 | `@ConditionalOnBean`、`@ConditionalOnMissingBean` | 部分对应：依赖的 bean 已定义才装配，所以文档建议只用在自动配置类上，保证排在用户定义之后。 | [文档](https://docs.spring.io/spring-boot/reference/features/developing-auto-configuration.html) |
+| X03 | S28 | `@ConfigurationProperties` + `@Validated` | 配置项的类型、默认值、JSR-303 约束写在同一个类里，绑定时统一校验，业务拿到的是校验过的值。 | [文档](https://docs.spring.io/spring-boot/reference/features/external-config.html) |
+| X03 | S30 | `spring-boot-configuration-processor` | 配置类是唯一来源，编译期从中生成 `spring-configuration-metadata.json` 供 IDE 提示。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/specification/pages/configuration-metadata/annotation-processor.adoc) |
+| X03 | S24 | Actuator `@Endpoint` + `@ReadOperation` 等 | 端点的操作只声明一次，自动同时暴露到 JMX，Web 应用里也暴露到 HTTP。 | [文档](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html) |
+| X04 | S06 | `@ConditionalOnClass`、`@ConditionalOnMissingBean` | classpath 上有什么就启用什么；用户没自己定义的 bean 由默认配置兜底。 | [文档](https://docs.spring.io/spring-boot/reference/features/developing-auto-configuration.html) |
+| X04 | S07 | 宽松绑定（Relaxed Binding） | 环境变量、命令行、配置文件里写法不同的同一个属性，按宽松规则对到同一个 bean 属性上再绑定。 | [文档](https://docs.spring.io/spring-boot/reference/features/external-config.html) |
+| X04 | S29 | `spring-boot-properties-migrator`、元数据 `deprecation` 的 `replacement` | 部分对应：改名的配置项由迁移模块在运行时临时映射，并在启动时打印诊断。 | [文档](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.0-Migration-Guide)、[文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/specification/pages/configuration-metadata/format.adoc) |
+| X05 | P01 | `SpringApplication.run()` + `SpringApplicationRunListener` | 准备环境、建上下文、刷新、调 runners，顺序写死在 run 里，各阶段有 started、ready 等回调。 | [源码](https://github.com/spring-projects/spring-boot/blob/main/core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/SpringApplicationRunListener.java) |
+| X05 | S08 | 优雅停机：`SmartLifecycle` 的停止阶段 | 部分对应：停止时最早一步先让 web server 拒新请求并等在途请求，再停其它 SmartLifecycle。 | [文档](https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html)、[文档](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.0-Migration-Guide) |
+| X08 | P02 | `LivenessState`、`ReadinessState`、`AvailabilityChangeEvent` | 部分对应：可用性是显式的枚举状态，靠事件切换；但没有转移图，任何状态都能被直接发布。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc) |
+| X10 | S15 | `ReadinessState.ACCEPTING_TRAFFIC` | 所有 runners 跑完、ApplicationReadyEvent 发出之后，紧接着才发布，之前平台不会把流量路由进来。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java) |
+| X10 | S15 | `WebServerStartStopLifecycle` | 内嵌 web server 在上下文刷新末尾才启动，此前 bean 已建好，请求不会撞上半成品。 | [源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/web/servlet/context/WebServerStartStopLifecycle.java)、[文档](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-2.3-Release-Notes) |
+| X10 | S16 | `server.shutdown`、`spring.lifecycle.timeout-per-shutdown-phase` | 宽限期内拒新请求、放行在途请求；2.3 引入，3.4 起默认 graceful，宽限默认 30 秒。 | [文档](https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html)、[文档](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.4-Release-Notes) |
+| X12 | S20 | `ApplicationStartingEvent` 到 `ApplicationReadyEvent`、`ApplicationFailedEvent` | 启动走到每个阶段都发事件，由 `EventPublishingRunListener` 把回调转成事件；谁关心谁监听。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc)、[源码](https://github.com/spring-projects/spring-boot/blob/main/core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java) |
+| X12 | S22 | `EnvironmentPostProcessor` | 部分对应：环境准备好、上下文刷新前的固定钩子，登记的处理器依次改写环境，但没有否决权。 | [源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/env/EnvironmentPostProcessor.java)、[文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/external-config.adoc) |
+| X13 | S25 | `StatusAggregator`、`management.endpoint.health.status.order` | 多个 HealthIndicator 各报状态，默认按 DOWN、OUT_OF_SERVICE、UP、UNKNOWN 取最靠前的。 | [文档](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/health/SimpleStatusAggregator.java) |
+| X13 | S26 | `server.tomcat.max-connections`、`accept-count`、`threads.max` | 部分对应：连接数、等待队列、工作线程三道上限，默认 8192、100、200，逐层限制进来的请求。 | [源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/web/ServerProperties.java) |
+
+## 没有对上的
+
+- X06 先验后提交：Spring Boot 启动失败时只是关闭上下文并交给 FailureAnalyzer 报告，没有「在副本上准备、一次性替换」的机制，原候选行已删。
+- X07 重试与升级：Boot 自己没有重试循环或升级阶梯，重试属于 Spring Framework 与 Spring Retry。
+- X09 数据流图：Boot 只负责装配，数据流图在 Spring Batch、Spring Integration 等独立项目里。
+- X11 异步与延后：任务执行与调度的自动配置只是把 Framework 的机制接上，Boot 自己没有这一形的机制。
+- X14 上下文契约：`spring.jpa.open-in-view` 默认开启时会在启动日志给出警告（3.5 源码确认，设置成显式值即消除），但这是对默认值的提醒，不是声明调用前提再由工具检查，原候选行已删。
+- X13 S27 与 X05 S09 等其余变体：Boot 层面没有贴切的对应物。
+
+## 核对记录
+
+候选 23 行，保留 20 行（其中改写 12 行），删除 3 行，新增 2 行。2026-12-15 补充：新增 2 行，改写 1 行（模板方法与观察者）。

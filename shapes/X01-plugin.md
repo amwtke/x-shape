@@ -1,0 +1,217 @@
+# X01 插件：一个接口，多家实现，按规则选一家
+
+<!-- gen:head:begin -->
+> **回答的问题**：同一件事有多种做法或多个提供方，怎样接进来，每次用哪一个？
+> **变体**：[S01 接口表](S01-ops-table.md)、[S02 注册与匹配表](S02-registry-match-table.md)、[S03 可切换策略](S03-switchable-policy.md)、[S04 认领链](S04-claim-chain.md)
+> **对应的设计模式**：策略、责任链（直接）；工厂方法、桥接、模板方法（部分）
+> **也叫**：SPI（服务提供者接口）、驱动（driver）、适配器（常和 X04 一起出现）
+<!-- gen:head:end -->
+
+## 这个形是什么
+
+<!-- gen:what:begin -->
+框架定一个接口，各家各写一份实现并登记在册；每次请求来了，框架按固定的规则选出一家，只通过接口调用它。加一家只加一份实现，不改调用方。
+
+**生活里的例子**
+
+- 墙上的插座和各家的电器：插座定规格，电器各家造，插上就能用。
+- 打车平台接入多家运力：乘客下一次单，平台按规则派给其中一家。
+- 医院挂号：按科室把病人分给对应的医生。
+
+**业务里的例子**
+
+- 多个支付渠道、多家物流商、多家短信供应商。
+- 同一份数据导出成 Excel、PDF、CSV。
+- 密码、短信、扫码、第三方账号几种登录方式。
+- 不同国家或地区的税费算法。
+
+**业务文档里出现这些说法，就该想到它**：「多渠道」「多供应商」「多种方式」「可替换」「按类型分别处理」「适配不同的」
+<!-- gen:what:end -->
+
+## 你早就见过它
+
+<!-- gen:seen:begin -->
+**Linux 内核里**：VFS 的 `file_operations`、驱动的匹配表加 `probe`、TCP 拥塞控制算法。详见下面「Linux 内核里」一节。
+
+**业界软件里最常见的几处**（每一行都对照官方文档或官方源码核对过）：
+
+| 软件 | 在哪里 | 怎么对上的 | 变体 |
+|---|---|---|---|
+| [Spring](compare/spring.md) | `WebMvcConfigurer` | 接口里的方法全是 default 空实现，实现者只覆盖要改的那几个，其余走框架默认。 | S01 |
+| [MySQL](compare/mysql.md) | `struct handlerton`、`class handler` | SQL 层只通过这两个接口访问表，每个存储引擎各自实现其中的虚方法。 | S01 |
+| [Spark](compare/spark.md) | `DataSourceRegister.shortName()` | 数据源用短名登记，`format("parquet")` 这类调用按短名查到对应实现。 | S02 |
+| [Redis](compare/redis.md) | `maxmemory-policy` | 淘汰策略都内置在 `evict.c`，同一时刻一种生效，可用 `CONFIG SET` 在运行中切换（unstable 共十种，含新增的 lrm）。 | S03 |
+| [Kafka](compare/kafka.md) | `partition.assignment.strategy` 与 `ConsumerPartitionAssignor` | 范围、轮询、协作粘性等多种分配算法并存，由配置指定生效的那一种。 | S03 |
+| [Spring](compare/spring.md) | `ProviderManager`、`AuthenticationProvider.supports()` | 认证请求按顺序交给各 provider，支持该凭证类型的才试，第一个认证成功的定论。 | S04 |
+
+<details>
+<summary>全部 39 处对照：Spring 6、Spring Boot 3、Redis 4、Kafka 3、MySQL 5、Node.js 3、Python 7、Spark 5、Elasticsearch 3（点开看）</summary>
+
+写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
+
+| 软件 | 在哪里 | 怎么对上的 | 变体 |
+|---|---|---|---|
+| [Spring](compare/spring.md) | `WebMvcConfigurer` | 接口里的方法全是 default 空实现，实现者只覆盖要改的那几个，其余走框架默认。 | S01 |
+| [Spring](compare/spring.md) | `AbstractPlatformTransactionManager` | 事务流程固定在基类，子类必填 `doBegin`、`doCommit` 等；`doSuspend` 选填，默认抛 `TransactionSuspensionNotSupportedException`。 | S01 |
+| [Spring](compare/spring.md) | `@Autowired` 注入 `Map<String, T>` | 同一类型的全部 bean 以 bean 名为键收成一张表，业务按名字取实现。 | S02 |
+| [Spring](compare/spring.md) | `@Profile`、`@Primary` | 部分对应：同一接口有多个实现时，由激活的 profile 或 `@Primary` 选定谁生效，运行中不能换。 | S03 |
+| [Spring](compare/spring.md) | `HandlerMethodArgumentResolverComposite.getArgumentResolver()` | 控制器参数按注册顺序挨个问 `supportsParameter()`，第一个答是的负责解析。 | S04 |
+| [Spring](compare/spring.md) | `ProviderManager`、`AuthenticationProvider.supports()` | 认证请求按顺序交给各 provider，支持该凭证类型的才试，第一个认证成功的定论。 | S04 |
+| [Spring Boot](compare/spring-boot.md) | `AbstractHealthIndicator.doHealthCheck()` | 部分对应：基类定好 `health()` 流程并把异常记为 DOWN，子类只写一个必填的检查方法；4.0 起在 spring-boot-health 模块。 | S01 |
+| [Spring Boot](compare/spring-boot.md) | `spring.cache.type` | 部分对应：同一缓存抽象的多家实现都备着，用此属性指定一家；启动时选定，运行中不能换。 | S03 |
+| [Spring Boot](compare/spring-boot.md) | `FailureAnalyzer`、`FailureAnalyzers` | 启动失败时按次序逐个问各 FailureAnalyzer，第一个返回非 null 分析结果的负责报告。 | S04 |
+| [Redis](compare/redis.md) | `ae_epoll.c`、`ae_kqueue.c`、`ae_evport.c`、`ae_select.c` | 四个文件各自实现同一组 `aeApi*` 函数，`ae.c` 按宏在编译期 `#include` 其中一个。 | S01 |
+| [Redis](compare/redis.md) | `RedisModule_CreateDataType()`、`RedisModuleTypeMethods` | 模块交一张方法表（`rdb_load`、`rdb_save`、`aof_rewrite`、`free` 等），Redis 只通过这张表操作这种类型。 | S01 |
+| [Redis](compare/redis.md) | `RedisModule_CreateCommand()` | 模块把命令名登记进服务器的命令表，之后按命令名查表分发。 | S02 |
+| [Redis](compare/redis.md) | `maxmemory-policy` | 淘汰策略都内置在 `evict.c`，同一时刻一种生效，可用 `CONFIG SET` 在运行中切换（unstable 共十种，含新增的 lrm）。 | S03 |
+| [Kafka](compare/kafka.md) | `Partitioner`、`Transformation`、`ConsumerRebalanceListener` | 框架定接口，必须实现的方法与有默认实现的方法分开写，实现类按配置里的类名装载。 | S01 |
+| [Kafka](compare/kafka.md) | `sasl.mechanism`（PLAIN、SCRAM-SHA-256 等） | 机制名是钥匙，配置里按机制名挑各自的登录模块与 JAAS 配置，部分对应。 | S02 |
+| [Kafka](compare/kafka.md) | `partition.assignment.strategy` 与 `ConsumerPartitionAssignor` | 范围、轮询、协作粘性等多种分配算法并存，由配置指定生效的那一种。 | S03 |
+| [MySQL](compare/mysql.md) | `struct handlerton`、`class handler` | SQL 层只通过这两个接口访问表，每个存储引擎各自实现其中的虚方法。 | S01 |
+| [MySQL](compare/mysql.md) | `ha_resolve_by_name()` | 按引擎名在已登记的存储引擎插件里查出实现，名字写 DEFAULT 时取默认引擎。 | S02 |
+| [MySQL](compare/mysql.md) | `acl_user->plugin`、`my_plugin_lock_by_name()` | 账户记录里存着认证插件名，登录时按这个名字找到认证插件来验证；`authentication_policy` 限定建账户可选的插件。 | S02 |
+| [MySQL](compare/mysql.md) | `default_storage_engine` | 多个存储引擎并存，由这个会话级系统变量指定新表默认用哪一个，运行中可以改。 | S03 |
+| [MySQL](compare/mysql.md) | `thread_handling`、`Connection_handler` | 抽象类定下连接处理接口，内置每连接一线程和单线程两种实现，由此变量选；线程池是企业版插件。 | S03 |
+| [Node.js 生态](compare/nodejs.md) | Node 核心 `readable._read()`、`writable._write()`、`_final()`、`_destroy()` | 实现流只填这几个下划线方法，缓冲和背压由基类管。 | S01 |
+| [Node.js 生态](compare/nodejs.md) | Express `app.engine(ext, fn)` | 按文件扩展名登记模板引擎，渲染时按扩展名取。 | S02 |
+| [Node.js 生态](compare/nodejs.md) | Passport `passport.use(strategy)`、`passport.authenticate('local')` | 策略按名字登记，认证时按名字取用。 | S02 |
+| [Python 生态](compare/python.md) | CPython 的 `PyTypeObject` 类型扩展点（`tp_*`、`mp_ass_subscript`） | 解释器只通过类型对象上的函数指针扩展点调用对象，扩展点为 NULL 就表示不支持该操作。 | S01 |
+| [Python 生态](compare/python.md) | 标准库 `abc.ABC` + `@abstractmethod` | 抽象方法没有全部覆盖的子类不能实例化，等于规定了必须实现哪些方法。 | S01 |
+| [Python 生态](compare/python.md) | 标准库 `codecs.lookup()` | 按名字在编解码器注册表里查，查不到就依次问各个登记的搜索函数，都没有则抛 `LookupError`。 | S02 |
+| [Python 生态](compare/python.md) | 标准库 `functools.singledispatch` | 按第一个参数的类型，在用 `register()` 登记的实现里选一个来调用。 | S02 |
+| [Python 生态](compare/python.md) | Django `DATABASES` 的 `ENGINE`、`CACHES` 的 `BACKEND` | 同一件事有多种内置后端，配置项里填哪个路径就用哪个，自写的后端也能填进去。 | S03 |
+| [Python 生态](compare/python.md) | 标准库 `sys.meta_path` 与 `find_spec()` | import 按顺序问每个 finder，返回 spec 的负责加载，返回 None 就问下一个，问完仍无则抛 `ModuleNotFoundError`。 | S04 |
+| [Python 生态](compare/python.md) | Django `AUTHENTICATION_BACKENDS` | `authenticate()` 按列表顺序试各后端，第一个成功的生效；后端抛 `PermissionDenied` 就立即失败，不再问后面的。 | S04 |
+| [Spark](compare/spark.md) | `TableProvider`、`ScanBuilder`、`Batch`、`PartitionReaderFactory` | 数据源实现这组 DataSource V2 接口，Spark 的读路径只通过接口调用，不认具体实现。 | S01 |
+| [Spark](compare/spark.md) | `DataSourceRegister.shortName()` | 数据源用短名登记，`format("parquet")` 这类调用按短名查到对应实现。 | S02 |
+| [Spark](compare/spark.md) | `spark.serializer`、`spark.scheduler.mode` | 序列化器和调度模式（FIFO、FAIR）都有多种实现并存，由配置项指定用哪一个。 | S03 |
+| [Spark](compare/spark.md) | `SparkStrategy`、`QueryPlanner.plan` | 部分对应：planner 把每个策略都问一遍，处理不了的策略返回空序列，剩余部分用 `planLater` 占位交给别的策略。 | S04 |
+| [Spark](compare/spark.md) | `ExternalClusterManager.canCreate(masterURL)` | 加载到的集群管理器逐个被问「这个 master URL 归你吗」，只留下回答是的。 | S04 |
+| [Elasticsearch](compare/elasticsearch.md) | `ActionPlugin`、`IngestPlugin`、`MapperPlugin` 等接口 | 每个接口是一组 default 方法，插件只覆盖自己要贡献的那几个。 | S01 |
+| [Elasticsearch](compare/elasticsearch.md) | `RepositoryPlugin.getRepositories`、`RepositoriesModule` | 各插件登记仓库 type 对应的工厂，按 type 查表，同一 type 重复登记会被拒绝。 | S02 |
+| [Elasticsearch](compare/elasticsearch.md) | `index.codec`、`index.similarity.*.type`（`BM25`、`boolean`） | 多种实现并存，由索引设置指定用哪一个。 | S03 |
+
+</details>
+<!-- gen:seen:end -->
+
+## 用起来是什么样
+
+### 框架管什么
+- 接口由框架定义：哪些方法必须实现、哪些可以不实现、不实现时按什么规则兜底。
+- 实现登记进框架以后，调用方只通过接口拿到实现，不知道、也不关心具体是哪一个类。
+- 按什么钥匙找到哪个实现，这件事只在框架的一处完成（S02），调用方不自己判断「这单归谁」。
+- 鉴权、审计、限流这类所有实现都要做的事情，框架在调用实现之前统一处理一次，实现类里不重复写。
+- （S03）同一时刻只有一个实现生效时，切换这个实现只能通过框架提供的入口发起，并且切换的顺序（先停旧的、再起新的、失败回滚）由框架固定。
+- （S04）候选逐个判断「是不是我的」时，顺序由框架统一维护，判断到第一个认领就停止，不再问后面的候选。
+
+### 你写什么
+- 一个实现类，覆盖接口里必须实现的方法；可以不实现的方法留空，由框架按约定兜底。
+- 一行登记：把这个实现和它的钥匙（渠道编码、文件类型、消息码）绑定起来，通常是构建一个不可变对象后调一次 `register`。
+- 必要时给一小撮私有参数（费率、超时、限额），这些参数登记后不可再改。
+- （S03）给实现起一个全局唯一的名字，供配置或管理后台按名字切换；需要的话再加一个评分，供框架按分数自动择优。
+- （S04）只写判断函数本身，判断函数只回答「认领、不是我的、认领但出错了」三选一，不在里面写「不是我的」分支下的副作用。
+
+### 写错了谁来拦
+| 写错的情况 | 谁来拦 | 内核里的做法 |
+|---|---|---|
+| 必须实现的方法没实现 | 启动时校验 | watchdog 登记驱动时检查 `!wdd->ops->start`，`drivers/watchdog/watchdog_core.c:249` |
+| 互斥的两个方法同时实现，或者应当成对出现的方法只给了一个 | 启动时校验 | cpufreq 登记驱动时一次性检查必填、互斥、成对、能力蕴含，不满足就 `return -EINVAL`，`drivers/cpufreq/cpufreq.c:2918-2924` |
+| 同一个钥匙（渠道编码、算法名字）登记了两次 | 运行时检查 | qdisc 注册时按 `qops->id` 查重，命中就 `goto out` 返回 `-EEXIST`，`net/sched/sch_api.c:136-141` |
+| 切换策略时越权（没有权限的用户选了受限策略） | 运行时检查 | TCP 切换拥塞控制算法时判断 `ca->flags & TCP_CONG_NON_RESTRICTED` 与 `cap_net_admin`，不满足就 `err = -EPERM`，`net/ipv4/tcp_cong.c:436-437` |
+| 实现类里的私有数据超过框架分配的大小 | 编译器 | `tcp_cubic.c:508` 用 `BUILD_BUG_ON(sizeof(struct bictcp) > ICSK_CA_PRIV_SIZE)`，编译期就不过 |
+| 调用点绕过框架、直接拿某个实现类的方法去调 | 只能靠评审 | mac80211 的包装函数之外仍有直接判空后调用 `local->ops->` 的代码，`net/mac80211/agg-tx.c:623` 的 `WARN_ON_ONCE(!local->ops->ampdu_action)`，内核里也只靠约定和 code review 盯着 |
+| 「不是我的」分支里悄悄产生了副作用 | 只能靠评审 | 可执行格式认领链只靠注释约定「`search_binary_handler` 越过这一点之后的失败不会被用户态看到」，`fs/exec.c:1085-1090`，内核里也只靠约定 |
+
+这张表里前三种「谁来拦」（编译器、启动时校验、运行时检查）落地成业务框架时，应当做成实现对象 `build()` 时的检查，或者至少写成一条自动化测试，不要指望评审能稳定拦住。
+
+## 变体：怎么选
+
+<!-- gen:variants:begin -->
+先回答这个问题：**每次怎么选出那一家？**
+
+| 图 | 变体 | 什么时候用它 | 它规定了什么 | 详细 |
+|---|---|---|---|---|
+| <img src="figures/S01-ops-table.svg" alt="S01 接口表" width="120"> | **S01 接口表** | 先定接口本身：哪些方法必须实现、哪些可以不实现。这是另外三种的基础。 | 框架规定一组方法：哪些必须实现、哪些可以不实现、不实现时默认怎么办。每个实现者交一张填好的表，框架只通过这张表调用它。 | [规格卡](S01-ops-table.md) · [源码走读](examples/S01-ops-table.md) |
+| <img src="figures/S02-registry-match-table.svg" alt="S02 注册与匹配表" width="120"> | **S02 注册与匹配表** | 请求里带着钥匙（渠道编码、文件类型、消息类型），一查就知道归谁。 | 每个实现者登记「我能处理哪些钥匙」，框架拿到请求后按钥匙查表，查到谁就交给谁。 | [规格卡](S02-registry-match-table.md) · [源码走读](examples/S02-registry-match-table.md) |
+| <img src="figures/S03-switchable-policy.svg" alt="S03 可切换策略" width="120"> | **S03 可切换策略** | 用哪一家和单个请求无关，由运营或配置决定，全局同一时刻只有一家生效。 | 同一个决策有多套算法，都登记在册；同一时刻只有一套生效，由配置指定，运行中可以换。 | [规格卡](S03-switchable-policy.md) · [源码走读](examples/S03-switchable-policy.md) |
+| <img src="figures/S04-claim-chain.svg" alt="S04 认领链" width="120"> | **S04 认领链** | 请求里没有钥匙，事先不知道归谁，只能让各家自己看了再说。 | 事先不知道请求归谁，就按固定顺序挨个问「这是你的吗」；第一个认领的负责到底，都不认领就报统一的错误。 | [规格卡](S04-claim-chain.md) · [源码走读](examples/S04-claim-chain.md) |
+<!-- gen:variants:end -->
+
+## Linux 内核里
+
+这是内核里最常见的形之一：S01 接口表至少在 10 个独立子系统里出现（VFS、块层、网络协议族、cpufreq、regulator、watchdog、target、RDMA、KVM、phylib），S02 注册与匹配表在 9 个子系统里出现（驱动模型、USB/PCI、qdisc、KVM、crypto、input 等），S03 可切换策略在 9 个子系统里出现（TCP 拥塞控制、IO 调度器、cpufreq、cpuidle、clocksource 等），置信度都是「高」。
+
+| 变体 | 内核里的哪一块 | 框架是谁 | 接进来的各家要写什么 |
+|---|---|---|---|
+| S01 | VFS 文件系统 | `fs/open.c`、`fs/read_write.c` 持有全部调用点，按 `struct file_operations`（`include/linux/fs.h:1926`）逐一调用 | 各文件系统填一张 `file_operations` 表，必填的留空就在打开文件时被折算成「不支持」能力位 |
+| S01 | 块设备层 | `block/blk-mq.c` 的多队列框架通过 `struct blk_mq_ops`（`include/linux/blk-mq.h:576`）调度每块设备 | 驱动必须实现 `queue_rq`，没实现就在注册时被拒绝 |
+| S02 | 驱动模型（platform 总线） | `drivers/base/dd.c` 的 `really_probe` 负责匹配设备和驱动、调用入口函数，失败时按固定顺序回滚 | 驱动登记一张匹配表（`reset-tps380x.c:110` 的 `{ .compatible = "ti,tps3801", ... }`）加一个 `probe` 入口函数 |
+| S02 | 网络 qdisc（排队规则） | `net/sched/sch_api.c` 的 `register_qdisc`（`:133`）按名字登记排队算法，查不到时懒加载模块 | 排队算法登记一个唯一的 `id` 字符串，重复会被拒绝 |
+| S03 | TCP 拥塞控制 | `net/ipv4/tcp_cong.c` 的 `tcp_set_congestion_control`（`:412`）按名字切换当前连接用哪个算法，内置默认算法 `tcp_reno` 不可卸载（`net/ipv4/tcp.c:5360`） | 拥塞控制算法登记名字、必填回调，运行中可按连接单独切换 |
+| S04 | 可执行格式识别 | `fs/exec.c` 的 `search_binary_handler` 逐个问各格式处理器「这是不是你的」，调用 `fmt->load_binary`（`:1664`），第一个认领的负责到底 | 格式处理器实现 `load_binary`，返回 `-ENOEXEC` 表示不是自己的格式，否则认领或报错 |
+
+每个变体各有一页源码走读，见上面「变体：怎么选」表格的最后一列。
+
+## 对应的设计模式
+
+<!-- gen:gof:begin -->
+| 模式 | 关系 | 说明 | 业界软件里的例证 |
+|---|---|---|---|
+| 策略 Strategy | 直接 | S01、S03 就是策略：算法藏在接口后面，可以替换。 | [Redis](compare/redis.md)：`maxmemory-policy`<br>[Kafka](compare/kafka.md)：`partition.assignment.strategy` 与 `ConsumerPartitionAssignor` |
+| 责任链 Chain of Responsibility | 直接 | S04 是责任链的本来含义：沿着链问，第一个能处理的处理。 | [Spring](compare/spring.md)：`ProviderManager`、`AuthenticationProvider.supports()`<br>[Python](compare/python.md)：标准库 `sys.meta_path` 与 `find_spec()` |
+| 工厂方法 / 抽象工厂 | 部分 | S02 按钥匙找到实现，再由实现造出对象。 | [Elasticsearch](compare/elasticsearch.md)：`RepositoryPlugin.getRepositories`、`RepositoriesModule` |
+| 桥接 Bridge | 部分 | 上层的抽象和下层的实现各自变化，中间只隔一张接口表。 | [MySQL](compare/mysql.md)：`struct handlerton`、`class handler`<br>[Redis](compare/redis.md)：`ae_epoll.c`、`ae_kqueue.c`、`ae_evport.c`、`ae_select.c` |
+| 模板方法 Template Method | 部分 | 接口里没填的方法走框架的默认实现。模板方法是所有形共同的底层做法：流程固定在框架里，可变的一步留给业务。 | [Spring](compare/spring.md)：`AbstractPlatformTransactionManager`<br>[Spring Boot](compare/spring-boot.md)：`AbstractHealthIndicator.doHealthCheck()`<br>[Node.js](compare/nodejs.md)：Node 核心 `readable._read()`、`writable._write()`、`_final()`、`_destroy()` |
+
+23 个模式的完整对照见 [compare/design-patterns.md](compare/design-patterns.md)，例证的出处在各软件的对照页里。
+<!-- gen:gof:end -->
+
+## 别用错
+
+<!-- gen:confuse:begin -->
+- 和 X12 钩子：插件是「选一家来做」，钩子是「每一家都要过一遍」。
+- 和 X03 表驱动：各家要写各自的代码，用插件；各家只是参数不同，用表。
+- 和 X04 对接：X01 管怎么接进来，X04 管接进来以后格式、能力、版本的差异怎么抹平，两者常一起用。
+<!-- gen:confuse:end -->
+
+## 最小示意
+
+场景：系统接了支付宝、微信、银联三家支付渠道，每家实现同一个渠道接口（下单、查询、退款必须实现，分账可以不实现），按渠道编码登记，请求来了按渠道编码查到实现再调用。主要演示 S01（接口表）加 S02（注册与匹配表）；如果是全局只用一家、由配置切换，那是 S03，做法参见 S03 规格卡的落地草图。
+
+下面是示意，没有编译过，类名和方法名都不是定稿。
+
+```java
+public enum PayChannel { ALIPAY, WECHAT, UNIONPAY }
+public enum Op { PAY, QUERY, REFUND, SPLIT }                 // 接口里有哪几个方法
+public enum Verdict { DONE, RETRY_LATER, ABORT }
+
+// 一个渠道一张不可变的实现表：必填方法留空会在 build() 时被拒绝
+ChannelOps<PayCtx> wechat = ChannelOps.<PayCtx>builder(PayChannel.WECHAT)
+    .required(Op.PAY,    ctx -> wechatPay(ctx))          // 必填，留空 build() 抛错
+    .required(Op.QUERY,  ctx -> wechatQuery(ctx))        // 必填
+    .required(Op.REFUND, ctx -> wechatRefund(ctx))       // 必填
+    // 分账（Op.SPLIT）是选填，这里没填：框架按约定返回「不支持」，不报错
+    .build();                                             // 校验必填方法是否齐全，不齐抛 ChannelDefinitionException
+
+ChannelOps<PayCtx> alipay = ChannelOps.<PayCtx>builder(PayChannel.ALIPAY)
+    .required(Op.PAY,    ctx -> alipayPay(ctx))
+    .required(Op.QUERY,  ctx -> alipayQuery(ctx))
+    .required(Op.REFUND, ctx -> alipayRefund(ctx))
+    .optional(Op.SPLIT,  ctx -> alipaySplit(ctx))        // 选填，这一家提供了
+    .build();
+// 银联的 unionpay 写法相同，略
+
+// 框架持有注册表和统一的调用包装层
+ChannelEngine engine = ChannelEngine.builder()
+    .register(PayChannel.WECHAT, wechat)                  // 按渠道编码登记，重复编码 build() 抛错
+    .register(PayChannel.ALIPAY, alipay)
+    .register(PayChannel.UNIONPAY, unionpay)
+    .guard(new AuditAndAuthGuard())                        // 唯一的鉴权审计挂载点，每次调用都会经过
+    .build();                                              // 这里一次性报出所有渠道的定义错误
+
+Verdict v = engine.invoke(PayChannel.WECHAT, Op.PAY, ctx);  // 按渠道编码查到实现，只通过接口调用
+```
+
+- **框架规定死的**：哪些方法必须实现、哪些可以不实现；每个渠道只能登记一次；每次调用都先经过框架的鉴权审计包装层，再进到渠道自己的方法；调用的返回值只能是框架定义的裁决枚举。
+- **业务自由填的**：每个渠道的实现类本身，以及选填方法要不要提供（例如微信这一份没有提供分账）。
+- **build() 会拒绝的**：必填方法（下单、查询、退款）留空；同一个渠道编码登记了两次；`PayChannel` 枚举里有的渠道没有登记实现。

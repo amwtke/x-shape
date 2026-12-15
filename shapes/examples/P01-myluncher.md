@@ -7,25 +7,32 @@
 
 把一件事拆成几个步骤，引擎按声明的顺序挨个执行，步骤之间只通过一个共享的上下文对象传话。
 
+<!-- gen:what:begin -->
+- **生活里**：体检：按体检单上的顺序一项项做，结果都写在同一张单子上。
+- **业务里**：密码校验的八道检查；下单前的一串校验与计算；报文的解析→校验→转换→落库。
+- **属于**：[X05 步骤链与撤销](../X05-steps-and-undo.md)，按固定顺序一步步做，失败按相反顺序退回。同一个形下的其它变体：[S08 可逆步骤梯](../S08-reversible-step-ladder.md)、[S09 作用域资源](../S09-scoped-resource.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 什么时候用，业务文档里出现下面的信号：
 
 - 一件事被写成「先……再……最后……」，每一步做一小块，步骤数在需求变化时会增减。
 - 前面的步骤产生的中间结果，后面的步骤要读（例如累积的错误列表、已算出的值）。
 - 某些情况下可以提前结束，或者需要整体跳过某几步，而不想在每个步骤里各写一遍判断。
 
-骨架（引擎持有）：
+框架这边（固定的流程）：
 
 - 按优先级整数升序排列步骤，逐个调用；
 - 统一的跳过过滤（上下文里的 ignore 列表）和提前结束的判断；
 - 任一步抛异常时记入上下文并中止。
 
-槽位（业务代码填）：
+业务这边（要填的扩展点）：
 
 - 每个步骤一个类，实现 `process(context)`，用 `@SortOrder` 标出顺序；
 - 一个上下文类，装步骤之间要传的数据；
 - 一个让引擎发现步骤的 marker 接口。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: MyLuncher/src/main/java/runtime/processor/baseservice/AbstractService.java:22-50 -->
 ```java
 protected <C extends ProcessorContext, P extends Processor<C>> void innerRun(
@@ -78,7 +85,7 @@ protected <P extends Processor<C>, C extends ProcessorContext> List<P> filterPro
 - 提前结束：`processContext.isFinished()` 为真就 `break`；循环正常走完时由最后一行 `setFinished(true)` 收尾。
 - 异常：`catch` 里 `processContext.logError(processorName, ex)` 记入上下文后 `throw ex`，循环到此中止。引擎里没有撤销前面步骤的代码。
 
-## 2. 槽位：仓库里的例子填了什么
+## 2. 业务这边：仓库里的例子写了什么
 
 密码校验示例把「校验一个密码」拆成八步：必填、长度、允许字符、禁用词、字母、数字、符号，最后一步汇总结果。顺序集中写在一个常量类里。
 
@@ -141,12 +148,12 @@ public void successfullyFinishedAndSetResult(R object) {
 ```
 读法：
 
-- 顺序槽：`@SortOrder(PROCESS_LENGTH)` 把这一步放在 20；相邻常量的值相差 10。
-- 发现槽：`PasswordValidationProcessor` 是空的 marker 接口，只用来固定泛型参数（结果类型和上下文类型），所有步骤类实现它。
+- 顺序扩展点：`@SortOrder(PROCESS_LENGTH)` 把这一步放在 20；相邻常量的值相差 10。
+- 发现扩展点：`PasswordValidationProcessor` 是空的 marker 接口，只用来固定泛型参数（结果类型和上下文类型），所有步骤类实现它。
 - 步骤只管自己那一块：`PasswordLengthProcessor` 在没有输入时 `return`（跳过本步），长度不合规就调 `context.reject(...)` 把违规记进上下文，不抛异常、不决定整体结果。
 - 汇总步骤放在最后：`PasswordValidationResultProcessor` 读 `context.getViolations()`，调 `successfullyFinishedAndSetResult`，该方法把结果设成成功并 `setFinished(true)`（`MyLuncher/.../DefaultProcessorContext.java:24-25` 的 `setSuccessful(true)`、`setFinished(true)`）。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 
 自动发现步骤时，收集器在实例化每个候选类时做检查，不合格就抛 `ProcessorCollectionException`；管线构造时检查步骤列表非空。
 
@@ -183,14 +190,14 @@ private ProcessorPipeline(Collection<? extends DefaultProcessor<R, C>> processor
 
 | 形状的元素 | 仓库里的位置 |
 |---|---|
-| 骨架：按优先级升序排列 | `MyLuncher/.../AbstractService.java:28` 的 `Comparator.comparing(Processor::getPriority)` |
-| 骨架：逐步调用，共享上下文 | `MyLuncher/.../AbstractService.java:34` 的 `processor.process(processContext)` |
-| 骨架：统一跳过 | `MyLuncher/.../AbstractService.java:52-60` 的 `filterProcessors`；`:30` 的 `PROCESSOR_IGNORED` |
-| 骨架：提前结束、异常中止 | `MyLuncher/.../AbstractService.java:36-38` 的 `isFinished`；`:44-45` 的 `logError`、`throw ex` |
-| 槽位：步骤类与顺序 | `MyLuncher/.../PasswordLengthProcessor.java:11` 的 `@SortOrder(PROCESS_LENGTH)` |
-| 槽位：顺序常量集中声明 | `MyLuncher/.../PasswordValidationConstant.java:10-17` 的 `PROCESS_REQUIRED` 到 `PROCESS_RESULT` |
-| 槽位：上下文 | `MyLuncher/.../PasswordValidationContext.java:9-10` 的 `PasswordValidationContext` |
-| 槽位：发现用的 marker 接口 | `MyLuncher/.../PasswordValidationProcessor.java:8` 的 `PasswordValidationProcessor` |
+| 固定流程：按优先级升序排列 | `MyLuncher/.../AbstractService.java:28` 的 `Comparator.comparing(Processor::getPriority)` |
+| 固定流程：逐步调用，共享上下文 | `MyLuncher/.../AbstractService.java:34` 的 `processor.process(processContext)` |
+| 固定流程：统一跳过 | `MyLuncher/.../AbstractService.java:52-60` 的 `filterProcessors`；`:30` 的 `PROCESSOR_IGNORED` |
+| 固定流程：提前结束、异常中止 | `MyLuncher/.../AbstractService.java:36-38` 的 `isFinished`；`:44-45` 的 `logError`、`throw ex` |
+| 扩展点：步骤类与顺序 | `MyLuncher/.../PasswordLengthProcessor.java:11` 的 `@SortOrder(PROCESS_LENGTH)` |
+| 扩展点：顺序常量集中声明 | `MyLuncher/.../PasswordValidationConstant.java:10-17` 的 `PROCESS_REQUIRED` 到 `PROCESS_RESULT` |
+| 扩展点：上下文 | `MyLuncher/.../PasswordValidationContext.java:9-10` 的 `PasswordValidationContext` |
+| 扩展点：发现用的 marker 接口 | `MyLuncher/.../PasswordValidationProcessor.java:8` 的 `PasswordValidationProcessor` |
 | 规则：收集器校验 | `MyLuncher/.../ProcessorCollector.java:209-212` 的 `isMemberClass`；`:223-226` 的 `NoSuchMethodException` |
 | 规则：步骤列表非空 | `MyLuncher/.../ProcessorPipeline.java:23-24` 的 `processors.isEmpty()` |
 | 规则：优先级不查重 | 只靠约定；排序见 `MyLuncher/.../ProcessorCollector.java:66` 的 `thenComparing` |

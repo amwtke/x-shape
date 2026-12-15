@@ -1,7 +1,7 @@
 # S25 约束聚合（Constraint Aggregation）
 
 > **一句话**：多个请求方各持有一个请求对象，对同一个共享的量长期提出约束（下限、上限、求和、是否开启）；引擎保存全部有效请求，用按约束类型声明一次的聚合函数算出生效值，只在结果变化时作用到资源上，撤掉一个请求就重新聚合；任何请求方都不直接设置资源。
-> **族**：E 规则与裁决｜**填补的空白**：权限钩子（多方限制的一类）｜**证据**：5 个独立子系统有「请求加聚合」的同构实现（PM QoS、interconnect、regulator 电压、thermal 冷却、块设备堆叠限制），另有层级逐级收紧的 memcg、ucount、landlock 作邻近变体，置信度 高
+> **属于**：[X13 限额与流控](X13-limits-and-backpressure.md)｜**填补的空白**：权限钩子（多方限制的一类）｜**证据**：5 个独立子系统有「请求加聚合」的同构实现（PM QoS、interconnect、regulator 电压、thermal 冷却、块设备堆叠限制），另有层级逐级收紧的 memcg、ucount、landlock 作邻近变体，置信度 高
 > **来源笔记**：z07 概览表 7.14；z07「种子假设核对」第 17 行；z10 10.8；z10 10.9；z10 10.12；z10 10.13；z08 08.5；z05 05.7；z18 18.5；z09 09.13；z09 09.14；z12 12.8；z12 12.13；z20 20.4
 
 <!-- figure:begin -->
@@ -26,7 +26,7 @@
 - 顺序有意义的合并（先到先得、有吸收态、中性值）不是 S25。S25 的聚合函数必须与请求顺序无关；凡是结果取决于谁先谁后的合并（先到先得、有吸收态、有中性值）都不属于本形状（第 8 节有一个内核反例）。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. **约束对象**：一个引擎持有的容器，带聚合类型（取最大、取最小）、缺省值、「没有任何请求时的无约束值」，以及可选的变化通知列表（`struct pm_qos_constraints`，`include/linux/pm_qos.h:41-59`；`no_constraint_value` 在 `:56`）。
 2. **请求句柄**：请求方在自己的存储里放一个请求对象，登记时交给引擎，之后用这个句柄改或撤（`cpu_latency_qos_add_request(req, value)`，`kernel/power/qos.c:269`；调用者必须保存句柄，注释在 `:262-267`）。
 3. **唯一的更新入口**：增、改、撤都走同一个函数，在同一把锁内完成「改容器，重算生效值，写回」（`pm_qos_update_target`，`kernel/power/qos.c:98-146`）。
@@ -35,8 +35,8 @@
 6. **只有引擎设置资源**：消费方只读生效值（`cpu_latency_qos_limit`，`kernel/power/qos.c:231`）；底层驱动只看到聚合后的结果（interconnect 的 `set` 回调只见 `aggregate_requests` 聚合后的值，由 `apply_constraints` 调用，`drivers/interconnect/core.c:271-318`）。
 7. **自动撤销**：请求随所有者的作用域结束而撤销（第 3 节 R5）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 约束类型 | 这个量用哪个聚合函数（取最大、取最小、求和、取或） | 是，每个量声明一次 | 未知类型：运行期 `WARN` 并返回缺省值（`kernel/power/qos.c:70-72`） | 定义约束对象时 |
 | 无约束值 | 没有任何请求时的生效值 | 是 | 无 | 定义时 |
@@ -52,7 +52,7 @@
 - **有没有层级**：memcg、ucount 沿父链逐级检查，子级设置得再宽也突破不了父级（第 3 节 R6）；PM QoS、interconnect 无层级。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 每个请求方持有自己的句柄，只能增、改、撤自己的请求；重复增加、改或撤未登记的请求都是错误 | 重复增加 `WARN`（`kernel/power/qos.c:274-277`）；改、撤未登记对象 `WARN`（`:300-303`、`:326-329`）；interconnect 的 `icc_set_bw` 只写这条路径自己的 `path->reqs`（`drivers/interconnect/core.c:713-717`） | 运行期 `WARN` 加直接返回；句柄不能共用靠「每个请求方各自的存储」，仅约定 |
 | R2 | 聚合函数按约束类型声明一次，且与请求顺序无关 | `enum pm_qos_type` 除未初始化占位 `PM_QOS_UNITIALIZED` 外只有取最大、取最小两种（`include/linux/pm_qos.h:40-45`）；有序容器取首或尾（`kernel/power/qos.c:58-72`）；`icc_std_aggregate` 是求和加取最大（`drivers/interconnect/core.c:332-339`） | 类型字段加运行期 `WARN`（`kernel/power/qos.c:70-72`）。自定义聚合回调是否与顺序无关：仅约定（z10 10.13 记录自定义 provider 只统计未读） |
@@ -67,10 +67,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S25-constraint-aggregation.md](examples/S25-constraint-aggregation.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S25-constraint-aggregation.md](examples/S25-constraint-aggregation.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | PM QoS（电源管理） | `pm_qos_update_target`（`kernel/power/qos.c:98`） | `struct pm_qos_request` 句柄；约束对象 `cpu_latency_constraints`（`:215`）、`cpu_wakeup_latency_constraints`（`:420`）、设备的恢复延迟、频率上下限（`freq_constraints_init`，`:549`） | `cpu_latency_qos_add_request` 出现在 31 个 .c 文件（已复核，`rg -l`） | 变化才通知 |
 | interconnect | `aggregate_requests`、`icc_set_bw`（`drivers/interconnect/core.c:271,694`） | 每个消费者一条 `icc_path`，请求写入 `path->reqs[]`；提供方的 `aggregate` 与 `set` | 笔记：interconnect 相关函数 85 处（未复核），`icc_std_aggregate` 笔记写 10 处，独立核对复跑 `rg -o icc_std_aggregate -g '*.[ch]'` 源码根下为 12 处 | 求和加取最大；失败还原 |
@@ -109,7 +109,7 @@ static int pm_qos_get_value(struct pm_qos_constraints *c)
 | 「客户把自设限额调低或调高」 | 对自己的句柄 `set`，不能碰别人的 |
 | 「客户取消自设限额」「风控策略下线」 | 关闭自己的句柄，引擎重新聚合 |
 | 「下级额度不能高于上级」 | 约束的 `parent`：子级的生效值是自己聚合值与父级生效值取更严者 |
-| 「限额变了要刷新缓存、通知客户」 | 变化响应槽位，只在生效值变化时触发 |
+| 「限额变了要刷新缓存、通知客户」 | 变化响应扩展点，只在生效值变化时触发 |
 | 「当前生效限额是多少、谁限制的」 | 只读的生效值加来源清单（登记时的来源说明） |
 
 ### 落地草图

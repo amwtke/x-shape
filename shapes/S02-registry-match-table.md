@@ -1,7 +1,7 @@
 # S02 注册与匹配表（Registry + Match Table）
 
 > **一句话**：实现者带着一张声明式匹配表（键的列表，每个键可带变体数据）向引擎注册；引擎负责匹配、绑定、调用实现者的入口函数；实现者不自己查找对象、不自己实例化，新增一个实现只动它自己的文件。
-> **族**：A 多实现｜**填补的空白**：按 key 选实现｜**证据**：9 个独立子系统（驱动模型、USB/PCI、qdisc 与 rtnetlink、IPVS、KVM、crypto、input、链接段表、Rust 抽象），置信度 高
+> **属于**：[X01 插件](X01-plugin.md)｜**填补的空白**：按 key 选实现｜**证据**：9 个独立子系统（驱动模型、USB/PCI、qdisc 与 rtnetlink、IPVS、KVM、crypto、input、链接段表、Rust 抽象），置信度 高
 > **来源笔记**：z01 01.1；z01 01.2；z01 01.3；z01 01.14；z01 01.E2；z01 特别问题；z12 12.2；z12 12.10；z13 13.2；z13 13.4；z04 04.11；z04 04.17；z04 04.18；z03 03.1；z20 20.8；z20 20.10；z20 20.14；z08 08.4；z17 17.2；z17 17.4
 
 <!-- figure:begin -->
@@ -23,7 +23,7 @@
   - 键到「动作或标志位」的一张表，没有独立的实现函数：用 S05 例外表或 S23 规则表。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 引擎持有注册表容器和它的锁；实现者看不到容器。
 2. 注册入口先校验：必填字段齐全、键合法、键不与已注册的重复；任何一项不过就返回错误，注册表保持原样。
 3. 注册成功后，引擎拿这个新实现去匹配所有已经存在的对象（晚到的实现也能接上）。内核里是 `drivers/base/bus.c:756` 的 `driver_attach`。
@@ -33,8 +33,8 @@
 7. 入口函数失败时，引擎按固定标签逆序回收已做的步骤（`drivers/base/dd.c:776-790` 的 `probe_failed` 标签链，其中 `device_remove`），不留残留；进入入口函数前引擎检查资源列表必须为空（`drivers/base/dd.c:688-692`，否则 `-EBUSY`）。
 8. 注销与注册成对，由引擎统一撤销绑定。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 匹配表 | 键的列表，每行可带一个指向常量的变体数据 | 是 | 空表等于永不匹配，注册可被拒 | 注册时被引擎读取；匹配时只读 |
 | 变体数据 | 该键对应的常量参数 | 否 | 入口函数取到空指针自行拒绝 | 入口函数里一次取出 |
@@ -53,7 +53,7 @@
 - **标准项加私有项**：引擎持有标准键，实现者只能加编号高于标准上界、名字不与标准重名的私有键（devlink，z04 04.18，只来自同一子系统，置信度中）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 匹配表是 const 数据，以哨兵行结尾 | `drivers/reset/reset-tps380x.c:109-112`；Rust 侧由宏补哨兵，`rust/kernel/device_id.rs:59` 的 `sentinel` 字段、`:123` 的 `MaybeUninit::zeroed()` | C 侧仅约定（本次未找到检查哨兵的工具）；Rust 侧类型加 const 求值 |
 | R2 | 变体数据是静态常量，入口函数里一行取出，不出现按型号的分支 | `drivers/reset/reset-tps380x.c:77-79` 的 `device_get_match_data`、`:90` 的 `devdata->max_reset_ms` | 仅约定；Rust 侧驱动的 `IdInfo` 关联类型与匹配表 `IdTable<Self::IdInfo>` 绑定，不一致则编译失败（`rust/kernel/driver.rs:21`，`rust/kernel/device_id.rs:165` 的 `IdTable<T, U>` 带变体类型参数 `U`） |
@@ -70,10 +70,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S02-registry-match-table.md](examples/S02-registry-match-table.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S02-registry-match-table.md](examples/S02-registry-match-table.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 驱动模型（platform 等） | `drivers/base/driver.c:225` 的 `driver_register`，`drivers/base/bus.c:725` 的 `bus_add_driver`，`drivers/base/dd.c:667` 的 `really_probe` | `of_device_id[]` 加 probe（`include/linux/platform_device.h:234` 的 `struct platform_driver`） | `module_platform_driver(` 3761 行/3758 文件（本次 rg） | 已读 |
 | USB / PCI | `drivers/usb/core/driver.c:42` 动态 ID（`usb_store_new_id`），`:343` 的 `usb_match_dynamic_id` 匹配；PCI 的 `pci_add_dynid` 在 `drivers/pci/pci-driver.c:53` | `usb_device_id[]` 加 probe/disconnect | USB `USB_DEVICE(` 约 7235 次（笔记计数，未复核） | 引擎已读，规模未复核 |
@@ -128,7 +128,7 @@ enum DocType { PURCHASE, RETURN, TRANSFER }
 Handler<OrderCtx> purchase = Handler.<OrderCtx>builder("purchase")
     .key(DocType.PURCHASE, Variant.of(Limits.of(500_000, 2)))   // 键加不可变变体数据
     .key(DocType.TRANSFER, Variant.of(Limits.of(100_000, 1)))   // 相近类型共用同一份处理逻辑
-    .handle(ctx -> {                                            // 槽位函数：只做业务
+    .handle(ctx -> {                                            // 扩展点函数：只做业务
         Limits lim = ctx.variant(Limits.class);                 // 一行取出变体数据
         return ctx.amount() > lim.max() ? Outcome.reject("over limit") : Outcome.accept();
     })
@@ -159,7 +159,7 @@ Outcome out = registry.dispatch(DocType.PURCHASE, orderCtx);    // 匹配与调�
 - **与 MyLuncher 责任链**：责任链回答「一个处理方内部按什么顺序做几步」，S02 回答「谁来做」。每个注册的处理方内部可以是一条责任链。
 - **与 statemachine**：状态机描述单个对象的流转；S02 常用来按类型挑选「该用哪一台状态机定义」。
 - **与 pipeliner**：数据流管道的每个节点类型可以用 S02 注册。
-- **常一起用**：S01 槽位表（每个处理方填同一组槽位函数）、S09 作用域资源（入口函数失败自动回收）、S15 两段式生命周期（发布放最后）、S06 能力协商（各渠道能力不同时的降级）。
+- **常一起用**：S01 接口表（每个处理方填同一组扩展点函数）、S09 作用域资源（入口函数失败自动回收）、S15 两段式生命周期（发布放最后）、S06 能力协商（各渠道能力不同时的降级）。
 - **容易混淆的其它形状**：S04 认领链按顺序问「是不是你的」，没有键；S05 例外表和 S23 规则表的行只带标志位或动作，没有独立的实现；S24 操作定义表的键是对外接口，行里是处理函数加声明式属性，更偏接口清单。
 
 ## 7. 给 coding agent 的约束

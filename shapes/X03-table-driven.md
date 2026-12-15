@@ -1,0 +1,205 @@
+# X03 表驱动：一行一个业务元素，加需求就是加一行
+
+<!-- gen:head:begin -->
+> **回答的问题**：有一批同类的业务元素（操作、字段、规则、特例），彼此只是参数不同，怎样做到加一个只加一行？
+> **变体**：[S24 操作定义表](S24-operation-table.md)、[S28 声明式字段表](S28-declarative-field-table.md)、[S23 规则表](S23-rule-table.md)、[S05 例外表](S05-quirk-table.md)、[S30 单一事实源](S30-single-source.md)
+> **对应的设计模式**：解释器（直接）；命令（部分）
+> **也叫**：表驱动法（Code Complete）、规则引擎、声明式配置、元数据驱动
+<!-- gen:head:end -->
+
+## 这个形是什么
+
+<!-- gen:what:begin -->
+把每个业务元素写成表里的一行数据，由一个通用的引擎解释所有的行。行里只有数据没有逻辑，新需求的改动就是加一行或改一行。
+
+**生活里的例子**
+
+- 菜单：一行一道菜，写明名字和价钱，怎么做归后厨。
+- 列车时刻表、税率表、价目表。
+- 政务大厅的办事指南：每项业务一行，写明材料和窗口。
+
+**业务里的例子**
+
+- 接口清单：每个接口的路径、权限、是否幂等、限流级别。
+- 报文或表单的字段校验：类型、长度、是否必填。
+- 风控、促销、路由规则，由运营在后台配置。
+- 个别客户、个别机型的特殊处理。
+
+**业务文档里出现这些说法，就该想到它**：「清单」「每个……都有……属性」「规则可配置」「特殊处理」「字段说明」「错误码表」
+<!-- gen:what:end -->
+
+## 你早就见过它
+
+<!-- gen:seen:begin -->
+**Linux 内核里**：DRM 的 ioctl 表、`fs_parameter_spec`、nf_tables 规则、USB 的 quirk 表。详见下面「Linux 内核里」一节。
+
+**业界软件里最常见的几处**（每一行都对照官方文档或官方源码核对过）：
+
+| 软件 | 在哪里 | 怎么对上的 | 变体 |
+|---|---|---|---|
+| [Spring](compare/spring.md) | `RequestMappingHandlerMapping`、`AbstractHandlerMethodMapping` | 启动时把所有映射登记进一张表，两个方法映射到同一路径就抛 `IllegalStateException`（Ambiguous mapping）。 | S24 |
+| [Spring](compare/spring.md) | `@NotNull`、`@Size` 加 `@Valid` | 字段约束写成声明，由框架统一校验，`@Valid` 的请求体不通过就抛 `MethodArgumentNotValidException`。 | S28 |
+| [Redis](compare/redis.md) | 命令表：arity、flags、ACL 类别、`key_specs` | 每条命令的属性集中声明，`processCommand()` 统一检查之后才调用命令实现。 | S24 |
+| [Kafka](compare/kafka.md) | `ConfigDef.define(name, type, defaultValue, validator, importance, doc)` | 每个配置项一行，类型、默认值、校验器、文档写在同一行里，统一解析。 | S28 |
+| [MySQL](compare/mysql.md) | `mysql.user`、`mysql.db`、`mysql.tables_priv` | 权限规则存在这几张授权表里，CREATE USER、GRANT、REVOKE 改的是这些表。 | S23 |
+| [Python 生态](compare/python.md) | Django 模型（`models.Model`） | 模型是数据的唯一权威来源：`makemigrations` 生成迁移，`ModelForm` 和 admin 也从模型读字段信息。 | S30 |
+
+<details>
+<summary>全部 32 处对照：Spring 3、Spring Boot 3、Redis 4、Kafka 4、MySQL 4、Node.js 4、Python 4、Spark 3、Elasticsearch 3（点开看）</summary>
+
+写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
+
+| 软件 | 在哪里 | 怎么对上的 | 变体 |
+|---|---|---|---|
+| [Spring](compare/spring.md) | `RequestMappingHandlerMapping`、`AbstractHandlerMethodMapping` | 启动时把所有映射登记进一张表，两个方法映射到同一路径就抛 `IllegalStateException`（Ambiguous mapping）。 | S24 |
+| [Spring](compare/spring.md) | `@NotNull`、`@Size` 加 `@Valid` | 字段约束写成声明，由框架统一校验，`@Valid` 的请求体不通过就抛 `MethodArgumentNotValidException`。 | S28 |
+| [Spring](compare/spring.md) | `authorizeHttpRequests`、`RequestMatcherDelegatingAuthorizationManager` | 规则按声明顺序排成表，第一条匹配的交给对应的 `AuthorizationManager`，都不匹配就拒绝。 | S23 |
+| [Spring Boot](compare/spring-boot.md) | `@ConfigurationProperties` + `@Validated` | 配置项的类型、默认值、JSR-303 约束写在同一个类里，绑定时统一校验，业务拿到的是校验过的值。 | S28 |
+| [Spring Boot](compare/spring-boot.md) | `spring-boot-configuration-processor` | 配置类是唯一来源，编译期从中生成 `spring-configuration-metadata.json` 供 IDE 提示。 | S30 |
+| [Spring Boot](compare/spring-boot.md) | Actuator `@Endpoint` + `@ReadOperation` 等 | 端点的操作只声明一次，自动同时暴露到 JMX，Web 应用里也暴露到 HTTP。 | S24 |
+| [Redis](compare/redis.md) | 命令表：arity、flags、ACL 类别、`key_specs` | 每条命令的属性集中声明，`processCommand()` 统一检查之后才调用命令实现。 | S24 |
+| [Redis](compare/redis.md) | `src/commands/*.json`、`utils/generate-command-code.py` | 命令的 JSON 定义只写一次，脚本从中生成 `commands.def` 这张命令表。 | S30 |
+| [Redis](compare/redis.md) | `config.c` 的 `standardConfig static_configs[]` | 每个配置项一行：名字、类型、取值范围、默认值、能否运行时修改，由通用代码统一解析校验。 | S28 |
+| [Redis](compare/redis.md) | `ACL SETUSER alice on >pwd ~cache:* +@read` | 权限规则是数据，运行中可改，由 `ACLCheckAllPerm()` 统一求值。 | S23 |
+| [Kafka](compare/kafka.md) | `ConfigDef.define(name, type, defaultValue, validator, importance, doc)` | 每个配置项一行，类型、默认值、校验器、文档写在同一行里，统一解析。 | S28 |
+| [Kafka](compare/kafka.md) | `clients/src/main/resources/common/message/*.json` | 每个请求的各版本字段只写在 JSON 里，ApiKeys 的每一项都引用对应的 ApiMessageType。 | S30 |
+| [Kafka](compare/kafka.md) | `ApiKeys` 枚举与 `KafkaApis.handle()` | 部分对应：每个 API 在枚举里占一项，handle() 按 API key 分发到各处理方法，但分发是手写的 match。 | S24 |
+| [Kafka](compare/kafka.md) | ACL：`AclBinding`、`StandardAuthorizerData` | 授权规则是数据，用 kafka-acls 增删；只要有 DENY 匹配就拒绝，不看有多少 ALLOW。 | S23 |
+| [MySQL](compare/mysql.md) | `Sys_var_ulong`、`VALID_RANGE`、`DEFAULT` | 每个系统变量一处声明名字、作用域、取值范围、默认值，通用代码统一校验。 | S28 |
+| [MySQL](compare/mysql.md) | `sql_command_flags[]`、`CF_AUTO_COMMIT_TRANS` | 每种 SQL 命令的属性位集中在一张数组里，执行前按位判断要不要隐式提交等。 | S24 |
+| [MySQL](compare/mysql.md) | `share/messages_to_clients.txt`、`comp_err` | 面向客户端的错误码和消息只在这个清单维护，comp_err 从它生成 mysqld_error.h 和各语言消息文件。 | S30 |
+| [MySQL](compare/mysql.md) | `mysql.user`、`mysql.db`、`mysql.tables_priv` | 权限规则存在这几张授权表里，CREATE USER、GRANT、REVOKE 改的是这些表。 | S23 |
+| [Node.js 生态](compare/nodejs.md) | Fastify `fastify.route({ schema, preHandler, handler })` | 一个路由的校验规则、前置钩子和处理函数声明在同一个对象里。 | S24 |
+| [Node.js 生态](compare/nodejs.md) | Ajv（JSON Schema 校验器） | 字段规则写成 JSON Schema 数据，Ajv 按它生成通用的校验函数。 | S28 |
+| [Node.js 生态](compare/nodejs.md) | `package.json` 的 `"exports"` | 包对外有哪些入口写在这一处，import 与 require 可各指一个文件。 | S30 |
+| [Node.js 生态](compare/nodejs.md) | ESLint 配置里的 rules | 部分对应：规则 ID 对应级别（off、warn、error）和选项，改检查就是改配置。 | S23 |
+| [Python 生态](compare/python.md) | Django `CharField`、DRF `serializers.CharField`、`add_argument()` | 每个字段或参数一行声明类型和约束，校验由框架统一做，DRF 要 `is_valid()` 通过才能取值。 | S28 |
+| [Python 生态](compare/python.md) | Django `urlpatterns` 与 DRF 视图的 `permission_classes`、`throttle_classes` | 部分对应：路径、权限、限流都是声明，进视图主体之前由框架逐项检查，权限不过视图就不运行。 | S24 |
+| [Python 生态](compare/python.md) | Django 模型（`models.Model`） | 模型是数据的唯一权威来源：`makemigrations` 生成迁移，`ModelForm` 和 admin 也从模型读字段信息。 | S30 |
+| [Python 生态](compare/python.md) | 标准库 `warnings.filterwarnings(action, message, category, …)` | 过滤规则排成一张表，每条警告按顺序对照，直到命中一条，由它决定怎么处理。 | S23 |
+| [Spark](compare/spark.md) | `RuleExecutor.Batch(name, strategy, rules*)`、`FixedPoint`、`Once` | 优化规则分批列成表，引擎按每批的策略（只跑一次或反复到不动点）执行。 | S23 |
+| [Spark](compare/spark.md) | `SQLConf.buildConf(...).doc().checkValue().createWithDefault()` | 每个配置项在一处声明名字、文档、类型、取值检查和默认值。 | S28 |
+| [Spark](compare/spark.md) | `FunctionRegistry.expressions` | 内置函数名对应表达式信息和构造函数，解析 SQL 时按名字查这张表。 | S24 |
+| [Elasticsearch](compare/elasticsearch.md) | `Setting<T>`（`Setting.intSetting(key, default, min, …)`）、`AbstractScopedSettings` | 每个配置项一处声明类型、默认值、范围、属性；没登记的键校验时报 unknown setting。 | S28 |
+| [Elasticsearch](compare/elasticsearch.md) | `rest-api-spec/api/indices.close.json` 等 | 部分对应：每个 REST API 的路径、方法、参数写成一份 JSON 清单。 | S30 |
+| [Elasticsearch](compare/elasticsearch.md) | `ActionModule.setupActions` | 各内置和插件的 action 在这里集中登记成一张 action 名到处理类的表。 | S24 |
+
+</details>
+<!-- gen:seen:end -->
+
+## 用起来是什么样
+
+### 框架管什么
+
+- 表由框架里唯一的引擎解释，业务代码不能绕过它自己去调某一行的处理函数，也不能在表外另开一条路。
+- （S24）分发器的流程是固定的：按接口名取行，检查系统状态，检查权限，加载行里声明的前置对象（比如订单、租户），校验参数，调用处理函数，最后统一收尾、写审计、返回应答。处理函数里不再出现鉴权、加锁、限流。
+- （S24）未知的接口名和没开放的占位行，统一返回同一个错误，不会进入任何处理函数。
+- （S28）字段的解析、类型转换、范围检查、未知字段的拒绝都在引擎里。出错时引擎给出字段名和原因，业务代码拿到的已经是校验过的值。
+- （S23）规则的求值顺序、命中后是否继续、没有命中时的缺省结论由引擎规定。整张规则表在装载时一起校验，通过后一次性替换，运行中的请求看到的要么是旧表要么是新表。
+- （S05）查例外表的时机（对象建档时查一次）和多行命中时怎样合并，由查表函数规定一次；（S30）枚举、名字、分发表、文档都从同一份清单展开，业务代码不手写第二份。
+
+### 你写什么
+
+- （S24）表里的一行：每个对外接口一行，写明权限、是否改数据、幂等策略、前置对象、参数规格、审计级别，一般五到八个属性。接口名是枚举里的一个成员。
+- （S24）一个处理函数：签名固定，只接收上下文，只含业务，十来行到几十行。
+- （S28）字段表里的一行：键、类型、范围、是否必填、默认值、值存到哪里，每个字段一行。
+- （S23）规则表里的一行：条件加动作，再加一个显式写出的缺省结论；只有需要新的条件种类或动作种类时才写代码。
+- （S05）一个按行为命名的标志，外加表里的一行：客户或型号的标识、标志、一句话说明来由。
+- （S30）只维护那一份清单；其余写成清单的使用者，不手写第二份。
+
+### 写错了谁来拦
+
+| 写错的情况 | 谁来拦 | 内核里的做法 |
+|---|---|---|
+| 枚举加了一个接口，表里没有对应的行 | 编译器 | io_uring 用 `io_uring/opdef.c:881-882` 的 `BUILD_BUG_ON` 断言表长等于 `IORING_OP_LAST`。 |
+| 清单里加了一项，某个使用它的地方没跟上（S30） | 编译器 | `arch/x86/include/asm/kvm-x86-ops.h:2-4` 在使用者没定义展开宏时用 `BUILD_BUG_ON(1)` 让编译失败。 |
+| 表里某一行漏填了处理函数或名字 | 启动时校验 | io_uring 启动时遍历全表，在 `io_uring/opdef.c:884-890` 用 `BUG_ON` 和 `WARN_ON_ONCE` 检查 `prep`、`issue`、`name`。 |
+| 改数据的接口没有声明应答大小 | 运行时检查 | NFS 服务端到用到才检查：`fs/nfsd/nfs4proc.c:4048` 的 `BUG_ON` 判断 `op_rsize_bop` 为空，登记时没有检查。 |
+| 请求里带了表里没有的字段名 | 运行时检查 | 挂载参数解析在 `fs/fs_context.c:144` 用 `invalf` 报「Unknown parameter」并点出名字。 |
+| 处理函数里又自己做了一遍权限检查 | 只能靠评审 | DRM 的权限只在 `drivers/gpu/drm/drm_ioctl.c:599` 的 `drm_ioctl_permit` 里查，「处理函数里不许再查」内核里也只靠约定。 |
+| 主流程里直接判断是哪家客户或哪种型号，没有走例外表（S05） | 只能靠评审 | USB 主流程只测标志，如 `drivers/usb/core/driver.c:1297` 的 `USB_QUIRK_RESET_RESUME`；`drivers/hid/hid-quirks.c:1327` 的 `hid_lookup_quirk` 里却直接比较厂商，内核里也只靠约定。 |
+
+表里前三种（编译器、启动时校验、运行时检查）的行，落地成业务框架时应当做成 `build()` 时的检查或者测试：例如枚举与表行数对账、改数据的行必须声明幂等策略、字段键不能重复。
+
+## 变体：怎么选
+
+<!-- gen:variants:begin -->
+先回答这个问题：**表里的一行是什么？**
+
+| 图 | 变体 | 什么时候用它 | 它规定了什么 | 详细 |
+|---|---|---|---|---|
+| <img src="figures/S24-operation-table.svg" alt="S24 操作定义表" width="120"> | **S24 操作定义表** | 一行是一个对外的操作（命令、接口）。 | 系统对外的每个操作在总表里占一行，写明处理函数、需要的权限、参数规格等。唯一的分发器按行做完检查再调用，处理函数里只剩业务。 | [规格卡](S24-operation-table.md) · [源码走读](examples/S24-operation-table.md) |
+| <img src="figures/S28-declarative-field-table.svg" alt="S28 声明式字段表" width="120"> | **S28 声明式字段表** | 一行是一个字段。 | 每个字段的类型、范围、是否必填、默认值写成表里的一行，由通用的解析器统一校验；业务代码拿到的已经是校验过的值。 | [规格卡](S28-declarative-field-table.md) · [源码走读](examples/S28-declarative-field-table.md) |
+| <img src="figures/S23-rule-table.svg" alt="S23 规则表" width="120"> | **S23 规则表** | 一行是一条「条件→动作」的规则，按顺序求值，运行中可改。 | 业务规则写成一行行「条件→动作」的数据，由一个引擎按顺序求值。改规则是改数据不改代码，可以在运行中整体替换。 | [规格卡](S23-rule-table.md) · [源码走读](examples/S23-rule-table.md) |
+| <img src="figures/S05-quirk-table.svg" alt="S05 例外表" width="120"> | **S05 例外表** | 一行是一个例外：某个钥匙对应的特殊标志。 | 标准流程不变，个别对象的特殊之处记在一张「钥匙→标志」的表里，流程在固定的几个点查标志做微调。 | [规格卡](S05-quirk-table.md) · [源码走读](examples/S05-quirk-table.md) |
+| <img src="figures/S30-single-source.svg" alt="S30 单一事实源" width="120"> | **S30 单一事实源** | 表只写一份，枚举、名字、文档都从它生成。它是其余四种共同遵守的要求。 | 一份清单只写一次，枚举、名字、分发表、文档这些需要它的地方都从这一份生成；加一项只改一处。 | [规格卡](S30-single-source.md) · [源码走读](examples/S30-single-source.md) |
+<!-- gen:variants:end -->
+
+## Linux 内核里
+
+这个形在内核里非常常见，光是五个变体加在一起，独立子系统的证据数就有三十多个，几乎每个子系统对外暴露操作、解析参数、处理特例，都会落到这几张表里的某一种。
+
+| 变体 | 内核里的哪一块 | 框架是谁 | 接进来的各家要写什么 |
+|---|---|---|---|
+| S24 | DRM 的 ioctl 分发 | `drivers/gpu/drm/drm_ioctl.c:797` 里的分发包装，先调 `drm_ioctl_permit` 查权限再调 `func` | 驱动在 `drm_ioctl_desc` 表里登记一行：命令号、处理函数、权限位、名字 |
+| S28 | VFS 挂载参数解析 | `fs/fs_parser.c:104` 的 `__fs_parse`，统一做类型转换和范围校验 | 文件系统在 `fs_parameter_spec` 表里登记一行，如 `fs/fuse/inode.c:789` 的 `fuse_fs_parameters` |
+| S23 | 网络防火墙规则（nf_tables） | `net/netfilter/nf_tables_core.c:250` 的 `nft_do_chain`，按序遍历规则、维护裁决寄存器 | 规则作者登记条件和动作的「种类」，规则本身是装载进来的数据行 |
+| S05 | USB 设备的已知问题表 | `drivers/usb/core/quirks.c:753` 的 `usb_detect_quirks`，设备插入时查一次表 | 维护者在 `usb_quirk_list` 加一行：厂商和型号、对应的行为标志 |
+| S30 | LSM 安全钩子清单 | 预处理期反复展开同一份清单，`security/bpf/hooks.c:13` 这样的使用者各自 `#include` 它 | 新增一个安全钩子只在 `lsm_hook_defs.h` 里加一行，使用者不用改 |
+
+每个变体各有一页源码走读，见上面「变体：怎么选」表格的最后一列。
+
+## 对应的设计模式
+
+<!-- gen:gof:begin -->
+| 模式 | 关系 | 说明 | 业界软件里的例证 |
+|---|---|---|---|
+| 解释器 Interpreter | 直接 | S23、S28 的引擎就是一个小解释器，表是它的程序。 | [Spring](compare/spring.md)：`authorizeHttpRequests`、`RequestMatcherDelegatingAuthorizationManager`<br>[Spark](compare/spark.md)：`RuleExecutor.Batch(name, strategy, rules*)`、`FixedPoint`、`Once`<br>[Redis](compare/redis.md)：`ACL SETUSER alice on >pwd ~cache:* +@read` |
+| 命令 Command | 部分 | S24 的一行描述一个命令：做什么、要什么权限、参数是什么。 | [Redis](compare/redis.md)：命令表：arity、flags、ACL 类别、`key_specs` |
+
+23 个模式的完整对照见 [compare/design-patterns.md](compare/design-patterns.md)，例证的出处在各软件的对照页里。
+<!-- gen:gof:end -->
+
+## 别用错
+
+<!-- gen:confuse:begin -->
+- 和 X01 插件：行里只有数据，用表；每一家要写自己的代码，用插件。操作表（S24）的每行会指向一个处理函数，但权限、校验这些共性都在行里声明。
+- 和 X12 的钩子（S22）：检查规则是数据、运营能改，用规则表；检查者是一个个代码模块，用钩子。
+<!-- gen:confuse:end -->
+
+## 最小示意
+
+演示的是对外开放接口的清单：每个接口一行，写明处理函数、需要的权限、是否幂等、入参的字段规格；唯一的分发器按行做完鉴权和参数校验再调用处理函数。主要演示 S24（参考 `shapes/S24-operation-table.md` 第 5 节的落地草图），入参字段规格那一小段演示 S28（参考 `shapes/S28-declarative-field-table.md` 第 5 节的落地草图）。
+
+下面是示意，没有编译过，类名和方法名都不是定稿。
+
+```java
+enum Api { CREATE_ORDER, CANCEL_ORDER, QUERY_ORDER }
+
+// 一个字段表，S28：描述 CREATE_ORDER 的入参
+FieldTable<CreateOrderReq> CREATE_SPEC = FieldTable.<CreateOrderReq>builder()
+    .field(Field.ORDER_NO, Type.string(1, 32)).required().into(CreateOrderReq::setOrderNo)
+    .field(Field.AMOUNT, Type.decimal("0.01", "1000000", 2)).required().into(CreateOrderReq::setAmount)
+    .build();
+
+// 操作表，S24：每个接口一行
+OperationTable<Api, ApiCtx> table = OperationTable.<Api, ApiCtx>builder()
+    .op(Api.CREATE_ORDER, OrderHandlers::create)
+        .permission(Perm.TRADER).idempotent(Idem.BY_REQUEST_ID)
+        .params(CREATE_SPEC).mutates(true)
+    .op(Api.CANCEL_ORDER, OrderHandlers::cancel)
+        .permission(Perm.TRADER).idempotent(Idem.BY_NATURAL_KEY)
+        .requires(Pre.ORDER_IN(OrderState.PAID)).mutates(true)
+    .op(Api.QUERY_ORDER, OrderHandlers::query)
+        .permission(Perm.PUBLIC_READ).mutates(false)
+    .build();                               // 每个枚举成员恰有一行；mutates 的行必须声明幂等策略
+
+// 分发器：查行、鉴权、加载前置、校验字段，再调用处理函数
+Response r = new Dispatcher(table, authz).dispatch(Api.CANCEL_ORDER, rawRequest);
+```
+
+- **框架规定死的**：分发流程只有一条，查行、鉴权、校验、调用处理函数的顺序固定；处理函数里不出现权限判断或字段解析。
+- **业务自由填的**：每个接口一行的权限、幂等策略、前置条件、字段规格；每个字段一行的类型、范围、是否必填。
+- **build() 会拒绝的**：枚举成员和表里的行数对不上；某个改数据的接口没写幂等策略；字段的范围写反（下界大于上界）。
+
+规则表（S23）和例外表（S05）都是表驱动，但不是这里演示的接口清单：规则表的行是「条件到动作」，每来一个事件都要重新求值，比如按交易金额和历史次数判断要不要人工复核；例外表的行是某个具体对象的特殊之处，绑定或建档那一刻查一次就固定下来，比如某个合作方的接口有已知问题需要绕过。两者都不描述对外接口本身。

@@ -3,10 +3,21 @@
 > 规格卡：[S20 事件通知链](../S20-notifier-chain.md)｜源码：Linux 7.0｜实例：通用通知链 `kernel/notifier.c`，生产者是模块加载，订阅者是 `jump_label` 的模块回调
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+一方只管宣布「发生了什么」，不知道谁在听；想知道的各自订阅，框架按登记的次序挨个通知。
+
+- **生活里**：公告栏：贴公告的人不用知道谁会来看。
+- **业务里**：订单支付成功后，积分、短信、数据统计各自订阅这个事件，下单的代码不用改。
+- **属于**：[X12 钩子](../X12-hooks.md)，主流程在固定的点上调用别人登记的回调：通知，或者拦截。同一个形下的其它变体：[S22 钩子点与裁决栈](../S22-hook-verdict-stack.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 引擎是 `kernel/notifier.c`：登记、按优先级插入、顺次调用、带回滚的 robust 调用。生产者是模块加载路径 `kernel/module/main.c`，它用 `MODULE_STATE_COMING` 和 `MODULE_STATE_GOING` 成对调用；订阅者是 `kernel/jump_label.c` 里的 `jump_label_module_notify`。读完能看到登记时的判重与优先级、返回值协议、否决后只对成功的前缀发回滚事件，以及哪些约束是类型或运行期强制的、哪些只靠约定。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 登记：判重，按优先级降序找位置。
 <!-- src: kernel/notifier.c:21-36 -->
 ```c
@@ -85,13 +96,13 @@ err = blocking_notifier_call_chain_robust(&module_notify_list,
 err = notifier_to_errno(err);
 ```
 读法：
-- 登记里 `(*nl) == n` 时 `WARN` 并返回 `-EEXIST`，同一节点重复登记被拒绝；`n->priority > (*nl)->priority` 才 `break`，所以优先级降序，同级按先登记在前；`unique_priority` 为真且同级时返回 `-EBUSY`（骨架第 2 步）。
-- 调用循环里 `ret & NOTIFY_STOP_MASK` 为真就 `break`，把当前返回值交回生产者；`nr_calls` 在回调返回之后才加一（骨架第 3 步）。
-- `notifier_call_chain_robust` 先用 `val_up` 调整条链，带停止位时再用 `val_down` 调 `nr-1` 个，`nr` 含否决者，所以回滚只发给成功的前缀，不含否决者本身（R4，骨架第 5 步）。
-- 返回值只有 `NOTIFY_DONE`、`NOTIFY_OK`、停止位和 `NOTIFY_BAD` 几种；`notifier_from_errno` 把错误码包进返回值，生产者用 `notifier_to_errno` 取回（R2，骨架第 4 步）。
+- 登记里 `(*nl) == n` 时 `WARN` 并返回 `-EEXIST`，同一节点重复登记被拒绝；`n->priority > (*nl)->priority` 才 `break`，所以优先级降序，同级按先登记在前；`unique_priority` 为真且同级时返回 `-EBUSY`（固定流程第 2 步）。
+- 调用循环里 `ret & NOTIFY_STOP_MASK` 为真就 `break`，把当前返回值交回生产者；`nr_calls` 在回调返回之后才加一（固定流程第 3 步）。
+- `notifier_call_chain_robust` 先用 `val_up` 调整条链，带停止位时再用 `val_down` 调 `nr-1` 个，`nr` 含否决者，所以回滚只发给成功的前缀，不含否决者本身（R4，固定流程第 5 步）。
+- 返回值只有 `NOTIFY_DONE`、`NOTIFY_OK`、停止位和 `NOTIFY_BAD` 几种；`notifier_from_errno` 把错误码包进返回值，生产者用 `notifier_to_errno` 取回（R2，固定流程第 4 步）。
 - 模块加载的生产者把 `MODULE_STATE_COMING` 与 `MODULE_STATE_GOING` 作为一对传入，`MODULE_STATE_GOING` 就是 `COMING` 被否决时的回滚事件（R4）。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 `jump_label` 对模块的 `COMING` 和 `GOING` 各做一件事：
 <!-- src: kernel/jump_label.c:826-846 -->
 ```c
@@ -135,13 +146,13 @@ static __init int jump_label_init_module(void)
 early_initcall(jump_label_init_module);
 ```
 读法：
-- `struct notifier_block` 里实现者只填两项：`.notifier_call` 是回调槽位，`.priority = 1` 是优先级槽位，注释写明要排在 tracepoint 之前。
+- `struct notifier_block` 里实现者只填两项：`.notifier_call` 是回调扩展点，`.priority = 1` 是优先级扩展点，注释写明要排在 tracepoint 之前。
 - 回调的参数是 `(self, val, data)`，`val` 是事件，`data` 在这里是 `struct module *`，由事件集合约定载荷类型。
 - 回调里 `switch (val)` 自己按事件分支，引擎不替它过滤；两个 `case` 分别处理 `MODULE_STATE_COMING` 和 `MODULE_STATE_GOING`。
 - `COMING` 里 `jump_label_add_module` 失败时，回调自己 `jump_label_del_module(mod)` 清理自己的中途状态，再用 `notifier_from_errno(ret)` 把错误码交给引擎，这样生产者收到停止位，会对前缀发 `GOING`。
 - 登记在 `jump_label_init_module` 里由订阅者自己做，生产者不认识它。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: include/linux/notifier.h:60-72 -->
 ```c
 struct atomic_notifier_head {
@@ -183,13 +194,13 @@ extern int raw_notifier_call_chain_robust(struct raw_notifier_head *nh,
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：有类型的链 | `include/linux/notifier.h:60` 的 `struct atomic_notifier_head` 等链头 |
-| 骨架：登记 | `kernel/notifier.c:17` 的 `notifier_chain_register`，`-EEXIST` 在 `:25` |
-| 骨架：调用整条链 | `kernel/notifier.c:65` 的 `notifier_call_chain`，`:90` 的 `NOTIFY_STOP_MASK` 判断 |
-| 骨架：robust 回滚 | `kernel/notifier.c:114` 的 `notifier_call_chain_robust`，回滚调用带 `nr-1` |
-| 骨架：协议返回值 | `include/linux/notifier.h:185` 的 `NOTIFY_DONE` 等宏，`:196` 的 `notifier_from_errno` |
-| 槽位：回调与优先级 | `kernel/jump_label.c:854-857` 的 `jump_label_module_nb` |
-| 槽位：事前事件与回滚事件 | `kernel/module/main.c:3293-3294` 的 `MODULE_STATE_COMING`、`MODULE_STATE_GOING` |
+| 固定流程：有类型的链 | `include/linux/notifier.h:60` 的 `struct atomic_notifier_head` 等链头 |
+| 固定流程：登记 | `kernel/notifier.c:17` 的 `notifier_chain_register`，`-EEXIST` 在 `:25` |
+| 固定流程：调用整条链 | `kernel/notifier.c:65` 的 `notifier_call_chain`，`:90` 的 `NOTIFY_STOP_MASK` 判断 |
+| 固定流程：robust 回滚 | `kernel/notifier.c:114` 的 `notifier_call_chain_robust`，回滚调用带 `nr-1` |
+| 固定流程：协议返回值 | `include/linux/notifier.h:185` 的 `NOTIFY_DONE` 等宏，`:196` 的 `notifier_from_errno` |
+| 扩展点：回调与优先级 | `kernel/jump_label.c:854-857` 的 `jump_label_module_nb` |
+| 扩展点：事前事件与回滚事件 | `kernel/module/main.c:3293-3294` 的 `MODULE_STATE_COMING`、`MODULE_STATE_GOING` |
 | R3 不认识的事件返回不关心 | 只靠约定，本例 `kernel/jump_label.c:851` 的 `notifier_from_errno(ret)` 对其他事件返回 `NOTIFY_OK` |
 | R5 两次调用之间链不变 | `kernel/notifier.c:108-110` 的 `NOTE`；`include/linux/notifier.h:178` 只给 blocking、raw 提供 robust |
 | R8 链的类型按上下文选 | `kernel/cpu_pm.c:21` 的 `cpu_pm_notifier` 用 raw 链头 |

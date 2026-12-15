@@ -3,10 +3,21 @@
 > 规格卡：[S15 两段式生命周期](../S15-two-phase-lifecycle.md)｜源码：Linux 7.0｜实例：文件描述符的「预留、发布」宏 `FD_PREPARE` 与 `FD_ADD`
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+对象先在暗处完全建好，最后一步才对外可见；下线时先摘掉入口，等所有正在用它的人用完，再真正释放。
+
+- **生活里**：新店装修完才开门；闭店先挂「停止营业」，等店里的顾客走完再锁门。
+- **业务里**：商品信息录全了才上架，下架后等在途订单结束再删除；服务就绪后才注册到注册中心。
+- **属于**：[X10 发布与下线](../X10-publish-and-retire.md)，建好了才露面；下线先摘牌、等用完、再拆。同一个形下的其它变体：[S16 关闸排空](../S16-gate-and-drain.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是 `include/linux/file.h` 里 7.0 新增的 `FD_PREPARE`、`fd_publish`、`FD_ADD`。引擎先预留文件描述符编号并造出 `struct file`，发布之前的任何失败都由析构函数收尾，发布（`fd_install`）是最后一步，之后所有权交出。实现者有两个：`fs/open.c` 的 `FD_ADD` 一行用法，和 `net/kcm/kcmsock.c` 里在预留与发布之间还有一步可失败操作的用法。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: include/linux/file.h:195-204 -->
 ```c
 #define __FD_PREPARE_INIT(_fd_flags, _file_owned)                 \
@@ -49,7 +60,7 @@ static inline void class_fd_prepare_destructor(const struct fd_prepare *fdf)
 - `fd_publish` 里 `fd_install` 之后紧跟 `retain_and_null_ptr(fdp->__file)` 与 `take_fd(fdp->__fd)`，把文件指针清空、把编号标成已交出，于是析构函数此后什么也不做（R1：发布是最后一个动作，发布后没有可失败步骤）。
 - `VFS_WARN_ON_ONCE(fdp->err)` 等三行在发布入口检查前一段确实成功了。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: fs/open.c:1365-1366 -->
 ```c
 CLASS(filename, name)(filename);
@@ -68,12 +79,12 @@ if (copy_to_user((void __user *)arg, &info, sizeof(info)))
 fd_publish(fdf);
 ```
 读法：
-- `fs/open.c` 的实现者只写 `do_file_open(dfd, name, &op)` 这一个表达式，对应槽位「造出 `struct file` 的那个表达式」；预留、失败放回、发布、交出所有权全在 `FD_ADD` 里。
+- `fs/open.c` 的实现者只写 `do_file_open(dfd, name, &op)` 这一个表达式，对应扩展点「造出 `struct file` 的那个表达式」；预留、失败放回、发布、交出所有权全在 `FD_ADD` 里。
 - `kcm` 的实现者把表达式换成 `kcm_clone(sock)`，并用 `fdf.err` 判断预留与创建是否成功，失败就直接 `return fdf.err`，不需要自己释放任何东西。
 - `copy_to_user` 是发布前仅有的可失败步骤，失败时 `return -EFAULT`，析构函数此时仍会 `put_unused_fd` 并 `fput`，所以这条路径也不会泄漏。
 - `fd_publish(fdf)` 排在最后，之后只剩 `err = 0`，没有可失败的语句（R1）。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: fs/file.c:677-680 -->
 ```c
  * This consumes the "file" refcount, so callers should treat it
@@ -93,7 +104,7 @@ BUG_ON(dev->reg_state != NETREG_UNINITIALIZED);
 ```
 读法：
 - `fd_install` 的注释说它消耗 `file` 的引用，函数返回类型是 `void`：发布没有返回值，调用者没法在发布之后再「处理失败」，这是用类型把 R1 固定下来。
-- `VFS_BUG_ON(rcu_access_pointer(fdt->fd[fd]) != NULL)` 要求目标槽位原本为空，防止同一个编号被发布两次（R6：每个对象只发布一次）。
+- `VFS_BUG_ON(rcu_access_pointer(fdt->fd[fd]) != NULL)` 要求目标扩展点原本为空，防止同一个编号被发布两次（R6：每个对象只发布一次）。
 - `fd_publish` 里的三个 `VFS_WARN_ON_ONCE`（见第 1 节）检查发布时前一段已经成功，挡住「预留失败却继续发布」。
 - 网络设备的同构检查在 `net/core/dev.c:11340`：`register_netdevice` 要求 `dev->reg_state` 仍是 `NETREG_UNINITIALIZED`，否则 `BUG_ON`。
 - 「发布前失败不能直接释放，要走析构」这一条在这套宏里由 `class_fd_prepare_destructor` 自动执行；宏之外手写的两段式代码是否遵守，只靠约定。
@@ -101,10 +112,10 @@ BUG_ON(dev->reg_state != NETREG_UNINITIALIZED);
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：预留并创建 | `include/linux/file.h:195-204` 的 `__FD_PREPARE_INIT` |
-| 骨架：发布，并交出所有权 | `include/linux/file.h:224-233` 的 `fd_publish` |
-| 骨架：发布前失败的收尾 | `include/linux/file.h:162-168` 的 `class_fd_prepare_destructor` |
-| 槽位：造对象的表达式 | `fs/open.c:1366` 的 `do_file_open`；`net/kcm/kcmsock.c:1581` 的 `kcm_clone` |
+| 固定流程：预留并创建 | `include/linux/file.h:195-204` 的 `__FD_PREPARE_INIT` |
+| 固定流程：发布，并交出所有权 | `include/linux/file.h:224-233` 的 `fd_publish` |
+| 固定流程：发布前失败的收尾 | `include/linux/file.h:162-168` 的 `class_fd_prepare_destructor` |
+| 扩展点：造对象的表达式 | `fs/open.c:1366` 的 `do_file_open`；`net/kcm/kcmsock.c:1581` 的 `kcm_clone` |
 | R1 发布最后，之后不可失败 | `fs/file.c:680` 的 `fd_install` 返回 `void` |
 | R2 发布前失败直接放回 | `include/linux/file.h:164-167` 的 `put_unused_fd` 与 `fput` |
 | R6 只发布一次 | `fs/file.c:697` 的 `VFS_BUG_ON`；`net/core/dev.c:11340` 的 `BUG_ON` |
@@ -179,4 +190,4 @@ call_netdevice_notifiers(NETDEV_PRE_UNINIT, dev);
 if (dev->netdev_ops->ndo_uninit)
 	dev->netdev_ops->ndo_uninit(dev);
 ```
-这是 R5 的网络设备实例：`unregister_netdevice_many_notify` 先把 `dev->reg_state` 置成 `NETREG_UNREGISTERING` 并从设备链上摘下（撤销发布），之后才调 `dev->netdev_ops->ndo_uninit(dev)` 拆除槽位（R5：先撤销发布，再拆除，不能反过来）。两段之间夹着 `flush_all_backlogs`、`synchronize_net` 等排空动作，这里没有摘录。
+这是 R5 的网络设备实例：`unregister_netdevice_many_notify` 先把 `dev->reg_state` 置成 `NETREG_UNREGISTERING` 并从设备链上摘下（撤销发布），之后才调 `dev->netdev_ops->ndo_uninit(dev)` 拆除扩展点（R5：先撤销发布，再拆除，不能反过来）。两段之间夹着 `flush_all_backlogs`、`synchronize_net` 等排空动作，这里没有摘录。

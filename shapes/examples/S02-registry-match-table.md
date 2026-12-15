@@ -3,10 +3,21 @@
 > 规格卡：[S02 注册与匹配表](../S02-registry-match-table.md)｜源码：Linux 7.0｜实例：驱动模型里的 platform 驱动
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+每个实现者登记「我能处理哪些钥匙」，框架拿到请求后按钥匙查表，查到谁就交给谁。
+
+- **生活里**：医院分诊台：按症状查科室表，把病人分到对应的科室。
+- **业务里**：按渠道编码找支付实现，按文件后缀找解析器，按消息类型找处理器。
+- **属于**：[X01 插件](../X01-plugin.md)，一个接口，多家实现，按规则选一家。同一个形下的其它变体：[S01 接口表](../S01-ops-table.md)、[S03 可切换策略](../S03-switchable-policy.md)、[S04 认领链](../S04-claim-chain.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是驱动模型的 platform 总线。引擎是 `drivers/base/driver.c`、`drivers/base/dd.c` 和 `drivers/base/platform.c`；实现者是 `drivers/reset/reset-tps380x.c`，一个只有 126 行的复位控制器驱动，它只交出一张匹配表和一个 `probe` 入口。读完能看到：驱动怎样用表登记自己，引擎怎样拿设备去匹配表，匹配成功后怎样调用入口并分类返回值。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: drivers/base/platform.c:1352-1370 -->
 ```c
 /* When driver_override is set, only bind to the matching driver */
@@ -65,12 +76,12 @@ if (ret == 0) {
 ```
 读法：
 - 第一段是 `platform_match` 的函数体：匹配顺序是显式指定、设备树、ACPI、`id_table`、名字相等，写死在引擎里，实现者无法改顺序（R3）。
-- 第三段 `drivers/base/dd.c:1243` 的 `driver_match_device` 是总线调用匹配回调的位置；匹配回调属于总线类型，驱动结构里没有对应槽位（R3）。
+- 第三段 `drivers/base/dd.c:1243` 的 `driver_match_device` 是总线调用匹配回调的位置；匹配回调属于总线类型，驱动结构里没有对应扩展点（R3）。
 - 第二段是 `call_driver_probe`：`drv->probe(dev)` 由引擎在匹配成功之后调用，返回值由引擎分类。
 - `-ENODEV` 与 `-ENXIO` 只记 `dev_dbg`，表示匹配到了但其实不归这个驱动；`default` 分支才用 `dev_err` 报错（R8，「不归我」与失败用不同的返回码）。
 - `-EPROBE_DEFER` 也只记 `dev_dbg`，表示稍后再试，不算错误。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: drivers/reset/reset-tps380x.c:103-122 -->
 ```c
 static const struct tps380x_reset_devdata tps3801_reset_data = {
@@ -119,7 +130,7 @@ tps380x->reset_ms = devdata->max_reset_ms;
 - 入口函数开头用 `device_get_match_data` 一行取出变体数据，之后只读 `devdata->max_reset_ms`，没有按型号的分支（R2）。
 - 私有状态用 `devm_kzalloc`，GPIO 用 `devm_gpiod_get`，都是 `devm_` 版本；两处失败路径都直接 `return`，没有手写回滚，回收由引擎在第 3 节的 `probe_failed` 一类标签里做（R6）。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: drivers/base/driver.c:242-247 -->
 ```c
 other = driver_find(drv->name, drv->bus);
@@ -167,13 +178,13 @@ module_exit(__driver##_exit);
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架 2：注册时拒绝重复键 | `drivers/base/driver.c:242-246` 的 `driver_find` 与 `-EBUSY` |
-| 骨架 3：新实现去匹配已有对象 | `drivers/base/bus.c:756` 的 `driver_attach` |
-| 骨架 4：新对象去匹配已有实现 | `drivers/base/dd.c:984` 的 `__device_attach_driver` |
-| 骨架 5：匹配只在引擎里做 | `drivers/base/platform.c:1358` 的 `of_driver_match_device`，`:1362` 的 `acpi_driver_match_device` |
-| 骨架 6：入口函数与返回值分类 | `drivers/base/dd.c:643` 的 `drv->probe`，`:652-656` 的 `-ENODEV` 与 `-ENXIO` |
-| 骨架 7：入口失败逆序回收 | `drivers/base/dd.c:779` 的 `probe_failed` 标签链 |
-| 槽位：匹配表与变体数据 | `drivers/reset/reset-tps380x.c:109-112` 的 `tps380x_reset_dt_ids` |
-| 槽位：入口函数 | `drivers/reset/reset-tps380x.c:116` 的 `.probe` |
+| 固定流程 2：注册时拒绝重复键 | `drivers/base/driver.c:242-246` 的 `driver_find` 与 `-EBUSY` |
+| 固定流程 3：新实现去匹配已有对象 | `drivers/base/bus.c:756` 的 `driver_attach` |
+| 固定流程 4：新对象去匹配已有实现 | `drivers/base/dd.c:984` 的 `__device_attach_driver` |
+| 固定流程 5：匹配只在引擎里做 | `drivers/base/platform.c:1358` 的 `of_driver_match_device`，`:1362` 的 `acpi_driver_match_device` |
+| 固定流程 6：入口函数与返回值分类 | `drivers/base/dd.c:643` 的 `drv->probe`，`:652-656` 的 `-ENODEV` 与 `-ENXIO` |
+| 固定流程 7：入口失败逆序回收 | `drivers/base/dd.c:779` 的 `probe_failed` 标签链 |
+| 扩展点：匹配表与变体数据 | `drivers/reset/reset-tps380x.c:109-112` 的 `tps380x_reset_dt_ids` |
+| 扩展点：入口函数 | `drivers/reset/reset-tps380x.c:116` 的 `.probe` |
 | R1 哨兵 | `drivers/reset/reset-tps380x.c:111`，C 侧只靠约定 |
 | R7 注册注销成对 | `drivers/reset/reset-tps380x.c:122` 的 `module_platform_driver`，宏 `module_driver` 在 `include/linux/device/driver.h:266` |

@@ -1,7 +1,7 @@
 # S26 层级配额记账（Hierarchical Charge）
 
 > **一句话**：资源的使用记在一棵计数器树上，从叶子逐级记到根；任何一级将超过硬上限，引擎把已经记上的各级原路退回并指出是哪一级拒绝，或者先触发回收再重试；软限只把「欠债」记下来，到安全点再按超出量处置。
-> **族**：F 配额与流控｜**填补的空白**：配额背压（记账一半；调速一半见 S27）｜**证据**：3 个独立子系统族有层级记账（内存与 hugetlb、cgroup 的 pids/misc/设备内存、用户命名空间），另有日志事务额度作为「预留」参照，置信度 高
+> **属于**：[X13 限额与流控](X13-limits-and-backpressure.md)｜**填补的空白**：配额背压（记账一半；调速一半见 S27）｜**证据**：3 个独立子系统族有层级记账（内存与 hugetlb、cgroup 的 pids/misc/设备内存、用户命名空间），另有日志事务额度作为「预留」参照，置信度 高
 > **来源笔记**：z05 05.5；z05 05.6；z05 05.7；z05 05.9；z05 05.15；z05 05.18；z05「2. memory.min/low/high/max」；z18 18.2；z18 18.5；z08 08.2；z02 02.7
 
 <!-- figure:begin -->
@@ -29,7 +29,7 @@
 
 ## 2. 形状
 
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 
 1. **预检与批量**：先看叶子一侧的本地预取额度（每 CPU 缓存一批），够就直接扣，不碰树（`mm/memcontrol.c:2371` 的 `consume_stock`，批量常量 `MEMCG_CHARGE_BATCH = 64` 在 `include/linux/memcontrol.h:332`）。
 2. **从叶到根逐级试记**：每一级先原子加，再和该级硬限比较。
@@ -40,16 +40,16 @@
 7. **安全点兑现**：返回用户态前处理欠债，先回收，回收不动就睡眠，睡多久随超出量的平方增长并有上限（延迟计算 `calculate_high_delay` 在 `mm/memcontrol.c:2228-2255`，上限 `MEMCG_MAX_HIGH_DELAY_JIFFIES` 在 `mm/memcontrol.c:2128`，睡眠 `schedule_timeout_killable` 在 `mm/memcontrol.c:2348`；调用点 `mem_cgroup_handle_over_high`，`include/linux/resume_user_mode.h:59`）。
 8. **对称归还**：归还沿同一条路径、同一粒度逐级减（`page_counter_uncharge`，`mm/page_counter.c:179-185`）。
 
-### 槽位（业务代码要填的）
+### 业务这边：要填的扩展点
 
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 树结构 | 每个节点的父节点 | 是 | 无缺省 | 创建节点时 |
 | 各级限额 | 保护线、软限、硬限的数值 | 硬限必填 | 无限（不限制） | 创建或调整时；调整规则见第 3 节 |
-| 回收器 | 越限时能释放哪些用量 | 否 | 不回收，直接失败 | 骨架第 4 步，持有失败节点信息 |
-| 软限处置 | 欠债到安全点时怎么办（提醒、降速、排队） | 否 | 只记事件，不处置 | 骨架第 7 步，传入超出量 |
-| 强制标志 | 哪类请求可以越过硬限 | 否 | 都不可以 | 骨架第 4、6 步 |
-| 拒绝事件 | 失败时上报哪一级、哪种限额 | 否 | 只计数 | 骨架第 3 步 |
+| 回收器 | 越限时能释放哪些用量 | 否 | 不回收，直接失败 | 固定流程第 4 步，持有失败节点信息 |
+| 软限处置 | 欠债到安全点时怎么办（提醒、降速、排队） | 否 | 只记事件，不处置 | 固定流程第 7 步，传入超出量 |
+| 强制标志 | 哪类请求可以越过硬限 | 否 | 都不可以 | 固定流程第 4、6 步 |
+| 拒绝事件 | 失败时上报哪一级、哪种限额 | 否 | 只计数 | 固定流程第 3 步 |
 
 ### 设计旋钮
 
@@ -62,7 +62,7 @@
 
 ## 3. 唯一写法规则
 
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 先记账，再使用；记账失败就不得继续使用 | hugetlb 先记账再分配，失败走 `out_uncharge_cgroup_reservation`（`mm/hugetlb.c:2973-2975`）；内存页先 `try_charge` 再 `commit_charge`（`mm/memcontrol.c:4745-4749`） | 仅约定（返回值要由调用方检查；函数名里的 `try` 和返回 `bool`/错误码是唯一提示） |
 | R2 | 子级用量同时计入所有祖先，遍历顺序固定为叶到根 | `for (c = counter; c; c = c->parent)`（`mm/page_counter.c:126`）；`inc_ucount` 的 `for (iter = ucounts; iter; iter = tns->ucounts)`（`kernel/ucount.c:220`）；`misc_cg_try_charge` 的 `parent_misc`（`kernel/cgroup/misc.c:165`） | 引擎独占遍历；单级退回入口 `page_counter_cancel` 也在头文件里公开（`include/linux/page_counter.h:71`），hugetlb 在迁移用量时直接用它（`mm/hugetlb_cgroup.c:211`），所以「引擎独占」只是约定的一半 |
@@ -81,11 +81,11 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S26-hierarchical-charge.md](examples/S26-hierarchical-charge.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S26-hierarchical-charge.md](examples/S26-hierarchical-charge.md)
 <!-- example:end -->
 
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 内存 cgroup | `mm/page_counter.c`（计数器）、`mm/memcontrol.c`（记账阶梯与软限） | 父子关系；`min/low/high/max` 四个数值 | 一个计数器类型，被 memory、memsw、swap 三个计数器和 tcp 记账共用 | `page_counter_try_charge`，`mm/page_counter.c:118-172`；`try_charge_memcg`，`mm/memcontrol.c:2355-2548`；`tcpmem` 记账，`mm/memcontrol-v1.c:2202` |
 | hugetlb cgroup | `mm/hugetlb_cgroup.c` | 每种大页一对计数器（使用、预留），限额值 | 直接复用上面的计数器 | `page_counter_try_charge`，`mm/hugetlb_cgroup.c:272-275` |
@@ -128,8 +128,8 @@ fail:
 | 上限 | 节点的 `hard`；超过则记账失败，结果指明哪个节点 |
 | 一次申请 | `tryCharge(dim, leafId, amount, ctx)`，返回一个持有凭证的 `Charge` 对象 |
 | 一次归还 | `Charge.release()`，凭证里已记着叶子和数量，不让调用方再传 |
-| 「超限时先清理再试」 | 回收器槽位，例如释放过期的预占 |
-| 「预警后要做什么」 | 软限处置槽位，在请求结束的统一位置执行 |
+| 「超限时先清理再试」 | 回收器扩展点，例如释放过期的预占 |
+| 「预警后要做什么」 | 软限处置扩展点，在请求结束的统一位置执行 |
 | 「紧急业务不受限」 | 强制标志，由枚举列出哪几类请求可用，每次使用留审计 |
 | 调整额度 | `setHard(node, value)`；定义里写明低于当前用量时拒绝还是放行 |
 
@@ -143,8 +143,8 @@ QuotaTree tree = QuotaTree.builder("api-calls")                 // 一棵树对�
     .node("dept-a", "group",  Limits.hard(400_000).soft(300_000).protect(100_000))
     .node("user-1", "dept-a", Limits.hard(50_000).soft(40_000))
     .onLowerBelowUsage(LowerPolicy.REJECT)                      // 调低额度的规定，必填
-    .reclaimer((ctx, failed) -> reservations.releaseExpired(failed.id()))   // 槽位，可选
-    .onOverSoft((ctx, node, over) -> notifier.warn(node.id(), over))        // 槽位，可选
+    .reclaimer((ctx, failed) -> reservations.releaseExpired(failed.id()))   // 扩展点，可选
+    .onOverSoft((ctx, node, over) -> notifier.warn(node.id(), over))        // 扩展点，可选
     .build();                                                   // 校验 soft<=hard、子级保底之和
 
 // 业务代码：只做一次申请，其余由引擎完成
@@ -193,7 +193,7 @@ switch (r.kind()) {
 1. 业务代码里不得出现手写的对某个节点的加减计数；所有记账只通过 `tryCharge`，所有归还只通过 `Charge.release()`（可用代码搜索检查）。
 2. 每个 `tryCharge` 的返回值必须被使用；拿到 `Charge` 后必须在 try-with-resources 或 finally 中释放（可用静态检查）。
 3. `REJECTED` 的处理必须带上 `failedNode`，不得吞掉或只返回通用错误。
-4. 不得在软限处置槽位里抛异常拒绝请求；拒绝只能来自硬限。
+4. 不得在软限处置扩展点里抛异常拒绝请求；拒绝只能来自硬限。
 5. 不得为了绕过限额直接给叶子记账而不记祖先。
 6. 强制标志只能在枚举列出的请求类别上使用，且每次使用都要留审计。
 7. 构建期检查（第 5 节）全部通过，`build()` 不得被 try-catch 吞掉。
@@ -202,7 +202,7 @@ switch (r.kind()) {
 
 - 并发测试：N 个线程同时记账、归还，最后所有节点用量回到 0；任一时刻任一节点用量不超过其硬限加一批的误差（如果用了批量缓存）。
 - 回滚测试：让中间一级拒绝，检查叶子和下级用量与调用前完全一致，并检查返回的 `failedNode` 是那一级。
-- 软限测试：超过软限时记账成功、处置槽位被调用一次且超出量正确，没有记账失败。
+- 软限测试：超过软限时记账成功、处置扩展点被调用一次且超出量正确，没有记账失败。
 - 调低额度测试：对「调低到用量之下」的每种策略各有一条用例。
 - 重复归还测试：同一个 `Charge` 关闭两次，用量只减一次，并有告警。
 
@@ -219,4 +219,4 @@ switch (r.kind()) {
 - 业务一侧的 `Charge` 对象和 try-with-resources 写法没有在作者的三个仓库里找到先例，是示意。
 - **独立核对改动（2026-12-14）**：（1）R3 原写 `kernel/cgroup/pids.c:120`、`kernel/ucount.c:242` 的下溢处理「警告并夹到 0」，源码里只有 `page_counter_cancel` 的 `WARN_ONCE` 夹到 0（`mm/page_counter.c:58-62`），`pids_cancel` 与 `dec_ucount` 只有 `WARN_ON_ONCE`（不夹值），已按源码改写。（2）R7 原写「不得进入回收或等待，直接失败」，源码是 `goto nomem`，带 `__GFP_NOFAIL`、`__GFP_HIGH` 的请求会在 `nomem:` 之后被强制放行（`mm/memcontrol.c:2407-2408,2469-2470`），已改写。（3）R10 原写「引擎结构保证，三种不可混用」，源码里三种做法分别在三个独立的写入函数里，没有任何检查要求选定其一，已改为仅约定。（4）第 4 节 ucount 调用点原写 11 处，实测 12 处（口径：源码根下 `rg -n '\binc_ucount\(' --glob '*.[ch]'`，去掉定义与头文件声明），已改。（5）R1 的 `mm/memcontrol.c:4749` 只是 `commit_charge`，`try_charge` 在 `:4745`，改为 `:4745-4749`；`MEMCG_CHARGE_BATCH = 64` 的定义在 `include/linux/memcontrol.h:332`，不在 `mm/memcontrol.c`，已补；DAMOS 窗口复位在 `mm/damon/core.c:2298-2303`（`quota->charged_sz = 0`），已补。（6）第 8 节上一条里 `kernel/cgroup/pids.c:274-295` 对应的是 `pids_can_fork`、`pids_cancel_fork`，不是 `can_attach`，已改写为 `pids_try_charge` 与 `pids_uncharge`、`kernel/cgroup/pids.c:274-292`。
 - **独立核对额外确认**：逐级记账越限时，已记上的各级被退回：失败级自己先 `atomic_long_sub` 减回（`mm/page_counter.c:143-144`），`failed:` 循环再对失败级之下各级调 `page_counter_cancel`（`mm/page_counter.c:167-171`）；调用者得知是哪一级超限靠出参赋值 `*fail = c`（`mm/page_counter.c:152`）。「调限额到用量之下」三种做法：`page_counter_set_max` 里 `usage > nr_pages` 时返回 `-EBUSY`（`mm/page_counter.c:197-227`，比较在 `:199-204`）；`memory_max_write` 写入后循环回收，回收不动调 `mem_cgroup_out_of_memory` 杀进程（`mm/memcontrol.c:4442-4491`）；`misc_cg_max_write` 只写入 `cg->res[type].max`、不处理存量（`kernel/cgroup/misc.c:254-290`，赋值在 `:289-290`）。
-- **独立核对（2026-12-14）**：引用共 91 条；改写为完整路径 0 条；行号修正 2 条；说法按源码改写 3 条；删除证据 0 条；补标识符约 62 条；计数抽查 1 个、修正 1 个（本卡可重跑的计数只有 ucount 调用点一项，其余为常量或行号）。未能核实：「睡眠等待」作为内存 cgroup 记账失败后的反应只在日志事务里有实例，内存 cgroup 的记账路径本身没有睡眠等待分支，骨架第 4 步的「四选一」是跨子系统的合并描述；R12、R13 的 `page_counter_calculate_protection` 全部语义未通读。
+- **独立核对（2026-12-14）**：引用共 91 条；改写为完整路径 0 条；行号修正 2 条；说法按源码改写 3 条；删除证据 0 条；补标识符约 62 条；计数抽查 1 个、修正 1 个（本卡可重跑的计数只有 ucount 调用点一项，其余为常量或行号）。未能核实：「睡眠等待」作为内存 cgroup 记账失败后的反应只在日志事务里有实例，内存 cgroup 的记账路径本身没有睡眠等待分支，固定流程第 4 步的「四选一」是跨子系统的合并描述；R12、R13 的 `page_counter_calculate_protection` 全部语义未通读。

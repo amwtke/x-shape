@@ -1,7 +1,7 @@
 # S29 可扩展接口契约（Extensible Interface Contract）
 
 > **一句话**：对外接口从第一天起按「以后一定加字段」来设计，规则固定：新调用方遇到老实现、老调用方遇到新实现各自怎么处理；保留位和保留字段必须为零并且会被检查；未知标志一律拒绝而不是忽略；用能力探测而不是版本号；设一个严格度分界点，分界点之后新增的内容全部严格校验，之前的保持宽松。
-> **族**：G 接口契约｜**填补的空白**：版本演进｜**证据**：至少 6 个独立子系统（系统调用层、netlink/genetlink、iommufd、RDMA uverbs、XFS scrub、KVM），置信度 高
+> **属于**：[X04 对接](X04-integration.md)｜**填补的空白**：版本演进｜**证据**：至少 6 个独立子系统（系统调用层、netlink/genetlink、iommufd、RDMA uverbs、XFS scrub、KVM），置信度 高
 > **来源笔记**：z13 13.3；z13 13.9；z13 13.10；z13 13.11；z21 21.15；z04 04.9；z04 04.10；z04 04.12；z02 02.8；z02 02.15 与「本分区特别问题的回答」第 2 问；z20 20.7；z10 10.14；z14 14.15；z19 统计表（`export_symbol_ns` 一行）。z21 21.16 已读，判定不属于本形状（见第 8 节）
 
 <!-- figure:begin -->
@@ -30,7 +30,7 @@
 
 ## 2. 形状
 
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 每个入口都经过同一条固定的入口检查流水线，顺序固定：
 1. **粗检大小**：调用方声明的大小小于该入口的最低版本，返回 `-EINVAL`；大于上限，返回 `-E2BIG`（`fs/open.c:1400-1403`；`kernel/fork.c:2814-2817`，两处都先判 `usize > PAGE_SIZE`）。perf 例外：`kernel/events/core.c:13521-13522` 过小过大都 `goto err_size`，统一返回 `-E2BIG`（`:13625-13627`，并回写 `sizeof(*attr)`）。
 2. **补零或验零拷贝**：调用方的结构比实现已知的小，缺的尾部补零；比已知的大，多出的尾部必须全零，否则 `-E2BIG`（`include/linux/uaccess.h:394-416`，注释 `:347-393`）。这一步由统一的助手函数完成，入口自己不写。
@@ -41,8 +41,8 @@
 7. **能力发现与显式启用**：新特性要能被探测，探测不到就不能启用（`virt/kvm/kvm_main.c:5065-5068`：`kvm_vm_ioctl_check_extension_generic` 为假则 `-EINVAL`），默认关（`Documentation/virt/kvm/review-checklist.rst:12-19`，`must default to off`、`discoverable using KVM_CHECK_EXTENSION`）。
 8. **变更登记**：接口变化时必须登记，且登记带等级（`Documentation/filesystems/porting.rst` 的 `**mandatory**`、`**recommended**` 标题；弃用走 `Documentation/process/deprecated.rst:28-30` 的规定：`__deprecated` 不够，接口必须移除或加入该文件）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 版本大小常量 `SIZE_VERn` | 每个版本结束的位置（`offsetofend` 最后一个新字段） | 是 | 没有就不是可扩展结构，定义时拒绝 | 定义时；每增加一版追加一个，永不删改（`kernel/fork.c:2806-2812` 用 `BUILD_BUG_ON` 与 `CLONE_ARGS_SIZE_VER0/1/2` 逐版钉住） |
 | 当前大小 | 当前版本的完整大小 | 是 | 与最后一个 `SIZE_VERn` 必须相等（`fs/open.c:1398` 的 `OPEN_HOW_SIZE_LATEST`） | 定义时 |
@@ -61,7 +61,7 @@
 - **弃用与移除**：只追加的变更日志加等级（`porting.rst`）；弃用表加检查脚本（`Documentation/process/deprecated.rst`，`scripts/checkpatch.pl:858-868` 的 `%deprecated_apis` 共 9 条）；编号永不复用（系统调用表脚本对乱序和重复报错，`scripts/syscalltbl.sh:60` 的 `syscall table is not sorted or duplicates` 报错）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 每个入口都检查未知标志，出现就拒绝，不得忽略；没有标志也要要求标志参数为零 | `Documentation/process/adding-syscalls.rst:68-77`；`fs/open.c:1201-1204`；KVM 启用能力要求 `flags` 为零（`arch/x86/kvm/x86.c:6728-6729` 的 `cap->flags`，`virt/kvm/kvm_main.c:5042`） | 文档加评审；没有机器检查「每个系统调用都查了标志」。违例示例：老 `open` 就是静默清掉非法标志，注释自承（`fs/open.c:1196-1200`，`Older syscalls implicitly clear`），属于冻结在分界点之前的历史行为 |
 | R2 | 保留位、保留字段必须为零，并且被检查 | `fs/xfs/scrub/scrub.c:506-507`（`sm_reserved` 非零 `memchr_inv`）；`net/netlink/genetlink.c:1135-1138`（保留字段非零报错 `genlmsghdr.reserved field is not 0`） | 运行期检查；genetlink 只对分界点之后的命令检查（`:1132-1133`） |
@@ -81,10 +81,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S29-extensible-contract.md](examples/S29-extensible-contract.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S29-extensible-contract.md](examples/S29-extensible-contract.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 系统调用层（clone3、openat2、perf、sched 等） | `include/linux/uaccess.h:347-416` | 每个调用的 `SIZE_VERn` 常量、有效标志掩码 | 28 个 .c 直接调用 `copy_struct_from_user(`（本次 `rg -l` 复核；笔记说「约 15 处」，口径不同） | `fs/open.c:1397-1405`；`kernel/fork.c:2806-2819`；`kernel/events/core.c:13521-13524`（perf 的大小检查，见第 2 节 1） |
 | netlink / genetlink | `include/net/netlink.h:352-372`；`net/netlink/genetlink.c:571-590,1125-1138` | 策略表、`strict_start_type`、`resv_start_op` | `.resv_start_op` 43 个 .c，`strict_start_type` 22 个 .c（本次 `rg -l`） | nl80211 的分界点 `net/wireless/nl80211.c:19179`；控制器自身 `net/netlink/genetlink.c:1802`（`.resv_start_op = CTRL_CMD_GETPOLICY + 1`） |

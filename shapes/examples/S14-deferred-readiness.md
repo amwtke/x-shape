@@ -3,10 +3,21 @@
 > 规格卡：[S14 依赖就绪与聚合装配](../S14-deferred-readiness.md)｜源码：Linux 7.0｜实例：驱动模型的延迟探测（`-EPROBE_DEFER`）
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+部件启动时发现依赖还没好，就告诉框架「稍后再叫我」，框架等依赖就绪后重试；由多个部件拼成的整体，等全部到齐才一起启动。
+
+- **生活里**：装修：水电没做完，木工先不进场，等通知；乐队排练要等所有人到齐才开始。
+- **业务里**：服务启动依赖数据库和配置中心就绪；一个功能要等三个子系统都上线才对外开放。
+- **属于**：[X02 自注册与装配](../X02-self-registration.md)，就地声明，集中收集，按序拉起。同一个形下的其它变体：[S32 自注册](../S32-self-registration.md)、[S17 每租户实例](../S17-per-tenant-instance.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是驱动核心 `drivers/base/dd.c` 里的延迟探测：驱动的 `probe` 发现依赖没就绪，就返回 `-EPROBE_DEFER`，引擎把设备挂进名单，等别的设备绑定成功后整单重来。实现者选了 `drivers/rtc/rtc-cv1800.c`，一个只有两百行的 RTC 驱动。读完能看到引擎入名单与整单重试的代码、驱动一侧拿依赖的几行，以及原因记录与超时出口。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: drivers/base/dd.c:887-907 -->
 ```c
 static int driver_probe_device(const struct device_driver *drv, struct device *dev)
@@ -49,7 +60,7 @@ list_splice_tail_init(&deferred_probe_pending_list,
 - `list_splice_tail_init` 把 `deferred_probe_pending_list` 整个并入活动名单，不挑选该唤醒谁，这对应 R7（整单重新驱动）。
 - 并入之后由 `drivers/base/dd.c:196` 的 `queue_work` 启动工作队列，工作函数对每个设备调 `drivers/base/dd.c:124` 的 `bus_probe_device`，也就是重新走一遍探测，不是在原地续跑。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: drivers/rtc/rtc-cv1800.c:167-179 -->
 ```c
 rtc->rtc_map = device_node_to_regmap(pdev->dev.parent->of_node);
@@ -77,12 +88,12 @@ static struct platform_driver cv1800_rtc_driver = {
 };
 ```
 读法：
-- `.probe = cv1800_rtc_probe` 是登记槽位的那一行；驱动不调用任何「等待」函数，也不轮询。
+- `.probe = cv1800_rtc_probe` 是登记扩展点的那一行；驱动不调用任何「等待」函数，也不轮询。
 - 三个依赖（父节点的 regmap、中断、时钟）都排在函数前部，在 `devm_rtc_allocate_device` 之类创建对象的步骤之前取得，对应 R2 的「越早返回越好」。
 - 驱动里没有出现 `-EPROBE_DEFER` 这个字面值：`PTR_ERR(rtc->clk)` 是什么就返回什么，依赖没就绪时返回什么错误码由获取函数决定，驱动只把错误原样向上传，这是 R5 里必需型依赖「缺失即传播错误」的写法。
 - 摘录里 `rtc->irq < 0` 直接 `return rtc->irq`，没有经过 `dev_err_probe`，所以这一路若是延迟也不会留下原因文字（R3 只靠调用点自觉）。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: drivers/base/core.c:5008-5012 -->
 ```c
 switch (err) {
@@ -135,9 +146,9 @@ int dev_err_probe(const struct device *dev, int err, const char *fmt, ...)
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：单元返回「稍后再试」，引擎挂名单 | `drivers/base/dd.c:895` 的 `driver_deferred_probe_add`，在 `driver_probe_device` 里 |
-| 骨架：某设备绑定成功后整单重试 | `drivers/base/dd.c:479` 的 `driver_deferred_probe_trigger`，定义在 `:176-197` |
-| 槽位：单元的 `probe` | `drivers/rtc/rtc-cv1800.c:211` 的 `.probe = cv1800_rtc_probe` |
+| 固定流程：单元返回「稍后再试」，引擎挂名单 | `drivers/base/dd.c:895` 的 `driver_deferred_probe_add`，在 `driver_probe_device` 里 |
+| 固定流程：某设备绑定成功后整单重试 | `drivers/base/dd.c:479` 的 `driver_deferred_probe_trigger`，定义在 `:176-197` |
+| 扩展点：单元的 `probe` | `drivers/rtc/rtc-cv1800.c:211` 的 `.probe = cv1800_rtc_probe` |
 | R1 缺依赖返回专用值 | `drivers/rtc/rtc-cv1800.c:178` 的 `dev_err_probe`，错误原样返回；引擎只在 `drivers/base/dd.c:894` 的 `EPROBE_DEFER` 比较处识别 |
 | R2 越早返回越好 | `drivers/rtc/rtc-cv1800.c:167` 的 `device_node_to_regmap` 起，依赖排在前部；规则本身只靠 `driver.rst` 的文字 |
 | R3 原因可查 | `drivers/base/core.c:5010` 的 `device_set_deferred_probe_reason`；`drivers/base/dd.c:317` 的 `deferred_probe_reason` 逐个告警 |
@@ -218,9 +229,9 @@ static int vc4_platform_drm_probe(struct platform_device *pdev)
 ```
 读法：
 - `try_to_bring_up_aggregate_device` 是「到齐才装配」的判定段：`find_components(adev)` 非零就说明还缺部件，直接 `return 0`——不是错误，什么也不做，这对应 S14 的 R4/到齐判定（骨架：部件没到齐不是失败）。
-- 到齐之后才调 `adev->ops->bind(adev->parent)`，也就是聚合装配槽位里真正的「装配」动作；`ret != -EPROBE_DEFER` 时才打印失败日志，说明聚合装配自己也可能收到延迟探测的错误并转发，不当普通失败处理。
+- 到齐之后才调 `adev->ops->bind(adev->parent)`，也就是聚合装配扩展点里真正的「装配」动作；`ret != -EPROBE_DEFER` 时才打印失败日志，说明聚合装配自己也可能收到延迟探测的错误并转发，不当普通失败处理。
 - `try_to_bring_up_masters` 是每次新部件加入时触发的入口：遍历所有尚未绑定的聚合设备，逐个尝试，任何一个返回非零（成功装配或出错）就停下。它不维护挂起名单，只是让新部件到达时重新判定一次「到齐了吗」。
-- `vc4_drm_ops` 是实现者登记槽位：`.bind`、`.unbind` 这一对回调就是 `component_master_ops` 的槽位。
+- `vc4_drm_ops` 是实现者登记扩展点：`.bind`、`.unbind` 这一对回调就是 `component_master_ops` 的扩展点。
 - `vc4_platform_drm_probe` 是登记入口：先用 `vc4_match_add_drivers` 把一串平台驱动加入匹配列表 `match`，再调 `component_master_add_with_match` 把这个聚合设备连同匹配列表一起注册，返回值直接作为 `probe` 的返回值——如果底层组件还没绑定完，这个返回值可能是 0（已注册，等待后续到齐）或者在 `component_master_add_with_match` 内部走到 `-EPROBE_DEFER` 之类的错误而向上传播。
 
 和驱动模型相同的是「没就绪不是失败」；不同的是这里没有挂起名单和定时重试，靠每次有新部件调用 `component_add` 时触发 `try_to_bring_up_masters` 重新判定到齐与否。

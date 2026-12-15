@@ -3,10 +3,21 @@
 > 规格卡：[S27 双水位背压](../S27-watermark-backpressure.md)｜源码：Linux 7.0｜实例：网络发送队列的停队与唤醒宏
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+积压超过高水位就让上游停，降到低水位才放行；两条线之间保持原状，避免一停一放来回抖。
+
+- **生活里**：水塔的浮球阀；商场限流：人满了门口拦住，出来一批再放一批进去。
+- **业务里**：消息积压时暂停拉取，消化到一定程度再恢复；下游处理不过来时让上游稍后再发。
+- **属于**：[X13 限额与流控](../X13-limits-and-backpressure.md)，资源有限时，谁能用多少、快满了怎么办。同一个形下的其它变体：[S26 层级配额记账](../S26-hierarchical-charge.md)、[S25 约束聚合](../S25-constraint-aggregation.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是网络发送队列：`include/net/netdev_queues.h` 里的一组宏，生产者（发送函数）在余量低于停线时停队列，消费者（发送完成路径）在余量回到恢复线时唤醒。这里只有两条线而不是内存分配那样的三条线，但「停的线」和「醒的线」可以不同、停后必须复查这两点完全相同。实现者取 `drivers/net/ethernet/xilinx/xilinx_axienet_main.c`，它只提供余量表达式和两个数字。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: include/net/netdev_queues.h:258-266 -->
 ```c
 #define netif_txq_maybe_stop(txq, get_desc, stop_thrs, start_thrs)	\
@@ -75,9 +86,9 @@
 - 停线是 `stop_thrs`，恢复线是 `start_thrs`，两个参数分开，间隔就是防抖，对应 R2。
 - 消费者一侧 `__netif_txq_completed_wake` 先 `netdev_txq_completed_mb`，再检查 `get_desc >= start_thrs`，并且只在 `netif_tx_queue_stopped(txq)` 为真时才 `netif_tx_wake_queue(txq)`，对应 R7：由消费者唤醒生产者。
 - 两边注释里的 `Pairs with` 互相指向对方的屏障，生产者的 `smp_mb__after_atomic()` 与消费者的 `netdev_txq_completed_mb` 配对，复查才不会漏掉刚腾出的空间。
-- `get_desc` 在宏里被多次求值，所以它必须是每次都返回最新值的表达式，这就是卡里「余量度量」槽位的要求。
+- `get_desc` 在宏里被多次求值，所以它必须是每次都返回最新值的表达式，这就是卡里「余量度量」扩展点的要求。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: include/net/netdev_queues.h:325-326 -->
 ```c
 #define netif_txq_completed_wake(txq, pkts, bytes, get_desc, start_thrs) \
@@ -98,9 +109,9 @@ netif_txq_completed_wake(txq, 1, len,
 - 驱动没有写任何停队列或唤醒的逻辑，只给出余量表达式 `CIRC_SPACE(lp->tx_ring_head, lp->tx_ring_tail, TX_BD_NUM_MAX)`（环里还剩多少空位）和两个数字。
 - 发送路径的 `1, 2` 依次是 `stop_thrs` 和 `start_thrs`：空位少于 1 才停，空位回到 2 才恢复，两条线相差 1。
 - 完成路径的 `netif_txq_completed_wake(txq, 1, len, ..., 2)` 报告完成 1 个包、`len` 个字节，恢复线同样是 2，与发送路径一致；这两处的 2 是驱动自己写在两个地方的，宏不检查它们是否相等。
-- 驱动没有后台工作者，也没有节流方式之外的槽位：队列停住就是节流，唤醒由完成回调触发。
+- 驱动没有后台工作者，也没有节流方式之外的扩展点：队列停住就是节流，唤醒由完成回调触发。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: include/net/netdev_queues.h:243-246 -->
 ```c
  * @stop_thrs:	minimal number of available descriptors for queue to be left
@@ -131,12 +142,12 @@ if (priv->cur_tx == (priv->dty_tx + priv->num_tx)) {
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：生产者快路径只和线比较 | `include/net/netdev_queues.h:263` 的 `unlikely(get_desc < stop_thrs)` |
-| 骨架：越线后停，并复查 | `include/net/netdev_queues.h:217` 的 `netif_txq_try_stop` |
-| 骨架：消费者唤醒生产者 | `include/net/netdev_queues.h:301` 的 `__netif_txq_completed_wake` |
-| 槽位：水位值 | `drivers/net/ethernet/xilinx/xilinx_axienet_main.c:970` 的 `1, 2` 与 `:886` 的 `2` |
-| 槽位：余量度量 | 驱动里的 `CIRC_SPACE(lp->tx_ring_head, lp->tx_ring_tail, TX_BD_NUM_MAX)` |
-| 槽位：节流方式 | 停住整个队列，由 `netif_tx_stop_queue` 完成（`include/net/netdev_queues.h:221`） |
+| 固定流程：生产者快路径只和线比较 | `include/net/netdev_queues.h:263` 的 `unlikely(get_desc < stop_thrs)` |
+| 固定流程：越线后停，并复查 | `include/net/netdev_queues.h:217` 的 `netif_txq_try_stop` |
+| 固定流程：消费者唤醒生产者 | `include/net/netdev_queues.h:301` 的 `__netif_txq_completed_wake` |
+| 扩展点：水位值 | `drivers/net/ethernet/xilinx/xilinx_axienet_main.c:970` 的 `1, 2` 与 `:886` 的 `2` |
+| 扩展点：余量度量 | 驱动里的 `CIRC_SPACE(lp->tx_ring_head, lp->tx_ring_tail, TX_BD_NUM_MAX)` |
+| 扩展点：节流方式 | 停住整个队列，由 `netif_tx_stop_queue` 完成（`include/net/netdev_queues.h:221`） |
 | R2 停线与恢复线不同 | `stop_thrs` 与 `start_thrs` 两个参数（`include/net/netdev_queues.h:258`） |
 | R3 停后复查 | `include/net/netdev_queues.h:232` 的 `get_desc >= start_thrs`；反例 `drivers/net/ethernet/ethoc.c:919` 的 `netif_stop_queue` |
 | R7 消费者唤醒 | `include/net/netdev_queues.h:318` 的 `netif_tx_wake_queue(txq)` |

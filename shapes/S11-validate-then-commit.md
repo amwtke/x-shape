@@ -1,7 +1,7 @@
 # S11 校验后原子提交（Validate-then-Commit）
 
 > **一句话**：改动先做在副本或影子上，不碰生效中的状态；对整个新状态做无副作用的校验，可以只校验不提交；提交在一个点上把副本切成生效，提交不得失败（或只允许返回封闭的几种错误）；旧状态等读者离开后再释放。放弃时只需丢弃副本。
-> **族**：B 多步骤｜**填补的空白**：补偿回滚（轻量版：没有可补偿的东西）、版本演进（代际与版本令牌）｜**证据**：7 个独立子系统（DRM atomic、块设备队列限制、进程凭证、nf_tables、ethtool 配置、setns、dm 换表），置信度 高（骨架），中（「副本」的粒度各异，nf_tables 并非真正的副本）
+> **属于**：[X06 先验后提交](X06-prepare-then-commit.md)｜**填补的空白**：补偿回滚（轻量版：没有可补偿的东西）、版本演进（代际与版本令牌）｜**证据**：7 个独立子系统（DRM atomic、块设备队列限制、进程凭证、nf_tables、ethtool 配置、setns、dm 换表），置信度 高（骨架），中（「副本」的粒度各异，nf_tables 并非真正的副本）
 > **来源笔记**：z11 11.1、11.4、种子之外的发现；z08 08.5、08.8；z09 09.4、09.5、09.10；z04 04.3、04.4、04.5；z03 03.16；z18 18.7；z21 21.8；z05 05.11；z06 06.4
 
 <!-- figure:begin -->
@@ -18,13 +18,13 @@
 - 业务文档要求「读的人要么看到全部旧值，要么看到全部新值」「变更通知必须在生效之后发」。
 
 **不适用**：
-- 牵涉多个独立系统，每个系统各自占着一份预留，拒绝时要通知已同意的系统释放：用 S10 三段式协商。判别办法：失败时有没有别人手里的东西要还。S11 失败只丢副本，没有「取消」槽位；S10 有。
+- 牵涉多个独立系统，每个系统各自占着一份预留，拒绝时要通知已同意的系统释放：用 S10 三段式协商。判别办法：失败时有没有别人手里的东西要还。S11 失败只丢副本，没有「取消」扩展点；S10 有。
 - 一步步真的做了事（开通、扣款、发货），失败要倒着撤销：用 S08 可逆步骤梯。S11 的校验阶段不做任何真事。
 - 新建一个对象，先建好再发布：用 S15 两段式生命周期。S11 针对「改已经生效的状态」。
 - 只是逐字段校验入参（类型、范围、必填）：用 S28 声明式字段表。S11 的校验是对整个新状态的整体检查，两者常组合：先字段级，再整体。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. **开始**：取得写权，拿到一份副本，之后业务只在副本上改，生效中的状态不被碰。DRM 在第一次触及某个对象时才复制它，复制前自动加锁（`drivers/gpu/drm/drm_atomic.c:382` 的 `atomic_duplicate_state`，之前 `:378` 先 `drm_modeset_lock`；并要求持有加锁上下文且校验尚未完成，`:371-372` 的 `drm_WARN_ON`）。块设备队列限制拿锁后按值返回一份快照（`include/linux/blkdev.h:1075-1086` 的 `queue_limits_start_update`）。凭证、setns、ethtool 同理（`kernel/cred.c:179` 的 `prepare_creds`、`kernel/nsproxy.c:348` 的 `prepare_nsset`、`net/ethtool/netlink.c:910` 的 `kmemdup`）。
 2. **整体校验**：对整个新状态做无副作用的检查，失败就返回错误并丢弃副本（`drivers/gpu/drm/drm_atomic.c:1647-1740` 的 `drm_atomic_check_only`；`block/blk-settings.c:565` 的 `blk_validate_limits`；`net/netfilter/nf_tables_api.c:10827` 的 `nf_tables_validate`，失败返回 `-EAGAIN`）。
 3. **只校验模式**：用户只要结果时，流程到第 2 步就返回（`drivers/gpu/drm/drm_atomic_uapi.c:1713-1714`，`DRM_MODE_ATOMIC_TEST_ONLY` 分支只调 `drm_atomic_check_only`）。
@@ -34,8 +34,8 @@
 7. **提交后**：通知、审计只在这里发（`net/netfilter/nf_tables_api.c:11082-11084` 的 `nft_commit_notify`、`nf_tables_commit_audit_log`；`net/ethtool/netlink.c:928` 的 `ethnl_notify`；`kernel/cred.c:427-433` 的 `proc_id_connector`）。旧状态等读者离开后才释放（`drivers/md/dm-ioctl.c:1233-1238` 的 `dm_table_destroy(old_map)`；`net/netfilter/nf_tables_api.c:10603-10611` 的 `nf_tables_commit_release`）。
 8. **放弃**：只丢弃副本，不需要任何「取消」调用（`kernel/cred.c:448` 的 `abort_creds`；`kernel/nsproxy.c:332` 的 `put_nsset`；`include/linux/blkdev.h:1106` 的 `queue_limits_cancel_update`）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 复制 | 给定当前状态，返回一份可改的副本 | 是 | 无缺省 | 开始时，持写权。DRM 里是 `atomic_duplicate_state`，不子类化时填 helper 默认实现（笔记 11.1 引 `drivers/gpu/drm/tiny/appletbdrm.c:600-607`，未复核） |
 | 修改 | 业务代码在副本上写入新值 | 是 | — | 开始之后、校验之前；只能碰副本 |
@@ -52,7 +52,7 @@
 6. **并发冲突怎么处理**：提交时比对基线版本，不一致就整批重放（nf_tables 的 `valid_genid` 必填，`net/netfilter/nfnetlink.c:411,423`；`-EAGAIN` 重放，`net/netfilter/nfnetlink.c:576-579`）；或回退锁后整体重来（DRM 的 `-EDEADLK`，`drivers/gpu/drm/drm_atomic_uapi.c:1724-1728`）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 校验阶段不得产生外部可见的效果 | 文档：「会失败的提交里不允许有硬件改动」（`Documentation/gpu/drm-kms.rst:239-241`）；`atomic_check` 不许改动状态跟踪结构之外的东西（`include/drm/drm_modeset_helper_vtables.h:1277,1301-1302`，`@atomic_check` 的文档：只许改 `&drm_atomic_state` 跟踪结构） | 仅约定 |
 | R2 | 只校验模式与真实提交走同一段校验代码 | `drm_atomic_commit` 先调 `drm_atomic_check_only`（`drivers/gpu/drm/drm_atomic.c:1769`），`TEST_ONLY` 也调它（`drivers/gpu/drm/drm_atomic_uapi.c:1714`） | 结构（同一个函数） |
@@ -68,10 +68,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S11-validate-then-commit.md](examples/S11-validate-then-commit.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S11-validate-then-commit.md](examples/S11-validate-then-commit.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | DRM atomic | `drivers/gpu/drm/drm_atomic.c:1647`（`drm_atomic_check_only`）、`:1760`（`drm_atomic_commit`）；`drivers/gpu/drm/drm_atomic_helper.c:2245`（默认 commit）、`:1983-2000`（提交尾部阶段） | 各对象的 `atomic_duplicate_state`、`atomic_destroy_state`、`atomic_check`、`atomic_commit_tail` | `.atomic_duplicate_state =` 共 263 个文件 345 处（`rg` 复核，笔记为 265/349） | 有只校验模式；提交错误集封闭；私有对象也能进同一事务（`drivers/gpu/drm/drm_atomic.c:931,1006`） |
 | 块设备队列限制 | `block/blk-settings.c:558`（commit）、`include/linux/blkdev.h:1075`（start） | 调用方在快照上改字段 | `rg -l` 在内核源码根下，`*.c` 中出现 `queue_limits_commit_update` 精确名的文件 14 个（含 `_frozen` 变体共 19 个），出现 `queue_limits_start_update` 的 .c 文件 19 个（含头文件 20 个） | 校验在提交内部，无只校验入口 |
@@ -105,7 +105,7 @@
 | 一条业务校验规则（毛利不得低于底价、总额不得超限） | 一个 `Validator` 函数，一条规则一个，名字落在枚举上 |
 | 「预览影响」 | 引擎的 `preview()`，只跑校验，返回违规清单和差异 |
 | 「提交 / 发布 / 生效」 | 引擎的 `commit()`，内部再校验、比对版本、一步切换 |
-| 「生效后通知下游」 | `onCommitted` 槽位，只在切换之后调用 |
+| 「生效后通知下游」 | `onCommitted` 扩展点，只在切换之后调用 |
 | 「基于第几版修改」 | 状态上的版本号，开始时记下，提交时比对 |
 
 ### 落地草图
@@ -114,7 +114,7 @@
 enum PriceRule { NO_NEGATIVE, MARGIN_ABOVE_FLOOR, DISCOUNT_WITHIN_CAP }
 
 ChangeSetDef<PriceBook> def = ChangeSetDef.<PriceBook>builder("price-batch")
-    .copier(PriceBook::copy)                                   // 复制槽位
+    .copier(PriceBook::copy)                                   // 复制扩展点
     .rule(PriceRule.NO_NEGATIVE,        (book, v) -> checkNonNegative(book, v))
     .rule(PriceRule.MARGIN_ABOVE_FLOOR, (book, v) -> checkMargin(book, v))   // 只读、无副作用
     .rule(PriceRule.DISCOUNT_WITHIN_CAP,(book, v) -> checkDiscount(book, v))
@@ -147,7 +147,7 @@ CommitResult r = cs.commit();                         // 再校验、比对版�
 |---|---|---|
 | 面对谁 | 一个所有者的一份状态 | 多个互相独立的参与方 |
 | 失败后要做什么 | 丢弃副本，没有任何东西要还 | 对已同意的各方调「取消」 |
-| 有没有「取消」槽位 | 没有 | 有 |
+| 有没有「取消」扩展点 | 没有 | 有 |
 | 提交形态 | 一个点上整体切换 | 逐个调「做」 |
 | 判别问题 | 拒绝时是否只丢一个副本？是就是 S11 | 拒绝时别人手里有没有东西要还？有就是 S10 |
 DRM 的文档明确写了为什么不采用「先试着提交、失败再回滚」：回滚散落各处的数据结构很难做对（`Documentation/gpu/drm-kms.rst:245-248`）。如果业务里的「预览」需要真的占住别的系统的资源，它就已经不是 S11 了，应改用 S10。两者可以串用：每个参与方内部用 S11，对外再协商。
@@ -185,7 +185,7 @@ DRM 的文档明确写了为什么不采用「先试着提交、失败再回滚�
 5. 21.8、09.10、05.11、06.4 按第 4 节「边界」处理，没有计入独立子系统；09.5（BPF 校验器）是「验证后才挂载」，没有副本与切换，没有引用。
 
 **证据偏弱**：
-- 7 个子系统里真正「副本 + 只校验 + 切换」三者齐全的只有 DRM；其余各缺一部分，所以证据按「各取一半」拼出，骨架第 4 步（提交预备）只在 DRM 与 nf_tables 里有。
+- 7 个子系统里真正「副本 + 只校验 + 切换」三者齐全的只有 DRM；其余各缺一部分，所以证据按「各取一半」拼出，固定流程第 4 步（提交预备）只在 DRM 与 nf_tables 里有。
 - 「只校验模式」只有 DRM 一个实例；业务里的「预览」是迁移新增的推广。
 - R11（校验只读）、R10 的业务版本令牌没有内核对应物或只有 nf_tables 一例。
 

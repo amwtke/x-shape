@@ -1,7 +1,7 @@
 # S16 关闸排空（Gate and Drain）
 
 > **一句话**：要改动或移除一个正在被使用的东西：先关闸，新的使用者进不来；再等在途的使用者走完；然后做改动；最后重新开闸，或者永久关闭。使用者用成对的「进入、退出」括住使用过程，闸开着时这对操作几乎没有代价。
-> **族**：C 生命周期｜**填补的空白**：生命周期、配额背压｜**证据**：6 个独立子系统（块设备队列、USB 请求、工作队列、cgroup css、热补丁、Rust 可撤销访问；另有 device-mapper 换表、网络设备注销作辅证），置信度 高
+> **属于**：[X10 发布与下线](X10-publish-and-retire.md)｜**填补的空白**：生命周期、配额背压｜**证据**：6 个独立子系统（块设备队列、USB 请求、工作队列、cgroup css、热补丁、Rust 可撤销访问；另有 device-mapper 换表、网络设备注销作辅证），置信度 高
 > **来源笔记**：z06 06.9、06.10；z08 08.3、08.8；z12 12.1；z07 7.2；z18 18.3；z03 03.8；z09 09.11；z17 17.8
 
 <!-- figure:begin -->
@@ -29,7 +29,7 @@
 
 ## 2. 形状
 
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 
 1. **闸与计数在引擎里**：一个「在途使用计数」加一个「闸是否关着」的标志，合在一起由引擎持有（块设备的 `q->q_usage_counter` 是 `percpu_ref`，`block/blk-mq.c:171`；USB 请求的 `urb->reject` 与 `urb->use_count`，`drivers/usb/core/urb.c:708-717`）。
 2. **进入**：使用者先调「尝试进入」，成功才能用；失败时调用者按约定处理（立刻报错、阻塞等开闸、报设备已死）（`blk_queue_enter`，`block/blk-core.c:304-326`，失败返回 `-EAGAIN` 或 `-ENODEV`；`percpu_ref_tryget_live`，`include/linux/percpu-refcount.h:306`）。
@@ -39,9 +39,9 @@
 6. **改动**：此时没有任何使用者在场，可以改配置、换表、重置硬件。
 7. **开闸**：深度减一；归零时恢复进入，并唤醒等待者（`__blk_mq_unfreeze_queue`，`block/blk-mq.c:211-228`，`percpu_ref_resurrect`，`block/blk-mq.c:221`）。永久关闭则不开闸，由最后一个退出者触发释放（S15 的 release）。
 
-### 槽位（业务代码要填的）
+### 业务这边：要填的扩展点
 
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 进入失败处理 | 「尝试进入」失败时怎么办：报错、排队等、当作不存在 | 是 | 无缺省；必须显式选 | 每个使用点；不得在已持有进入的上下文里等闸（R3） |
 | 使用过程 | 进入与退出之间的业务代码 | 是 | 无 | 在途期间；不得无限期阻塞，否则排空永远等不完 |
@@ -60,7 +60,7 @@
 
 ## 3. 唯一写法规则
 
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 进入必须用可失败的「尝试进入」，并处理失败 | `percpu_ref_tryget_live` 返回 bool（`include/linux/percpu-refcount.h:306`）；`blk_queue_enter` 失败返回 `-EAGAIN` 或 `-ENODEV`（`block/blk-core.c:309-310、324-325`）；Rust `try_access` 返回 `Option`（`rust/kernel/revocable.rs:99`） | Rust 靠类型（`Option` 必须处理）；C 侧没有 `__must_check`（`include/linux/percpu-refcount.h` 里只有 `percpu_ref_init` 带，`include/linux/percpu-refcount.h:121`），仅约定 |
 | R2 | 关闸与开闸成对，可嵌套；开闸次数多于关闸次数是 bug | `mq_freeze_depth` 加减（`block/blk-mq.c:170、218`）；`WARN_ON_ONCE(q->mq_freeze_depth < 0)`（`block/blk-mq.c:219`）；`WARN_ON_ONCE(q->quiesce_depth <= 0)`（`block/blk-mq.c:321`）；工作队列禁用计数溢出 `WARN_ONCE`（`kernel/workqueue.c:4414`） | 运行时 `WARN_ON_ONCE`；`percpu_ref_kill` 二次调用 `WARN_ONCE`（`lib/percpu-refcount.c:390-392`） |
@@ -74,11 +74,11 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S16-gate-and-drain.md](examples/S16-gate-and-drain.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S16-gate-and-drain.md](examples/S16-gate-and-drain.md)
 <!-- example:end -->
 
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 块设备队列 | `block/blk-mq.c` 的 freeze 与 quiesce，`block/blk-core.c` 的 `blk_queue_enter` | 驱动在 reset、电源管理、改硬件队列数时调用成对 API | 笔记：nvme、scsi 等驱动调用；`blk_mq_update_tag_set_shared` 在改共享标记时逐个队列冻结、解冻（`block/blk-mq.c:4306-4319`，不是「更新队列数」） | `block/blk-mq.c:163-328`、`block/blk-core.c:300-372` |
 | USB 请求 | `drivers/usb/core/urb.c`、`hcd.c` | `reject` 标志、`use_count`；`usb_kill_urb`、`usb_poison_urb` | 每个 URB | `drivers/usb/core/urb.c:703-720`、`drivers/usb/core/hcd.c:1133、1525` |
@@ -112,8 +112,8 @@
 | 「受理」「开始处理一笔订单」 | 进入：`gate.tryEnter()`，返回空表示闸已关，调用方必须处理 |
 | 「处理完成」 | 退出：`close()`，与进入成对 |
 | 「等进行中的订单处理完」 | 排空：引擎等在途计数归零，带时限 |
-| 「超时仍未完成怎么办」 | 排空时限与升级手段槽位：强制取消、转人工、继续等并告警 |
-| 「切换配置」「迁移数据」 | 改动槽位，引擎保证调用时没有在途使用者 |
+| 「超时仍未完成怎么办」 | 排空时限与升级手段扩展点：强制取消、转人工、继续等并告警 |
+| 「切换配置」「迁移数据」 | 改动扩展点，引擎保证调用时没有在途使用者 |
 | 「恢复接单」 | 开闸；「下线某渠道，不再恢复」是永久关闭 |
 | 「只暂停派发，已受理的继续排队」 | 浅一级的闸，用另一个名字（见 R4） |
 
@@ -136,9 +136,9 @@ try (Permit p = gate.tryEnter(ctx).orElseThrow(Reject::retryLater)) {
     orderService.accept(order, ctx);            // close() 即退出
 }
 
-// 维护方：引擎持有控制流，改动函数是槽位
+// 维护方：引擎持有控制流，改动函数是扩展点
 gate.closeAndDrain(ORDER_MAINTENANCE, ctx, () -> rateTable.swap(newRates));
-// 内部固定为：关闸 -> 等排空(限时) -> 调槽位 -> finally 开闸
+// 内部固定为：关闸 -> 等排空(限时) -> 调扩展点 -> finally 开闸
 ```
 
 ### 定义构建期应检查的规则
@@ -146,7 +146,7 @@ gate.closeAndDrain(ORDER_MAINTENANCE, ctx, () -> rateTable.swap(newRates));
 - 每个闸必须声明排空时限和超时后的升级手段（R6）。
 - 每个闸必须声明进入失败的处理方式，不得缺省（R1）。
 - 同一业务名下的不同层级闸必须是不同的枚举值，不得用一个布尔参数区分（R4）。
-- 「改动」槽位只能通过 `closeAndDrain` 传入，闸对象不暴露单独的 `close` 与 `open`（R2、R5、R7）。
+- 「改动」扩展点只能通过 `closeAndDrain` 传入，闸对象不暴露单独的 `close` 与 `open`（R2、R5、R7）。
 - 永久关闭与可恢复的闸分成两个构造方法（R8）。
 
 ### 典型场景

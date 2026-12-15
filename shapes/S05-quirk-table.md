@@ -1,7 +1,7 @@
 # S05 例外表（Quirk Table）
 
 > **一句话**：特殊对象的特殊处理写成数据，「匹配键 → 行为标志位或修正回调」集中在一张表（或按阶段分成一组表）里，主流程只测试具名的行为标志，不出现「如果是某厂商某型号」的分支。
-> **族**：A 多实现｜**填补的空白**：无（与 S23 规则表邻近但不同，见第 1、6 节）｜**证据**：6 个独立子系统（USB、PCI、MMC、HID、arm64 CPU 勘误、x86 CPU 漏洞表，另有 DMI、spi-nor），置信度 高
+> **属于**：[X03 表驱动](X03-table-driven.md)｜**填补的空白**：无（与 S23 规则表邻近但不同，见第 1、6 节）｜**证据**：6 个独立子系统（USB、PCI、MMC、HID、arm64 CPU 勘误、x86 CPU 漏洞表，另有 DMI、spi-nor），置信度 高
 > **来源笔记**：z12 12.3；z12 12.4；z12 问题 1；z12 种子之外的发现（第 5 条）；z20 20.4；z20 种子之外的发现（第 2 条）；z21 21.17；z08 概览表（08.12 一行，正文无详述）；z01 01.2
 
 <!-- figure:begin -->
@@ -23,7 +23,7 @@
 - 例外多到成了主流：若超过一半的对象都有特例，应当改为一个正式的变体维度（S02、S28），而不是继续塞例外表。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 定义**标志集**：一组按行为命名的位（USB 有 19 个，`include/linux/usb/quirks.h:12-82`，从 `USB_QUIRK_STRING_FETCH_255` 到 `USB_QUIRK_FORCE_ONE_CONFIG`）。
 2. 定义**例外表**：const 数组，每行一个键加一个动作；表尾用哨兵终止（USB 以 `match_flags == 0` 终止，`drivers/usb/core/quirks.c:716`；MMC 以 `vendor_fixup == NULL` 终止，`drivers/mmc/core/quirks.h:234`）。
 3. **绑定点**：对象被发现或建档的那一刻，引擎调用唯一的查表函数（USB 是 `usb_detect_quirks`，`drivers/usb/core/quirks.c:753`，由 `drivers/usb/core/hub.c:5204` 调用）。
@@ -31,8 +31,8 @@
 5. 结果写进对象自己的字段（`udev->quirks`、`hdev->quirks`），此后主流程只读这个字段。
 6. 可选：运行时覆盖入口（启动参数、模块参数），合并语义同样由引擎规定一次。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 标志定义 | 一个具名行为位 | 是 | 无（没有标志就没有例外） | 编译期；命名按行为 |
 | 表行：键 | 厂商+型号、区间、通配 | 是 | — | 绑定时比较 |
@@ -50,7 +50,7 @@
 - **分层来源**：spi-nor 把参数来源排成固定优先级链：默认参数、厂商与型号的 `default_init`、SFDP 自描述（含 `post_sfdp` 修正）、`late_init`（顺序见 `spi_nor_init_params` 的文档注释，`drivers/mtd/spi-nor/core.c:3081-3115`）；`default_init` 与 `late_init` 每层都是「先厂商后型号」（`spi_nor_manufacturer_init_params`，`drivers/mtd/spi-nor/core.c:2794-2801`；`spi_nor_late_init_params`，`drivers/mtd/spi-nor/core.c:2944-2960`），结构见 `struct spi_nor_fixups`（`drivers/mtd/spi-nor/core.h:428-437`）。注意 `default_init` 只在无 SFDP 的旧路径 `spi_nor_init_params_deprecated` 里被调用（`drivers/mtd/spi-nor/core.c:3016-3020`）。这是 S05 的变体：例外不只是标志，而是对一组参数的分层修正。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 标志按**行为**命名，不按对象命名 | `USB_QUIRK_DELAY_INIT`、`USB_QUIRK_NO_LPM`、`USB_QUIRK_HUB_SLOW_RESET`（`include/linux/usb/quirks.h:32,52,70`） | 仅约定。违例：`hid_lookup_quirk` 里直接写了 NCR、Jabra 的厂商分支（`drivers/hid/hid-quirks.c:1327-1348`），没有进表 |
 | R2 | 主流程只测标志，不比较厂商或型号 | `udev->quirks & USB_QUIRK_RESET_RESUME`（`drivers/usb/core/driver.c:1297`）、`& USB_QUIRK_DELAY_INIT`（`drivers/usb/core/config.c:983`、`drivers/usb/core/hub.c:5504`） | 仅约定 |
@@ -67,10 +67,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S05-quirk-table.md](examples/S05-quirk-table.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S05-quirk-table.md](examples/S05-quirk-table.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | USB 核心 | `usb_detect_quirks`（`drivers/usb/core/quirks.c:753`） | `usb_quirk_list[]` 行：`USB_DEVICE(vid,pid)` 加 `.driver_info = USB_QUIRK_*` | 140 行（已复核，`:193-611`）；19 个标志 | 另有接口表 `:613`、AMD 专表 `:621`、运行时参数 `:26-173` |
 | PCI | `pci_fixup_device` / `pci_do_fixups`（`drivers/pci/quirks.c:168-261`） | `DECLARE_PCI_FIXUP_<阶段>(vendor, device, hook)`（`include/linux/pci.h:2398-2449`） | 1112 次 `DECLARE_PCI_FIXUP_*(` 出现、68 个文件（已复核，口径：在源码根下 `rg -c "DECLARE_PCI_FIXUP_[A-Z_]*\("`，含 `include/linux/pci.h` 里 40 处宏定义，不含则为 1072 次、67 个文件）；`drivers/pci/quirks.c` 内 699 处；8 阶段 | `pci_fixup_device` 调用点 `drivers/pci/probe.c:2084`、`drivers/pci/probe.c:2747`、`drivers/pci/pci.c:2003`、`drivers/pci/bus.c:354`、`drivers/pci/pci-driver.c:583,680,694,995` |

@@ -1,7 +1,7 @@
 # S06 能力协商与回退（Capability Negotiation + Fallback）
 
 > **一句话**：实现者把「我能做什么」声明成数据（能力位、数值上限），引擎把「实现者支持的、使用者想要的、依赖方允许的」求交集得到生效集合；缺的能力由通用实现在唯一的出口处兜底，上层代码不按能力分支。
-> **族**：A 多实现｜**填补的空白**：版本演进｜**证据**：5 个独立子系统（网络设备特性、virtio、ethtool/i2c 能力声明、KVM/ACPI 运行时协商、TC 卸载回退），置信度 高（网络、virtio）/ 中（其余）
+> **属于**：[X04 对接](X04-integration.md)｜**填补的空白**：版本演进｜**证据**：5 个独立子系统（网络设备特性、virtio、ethtool/i2c 能力声明、KVM/ACPI 运行时协商、TC 卸载回退），置信度 高（网络、virtio）/ 中（其余）
 > **来源笔记**：z03 03.5；z03 03.6；z03 03.11；z03 Q3；z12 12.9；z12 12.16；z20 20.1；z20 20.7；z21 21.16；z02 02.8；z02「种子之外的发现」第 1 条；z04 04.13（z18 18.9 已读，判定不属于本形状，见第 8 节）
 
 <!-- figure:begin -->
@@ -29,36 +29,36 @@
 
 ## 2. 形状
 
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 实现者在注册之前把能力写成数据：能力位集合、数值上限（网络设备的 `hw_features`/`features`，virtio 的 `feature_table`，ethtool 的 `supported_coalesce_params`）。
 2. 注册时引擎补全：并入通用实现永远能提供的能力（`net/core/dev.c:11394` 把软件 GSO/GRO 并入 `hw_features`），算出「使用者想要的」初值（`:11402` `wanted_features = features & hw_features`），然后第一次求值（`__netdev_update_features`，`:11451`）。
 3. 使用者只能改「想要」，且只能改实现者声明过可改的范围（`net/ethtool/features.c:261-262`：`wanted &= ~hw_features; wanted |= req & hw_features`）。
-4. 引擎求值，固定顺序（`net/core/dev.c:11003-11112`）：取想要集合（`:11013`）→ 实现者修正槽（`:11015-11016`）→ 引擎按依赖规则再修正（`:11019`，`netdev_fix_features` 在 `:10904`：TSO 依赖 SG、两种校验和不得并存等）→ 与上下层设备同步（`:11022`）→ 与当前不同才调实现者的应用槽（`:11025` `dev->features == features` 则跳过，`ndo_set_features` 在 `:11031-11032`）。
+4. 引擎求值，固定顺序（`net/core/dev.c:11003-11112`）：取想要集合（`:11013`）→ 实现者修正扩展点（`:11015-11016`）→ 引擎按依赖规则再修正（`:11019`，`netdev_fix_features` 在 `:10904`：TSO 依赖 SG、两种校验和不得并存等）→ 与上下层设备同步（`:11022`）→ 与当前不同才调实现者的应用扩展点（`:11025` `dev->features == features` 则跳过，`ndo_set_features` 在 `:11031-11032`）。
 5. 应用失败不提交新集合，只记日志，并返回「有变化」以免漏通知（`net/core/dev.c:11034-11042`）；成功才写入生效集合（`dev->features = features`，`:11092`；VLAN/UDP 隧道端口的三个分支为了顺序要求在 `:11066,11076,11085` 提前写入）。
 6. 生效集合变了就发通知（`netdev_update_features` 在 `net/core/dev.c:11106-11109`，调 `netdev_features_change`，定义在 `:1588`）。
 7. 出口兜底：每个数据包出站都经过同一个出口 `validate_xmit_skb`（`net/core/dev.c:4019-4076`），按生效集合算出本次有效能力（`netif_skb_features`，`:3846`），不足则由引擎软件分段、线性化、补校验和（`netif_needs_gso`、`skb_gso_segment`、`__skb_linearize`、`skb_csum_hwoffload_help`，`:4036-4065`）；失败统一丢弃并计数（`kfree_skb`、`dev_core_stats_tx_dropped_inc`，`:4071-4075`）。
 8. 另一种时机：握手式（一次性）。virtio 在 probe 前取驱动表与设备位的交集（`drivers/virtio/virtio.c:305-309`），交集写入 `features_array`（`:305-309`）后确认（`virtio_features_ok`，`:204`，调用点 `:343`），确认通过才调 `probe`（`:347`），任一步失败走 `err` 标号置 `VIRTIO_CONFIG_S_FAILED`（`virtio_add_status`，`:363`）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 能力声明（数据） | 本实现支持的能力位与上限 | 是 | 没声明的能力一律视为不支持 | 注册之前填好，注册后不再改（`Documentation/networking/netdev-features.rst:24-26`：`hw_features` 在 `ndo_init` 里初始化，之后不改） |
-| 修正槽 `fix` | 按本实现的当前状态收窄或剔除能力 | 否 | 视为原样通过 | 每次求值都会调，必须无状态、可重复调用（`Documentation/networking/netdev-features.rst:78-83`） |
-| 应用槽 `apply` | 让实现真正匹配生效集合 | 否 | 视为成功 | 仅在生效集合与当前不同时调；失败不提交 |
-| 出口过滤槽 `check` | 按具体请求再收窄能力（如隧道包） | 否 | 引擎默认过滤（`net/core/dev.c:3765` 定义 `dflt_features_check`，`:3867-3871` 在 `netif_skb_features` 里选用） | 出口每次调用 |
-| 通用兜底实现 | 能力缺失时引擎自己执行的办法 | 引擎自带 | 不是槽位，业务代码不得绕过 | 出口统一调用 |
+| 修正扩展点 `fix` | 按本实现的当前状态收窄或剔除能力 | 否 | 视为原样通过 | 每次求值都会调，必须无状态、可重复调用（`Documentation/networking/netdev-features.rst:78-83`） |
+| 应用扩展点 `apply` | 让实现真正匹配生效集合 | 否 | 视为成功 | 仅在生效集合与当前不同时调；失败不提交 |
+| 出口过滤扩展点 `check` | 按具体请求再收窄能力（如隧道包） | 否 | 引擎默认过滤（`net/core/dev.c:3765` 定义 `dflt_features_check`，`:3867-3871` 在 `netif_skb_features` 里选用） | 出口每次调用 |
+| 通用兜底实现 | 能力缺失时引擎自己执行的办法 | 引擎自带 | 不是扩展点，业务代码不得绕过 | 出口统一调用 |
 | 变更通知订阅 | 生效集合变化时被告知 | 否 | 不订阅则无感 | 求值后，引擎持锁发出 |
 
 ### 设计旋钮
-- **能力的表达**：位（网络特性、virtio、ethtool 参数掩码）；枚举加数值上限（i2c 的 `max_num_msgs`、`max_write_len`，`include/linux/i2c.h:700`）；由已填槽位推导（`fs/open.c:954-963` 在打开文件时把读写函数是否存在折算成 `FMODE_CAN_READ/WRITE/ODIRECT`，之后热路径只测位）。
+- **能力的表达**：位（网络特性、virtio、ethtool 参数掩码）；枚举加数值上限（i2c 的 `max_num_msgs`、`max_write_len`，`include/linux/i2c.h:700`）；由已填扩展点推导（`fs/open.c:954-963` 在打开文件时把读写函数是否存在折算成 `FMODE_CAN_READ/WRITE/ODIRECT`，之后热路径只测位）。
 - **协商时机**：握手一次（virtio、ACPI `_OSC`），还是每次变更重算（网络特性，三个触发点：注册、使用者请求、实现者主动重算，`Documentation/networking/netdev-features.rst:56-59`：注册、用户请求、`netdev_update_features()` 被调用）。业务里渠道能力很少变，选握手一次加「渠道升级时显式重算」。
-- **实现者能否否决或修正**：网络有 `fix` 槽，可以收窄；virtio 有 `validate` 槽，可以改特性位并触发重写（`drivers/virtio/virtio.c:327-340` 的 `drv->validate`）；ethtool 与 i2c 没有槽，纯声明。
+- **实现者能否否决或修正**：网络有 `fix` 扩展点，可以收窄；virtio 有 `validate` 扩展点，可以改特性位并触发重写（`drivers/virtio/virtio.c:327-340` 的 `drv->validate`）；ethtool 与 i2c 没有扩展点，纯声明。
 - **回退放在哪一层**：出口统一兜底（网络 `validate_xmit_skb`）；或者调用点前置拒绝（ethtool SET、i2c `__i2c_transfer` 前的限制检查，`drivers/i2c/i2c-core-base.c:2238` 的 `i2c_check_for_quirks`）。前者是「降级后继续」，后者是「拒绝」，一个业务能力只能选一种。
 - **新能力默认开还是关**：KVM 要求新特性默认关、使用者显式启用，且启用前必须能被发现（`Documentation/virt/kvm/review-checklist.rst:12-19`，`virt/kvm/kvm_main.c:5065-5068`）；网络的软件特性默认开（`net/core/dev.c:11395`）。选择依据：开了会改变旧调用方行为的，默认关。
 - **一次还是两阶段**：ACPI `_OSC` 先带查询位问一遍，拿到对方接受的交集，再用交集正式提交（`drivers/acpi/bus.c:346` `OSC_QUERY_ENABLE` 置位先查询，`:365` `capbuf[i] &= retbuf[i]` 取交集，`:373` `if (!test)` 全零则不提交，`:399` 提交后再取一次交集）；能力位只会被清除，不会增加。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 能力是声明的数据；调用者不自己探测，业务代码里不出现「某渠道不支持就怎样」的分支 | ethtool 驱动只填 `supported_coalesce_params`（`drivers/net/ethernet/intel/e1000/e1000_ethtool.c:1863`），不支持的参数由 core 统一拒绝（`net/ethtool/coalesce.c:361-373`） | 运行期统一校验，返回 `-EINVAL` 并用 extack 指出属性；业务代码里的分支本身是「仅约定」 |
 | R2 | 生效集合只由引擎计算，实现者不得直接改生效集合 | `__netdev_update_features`（`net/core/dev.c:11003`）是写 `dev->features` 的函数（函数内 4 处赋值：`:11066,11076,11085,11092`）；`Documentation/networking/netdev-features.rst:29-31` 规定只有 core 或 `ndo_set_features` 的错误路径能改（同文 `:66-67` 又允许经 `ndo_fix_features`，文档自身不一致） | 持锁断言 `ASSERT_RTNL` 与 `netdev_ops_assert_locked`（`net/core/dev.c:11010-11011`）；「不得直接改」是仅约定 |
@@ -66,7 +66,7 @@
 | R4 | 未知的不兼容位必须拒绝；未知的兼容位可忽略；只读兼容位按模式处理 | ext4 挂载：未知 INCOMPAT 拒绝（`fs/ext4/super.c:3614-3619`），未知 RO_COMPAT 仅在读写挂载时拒绝（`:3630`，`:3640-3646`）；ethtool SET 拒绝非 ethtool 位（`net/ethtool/features.c:250-253`，`-EINVAL`）；不在 `hw_features` 内的位不报错而是静默掩掉（`:261-262`） | 运行期检查。ext4 的未知 COMPAT 位没有任何调用点检查（宏 `EXTN_FEATURE_FUNCS`，`fs/ext4/ext4.h:2273-2277` 生成了函数，`rg 'has_unknown_ext[0-9]_compat_features' fs` 无调用点），是靠「不写检查」实现的忽略 |
 | R5 | 能力变化必须通知相关方 | `netdev_update_features` 有变化就调 `netdev_features_change`（`net/core/dev.c:11106-11109`） | 实现者必须走这个入口重算，直接改位不会通知；仅约定 |
 | R6 | 实现者不得声明自己做不到的能力 | `ethtool_check_ops`：声明了 `set_coalesce` 却没有 `supported_coalesce_params` 就拒绝注册（`net/ethtool/common.c:924`，调用点 `net/core/dev.c:11343`）；virtio 核对驱动使用的特性在自己的表内（`drivers/virtio/virtio.c:106-124`，`virtio_check_driver_offered_feature`，不在表内则 `BUG()`，`:122`） | 注册期 `WARN_ON` 加拒绝；注释自承运行时替换 ops 查不到（`common.c` 末尾的 NOTE）。「声明了就必须真能做」没有自测，迁移时补 |
-| R7 | `fix` 槽无状态，可被反复调用，不改实现者状态 | `Documentation/networking/netdev-features.rst:78-83`（`netdev_fix_features()` 之后的说明：回调应无状态、可被多次调用） | 仅约定 |
+| R7 | `fix` 扩展点无状态，可被反复调用，不改实现者状态 | `Documentation/networking/netdev-features.rst:78-83`（`netdev_fix_features()` 之后的说明：回调应无状态、可被多次调用） | 仅约定 |
 | R8 | 不得在 `fix`/`apply` 里再触发重算 | `Documentation/networking/netdev-features.rst:64-67`（`netdev_update_features()` 不应从 `ndo_*_features` 回调里调） | 仅约定 |
 | R9 | `apply` 失败不提交新集合，仍要通知 | `net/core/dev.c:11034-11042`（失败返回 -1，注释说明宁可多发通知） | 引擎代码强制 |
 | R10 | 新能力若会改变旧调用方行为，默认关，使用者显式启用；启用前必须能被发现 | `virt/kvm/kvm_main.c:5065-5068`（启用 dirty ring 前先检查可发现）；`Documentation/virt/kvm/review-checklist.rst:12-19` | 评审清单加 selftests（`tools/testing/selftests/kvm`）；没有自动检查「每个 CAP 都有文档」 |
@@ -76,10 +76,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S06-capability-negotiation.md](examples/S06-capability-negotiation.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S06-capability-negotiation.md](examples/S06-capability-negotiation.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 网络设备特性 | `net/core/dev.c:11003`（求值）、`:4019`（出口兜底） | `hw_features` 等声明字段，`ndo_fix_features`、`ndo_set_features`、`ndo_features_check` | `.ndo_fix_features` 65 个 .c、`.ndo_set_features` 105 个 .c（本次 `rg -l` 复核） | 求值顺序见 `net/core/dev.c:11013-11032` |
 | virtio | `drivers/virtio/virtio.c:270`（probe 握手） | `feature_table`、`validate` | 笔记计数 28 个驱动文件，未复核 | 交集 `:305-309`，确认 `:204`，失败置位 `:363` |
@@ -97,15 +97,15 @@
 ```c
 features = netdev_get_wanted_features(dev);                      // :11013 引擎：想要集合
 if (dev->netdev_ops->ndo_fix_features)                           // :11015
-	features = dev->netdev_ops->ndo_fix_features(dev, features); // :11016 槽位：实现者修正
+	features = dev->netdev_ops->ndo_fix_features(dev, features); // :11016 扩展点：实现者修正
 features = netdev_fix_features(dev, features);                   // :11019 引擎：依赖规则再修正
 netdev_for_each_upper_dev_rcu(dev, upper, iter)                  // :11022
 	features = netdev_sync_upper_features(dev, upper, features); // :11023 引擎：与上层同步
-if (dev->features == features) goto sync_lower;                  // :11025 无变化不调应用槽
+if (dev->features == features) goto sync_lower;                  // :11025 无变化不调应用扩展点
 if (dev->netdev_ops->ndo_set_features)                           // :11031
-	err = dev->netdev_ops->ndo_set_features(dev, features);      // :11032 槽位：实现者应用
+	err = dev->netdev_ops->ndo_set_features(dev, features);      // :11032 扩展点：实现者应用
 ```
-由形状决定的是整个顺序和「槽位缺省即放行」的写法；实现者只提供 `ndo_fix_features` 和 `ndo_set_features` 两个函数（可以都不提供）。
+由形状决定的是整个顺序和「扩展点缺省即放行」的写法；实现者只提供 `ndo_fix_features` 和 `ndo_set_features` 两个函数（可以都不提供）。
 
 ## 5. 迁移到业务系统
 
@@ -185,7 +185,7 @@ engine.execute(eff, Capability.PARTIAL_REFUND, refundCtx);   // 业务代码不�
 - **z18 18.9 不是本形状的实例**：io_uring 的逐级降级（非阻塞、poll、io-wq）是执行失败后换手段，没有能力声明，更接近 S12 升级阶梯，本卡不用它作实例。
 - **「交集」只在 virtio 和 ACPI 里是严格的集合交集**：网络特性的求值是「想要集合经过两次修正」，使用者的请求只在注册和 SET 路径上与 `hw_features` 做按位与（`net/ethtool/features.c:261-262`），不是三方对称的交集。本卡的「三方求交」是抽象，实现时需要明确哪一方是「想要」，哪一方是「允许」。
 - **virtio 的老设备跳过确认步骤**：没有 `VIRTIO_F_VERSION_1` 的设备不走 `FEATURES_OK` 回读（`drivers/virtio/virtio.c:224-225`），笔记没提到；这说明握手步骤本身也有版本分叉。
-- **virtio 有实现者修正槽 `validate`**：`drivers/virtio/virtio.c:327-340`，笔记槽位表里列了但没在骨架里描述；改了特性位会再次写回。
+- **virtio 有实现者修正扩展点 `validate`**：`drivers/virtio/virtio.c:327-340`，笔记扩展点表里列了但没在骨架里描述；改了特性位会再次写回。
 - **FAILED 是粘性位**：笔记说法，未读代码核实。
 - **编译期变体（z20 20.1）**：只有「能力声明加默认回退」，没有交集与通知，且发生在构建期。放在旋钮里作对照，不作为运行时实例。数字 `__weak` 732 处等为笔记计数，未复核。
 - **兜底语义一致性（R13）**：内核里没找到机器检查，笔记 04.13 的「软件路径为基准」只回源核对了 `net/sched/cls_flower.c:489,502`。

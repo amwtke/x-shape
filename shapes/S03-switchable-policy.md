@@ -1,7 +1,7 @@
 # S03 可切换策略（Switchable Policy）
 
 > **一句话**：机制与策略拆成两层。机制是引擎；策略实现按名字注册，满足同一份很窄的决策契约；用哪个由名字（配置或管理接口）、评分或默认值决定，可以在运行中安全切换，策略出问题时引擎自动回退到内置的默认策略。
-> **族**：A 多实现｜**填补的空白**：按 key 选实现｜**证据**：9 个独立子系统（TCP 拥塞控制、IO 调度器、cpufreq、cpuidle、clocksource、sched_ext、crypto 择优、nftables set 选型、dm/md），其中按名字切换的 5 个以上，置信度 高；评分选择与自动降级各只在 1 至 2 个子系统里完整出现，置信度 中
+> **属于**：[X01 插件](X01-plugin.md)｜**填补的空白**：按 key 选实现｜**证据**：9 个独立子系统（TCP 拥塞控制、IO 调度器、cpufreq、cpuidle、clocksource、sched_ext、crypto 择优、nftables set 选型、dm/md），其中按名字切换的 5 个以上，置信度 高；评分选择与自动降级各只在 1 至 2 个子系统里完整出现，置信度 中
 > **来源笔记**：z03 03.2；z08 08.4；z10 10.7；z07 7.8；z06 06.12；z20 20.10；z20 20.13；z04 04.7；z09 09.7
 
 <!-- figure:begin -->
@@ -26,7 +26,7 @@
   - 策略里需要碰引擎的内部数据结构才能工作：说明机制和策略的切分有误，先重新划界，不要放宽契约。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 引擎持有机制：全部数据结构、全部对外部对象的修改，以及一份窄决策契约。契约里每个回调的调用上下文写死（例如 `struct tcp_congestion_ops` 在 `include/net/tcp.h:1275-1334` 逐个回调标了必填或可选）。
 2. 引擎持有策略注册表。注册时校验必填回调（`tcp_validate_congestion_control` 在 `net/ipv4/tcp_cong.c:78-90`；`WARN_ON_ONCE(!e->ops.finish_request)` 在 `block/elevator.c:500-506`；`!gov->select` 在 `drivers/cpuidle/governor.c:83`），名字重复就拒绝（见 R4）。
 3. 引擎里始终有一个内置、不可卸载的默认策略。TCP 的 reno 在启动时注册，失败即 `BUG_ON`（`net/ipv4/tcp.c:5360`）；取不到选定策略时退回它（`ca = &tcp_reno`，`net/ipv4/tcp_cong.c:224-225`）。
@@ -35,8 +35,8 @@
 6. 可选的看门狗：引擎监控策略的行为，异常时整体退回默认。sched_ext 的做法见第 4 节。
 7. 注销时靠引用计数保证使用中的策略不能被卸载（`tcp_unregister_congestion_control` 在 `net/ipv4/tcp_cong.c:124-139` 的注释；`get_governor` 在 `drivers/cpufreq/cpufreq.c:653-665` 取引用、`module_put` 在 `:842` 放回）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 名字 | 全局唯一的策略名 | 是 | 注册被拒 | 注册时、选择时 |
 | 决策回调 | 契约里的必填回调（TCP 是慢启动阈值、回撤、拥塞避免三类，`ssthresh`、`undo_cwnd`、`cong_avoid`，`net/ipv4/tcp_cong.c:78-83`） | 是 | 缺则注册被拒 | 引擎在固定上下文里调，策略只返回决定 |
@@ -54,7 +54,7 @@
 - **作用域内是否允许策略原地更新**：TCP 允许用同名新实现原地替换旧实现（`tcp_update_congestion_control`，`net/ipv4/tcp_cong.c:146-170`，BPF 路径使用）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 策略只做决定，对机制的影响只通过引擎提供的函数 | cpufreq 的 governor 通过 `cpufreq_driver_target` 等函数改频率（`include/linux/cpufreq.h:625`）；契约 `struct cpufreq_governor` 里没有直接写硬件的回调（`:592-606`） | 回调参数只给策略所需的对象；sched_ext 由 BPF 验证器限制可调函数（`kernel/sched/ext.c:5600` 的 `verifier_ops`）；其余仅约定 |
 | R2 | 契约里每个回调的调用上下文固定，策略不得在别的上下文里调用引擎函数 | `include/net/tcp.h:1296`、`:1314` 逐个标 `(required)`；sched_ext 运行时检查调用上下文掩码（`scx_kf_allowed`，`kernel/sched/ext.c:385-390`） | sched_ext 违例一律触发整体回退；TCP 仅约定 |
@@ -72,10 +72,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S03-switchable-policy.md](examples/S03-switchable-policy.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S03-switchable-policy.md](examples/S03-switchable-policy.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | TCP 拥塞控制 | `net/ipv4/tcp_cong.c:93`（`tcp_register_congestion_control`）、`:412`（`tcp_set_congestion_control`）、`:281`（`tcp_set_default_congestion_control`） | `tcp_congestion_ops`（`include/net/tcp.h:1275`） | `tcp_register_congestion_control(` 出现在 20 个文件（独立核对时在内核根目录 `rg -l` 实测，含引擎与 BPF 入口） | 已读 |
 | IO 调度器 | `block/elevator.c:498` 注册（`elv_register`），`:562` 切换（`elevator_switch`），`:653` 带冻结的变更（`elevator_change`） | `elevator_type`（`block/elevator.h:97`） | `elv_register(` 出现在 5 个文件（独立核对时在内核根目录 `rg -l` 实测，其中 `block/elevator.c`、`block/elevator.h` 是引擎与声明，bfq、mq-deadline、kyber 三个是策略） | 已读 |
@@ -124,7 +124,7 @@ TCP 的按名切换函数 `tcp_set_congestion_control` 中的 `net/ipv4/tcp_cong
 enum Pricing { STANDARD, TIERED, PROMO }
 
 Policy<PriceCtx, Price> tiered = Policy.<PriceCtx, Price>builder(Pricing.TIERED)
-    .decide(ctx -> Price.of(ctx.base() * tierRate(ctx.qty())))   // 唯一决策槽位，只读 Context
+    .decide(ctx -> Price.of(ctx.base() * tierRate(ctx.qty())))   // 唯一决策扩展点，只读 Context
     .onActivate(ctx -> ctx.scratch().put("tiers", loadTiers()))  // 可选：切换进入时
     .onDeactivate(ctx -> ctx.scratch().clear())                  // 可选：切换离开时
     .restricted(true)                                            // 切换需要特权

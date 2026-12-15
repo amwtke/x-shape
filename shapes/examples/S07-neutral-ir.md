@@ -3,10 +3,21 @@
 > 规格卡：[S07 中立中间表示](../S07-neutral-ir.md)｜源码：Linux 7.0｜实例：VFS 的 iomap 与 ext2
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+外面各家的格式先各自翻译成同一种内部表示，核心逻辑只认这一种；新增一家只加一个翻译器。
+
+- **生活里**：国际会议：各国代表的发言先译成工作语言，讨论只用工作语言进行。
+- **业务里**：各渠道订单转成标准订单；各银行的对账文件转成统一流水；各供应商的商品数据转成标准商品模型。
+- **属于**：[X04 对接](../X04-integration.md)，各家不一样，先抹平再处理。同一个形下的其它变体：[S06 能力协商与回退](../S06-capability-negotiation.md)、[S29 可扩展接口契约](../S29-extensible-contract.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是 iomap。`fs/iomap/iter.c` 的 `iomap_iter` 是引擎，它反复向文件系统要「这一段文件对应磁盘上的什么」，规范表示是 `struct iomap`（偏移、长度、类型、标志）。实现者是 ext2，它在 `ext2_iomap_begin` 里把自己的块映射翻译成 `struct iomap`。读完能看到：调用者的循环写法、实现者怎么填规范表示、引擎用 `WARN_ON_ONCE` 守着哪些不变量。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: fs/iomap/buffered-io.c:600-602 -->
 ```c
 while ((ret = iomap_iter(&iter, ops)) > 0)
@@ -65,11 +76,11 @@ begin:
 读法：
 - `iomap_read_folio` 这类调用者只写 `while ((ret = iomap_iter(&iter, ops)) > 0)`，循环体拿到的是已填好的 `iter->iomap`，位置推进和收尾都在引擎里（R10）。
 - `goto begin` 是第一次进入的路径：`iter->iomap.length` 为 0 说明还没有映射，直接向实现者要。
-- `ops->iomap_end` 先判空再调，是可选槽；它拿到的 `advanced` 是循环体实际做了多少。
-- `ops->iomap_begin(...)` 是必填槽，产出写进 `&iter->iomap`；引擎之后只看这个结构，不看文件系统的私有类型（卡的骨架第 4 步）。
+- `ops->iomap_end` 先判空再调，是可选扩展点；它拿到的 `advanced` 是循环体实际做了多少。
+- `ops->iomap_begin(...)` 是必填扩展点，产出写进 `&iter->iomap`；引擎之后只看这个结构，不看文件系统的私有类型（卡的固定流程第 4 步）。
 - `ret` 为 1 表示继续下一段，0 或负数结束循环；`iter->len == 0` 时停，说明实现者只需回答「这一段是什么」，剩余部分由循环继续问。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: fs/ext2/inode.c:806-808 -->
 ```c
 static int ext2_iomap_begin(struct inode *inode, loff_t offset, loff_t length,
@@ -128,7 +139,7 @@ const struct iomap_ops ext2_iomap_ops = {
 - 去向表达不了的情形用返回码拒绝：对直接 IO 写洞，`return -ENOTBLK`，调用者随后改走缓冲 IO。
 - `ext2_iomap_ops` 的两行是登记：`.iomap_begin` 必填，`.iomap_end` 在这里也填了。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: fs/iomap/iter.c:23-30 -->
 ```c
 int iomap_iter_advance(struct iomap_iter *iter, u64 count)
@@ -163,12 +174,12 @@ if (WARN_ON_ONCE(iter->status > 0))
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架：规范表示 | `include/linux/iomap.h` 的 `struct iomap`，被 `fs/iomap/iter.c:110` 的 `iomap_begin` 调用填写 |
-| 骨架：core 持有的遍历 | `fs/iomap/iter.c:61` 的 `iomap_iter` |
-| 骨架：来源翻译 | `fs/ext2/inode.c:806` 的 `ext2_iomap_begin` |
-| 骨架：去向只读规范表示 | `fs/iomap/iter.c:110-111` 的 `&iter->iomap` |
-| 骨架：表达不了时拒绝 | `fs/ext2/inode.c:853` 的 `-ENOTBLK` |
-| 槽位：翻译函数登记 | `fs/ext2/inode.c:889-892` 的 `ext2_iomap_ops` |
-| 槽位：收尾回调（可空） | `fs/iomap/iter.c:80` 的 `ops->iomap_end` |
+| 固定流程：规范表示 | `include/linux/iomap.h` 的 `struct iomap`，被 `fs/iomap/iter.c:110` 的 `iomap_begin` 调用填写 |
+| 固定流程：core 持有的遍历 | `fs/iomap/iter.c:61` 的 `iomap_iter` |
+| 固定流程：来源翻译 | `fs/ext2/inode.c:806` 的 `ext2_iomap_begin` |
+| 固定流程：去向只读规范表示 | `fs/iomap/iter.c:110-111` 的 `&iter->iomap` |
+| 固定流程：表达不了时拒绝 | `fs/ext2/inode.c:853` 的 `-ENOTBLK` |
+| 扩展点：翻译函数登记 | `fs/ext2/inode.c:889-892` 的 `ext2_iomap_ops` |
+| 扩展点：收尾回调（可空） | `fs/iomap/iter.c:80` 的 `ops->iomap_end` |
 | R10 位置只经 `iomap_iter_advance` 推进 | `fs/iomap/iter.c:25-27` |
 | R10 旧语义被识别 | `fs/iomap/iter.c:90` 的 `WARN_ON_ONCE` |

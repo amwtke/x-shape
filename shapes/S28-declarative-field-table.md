@@ -1,7 +1,7 @@
 # S28 声明式字段表（Declarative Field Table）
 
 > **一句话**：接口的每个字段或参数是一张有类型的表里的一行（名字或编号、类型、取值范围或枚举、标志、存到哪里），解析、类型和范围校验、拒绝未知键、结构化报错都由引擎按表完成，业务代码拿到的是已校验的有类型的值。
-> **族**：G 接口契约｜**填补的空白**：版本演进｜**证据**：8 个以上独立子系统（netlink、VFS 挂载、sysctl 与模块参数、DRM 属性、hwmon/iio、cgroup 接口文件、RDMA uverbs、设备树绑定、Rust `module!`），置信度 高
+> **属于**：[X03 表驱动](X03-table-driven.md)｜**填补的空白**：版本演进｜**证据**：8 个以上独立子系统（netlink、VFS 挂载、sysctl 与模块参数、DRM 属性、hwmon/iio、cgroup 接口文件、RDMA uverbs、设备树绑定、Rust `module!`），置信度 高
 > **来源笔记**：z04 04.9、04.14；z02 02.2；z13 13.5、13.6、13.7；z01 01.10；z18 18.4；z11 11.6；z10 10.4、10.11、10.14；z21 21.9；z20 20.9；z14 14.7、14.10；z17 17.14；z15 15.9
 
 <!-- figure:begin -->
@@ -23,7 +23,7 @@
 - 与 S23 的区别：S23 的行是「条件加动作」，可以跨字段；S28 的行只描述单个字段自己的合法性。跨字段的约束（A 填了则 B 必填）放 S23 或处理函数，不塞进字段行。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 综合 `fs/fs_parser.c:104-132`（`__fs_parse`）、`fs/fs_context.c:118-145`（`vfs_parse_fs_param`，末尾 `invalf`）、`lib/nlattr.c:393-433`（`validate_nla`）、`rust/macros/module.rs:204-292`（`EXPECTED_KEYS` 与有序字段解析）：
 1. 按键（名字或编号）在表里查行。查不到，进入「未知键」处理：拒绝并点名，或按表级策略忽略。
 2. 检查行上的标志：弃用则告警（`fs/fs_parser.c:117-118`，`fs_param_deprecated`）；只读则拒绝（`drivers/gpu/drm/drm_property.c:949-950`，`DRM_MODE_PROP_IMMUTABLE`）；可见性与权限由行决定（`mode`、`is_visible`）。
@@ -32,8 +32,8 @@
 5. 成功则把值交给行指定的去向：写进行里指明的存储（sysctl 的 `.data`）、或返回行的编号加结果联合体由调用方按编号分派（`fs_parse()` 返回 `opt`）。
 6. 反方向：同一张表导出给对端或界面（`netlink_policy_dump_add_policy`，`net/netlink/policy.c:126`；sysfs 属性组生成文件；KVM 统计描述宏 `STATS_DESC_COMMON` 给出类型和单位，`include/linux/kvm_host.h:1947-1955`，各项偏移由 `offsetof` 给出，`:1959`，用户态经 `KVM_GET_STATS_FD` 读取，`virt/kvm/kvm_main.c:4634`）。
 
-### 槽位（业务代码要填的）
-| 槽位（列） | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点（列） | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 名字或编号 | 行的键，对外契约 | 是 | 不可缺 | 步骤 1；`fs_parameter_spec.name`（`include/linux/fs_parser.h:40-48`）、netlink 属性编号 |
 | 类型 | 值的种类，决定转换方式 | 是 | 不可缺 | 步骤 3；`fsparam_u32/bool/enum/...`（`include/linux/fs_parser.h:116-141`，如 `fsparam_u32` 在 :120）、`NLA_U32` 等 |
@@ -53,13 +53,13 @@
 6. **默认值放哪**：regmap 放表里（`reg_defaults`）；挂载参数的默认值在处理函数初始化里（无统一位置）。业务版统一放行里。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | S28-R1 | 一个字段一行，键唯一 | 挂载参数表重名检查 `fs/fs_parser.c:387-405`，登记时 `register_filesystem` 调用 `fs_validate_description`，`fs/filesystems.c:77-79`；devlink 参数重名 `net/devlink/param.c:714` | 启动期：`register_filesystem` 拒绝重名表，但检查体由 `CONFIG_VALIDATE_FS_PARSER` 开关（`fs/fs_parser.c:381,407`），未开则无检查；devlink 用 `WARN_ON` |
 | S28-R2 | 类型和范围写在行里，不写在处理函数里 | netlink `NLA_POLICY_MIN/MASK`（`net/core/netdev-genl-gen.c:83-87`，`netdev_qstats_get_nl_policy`）；sysctl `.extra1/.extra2`（`fs/dcache.c:202-211`，`fs_dcache_sysctls` 的 `dentry-negative` 行） | netlink 由 `validate_nla` 统一执行（`lib/nlattr.c:393`）；sysctl 的 `extra` 与 `proc_dointvec_minmax` 的配对无编译检查（`extra1` 是 `void *`，`include/linux/sysctl.h:174`），仅约定 |
 | S28-R3 | 未知字段拒绝，并在错误里点名 | 挂载：`"%s: Unknown parameter '%s'"`（`fs/fs_context.c:144`）；`module!` 列出合法键（`rust/macros/module.rs:264`，`unknown key` 报错、`EXPECTED_KEYS`）；设备树 `additionalProperties: false`（`Documentation/devicetree/bindings/example-schema.yaml:184`） | 挂载和 `module!` 由引擎强制；设备树只在外部工具 `make dt_binding_check` 里校验，且 schema 注释只说「多数情况下应写 false」（`Documentation/devicetree/bindings/example-schema.yaml:181-184`，`additionalProperties`），属约定加外部检查。违例：netlink 老宽松解析 `nla_parse_deprecated` 系仍在约 50 个 .c 里用（实测，口径见第 8 节），严格化只对分界以上的新属性生效（`include/net/netlink.h:352-372`，`strict_start_type`） |
 | S28-R4 | 键和编号稳定，只追加；新增字段时上移严格分界 | `strict_start_type` 注释要求老 family 新增属性时置为新增的那个值（`include/net/netlink.h:366-370`，`strict_start_type`） | 仅约定（注释）。YNL 生成的 policy 由规格给出，7.0 里 netlink 的趋势是生成（z04 04.9） |
-| S28-R5 | 处理函数里不手工解析字符串 | 7.0 的 `struct file_system_type` 已没有 `.mount` 成员，只剩 `init_fs_context` 和 `parameters`（`include/linux/fs.h:2271-2290`）；`fs/` 下 `.mount =` 赋值为 0 处 | 结构体上没有槽位，旧写法编译不过 |
+| S28-R5 | 处理函数里不手工解析字符串 | 7.0 的 `struct file_system_type` 已没有 `.mount` 成员，只剩 `init_fs_context` 和 `parameters`（`include/linux/fs.h:2271-2290`）；`fs/` 下 `.mount =` 赋值为 0 处 | 结构体上没有扩展点，旧写法编译不过 |
 | S28-R6 | 表是 const | `static const struct ctl_table fs_dcache_sysctls[]`（`fs/dcache.c:202`）；`static const struct fs_parameter_spec`（`fs/fuse/inode.c:789`） | 仅约定。树里 sysctl 表命名数组 183 个文件，const 140、非 const 43；违例位置如 `net/ipv6/icmp.c:1385`（`ipv6_icmp_table_template`，每个网络命名空间要 `kmemdup` 后改 `.data`，`:1445-1452`），所以「全部 const」是不对的，模板表是例外 |
 | S28-R7 | 报错要带上答案 | `module!`：列出合法键、给出应有顺序（`rust/macros/module.rs:264` 的 `EXPECTED_KEYS`，`rust/macros/module.rs:289` 的 `ordered_keys`）；netlink：`extack` 带出错属性和 policy（`NL_SET_ERR_MSG_ATTR_POL` 写入 `bad_attr` 与 `policy`，`include/linux/netlink.h:152-163`；校验失败的兜底调用 `NL_SET_ERR_MSG_ATTR_POL` 在 `lib/nlattr.c:599-600`），用户态可据此经 `netlink_policy_dump_add_policy` 导出的 policy 查范围（`net/netlink/policy.c:126`） | 各引擎自己实现。违例：DRM 的 `drm_property_change_valid_get` 只返回 `bool`（`drivers/gpu/drm/drm_property.c:944`），调用方统一 `-EINVAL`（`drivers/gpu/drm/drm_atomic_uapi.c:1181-1182`，`drm_property_change_valid_get`），没有字段名和原因。netlink 的位置（`bad_attr`）在 `lib/nlattr.c` 里经 `NL_SET_ERR_MSG_ATTR_POL` 的各分支写入（如 `lib/nlattr.c:217,230,233,317` 等）；文字则因分支而异：兜底是笼统的「Attribute failed policy validation」（`lib/nlattr.c:600`），多数分支有具体文字，如「invalid attribute length」（`lib/nlattr.c:218`）、「integer out of range」（`lib/nlattr.c:234` 的 `NL_SET_ERR_MSG_ATTR_POL`、`lib/nlattr.c:318`），但期望的范围本身要另查 policy |
 | S28-R8 | 校验先于业务，处理函数只接触已校验的值 | `drm_atomic_set_property`（`drivers/gpu/drm/drm_atomic_uapi.c:1170`）第一步就校验（`:1181`，`drm_property_change_valid_get`）；uverbs 先查必选属性位图（`drivers/infiniband/core/uverbs_ioctl.c:458-462`，`attr_mandatory`） | 引擎控制流强制 |
@@ -70,10 +70,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S28-declarative-field-table.md](examples/S28-declarative-field-table.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S28-declarative-field-table.md](examples/S28-declarative-field-table.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | netlink | `lib/nlattr.c` 的 `validate_nla`（`:393`）、`__nla_validate_parse`（`:604`） | `nla_policy[]` 加 `NLA_POLICY_*` 宏 | 291 个 .c 含 policy 表（已复核）；`NLA_POLICY_` 123 个 .c | `include/net/netlink.h:346,431-483`（`nla_policy`、`NLA_POLICY_RANGE` 至 `NLA_POLICY_MAX_LEN`） |
 | VFS 挂载 | `fs/fs_parser.c:104` `__fs_parse`、`fs/fs_context.c:118-145`（`vfs_parse_fs_param`） | `fs_parameter_spec[]` 加 `fsparam_*` | 含 `fsparam_`/`fs_parameter_spec` 的文件 .c 66、全树 79（笔记写 86，未对上） | `fs/fuse/inode.c:789` |
@@ -148,7 +148,7 @@ if (!r.ok()) return Response.badRequest(r.errors());   // 每条：键、原因�
 - **与 MyLuncher、statemachine、pipeliner**：三个仓库都是「声明、校验、不可变对象、引擎驱动」，S28 是同一套路用在接口字段上；`build()` 期报错和「一个业务元素一行声明」与作者风格一致。pipeliner 里 pipeline id、port、dataset 名字符串是散落的字符串，可改用 S28 的键枚举。
 - **与 S30 的区别（重复一次，便于核对）**：S28 回答「一个接口的字段怎样声明和校验」；S30 回答「一份清单怎样只写一次、其余全部展开」。字段表本身常是 S30 的事实源：键枚举、对外文档、前端表单、示例报文都应由这张表展开，不再各写一遍。内核里的反例就在 S28 的实例里：`fs/fuse/inode.c:775-796` 的 `OPT_SOURCE` 等枚举和 `fuse_fs_parameters` 参数表分两处手写。反过来，YNL 由规格生成 `nla_policy`，是 S30 的展开点生成 S28 的表。判别：问「这张表的每一行有没有被引擎逐字段校验」，有是 S28；问「这份清单有没有在别处重复一遍」，有是 S30。
 - **常一起用**：S24（操作表的参数规格列就是一张 S28 的表）；S29（字段怎样演进）；S11（先校验、后提交）。
-- **容易混淆**：S23 规则表（跨字段条件）、S01 槽位表（行是引擎规定的回调，不是字段）。
+- **容易混淆**：S23 规则表（跨字段条件）、S01 接口表（行是引擎规定的回调，不是字段）。
 
 ## 7. 给 coding agent 的约束
 - **选型判据**：业务文档给出字段清单加类型和范围，并要求统一校验和错误提示，选 S28。需要跨字段条件，另加 S23。清单要在多处保持一致，叠加 S30。

@@ -3,10 +3,21 @@
 > 规格卡：[S28 声明式字段表](../S28-declarative-field-table.md)｜源码：Linux 7.0｜实例：VFS 挂载参数表（`fs_parameter_spec`）
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+每个字段的类型、范围、是否必填、默认值写成表里的一行，由通用的解析器统一校验；业务代码拿到的已经是校验过的值。
+
+- **生活里**：办事表格背面的填写说明：每一栏填什么、几位数、是否必填，窗口按说明统一审核。
+- **业务里**：接口入参校验、配置项定义、导入文件的列定义、表单定义。
+- **属于**：[X03 表驱动](../X03-table-driven.md)，一行一个业务元素，加需求就是加一行。同一个形下的其它变体：[S24 操作定义表](../S24-operation-table.md)、[S23 规则表](../S23-rule-table.md)、[S05 例外表](../S05-quirk-table.md)、[S30 单一事实源](../S30-single-source.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是 VFS 挂载参数：引擎是 `fs/fs_parser.c` 的 `__fs_parse` 加 `fs/fs_context.c` 的 `vfs_parse_fs_param`，字段表是文件系统自己声明的 `fs_parameter_spec` 数组。实现者取 `fs/fuse/inode.c` 的 `fuse_fs_parameters`：表里每行一个挂载选项，处理函数只对引擎返回的编号做 `switch`。读完能看到：查行、类型转换、未知键被点名拒绝，以及表本身写错时谁来发现。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: fs/fs_parser.c:104-134 -->
 ```c
 int __fs_parse(struct p_log *log,
@@ -52,13 +63,13 @@ int __fs_parse(struct p_log *log,
 }
 ```
 读法：
-- `fs_lookup_key(desc, param, &result->negated)` 按键在表里查行，查不到返回 `-ENOPARAM`，不在这里报错，对应骨架第 1 步；这个返回值把「未知键」交给上一层决定。
-- `p->flags & fs_param_deprecated` 检查行上的标志，弃用的参数只 `warn_plog`，不拒绝，对应骨架第 2 步。
-- `is_flag(p)` 为真的行只接受没有值的参数，带值就 `inval_plog` 拒绝；否则调用行上的 `p->type(log, p, param, result)` 把字符串转成有类型的值并校验，转换失败直接返回错误，对应骨架第 3 步。
-- 成功时 `return p->opt` 返回行的编号，值放在 `result` 里；这是骨架第 5 步里「返回编号加结果联合体」的去向方式。
+- `fs_lookup_key(desc, param, &result->negated)` 按键在表里查行，查不到返回 `-ENOPARAM`，不在这里报错，对应固定流程第 1 步；这个返回值把「未知键」交给上一层决定。
+- `p->flags & fs_param_deprecated` 检查行上的标志，弃用的参数只 `warn_plog`，不拒绝，对应固定流程第 2 步。
+- `is_flag(p)` 为真的行只接受没有值的参数，带值就 `inval_plog` 拒绝；否则调用行上的 `p->type(log, p, param, result)` 把字符串转成有类型的值并校验，转换失败直接返回错误，对应固定流程第 3 步。
+- 成功时 `return p->opt` 返回行的编号，值放在 `result` 里；这是固定流程第 5 步里「返回编号加结果联合体」的去向方式。
 - 第二块在 `vfs_parse_fs_param` 的末尾：所有来源（LSM、文件系统的 `parse_param`、`source` 的默认处理）都不认这个键时，`invalf` 带上文件系统名和 `param->key` 拒绝，这是 R3 的「未知字段拒绝并点名」。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: fs/fuse/inode.c:775-787 -->
 ```c
 enum {
@@ -121,12 +132,12 @@ case OPT_ROOTMODE:
 ```
 读法：
 - `fuse_fs_parameters[]` 的每一行是一个字段：键（如 `"fd"`）、类型（`fsparam_u32`、`fsparam_flag`、`fsparam_string` 等宏）、编号（`OPT_FD` 等）。表以 `{}` 结尾，没有别的结构。
-- 类型是表里的槽位，字符串到整数的转换由 `fsparam_u32` 选定的 `p->type` 完成，处理函数里没有解析代码。
+- 类型是表里的扩展点，字符串到整数的转换由 `fsparam_u32` 选定的 `p->type` 完成，处理函数里没有解析代码。
 - `opt = fs_parse(fsc, fuse_fs_parameters, param, &result)` 之后 `if (opt < 0) return opt;`，未知键和类型不符都在这一步被挡住，后面的 `switch` 只会看到表里有的编号（R8）。
 - `case OPT_FD` 直接取 `result.uint_32`，拿到的已经是转好的整数；`OPT_ROOTMODE` 多了一个 `fuse_valid_type` 检查，说明范围校验在这里并没有全部写进表里。
 - 编号枚举 `OPT_*` 与表是两处手写的，页面里看不到任何机制核对它们一一对应。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: fs/fs_parser.c:387-406 -->
 ```c
 bool fs_validate_description(const char *name,
@@ -166,12 +177,12 @@ if (fs->parameters &&
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架 1：按键在表里查行 | `fs/fs_parser.c:113` 的 `fs_lookup_key`，查不到返回 `-ENOPARAM`（`:115`） |
-| 骨架 2：行上的标志 | `fs/fs_parser.c:117-118` 的 `fs_param_deprecated` |
-| 骨架 3：按类型转换并校验 | `fs/fs_parser.c:129` 的 `p->type(log, p, param, result)` |
-| 骨架 4：结构化报错 | `fs/fs_context.c:144` 的 `invalf`，带文件系统名和键名 |
-| 骨架 5：值的去向 | `fs/fs_parser.c:133` 返回 `p->opt`；`fs/fuse/inode.c:842` 取 `result.uint_32` |
-| 槽位：名字、类型、编号 | `fs/fuse/inode.c:789-801` 的 `fuse_fs_parameters[]` |
+| 固定流程 1：按键在表里查行 | `fs/fs_parser.c:113` 的 `fs_lookup_key`，查不到返回 `-ENOPARAM`（`:115`） |
+| 固定流程 2：行上的标志 | `fs/fs_parser.c:117-118` 的 `fs_param_deprecated` |
+| 固定流程 3：按类型转换并校验 | `fs/fs_parser.c:129` 的 `p->type(log, p, param, result)` |
+| 固定流程 4：结构化报错 | `fs/fs_context.c:144` 的 `invalf`，带文件系统名和键名 |
+| 固定流程 5：值的去向 | `fs/fs_parser.c:133` 返回 `p->opt`；`fs/fuse/inode.c:842` 取 `result.uint_32` |
+| 扩展点：名字、类型、编号 | `fs/fuse/inode.c:789-801` 的 `fuse_fs_parameters[]` |
 | R1 键唯一 | `fs/fs_parser.c:387` 的 `fs_validate_description`，登记处 `fs/filesystems.c:77-79` |
 | R3 未知字段拒绝并点名 | `fs/fs_context.c:144-145` |
 | R8 校验先于业务 | `fs/fuse/inode.c:822-824` 先 `fs_parse`，再 `switch (opt)` |

@@ -1,0 +1,31 @@
+# 和业界软件、设计模式的对照
+
+形状是从 Linux 内核里提炼的，但它们不是内核独有的。这个目录把 14 个形放到常见的业务支撑软件和 23 个设计模式里去对，看哪些能直接对上。
+
+- [23 个设计模式与形状的对照](design-patterns.md)
+- [Linux 与业界：这些做法是从哪儿来的](linux-and-industry.md)
+- 各软件一页，逐行给出处：[Spring](spring.md)、[Spring Boot](spring-boot.md)、[Redis](redis.md)、[Kafka](kafka.md)、[MySQL](mysql.md)、[Node.js 生态](nodejs.md)、[Python 生态](python.md)、[Spark](spark.md)、[Elasticsearch](elasticsearch.md)
+
+## 总览
+
+格子里的数字是这个软件里核对过的对应物有几处，空着表示没有找到明显的对应物。具体是什么，点软件名看，或者看各个形的页面里「你早就见过它」一节。
+
+| 形 | [Spring](spring.md) | [Spring Boot](spring-boot.md) | [Redis](redis.md) | [Kafka](kafka.md) | [MySQL](mysql.md) | [Node.js](nodejs.md) | [Python](python.md) | [Spark](spark.md) | [Elasticsearch](elasticsearch.md) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| [X01 插件](../X01-plugin.md) | 6 | 3 | 4 | 3 | 5 | 3 | 7 | 5 | 3 |
+| [X02 自注册与装配](../X02-self-registration.md) | 4 | 5 | 1 | 1 | 2 | 1 | 4 | 2 | 2 |
+| [X03 表驱动](../X03-table-driven.md) | 3 | 3 | 4 | 4 | 4 | 4 | 4 | 3 | 3 |
+| [X04 对接](../X04-integration.md) | 3 | 3 | 3 | 3 | 3 | 5 | 4 | 3 | 4 |
+| [X05 步骤链与撤销](../X05-steps-and-undo.md) | 5 | 2 | 1 | 2 | 4 | 6 | 5 | 3 | 3 |
+| [X06 先验后提交](../X06-prepare-then-commit.md) | 2 |  | 3 | 2 | 4 | 3 | 4 | 3 | 2 |
+| [X07 重试与升级](../X07-retry-and-escalate.md) | 5 |  | 2 | 2 | 4 | 4 | 4 | 3 | 3 |
+| [X08 状态机](../X08-state-machine.md) | 2 | 1 | 1 | 4 | 1 | 2 | 2 | 2 | 3 |
+| [X09 数据流图](../X09-dataflow-graph.md) | 3 |  |  | 1 | 2 | 1 | 2 | 1 | 1 |
+| [X10 发布与下线](../X10-publish-and-retire.md) | 2 | 3 | 4 | 3 | 4 | 4 | 5 | 3 | 4 |
+| [X11 异步与延后](../X11-async-and-deferred.md) | 2 |  | 4 | 5 | 3 | 5 | 6 | 5 | 6 |
+| [X12 钩子](../X12-hooks.md) | 5 | 2 | 3 | 4 | 4 | 4 | 5 | 3 | 4 |
+| [X13 限额与流控](../X13-limits-and-backpressure.md) | 3 | 2 | 2 | 3 | 8 | 2 | 3 | 4 | 5 |
+| [X14 上下文契约](../X14-context-contract.md) | 3 |  | 3 | 1 | 3 | 3 | 4 | 2 | 2 |
+| 合计 | 48 | 24 | 35 | 38 | 51 | 47 | 59 | 42 | 45 |
+
+对照表由 `tools/build_shapes.py` 从各软件页里的表汇总，本页不要手改。

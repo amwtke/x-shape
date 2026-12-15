@@ -7,26 +7,33 @@
 
 把 BA 画的审批流程图一对一还原成声明式的状态（阶段）与转移，引擎负责检查定义、执行转移和自动推进。
 
+<!-- gen:what:begin -->
+- **生活里**：快递：已揽收→运输中→派送中→已签收，不能从「已揽收」直接跳到「已签收」。
+- **业务里**：审批流、订单状态、工单流转、合同生命周期。
+- **属于**：[X08 状态机](../X08-state-machine.md)，对象在有限个状态之间按规定的路线流转。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 什么时候用，业务文档里出现下面的信号：
 
 - 有一张流程图，节点是「某某审批」「某某处理中」，边是「通过」「驳回」「提交」这类事件。
 - 同一个节点在不同条件下去不同的地方（按金额分流、并行会签全部通过后再往下走）。
 - 对象在节点上停留很久，等人触发下一个事件，期间不能走到图上没有的地方。
 
-骨架（引擎持有）：
+框架这边（固定的流程）：
 
 - 一张不可变的转移表：（阶段，事件）对应唯一的目标阶段；
 - 构建时的整体校验（初始阶段、终态、唯一性、可达性）；
 - `fire`：按 guard、action、listener 的顺序执行一次转移；
 - 阶段上的活动（activity）自动发下一个事件，引擎循环推进，设有步数上限。
 
-槽位（业务代码填）：
+业务这边（要填的扩展点）：
 
 - 两个枚举：阶段 `PhaseEnum` 和事件 `EventEnum`；
 - 每一条转移：从哪个阶段、收到哪个事件、去哪个阶段，可带 guard 和 action；
 - 阶段活动：读业务数据，决定发哪个事件或者等人。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: statemachine/statemachine-core/src/main/java/io/github/amwtke/statemachine/DefaultStateMachine.java:167-183 -->
 ```java
 public P fire(P from, E event, C context) {
@@ -83,7 +90,7 @@ private RunResult<P, E> runFrom(P start, C context, List<Step<P, E>> steps) {
 - 阶段活动在 `step` 里执行：活动返回「发事件」就用 `fire` 走一步，返回「等事件」（`hasEvent()` 为假）就停下；活动返回 `null` 会抛 `StateMachineException`。
 - `runFrom` 反复调用 `step` 直到停下，停下时 `RunResult` 带上是否终态 `isTerminal(current)`；循环次数上限 `maxAutoSteps`，超出抛 `MaxStepsExceededException`。
 
-## 2. 槽位：仓库里的例子填了什么
+## 2. 业务这边：仓库里的例子写了什么
 
 采购审批流程图：申请人提交，部门负责人审批，按金额分流；5 万及以上走并行会签、分管副总，50 万及以上加总经理，200 万及以上加董事会，最后执行归档；任一审批节点驳回都退回申请人。
 
@@ -136,14 +143,14 @@ StateMachineBuilder<PurchasePhase, PurchaseEvent, FlowContext> builder =
 ```
 读法：
 
-- 阶段槽：`PurchasePhase` 的九个枚举值对应流程图上的九个节点，括号里是节点的中文名。事件在 `PurchaseEvent` 里同样是枚举，对应图上的边。
-- 起止槽：`initState(DRAFT)` 和 `terminalState(COMPLETED)` 声明起点和终点。
+- 阶段扩展点：`PurchasePhase` 的九个枚举值对应流程图上的九个节点，括号里是节点的中文名。事件在 `PurchaseEvent` 里同样是枚举，对应图上的边。
+- 起止扩展点：`initState(DRAFT)` 和 `terminalState(COMPLETED)` 声明起点和终点。
 - 一条边一行：`.transition(DEPT_REVIEW, DEPT_APPROVE, AMOUNT_ROUTING)` 读作「部门审批阶段收到部门通过事件，去分流阶段」；第四个参数是 guard，第五个是 action（`ROUTE_FULL` 那一行的 `clearSignOffs`）。
 - 条件分支落在活动上：`AMOUNT_ROUTING` 的活动按金额发 `ROUTE_DIRECT` 或 `ROUTE_FULL`，两条出边各带互补的 guard；图上每个（阶段，事件）仍只有一个目标。
 - 金额门槛的跳过也是活动加一个事件：`GM_REVIEW` 的活动没到门槛就发 `GM_SKIP`，到了就等人发 `GM_APPROVE`。
 - 驳回用 `transitionFrom(anyOf(...), REJECT, DRAFT, ...)` 一行为五个来源阶段声明同一条边，guard 要求驳回时带理由文字。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 
 定义期的错误在 `build()` 里被收集，一次性抛出，不会等到有人走到那条边才暴露。
 
@@ -208,15 +215,15 @@ if (!errors.isEmpty()) {
 
 | 形状的元素 | 仓库里的位置 |
 |---|---|
-| 骨架：转移表查找 | `statemachine/.../DefaultStateMachine.java:231-240` 的 `requireTransition` |
-| 骨架：guard、action、listener 顺序 | `statemachine/.../DefaultStateMachine.java:170-181` 的 `fire` |
-| 骨架：活动自动推进与步数上限 | `statemachine/.../DefaultStateMachine.java:218-229` 的 `runFrom`、`maxAutoSteps` |
-| 骨架：建图期校验 | `statemachine/.../StateMachineBuilder.java:186-238` 的 `build` |
-| 槽位：阶段枚举 | `statemachine/.../procurement/PurchasePhase.java:6` 的 `PurchasePhase implements PhaseEnum` |
-| 槽位：事件枚举 | `statemachine/.../procurement/PurchaseEvent.java:9` 的 `PurchaseEvent implements EventEnum` |
-| 槽位：起止声明 | `statemachine/.../procurement/ProcurementStateMachine.java:81-82` 的 `initState`、`terminalState` |
-| 槽位：转移（带 guard、action） | `statemachine/.../procurement/ProcurementStateMachine.java:93-96` 的 `.transition(AMOUNT_ROUTING, ...)` |
-| 槽位：阶段活动 | `statemachine/.../procurement/ProcurementStateMachine.java:90-92` 的 `.activity(AMOUNT_ROUTING, ...)` |
+| 固定流程：转移表查找 | `statemachine/.../DefaultStateMachine.java:231-240` 的 `requireTransition` |
+| 固定流程：guard、action、listener 顺序 | `statemachine/.../DefaultStateMachine.java:170-181` 的 `fire` |
+| 固定流程：活动自动推进与步数上限 | `statemachine/.../DefaultStateMachine.java:218-229` 的 `runFrom`、`maxAutoSteps` |
+| 固定流程：建图期校验 | `statemachine/.../StateMachineBuilder.java:186-238` 的 `build` |
+| 扩展点：阶段枚举 | `statemachine/.../procurement/PurchasePhase.java:6` 的 `PurchasePhase implements PhaseEnum` |
+| 扩展点：事件枚举 | `statemachine/.../procurement/PurchaseEvent.java:9` 的 `PurchaseEvent implements EventEnum` |
+| 扩展点：起止声明 | `statemachine/.../procurement/ProcurementStateMachine.java:81-82` 的 `initState`、`terminalState` |
+| 扩展点：转移（带 guard、action） | `statemachine/.../procurement/ProcurementStateMachine.java:93-96` 的 `.transition(AMOUNT_ROUTING, ...)` |
+| 扩展点：阶段活动 | `statemachine/.../procurement/ProcurementStateMachine.java:90-92` 的 `.activity(AMOUNT_ROUTING, ...)` |
 | 规则：（阶段，事件）目标唯一 | `statemachine/.../StateMachineBuilder.java:247-251` 的 `目标不唯一` |
 | 规则：终态无出边、阶段可达 | `statemachine/.../StateMachineBuilder.java:199-200` 的 `终态[`；`:220-225` 的 `checkReachability` |
 | 规则：guard 互补、业务条件正确 | 摘录里没有机器检查 |

@@ -3,10 +3,21 @@
 > 规格卡：[S04 认领链](../S04-claim-chain.md)｜源码：Linux 7.0｜实例：可执行格式链（`execve` 选加载器）
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+事先不知道请求归谁，就按固定顺序挨个问「这是你的吗」；第一个认领的负责到底，都不认领就报统一的错误。
+
+- **生活里**：前台收到一封没写部门的信，按部门顺序挨个问「是不是你们的」。
+- **业务里**：上传的文件不知道是什么格式，让各解析器按顺序试；密码、短信、扫码几种登录凭证，逐个认证器尝试。
+- **属于**：[X01 插件](../X01-plugin.md)，一个接口，多家实现，按规则选一家。同一个形下的其它变体：[S01 接口表](../S01-ops-table.md)、[S02 注册与匹配表](../S02-registry-match-table.md)、[S03 可切换策略](../S03-switchable-policy.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 选的是可执行格式链。引擎是 `fs/exec.c` 里的 `search_binary_handler`，候选是挂在链表 `formats` 上的 `struct linux_binfmt`；实现者是 `fs/binfmt_script.c`，它只认以 `#!` 开头的文件。读完能看到：引擎按顺序问每个候选，候选用返回码回答「不是我的」或「认领」，一旦越过不可回头点就不再问下一个，没人认领时由引擎统一返回 `-ENOEXEC`。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: fs/exec.c:1658-1675 -->
 ```c
 read_lock(&binfmt_lock);
@@ -38,14 +49,14 @@ for (depth = 0;; depth++) {
 	ret = search_binary_handler(bprm);
 ```
 读法：
-- `list_for_each_entry(fmt, &formats, lh)` 是候选序列，顺序就是链表的顺序，由注册函数决定（骨架第 1 步）。
-- `fmt->load_binary(bprm)` 是唯一的判定调用，入参只有待判定对象 `bprm`（骨架第 3 步，R3）。
+- `list_for_each_entry(fmt, &formats, lh)` 是候选序列，顺序就是链表的顺序，由注册函数决定（固定流程第 1 步）。
+- `fmt->load_binary(bprm)` 是唯一的判定调用，入参只有待判定对象 `bprm`（固定流程第 3 步，R3）。
 - `retval != -ENOEXEC` 就返回：只有 `-ENOEXEC` 表示「不是我的」，其他任何返回值，成功或出错，都结束遍历（R2）。
 - `bprm->point_of_no_return` 为真时，即使返回的是 `-ENOEXEC` 也不再问下一个候选（R6）。
 - 循环走完返回 `-ENOEXEC`，没人认领的结果由引擎在这一处给出（R5）。
 - 第二段是外层 `exec_binprm` 的循环：候选可以改写后让引擎重新遍历，`depth > 5` 返回 `-ELOOP`，给重新遍历设了上限（R7）。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: include/linux/binfmts.h:89-92 -->
 ```c
 struct linux_binfmt {
@@ -95,7 +106,7 @@ static int __init init_script_binfmt(void)
 - 打开解释器失败时，`return PTR_ERR(file)` 返回的是错误码而不是 `-ENOEXEC`，所以引擎不会再问下一个候选，这是「是我的但出错」（R2）。
 - `script_format` 只填了 `.module` 和 `.load_binary`，`init_script_binfmt` 用 `register_binfmt` 登记。候选看不到其他候选，也不知道自己排第几。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: fs/exec.c:1085-1090 -->
 ```c
 /*
@@ -134,13 +145,13 @@ void __register_binfmt(struct linux_binfmt * fmt, int insert)
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架 1：候选序列与顺序 | `fs/exec.c:94-95` 的 `list_add` 与 `list_add_tail`，`:1659` 的 `formats` 遍历 |
-| 骨架 3：只传待判定对象 | `fs/exec.c:1664` 的 `fmt->load_binary(bprm)` |
-| 骨架 4：三种回答 | `fs/binfmt_script.c:42` 的 `-ENOEXEC`（不是我），`:137` 的 `return 0`（认领），`:134` 的 `PTR_ERR(file)`（出错） |
-| 骨架 5：引擎按回答分流 | `fs/exec.c:1668` 的 `retval != -ENOEXEC` |
-| 骨架 6：不可回头点 | `fs/exec.c:1112` 置位，`:1668` 的 `point_of_no_return` 检查，`:1768` 越过后失败 |
-| 骨架 7：无人认领统一处理 | `fs/exec.c:1675` 的 `return -ENOEXEC` |
-| 槽位：判定回调 | `fs/binfmt_script.c:142` 的 `.load_binary = load_script` |
+| 固定流程 1：候选序列与顺序 | `fs/exec.c:94-95` 的 `list_add` 与 `list_add_tail`，`:1659` 的 `formats` 遍历 |
+| 固定流程 3：只传待判定对象 | `fs/exec.c:1664` 的 `fmt->load_binary(bprm)` |
+| 固定流程 4：三种回答 | `fs/binfmt_script.c:42` 的 `-ENOEXEC`（不是我），`:137` 的 `return 0`（认领），`:134` 的 `PTR_ERR(file)`（出错） |
+| 固定流程 5：引擎按回答分流 | `fs/exec.c:1668` 的 `retval != -ENOEXEC` |
+| 固定流程 6：不可回头点 | `fs/exec.c:1112` 置位，`:1668` 的 `point_of_no_return` 检查，`:1768` 越过后失败 |
+| 固定流程 7：无人认领统一处理 | `fs/exec.c:1675` 的 `return -ENOEXEC` |
+| 扩展点：判定回调 | `fs/binfmt_script.c:142` 的 `.load_binary = load_script` |
 | R1 不是我的无副作用 | `fs/binfmt_script.c:41` 的 `#!` 检查在函数开头 |
 | R7 重新遍历有上限 | `fs/exec.c:1693` 的 `depth > 5` |
 | R8 注册去重 | `fs/exec.c:91` 的 `__register_binfmt`，没有去重，只靠约定 |

@@ -1,7 +1,7 @@
 # S22 钩子点与裁决栈（Hook Points and Verdict Stack）
 
 > **一句话**：主流程在固定的、有名字的位置开钩子；互相独立的策略模块挂在同一个钩子上，每个模块对「这一次事件」返回封闭枚举里的一个裁决；引擎按钩子类别规定一次合并规则和没人挂时的缺省值，主流程不知道有哪些模块。
-> **族**：E 规则与裁决｜**填补的空白**：权限钩子｜**证据**：5 个独立子系统（LSM、netfilter、tc、seccomp、PCI 错误恢复），置信度 高。block 层 rq_qos 只有「钩子栈」骨架、没有裁决（回调全是 void），不计入复现
+> **属于**：[X12 钩子](X12-hooks.md)｜**填补的空白**：权限钩子｜**证据**：5 个独立子系统（LSM、netfilter、tc、seccomp、PCI 错误恢复），置信度 高。block 层 rq_qos 只有「钩子栈」骨架、没有裁决（回调全是 void），不计入复现
 > **来源笔记**：z09 09.1；z09 09.2；z09 09.3；z09 09.13；z09 09.14；z04 04.1；z04 04.8；z04 04.16；z04 04.20；z04「3. 四套裁决码对照表」；z08 概览表（08.11 一行）；z05 05.17；z12 12.8
 
 <!-- figure:begin -->
@@ -26,16 +26,16 @@
 - **S10 三段式协商**：全体同意后还要有「通知已同意者取消」的回退动作；S22 的否决不带回退。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. **钩子清单**写在唯一的一个文件里，一行一个钩子：名字、裁决类型、没人挂时的缺省值。LSM 是 `include/linux/lsm_hook_defs.h`，一行 `LSM_HOOK(int, 0, capable, ...)`；`^LSM_HOOK(` 共 273 行，其中 void 型 53 行，int 型 220 行，int 型里缺省值非 0 的有 17 行（如 `-EOPNOTSUPP`）。
 2. **调用点**：主流程在固定位置调用一个以钩子命名的入口（`security_capable` 只有一句 `call_int_hook(capable, ...)`，`security/security.c:630-635`）。
-3. **注册**：模块在启动期一次性登记「钩子名到实现」，槽位数固定，登记不下的直接 panic（`security_add_hooks`，`security/lsm_init.c:367-375`）。netfilter 的登记按（协议族，钩子点）找链，按优先级插入（`net/netfilter/core.c:151`）。
+3. **注册**：模块在启动期一次性登记「钩子名到实现」，扩展点数固定，登记不下的直接 panic（`security_add_hooks`，`security/lsm_init.c:367-375`）。netfilter 的登记按（协议族，钩子点）找链，按优先级插入（`net/netfilter/core.c:151`）。
 4. **遍历**：引擎按模块顺序逐个调用，把返回值和合并规则比较，决定继续还是停止（LSM：`security/security.c:454-471`；netfilter：`net/netfilter/core.c:616-646`）。
 5. **空栈**：没有模块时直接返回缺省值，不进入遍历（LSM 的结果变量以缺省值起步；netfilter 的 nf_hook 里局部变量 `ret` 初值为 1 即放行，`include/linux/netfilter.h:233`）。
 6. **善后**：拒绝时的资源回收由引擎做，模块不得自己释放后再返回拒绝（`NF_DROP` 时 `kfree_skb_reason`，`net/netfilter/core.c:627-629`）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 钩子清单行 | 钩子名、裁决类型、缺省值 | 是（加钩子就是加一行） | 无，不登记就没有这个钩子 | 编译期展开 |
 | 裁决枚举值 | 本钩子允许的裁决 | 是 | 返回枚举外的值：netfilter 触发 `WARN_ON_ONCE`（`net/netfilter/core.c:641-643`），XDP 丢包加告警 | 模块返回时 |
@@ -52,7 +52,7 @@
 - **钩子清单怎样维护**：LSM 用一份清单被多个站点展开（笔记称 5 个；独立核对 `rg 'lsm_hook_defs\.h' --glob '*.[ch]'` 在源码根得 9 处 `#include`，分布在 `security/security.c`、`security/bpf/hooks.c`、`kernel/bpf/bpf_lsm.c`、`include/linux/lsm_hooks.h`、`include/linux/bpf_lsm.h`，口径不同）；netfilter 没有清单，只有一个钩子点枚举（`include/uapi/linux/netfilter.h:42-49` 的 `enum nf_inet_hooks`）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 裁决必须是具名枚举，不用裸整数 | netfilter 的 `NF_DROP/ACCEPT/STOLEN/QUEUE`（`include/uapi/linux/netfilter.h:11-17`）；tc 的 `TC_ACT_*`（`include/uapi/linux/pkt_cls.h:63-67` 起，`TC_ACT_OK`、`TC_ACT_SHOT`、`TC_ACT_PIPE`）；XDP 的 `enum xdp_action`，注释写明未知码丢包加告警（`include/uapi/linux/bpf.h:6541-6546`，`enum xdp_action` 与 `bpf_warn_invalid_xdp_action` 的注释） | 运行期：`nf_hook_slow` 的 `default` 分支 `WARN_ON_ONCE`；`bpf_warn_invalid_xdp_action`（`net/core/filter.c:9279`）。LSM 的裁决是 `int` 加缺省值比较，没有枚举，仅约定 |
 | R2 | 合并规则由引擎按钩子类别定义一次，模块不得在自己内部再合并别人的结果 | `call_int_hook` / `call_void_hook`（`security/security.c:441-471`）；seccomp 的取最小（`kernel/seccomp.c:415-421`） | 编译期：`DECLARE_LSM_RET_DEFAULT_##RET` 按返回类型分派，只有 `int`、`void` 两支（`security/security.c:423-424`）；其余仅约定 |
@@ -67,10 +67,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S22-hook-verdict-stack.md](examples/S22-hook-verdict-stack.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S22-hook-verdict-stack.md](examples/S22-hook-verdict-stack.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | LSM | `call_int_hook`（`security/security.c:463`，缺省值取自 `LSM_RET_DEFAULT`，`:422`）、`security_add_hooks`（`security/lsm_init.c:367`） | `LSM_HOOK_INIT(name, fn)` 数组（`include/linux/lsm_hooks.h:136`） | 273 个钩子（已复核）；`call_int_hook(`/`call_void_hook(` 267 次（已复核，`rg -c` 于 `security.c`） | 返回非缺省即停 |
 | netfilter | `nf_hook_slow`（`net/netfilter/core.c:616-646`） | `struct nf_hook_ops`（`include/linux/netfilter.h:98-111`）：钩子函数、协议族、钩子点、优先级 | `nf_hook_ops ` 出现在 41 个 .c（已复核） | 5 个固定钩子点；`NF_DROP/ACCEPT/STOLEN/QUEUE` |

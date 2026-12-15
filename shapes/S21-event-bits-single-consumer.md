@@ -1,7 +1,7 @@
 # S21 事件位与单消费者（Event Bits + Single Consumer）
 
 > **一句话**：所有生产者（中断、回调、定时器、用户请求）只在对象上登记一个事件（置位或入队），然后唤醒唯一的消费者；每个对象同一时刻只有一个串行的消费者，它一次取走全部待处理事件，重新读取真实状态后逐项处理，所以对象的状态不会被并发改写，也不会重入。
-> **族**：D 异步与事件｜**填补的空白**：无（回答「谁来驱动状态机」，与 statemachine 搭配）｜**证据**：3 个独立子系统以事件位加单消费者的形式独立出现（USB hub、Type-C TCPM、PCI 热插拔），另有 NFS 客户端状态管理器、SCSI 错误处理线程、蓝牙命令队列、phylink 归并三类同构或近邻实例，置信度 高（骨架），中（「状态周围无需加锁」不成立，见第 8 节）
+> **属于**：[X11 异步与延后](X11-async-and-deferred.md)｜**填补的空白**：无（回答「谁来驱动状态机」，与 statemachine 搭配）｜**证据**：3 个独立子系统以事件位加单消费者的形式独立出现（USB hub、Type-C TCPM、PCI 热插拔），另有 NFS 客户端状态管理器、SCSI 错误处理线程、蓝牙命令队列、phylink 归并三类同构或近邻实例，置信度 高（骨架），中（「状态周围无需加锁」不成立，见第 8 节）
 > **来源笔记**：z12 12.5、12.6、12.7、12.11、12.13、12.15、z12 问题 2；z21 21.2、21.4；z08 08.7；z11 11.9；z05 05.2
 
 <!-- figure:begin -->
@@ -21,7 +21,7 @@
 - **与 statemachine 的区别**：S21 不规定状态有哪些、转移合法不合法，只规定「谁来驱动」；状态和转移由 statemachine 定义（见第 6 节）。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 对象上内嵌三样东西：事件区（位图或队列）、唤醒句柄（工作项或线程）、状态字段。状态字段只有消费者可以写。
 2. 生产者入口只做两件事：在原子操作或短锁内登记事件；唤醒消费者。已经排队就不重复排队。生产者可以运行在不能睡眠的上下文，登记完立即返回。
 3. 执行器保证同一对象的消费者同一时刻至多一个在运行：专属线程，或有序工作队列，或「一个工作项不会自己并发执行」的语义。
@@ -29,8 +29,8 @@
 5. 状态转移只经一个入口，参数含目标状态和延时。延时为零且已在消费者内，直接改并继续循环，不重新排队；延时非零，登记一个延时事件，定时器到期只做「排队」，不改状态。
 6. 停机顺序固定：先置停止标志拦住生产者，再取消定时器，再排空消费者，最后释放对象。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 事件种类 | 位或枚举，每种事件一个名字 | 是 | 无 | 生产者登记时使用 |
 | 事件处理函数 | 每类事件一个，决定怎么推动状态 | 是 | 未登记的事件种类，引擎记日志并忽略 | 消费者上下文，可睡眠，可持锁 |
@@ -48,7 +48,7 @@
 - **清除时机**：NFS 管理器里，需要重试的恢复类位在成功之后才清，其它类在开始处理时清（`fs/nfs/nfs4state.c:2551,2618-2626`），不能混用。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 生产者只登记事件并唤醒消费者，不改状态，也不直接调处理函数 | TCPM 的 `tcpm_cc_change` 只在锁内置位再排队（`drivers/usb/typec/tcpm/tcpm.c:6515-6521`）；hub 的完成回调 `hub_irq` 只写位图再 `kick_hub_wq`（`drivers/usb/core/hub.c:773-810`）；sunrpc 的 `rpc_task_set_rpc_status` 用 `cmpxchg` 把错误写进任务（`net/sunrpc/sched.c:70`），由循环里 `READ_ONCE(task->tk_rpc_status)` 读到后自己转到 `rpc_exit_task`（`:928-934`） | 仅约定。树里有违例：`tcpm_dr_set` 在用户请求线程里直接调 `tcpm_set_state(port, PORT_RESET, 0)`（`drivers/usb/typec/tcpm/tcpm.c:6645,6686`，持 `port->lock`）；phylib 的 `phy_stop`/`phy_start` 直接赋 `phydev->state = PHY_HALTED`、`phydev->state = PHY_UP`（`drivers/net/phy/phy.c:1663,1705`，持 `phydev->lock`）；`phydev->state = ` 在 `phy.c` 共 13 行（本次复核） |
 | R2 | 事件位只表示「需要看一眼」，消费者重新读取真实状态，不依赖事件的次数 | TCPM 收到 `TCPM_VBUS_EVENT` 后调 `get_vbus()` 读真实电平，收到 CC 事件后调 `get_cc()`（`drivers/usb/typec/tcpm/tcpm.c:6445-6469`）；hub 的完成回调直接覆盖写 `event_bits[0] = bits`，丢中间次数也无妨（`drivers/usb/core/hub.c:800`），`port_event` 再读端口真实状态（`drivers/usb/core/hub.c:5746-5760`） | 仅约定 |
@@ -65,10 +65,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S21-event-bits-single-consumer.md](examples/S21-event-bits-single-consumer.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S21-event-bits-single-consumer.md](examples/S21-event-bits-single-consumer.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | USB hub（位） | `drivers/usb/core/hub.c` | `event_bits`/`change_bits` 位图；`hub_event` 消费，`port_event` 逐端口处理 | 每个 hub 一个工作项；位图声明在 `drivers/usb/core/hub.h:37-38`（`event_bits`、`change_bits`） | 生产 `drivers/usb/core/hub.c:773-810,708-727`，消费 `:5874-5975`，停机 `:1390-1417,1797-1811` |
 | Type-C TCPM（位加延时） | `drivers/usb/typec/tcpm/tcpm.c` | `pd_events` 的四个事件位；`tcpm_set_state` 转移入口；一个专属 worker | 每个端口一个 worker；`tcpm_set_state(` 233 处调用（独立核对复跑 `rg -c` 为 233） | `drivers/usb/typec/tcpm/tcpm.c:256-259,1411-1438,5907-5942,6432-6471,6515-6521,7839` |
@@ -122,7 +122,7 @@ AggregateLoop<Order, OrderEvent> ORDER_LOOP = AggregateLoop.<Order, OrderEvent>b
     .event(OrderEvents.REFUND_REQUEST, Merge.KEEP_ALL)              // 队列式：保序保数
     .event(OrderEvents.PAY_TIMEOUT,    Merge.KEEP_LATEST)
     .priority(OrderEvents.REFUND_REQUEST, OrderEvents.PAY_CALLBACK, OrderEvents.PAY_TIMEOUT)
-    .reload(ctx -> orderRepo.load(ctx.key()))                       // 槽位：重新读取真实状态
+    .reload(ctx -> orderRepo.load(ctx.key()))                       // 扩展点：重新读取真实状态
     .on(OrderEvents.PAY_CALLBACK, (ctx, order) -> machine.fire(order, Phase.PAID))   // 交给 statemachine
     .on(OrderEvents.PAY_TIMEOUT,  (ctx, order) -> machine.fire(order, Phase.CLOSED))
     .build();                                                       // 缺 reload、优先级不全，在此抛出

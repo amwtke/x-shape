@@ -1,0 +1,194 @@
+# X05 步骤链与撤销：按固定顺序一步步做，失败按相反顺序退回
+
+<!-- gen:head:begin -->
+> **回答的问题**：一件事要分好几步完成：步骤的顺序谁定？中途失败时已经做了的怎么办？
+> **变体**：[P01 顺序步骤链](examples/P01-myluncher.md)、[S08 可逆步骤梯](S08-reversible-step-ladder.md)、[S09 作用域资源](S09-scoped-resource.md)
+> **对应的设计模式**：模板方法、命令（部分）；备忘录（相关）
+> **也叫**：管线（pipeline）、Saga（S08 的分布式版本）、RAII、try-with-resources、defer（S09）
+<!-- gen:head:end -->
+
+## 这个形是什么
+
+<!-- gen:what:begin -->
+把一件事拆成有固定顺序的步骤，由框架挨个执行；需要回退时，每一步配一个撤销动作，框架按相反的顺序把已经做过的撤掉。业务只写每一步做什么、怎么撤。
+
+**生活里的例子**
+
+- 搭脚手架：一层层搭上去，拆的时候从最上面往下拆。
+- 体检：按体检单上的顺序一项项做。
+- 装修工序：拆旧、水电、泥瓦、木工、油漆，顺序不能乱。
+
+**业务里的例子**
+
+- 下单：校验→锁库存→扣余额→建订单→发通知，扣余额失败要放回库存。
+- 开户的多步开通与失败回退。
+- 发布流水线。
+- 一次请求里打开的连接、加的锁、建的临时文件，结束时全部清理。
+
+**业务文档里出现这些说法，就该想到它**：「步骤」「流程」「先……再……最后」「回滚」「补偿」「释放」「失败时恢复」
+<!-- gen:what:end -->
+
+## 你早就见过它
+
+<!-- gen:seen:begin -->
+**Linux 内核里**：CPU 热插拔的状态阶梯、`devm_*` 资源托管。详见下面「Linux 内核里」一节。
+
+**业界软件里最常见的几处**（每一行都对照官方文档或官方源码核对过）：
+
+| 软件 | 在哪里 | 怎么对上的 | 变体 |
+|---|---|---|---|
+| [Node.js 生态](compare/nodejs.md) | Koa `app.use((ctx, next) => …)`、Express `app.use()` | 中间件成栈，每个靠 `next()` 把请求交给下游。 | P01 |
+| [Python 生态](compare/python.md) | Django `MIDDLEWARE` 设置 | 请求按列表自上而下经过各中间件，响应按相反顺序回来。 | P01 |
+| [Spring](compare/spring.md) | `AbstractApplicationContext.refresh()` | 步骤顺序由框架写死，子类只覆盖 `onRefresh()` 等空方法；中途失败则销毁已建 bean 并取消刷新。 | P01 |
+| [Python 生态](compare/python.md) | Django 迁移的 `database_forwards()` 与 `database_backwards()` | 每个 operation 有做和撤销两个方法，回滚迁移时按相反顺序逐个调用撤销。 | S08 |
+| [MySQL](compare/mysql.md) | InnoDB undo log、`ROLLBACK TO SAVEPOINT` | undo 记录说明如何撤销对聚簇索引记录的最近一次修改；回滚到保存点只撤销保存点之后的修改。 | S08 |
+| [Python 生态](compare/python.md) | 标准库 `contextlib.ExitStack` | 边做边登记清理回调，离开 `with` 块时按登记的相反顺序全部执行。 | S09 |
+
+<details>
+<summary>全部 31 处对照：Spring 5、Spring Boot 2、Redis 1、Kafka 2、MySQL 4、Node.js 6、Python 5、Spark 3、Elasticsearch 3（点开看）</summary>
+
+写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
+
+| 软件 | 在哪里 | 怎么对上的 | 变体 |
+|---|---|---|---|
+| [Spring](compare/spring.md) | Spring Batch：`SimpleJobBuilder` 的 `start(step).next(step)` | 步骤按声明顺序执行；步骤间共享数据靠 `ExecutionContextPromotionListener` 提升到 job 的 `ExecutionContext`。 | P01 |
+| [Spring](compare/spring.md) | `AbstractApplicationContext.refresh()` | 步骤顺序由框架写死，子类只覆盖 `onRefresh()` 等空方法；中途失败则销毁已建 bean 并取消刷新。 | P01 |
+| [Spring](compare/spring.md) | `SmartLifecycle.getPhase()` | 启动按 phase 从小到大 `start()`，停止按相反顺序；默认 phase 是 `Integer.MAX_VALUE`，最晚启动最先停。 | S08 |
+| [Spring](compare/spring.md) | `HandlerInterceptor.afterCompletion()` | 只对 `preHandle` 已返回 true 的拦截器调用，且按相反顺序；返回 false 的那个自己不调。 | S08 |
+| [Spring](compare/spring.md) | `JdbcTemplate`、`TransactionTemplate.execute()` | 部分对应：连接的归还、事务的提交或回滚都由模板包办，业务只写回调，成败都会收尾。 | S09 |
+| [Spring Boot](compare/spring-boot.md) | `SpringApplication.run()` + `SpringApplicationRunListener` | 准备环境、建上下文、刷新、调 runners，顺序写死在 run 里，各阶段有 started、ready 等回调。 | P01 |
+| [Spring Boot](compare/spring-boot.md) | 优雅停机：`SmartLifecycle` 的停止阶段 | 部分对应：停止时最早一步先让 web server 拒新请求并等在途请求，再停其它 SmartLifecycle。 | S08 |
+| [Redis](compare/redis.md) | `MULTI`、`EXEC` | 命令先入队，`EXEC` 时按顺序逐条执行；某条出错，其余照常执行，文档明说不支持回滚。 | P01 |
+| [Kafka](compare/kafka.md) | Connect 的 `transforms` 配置与 `Transformation` | 每条记录按 transforms 里列出的名字依次经过各个转换。 | P01 |
+| [Kafka](compare/kafka.md) | `Producer`、`Consumer` 接口都继承 `Closeable` | 部分对应：可放进 try-with-resources，由 close() 统一收尾，但不登记每项资源的归还动作。 | S09 |
+| [MySQL](compare/mysql.md) | `Sql_cmd_dml::execute()`、`execute_inner()` | execute() 固定依次做 prepare、开表、查权限、锁表、execute_inner（先优化后执行），子类填 precheck、prepare_inner 等虚方法。 | P01 |
+| [MySQL](compare/mysql.md) | InnoDB undo log、`ROLLBACK TO SAVEPOINT` | undo 记录说明如何撤销对聚簇索引记录的最近一次修改；回滚到保存点只撤销保存点之后的修改。 | S08 |
+| [MySQL](compare/mysql.md) | 原子 DDL，`mysql.innodb_ddl_log` | DDL 分准备、执行、提交、善后四步，准备时写的日志定义了前滚和回滚的办法，崩溃后据此收场。 | S08 |
+| [MySQL](compare/mysql.md) | `MEM_ROOT`、`THD::mem_root` | 部分对应：生命期相近的小块内存都从 arena 里分，命令处理完整块释放，没有逐项的归还动作。 | S09 |
+| [Node.js 生态](compare/nodejs.md) | Koa `app.use((ctx, next) => …)`、Express `app.use()` | 中间件成栈，每个靠 `next()` 把请求交给下游。 | P01 |
+| [Node.js 生态](compare/nodejs.md) | npm 脚本 `preinstall`、`install`、`postinstall` | 安装流程里固定顺序的步骤，每一步可以有也可以没有。 | P01 |
+| [Node.js 生态](compare/nodejs.md) | Knex 迁移文件的 `exports.up`、`exports.down` | 每个迁移一对做与撤销的函数，`migrate:rollback` 撤销最近一批。 | S08 |
+| [Node.js 生态](compare/nodejs.md) | Koa 中间件里 `await next()` 之后的代码 | 请求依次进入下游，响应再沿原路返回，先进的后出。 | S08 |
+| [Node.js 生态](compare/nodejs.md) | Node 核心 `stream.pipeline()` | 出错时对其余尚未结束的流调用 `destroy(err)`，不留下没关的流。 | S09 |
+| [Node.js 生态](compare/nodejs.md) | `using` 声明与 `Symbol.dispose`（Node 24.0.0 起） | 离开作用域时，按声明的相反顺序调用各资源的释放方法。 | S09 |
+| [Python 生态](compare/python.md) | scikit-learn `Pipeline(steps)` | `steps` 是（名字，估计器）的列表，数据按这个顺序依次经过每一步。 | P01 |
+| [Python 生态](compare/python.md) | Django `MIDDLEWARE` 设置 | 请求按列表自上而下经过各中间件，响应按相反顺序回来。 | P01 |
+| [Python 生态](compare/python.md) | Django 迁移的 `database_forwards()` 与 `database_backwards()` | 每个 operation 有做和撤销两个方法，回滚迁移时按相反顺序逐个调用撤销。 | S08 |
+| [Python 生态](compare/python.md) | 标准库 `contextlib.ExitStack` | 边做边登记清理回调，离开 `with` 块时按登记的相反顺序全部执行。 | S09 |
+| [Python 生态](compare/python.md) | pytest fixture 中 `yield` 之后的清理代码 | 测试结束后按 fixture 建立的相反顺序，逐个执行各自 `yield` 之后的代码。 | S09 |
+| [Spark](compare/spark.md) | `Pipeline` 的 `stages` | 各阶段按声明的顺序执行，Estimator 先 fit，Transformer 直接 transform。 | P01 |
+| [Spark](compare/spark.md) | `QueryExecution`：`analyzed`、`optimizedPlan`、`sparkPlan`、`executedPlan` | 每条查询按同一顺序经过分析、优化、物理计划、执行这几个阶段。 | P01 |
+| [Spark](compare/spark.md) | `TaskContext.addTaskCompletionListener()` | 任务里登记清理回调，任务成功、失败或被取消时都会执行。 | S09 |
+| [Elasticsearch](compare/elasticsearch.md) | ingest `Pipeline`、`on_failure` | 处理器按声明顺序处理文档，出错时转去 on_failure 里的处理器。 | P01 |
+| [Elasticsearch](compare/elasticsearch.md) | 分析器：字符过滤器、分词器、词元过滤器 | 文本按固定顺序依次经过三类组件，组合起来就是一个自定义分析器。 | P01 |
+| [Elasticsearch](compare/elasticsearch.md) | `Releasables.close(…)` | 部分对应：一次释放一批 `Releasable`，其中一个出错也继续释放其余，但不保证相反顺序。 | S09 |
+
+</details>
+<!-- gen:seen:end -->
+
+## 用起来是什么样
+
+### 框架管什么
+
+- 步骤的执行顺序由声明决定，业务代码不写循环，也不自己决定下一步是谁。
+- 逐个调用每一步，一步抛错就按已经约定的方式处理：要么整体中止（P01），要么掉头逆序撤销（S08、S09）。
+- （S08）失败时从失败点开始，对已经做完的步骤按相反顺序调用各自的撤销动作，直到回到出发状态。
+- （S08）正常下线时，同一张步骤表倒着走一遍，不需要另写一份下线清单。
+- （S09）资源一旦登记了归还动作，不管流程是正常走完还是中途失败，离开这段流程时都会被归还，归还顺序和申请顺序相反。
+- 步骤之间只通过一个共享的上下文对象传话，框架不允许某一步直接调用另一步。
+
+### 你写什么
+
+- 每个步骤一个实现：一个类或一个回调函数，写这一步该做的事，大概几行到几十行。
+- （P01、S08）步骤在声明顺序或顺序编号上占一个位置；位置由声明决定，不在运行时拼凑。
+- （S08）如果这一步要能撤销，再写一个撤销函数；如果这一步天生做不了撤销或者不需要撤销，要显式写明「不需要撤销」，不能把这一项空着。
+- （S09）每申请一样资源，在申请的同一次调用里就带上它的归还动作，不另外登记。
+- 需要在步骤之间传递的数据（账户号、订单号、已经算出来的中间结果），写在共享的上下文对象的字段里。
+
+### 写错了谁来拦
+| 写错的情况 | 谁来拦 | 内核里的做法 |
+|---|---|---|
+| 某一步没写撤销也没写「不需要撤销」 | 运行时检查 | `kernel/cpu.c:953` 的 `cpuhp_step_empty` 把没有回调的台阶直接跳过，不报错，仅约定；真被调用到空台阶时 `kernel/cpu.c:184-186` 只 `WARN_ON_ONCE(1)` 后返回 0 |
+| 撤销函数自己又抛错 | 运行时检查 | `kernel/cpu.c:1035` 的 `WARN_ON(cpuhp_invoke_callback_range(false, ...))` 只告警不重试；`include/linux/device/devres.h:19` 的 `dr_release_t` 和 `include/drm/drm_managed.h:13` 的 `drmres_release_t` 都是无返回值的函数类型，从类型上就不给失败留出口 |
+| 资源申请成功但登记归还动作失败 | 运行时检查 | `include/linux/device/devres.h:169-181` 的 `__devm_add_action_or_reset` 在登记失败时立刻就地调用一次归还动作，不留下没登记的资源 |
+| 对外生效、不可撤销的动作写到了步骤表中间 | 只能靠评审 | ALSA 的 `snd_pcm_action_stop` 这张表（`sound/core/pcm_native.c:1554`）本身没有 `undo_action` 字段，表示这类操作设计成不可回滚；内核没有机器检查「不可回滚的动作必须放在最后」，只靠约定 |
+| 步骤顺序写在步骤自己身上，而不是由声明顺序决定 | 编译器 | `enum cpuhp_state` 的枚举值固定了顺序，使用者只能占枚举里留出的动态区，例如 `include/linux/cpuhotplug.h:123-124` 的 `CPUHP_BP_PREPARE_DYN`，没有另写数字的入口 |
+| 表没有覆盖所有应该覆盖的类型 | 编译器 | `sound/soc/soc-dapm.c:1781-1782` 用 `BUILD_BUG_ON(ARRAY_SIZE(dapm_up_seq) != SND_SOC_DAPM_TYPE_COUNT)` 在编译期保证表的长度和类型数量一致 |
+
+这张表里「编译器」「启动时校验」「运行时检查」三类，落地成业务框架时应当做成步骤表或资源定义 `build()` 时的检查，或者至少做成一个单元测试，不要留到代码评审才发现。
+
+## 变体：怎么选
+
+<!-- gen:variants:begin -->
+先回答这个问题：**要不要撤销？撤销清单是事先定好的，还是边做边记的？**
+
+| 图 | 变体 | 什么时候用它 | 它规定了什么 | 详细 |
+|---|---|---|---|---|
+| <img src="figures/P01-myluncher.svg" alt="P01 顺序步骤链" width="120"> | **P01 顺序步骤链** | 只往前走，不撤销：步骤按声明的顺序执行，靠上下文传话。 | 一件事拆成几个步骤，框架按声明的顺序挨个执行，步骤之间只通过一个共享的上下文对象传话。 | [源码走读](examples/P01-myluncher.md) |
+| <img src="figures/S08-reversible-step-ladder.svg" alt="S08 可逆步骤梯" width="120"> | **S08 可逆步骤梯** | 步骤事先就能列成一张表，失败时要把已经做过的撤回来。 | 一串有固定顺序的步骤，每步配一个撤销。做到一半失败，框架从失败点按相反顺序把已做的撤掉；正常下线就是同一张表倒着走。 | [规格卡](S08-reversible-step-ladder.md) · [源码走读](examples/S08-reversible-step-ladder.md) |
+| <img src="figures/S09-scoped-resource.svg" alt="S09 作用域资源" width="120"> | **S09 作用域资源** | 事先不知道会拿到哪些资源，只能边拿边登记，离开时统一归还。 | 每拿到一样资源，就顺手登记它的归还动作；离开这段流程时，不管成功还是失败，框架按相反顺序全部归还。 | [规格卡](S09-scoped-resource.md) · [源码走读](examples/S09-scoped-resource.md) |
+<!-- gen:variants:end -->
+
+## Linux 内核里
+
+静态声明的有序步骤在内核里到处都是，几乎每个子系统的初始化、安装、提交流程都是这个样子；真正带撤销、失败逆序回滚的可逆步骤梯证据更集中，目前找到 5 个独立子系统有表驱动实现（CPU 热插拔、ALSA PCM、ASoC trigger、mac80211 状态阶梯、Rust pin-init），另有若干子系统是手写的阶梯形态而不是表驱动。
+
+| 变体 | 内核里的哪一块 | 框架是谁 | 接进来的各家要写什么 |
+|---|---|---|---|
+| P01 | 蓝牙 `hci_sync` 初始化阶段表 | `net/bluetooth/hci_sync.c:3625-3639` 的 `hci_init_stage_sync` 按下标顺序跑表，首错即停 | 每一步写成表里一行，函数签名只接收设备对象 `hdev`，不接收独立的上下文 |
+| P01 | CPU 热插拔状态阶梯（只看向前走的部分） | `kernel/cpu.c` 的遍历函数按 `enum cpuhp_state` 的枚举序逐步调用 | 每个子系统在固定锚点之后的动态区占一个位置（`include/linux/cpuhotplug.h:123-124` 的 `CPUHP_BP_PREPARE_DYN`） |
+| S08 | CPU 热插拔（带回滚的完整形态） | `kernel/cpu.c:1027-1037` 的 `cpuhp_up_callbacks` 失败后调 `cpuhp_reset_state` 翻转方向，逆序调用撤销 | 每个状态位登记一对 `startup`/`teardown` 回调，撤销回调不得返回错误 |
+| S08 | ALSA PCM 的启动、暂停、恢复 | `sound/core/pcm_native.c` 用静态 `const` 的 `struct action_ops` 表描述每类操作的做、撤销、收尾三段 | 填一张四段式的表；不可回滚的操作（如 stop）表里不填 `undo_action` 这一项 |
+| S09 | 设备驱动模型的资源托管 | `drivers/base/devres.c:496-537` 在设备解绑时反向遍历登记链，逐个调用归还动作 | 调用 `devm_` 开头的某个获取函数，或者自定义资源时用 `include/linux/device/devres.h:169-181` 的 `devm_add_action_or_reset` 登记一个归还函数 |
+| S09 | DRM 所有者对象的资源托管 | `drivers/gpu/drm/drm_managed.c:65-81` 在引用计数归零时正向遍历登记链释放，作用域比设备绑定期更长 | 调用 `drmm_kzalloc` 之类的入口，或用 `drmm_add_action_or_reset` 登记释放动作 |
+
+每个变体各有一页源码走读，见上面「变体：怎么选」表格的最后一列。
+
+## 对应的设计模式
+
+<!-- gen:gof:begin -->
+| 模式 | 关系 | 说明 | 业界软件里的例证 |
+|---|---|---|---|
+| 模板方法 Template Method | 部分 | 步骤的骨架固定在框架里，每一步的内容留给业务。它也是所有形共同的底层做法，所以没有单独立形。 | [Spring](compare/spring.md)：`AbstractApplicationContext.refresh()`<br>[Spring Boot](compare/spring-boot.md)：`SpringApplication.run()` + `SpringApplicationRunListener`<br>[Spring](compare/spring.md)：`JdbcTemplate`、`TransactionTemplate.execute()`<br>[MySQL](compare/mysql.md)：`Sql_cmd_dml::execute()`、`execute_inner()` |
+| 命令 Command | 部分 | 带撤销的步骤就是带 undo 的命令。 | [Python](compare/python.md)：Django 迁移的 `database_forwards()` 与 `database_backwards()`<br>[Node.js](compare/nodejs.md)：Knex 迁移文件的 `exports.up`、`exports.down` |
+| 备忘录 Memento | 相关 | 撤销时需要的现场要在做的时候存下来。 |  |
+
+23 个模式的完整对照见 [compare/design-patterns.md](compare/design-patterns.md)，例证的出处在各软件的对照页里。
+<!-- gen:gof:end -->
+
+## 别用错
+
+<!-- gen:confuse:begin -->
+- 和 X06 先验后提交：已经做了再撤回来（补偿），用 X05；没确认之前不真做（预留），用 X06。
+- 和 X08 状态机：每次都按同一个顺序走，用步骤链；下一步去哪儿取决于事件和条件，用状态机。
+- 和 X09 数据流图：一次处理一个请求，用步骤链；成批的数据、要缓冲和并行，用数据流图。
+<!-- gen:confuse:end -->
+
+## 最小示意
+
+下面是示意，没有编译过，类名和方法名都不是定稿。
+
+```java
+enum OrderStep { LOCK_STOCK, DEBIT_BALANCE, CREATE_ORDER, NOTIFY_CUSTOMER }
+
+static final StepLadder<OrderCtx> ORDER_LADDER = StepLadder.<OrderCtx>builder("place-order")
+    .step(OrderStep.LOCK_STOCK,     ctx -> stock.lock(ctx.sku(), ctx.qty()),
+                                    ctx -> stock.unlock(ctx.sku(), ctx.qty()))
+    .step(OrderStep.DEBIT_BALANCE,  ctx -> ctx.debitId(balance.debit(ctx.account(), ctx.amount())),
+                                    ctx -> balance.credit(ctx.account(), ctx.debitId()))
+    .step(OrderStep.CREATE_ORDER,   ctx -> ctx.orderId(orders.create(ctx.req())),
+                                    ctx -> orders.cancel(ctx.orderId()))
+    .irreversibleTail()                        // 之后的步骤不可失败、不可撤销
+    .step(OrderStep.NOTIFY_CUSTOMER, ctx -> mailer.sendBestEffort(ctx.orderId()))
+    .build();                                  // 顺序、覆盖、撤销缺失在这里检查，错误一次性抛出
+
+Outcome o = ORDER_LADDER.run(new OrderCtx(req));   // 扣余额失败：框架自动把锁定的库存放回去
+```
+
+扣余额这一步失败时，框架从失败点往回走，只对已经做完的「锁库存」调用它的撤销动作把库存放回去，不涉及还没走到的「建订单」和「发通知」。这是 S08 可逆步骤梯的写法，参考 S08 卡第 5 节的落地草图改写成下单场景。
+
+如果这件事不需要撤销，只是按顺序往前走、失败就整体中止，那就是 P01 顺序步骤链，作者的 MyLuncher 仓库里已经有这个写法的真实实现。如果撤销清单事先定不下来，要在流程里边拿资源边登记归还动作、数量取决于运行时数据，那就是 S09 作用域资源。
+
+- **框架规定死的**：步骤的执行顺序、失败后逆序撤销的调用方式、不可回头段只能在表的最后。
+- **业务自由填的**：每一步具体做什么、怎么撤销，以及要不要撤销。
+- **build() 会拒绝的**：某一步既没写撤销函数也没有显式声明「不需要撤销」；`irreversibleTail()` 之前出现了不带撤销的步骤；整张表一个步骤都没有。

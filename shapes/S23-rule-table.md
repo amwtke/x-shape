@@ -1,7 +1,7 @@
 # S23 规则表（Rule Table）
 
 > **一句话**：规则是数据行（匹配条件、动作、裁决或跳转），引擎持有求值顺序、遍历、跳转栈、计数器和整表的原子替换；扩展者只新增匹配或动作的「种类」，规则集在装载时整体校验，通过后才生效。
-> **族**：E 规则与裁决｜**填补的空白**：规则表｜**证据**：6 个独立子系统（nf_tables、tc、seccomp、IMA、DAMON/DAMOS、BPF 验证后挂载），另有 3 个表驱动状态机和 1 个 lint 规则表作旁证，置信度 高
+> **属于**：[X03 表驱动](X03-table-driven.md)｜**填补的空白**：规则表｜**证据**：6 个独立子系统（nf_tables、tc、seccomp、IMA、DAMON/DAMOS、BPF 验证后挂载），另有 3 个表驱动状态机和 1 个 lint 规则表作旁证，置信度 高
 > **来源笔记**：z04 04.2；z04 04.6；z04 04.7；z04 04.8；z04 04.15；z09 09.5；z09 09.13；z05 05.15；z21 21.10；z21 21.14；z14 14.15
 
 <!-- figure:begin -->
@@ -26,7 +26,7 @@
 - 表里每行都需要写一段独特的过程逻辑：说明行不是数据，应当拆成 S02 的不同实现。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. **装载**：规则以数据形式（文本、netlink 报文、BPF 字节码、sysfs 写入）进入；引擎按「种类名」查到对应的匹配或动作种类，调用它的 `init` 把参数解析成规则行。查不到种类一律拒绝（nf_tables：`nft_expr_type_get` 返回 `-ENOENT`，`net/netfilter/nf_tables_api.c:3361-3390`）。
 2. **整表校验**：在任何规则生效之前，引擎对整个规则集做一次图校验：跳转深度上界、不得跳向入口链、每个种类的 `validate` 声明自己对所在位置的要求（`nft_chain_validate`，`net/netfilter/nf_tables_api.c:4091`；失败则 `nf_tables_commit` 里的 `nf_tables_validate` 返回 `-EAGAIN`、在切换前退出，`:10827-10829`）。
 3. **原子切换**：校验通过后一次性切换到新规则集（nf_tables 有两份规则 blob（`blob_gen_0`、`blob_gen_1`），按代际位 `genbit` 选用，`net/netfilter/nf_tables_core.c:259,267-270`；提交时翻转 `net->nft.gencursor`，`net/netfilter/nf_tables_api.c:10880`）。求值者读到的永远是完整的旧集或完整的新集。
@@ -36,10 +36,10 @@
 7. **计数与追踪**：引擎在链级别记账（`nft_update_chain_stats`，`net/netfilter/nf_tables_core.c:178,341`）并输出 trace。
 8. **导出**：每个种类的 `dump` 把规则行还原成装载时的同一种表示。
 
-### 槽位（业务代码要填的）
-种类的槽位即 `struct nft_expr_ops`（`include/net/netfilter/nf_tables.h:953-990`）。
+### 业务这边：要填的扩展点
+种类的扩展点即 `struct nft_expr_ops`（`include/net/netfilter/nf_tables.h:953-990`）。
 
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | `eval` | 对一个事件求值；只经由裁决寄存器表达控制流，无返回值 | 是 | 无缺省 | 每个事件、每条规则；热路径，不得睡眠 |
 | `init` | 把装载参数解析成规则行的内部形式 | 是 | 无缺省 | 装载期，持提交锁 |
@@ -60,17 +60,17 @@
 - **变体：决策表即状态转移表**：键是（事件，当前状态），值是下一状态或「非法/忽略」。conntrack 的 `tcp_conntracks[2][6][TCP_CONNTRACK_MAX]`（`net/netfilter/nf_conntrack_proto_tcp.c:134`）、VFIO 的 `vfio_from_fsm_table[8][8]`（`drivers/vfio/vfio_main.c:737`）、btrfs 的 `btrfs_blocked_trans_types[TRANS_STATE_MAX]`（`fs/btrfs/transaction.c:116`，加入时查表 `:290,530`）。这种形态里没有遍历，只有按下标取格子，维度由枚举固定。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 规则是数据，不写成代码分支 | IMA 内置规则是 const 结构体数组（`security/integrity/ima/ima_policy.c:150-157`）；nf_tables 规则是表达式数组 | 类型化结构体；IMA 数组 `__ro_after_init` |
 | R2 | 每行的列相同；「某条件是否设置」用显式标志，不用零值表示未设置 | `struct ima_rule_entry` 固定字段，`flags` 位标出哪些条件生效（`security/integrity/ima/ima_policy.c:100-112`，`IMA_FSMAGIC` 等，见 `:151`） | 类型；其余为约定 |
-| R3 | 求值语义由引擎规定一次，规则行不得改变遍历顺序 | `nft_do_chain`（`net/netfilter/nf_tables_core.c:250-346`）、`ima_match_policy`（`security/integrity/ima/ima_policy.c:752`）、`seccomp_run_filters`（`kernel/seccomp.c:404`） | 种类只拿到 `eval` 槽位，拿不到遍历控制权 |
-| R4 | 种类只经裁决码表达控制流，`eval` 不返回值 | `eval` 槽位返回 `void`（`include/net/netfilter/nf_tables.h:954`），引擎在每个表达式后检查 `regs.verdict.code`（`net/netfilter/nf_tables_core.c:287`） | 函数签名 |
+| R3 | 求值语义由引擎规定一次，规则行不得改变遍历顺序 | `nft_do_chain`（`net/netfilter/nf_tables_core.c:250-346`）、`ima_match_policy`（`security/integrity/ima/ima_policy.c:752`）、`seccomp_run_filters`（`kernel/seccomp.c:404`） | 种类只拿到 `eval` 扩展点，拿不到遍历控制权 |
+| R4 | 种类只经裁决码表达控制流，`eval` 不返回值 | `eval` 扩展点返回 `void`（`include/net/netfilter/nf_tables.h:954`），引擎在每个表达式后检查 `regs.verdict.code`（`net/netfilter/nf_tables_core.c:287`） | 函数签名 |
 | R5 | 裁决码是闭集枚举，引擎对未知码报错 | `default: WARN_ON_ONCE(1)`（`net/netfilter/nf_tables_core.c:329`）；tc 对用户给的控制动作码做合法性检查，非法则报 `invalid control action`（`tcf_action_check_ctrlact`，`net/sched/act_api.c:74-87`，已核对） | 运行期告警；装载期检查仅 tc |
 | R6 | 链或规则集必须有缺省裁决 | `nft_do_chain` 末尾返回基链的 `policy`（`net/netfilter/nf_tables_core.c:343-346`）；seccomp 的 `ret` 初值是 `SECCOMP_RET_ALLOW`（`kernel/seccomp.c:407`），过滤器链为空（不应发生，有 `WARN_ON`）时返回 `SECCOMP_RET_KILL_PROCESS`（`:413-414`） | 引擎代码；注意内核缺省是 ACCEPT，业务应选更安全的缺省（见 R13） |
 | R7 | 装载期校验深度上界与入口约束，通过后才生效 | `nft_chain_validate`：深度达上界返回 `-EMLINK`（`net/netfilter/nf_tables_api.c:4098-4099`），非顶层遇到基链返回 `-ELOOP`（`:4104`）；`nf_tables_commit` 先 `nf_tables_validate` 失败即返回 `-EAGAIN`（`:10827-10829`），再翻转 `gencursor` 切代（`:10880`） | 提交路径内强制，失败整批回滚 |
 | R8 | 未知的匹配或动作种类一律拒绝 | `nft_expr_type_get` 找不到返回 `-ENOENT`（`net/netfilter/nf_tables_api.c:3390`）；`tcf_register_action` 缺 `act/dump/init` 返回 `-EINVAL`（`net/sched/act_api.c:1023`） | 注册和装载路径 |
-| R9 | 种类自己声明位置要求，且递归进入它引用的子链 | `expr->ops->validate` 在校验时被调用（`net/netfilter/nf_tables_api.c:4124`）；`nft_masq` 用两行声明依赖（`nft_chain_validate_dependency`，`:11435`；`nft_chain_validate_hooks`，`:11449`） | **`validate` 是可选槽位**（`:4118` 为空则跳过），所以「引用子链者必须实现」仅靠约定与评审 |
+| R9 | 种类自己声明位置要求，且递归进入它引用的子链 | `expr->ops->validate` 在校验时被调用（`net/netfilter/nf_tables_api.c:4124`）；`nft_masq` 用两行声明依赖（`nft_chain_validate_dependency`，`:11435`；`nft_chain_validate_hooks`，`:11449`） | **`validate` 是可选扩展点**（`:4118` 为空则跳过），所以「引用子链者必须实现」仅靠约定与评审 |
 | R10 | 一切循环有上界 | 跳转栈 `NFT_JUMP_STACK_SIZE` 为 16（`include/net/netfilter/nf_tables.h:21`）；tc 的 REPEAT 受 `repeat_ttl` 限制、初值 32（`net/sched/act_api.c:1150,1153-1158`），JUMP 受 `jmp_ttl` 限制（`net/sched/act_api.c:1130,1166-1171`）；reclassify 循环上限 `max_reclassify_loop` 为 16（`net/sched/cls_api.c:1722,1790`） | 运行期计数；nf_tables 另在装载期拒绝 |
 | R11 | 规则集整体替换，求值者看不到半个规则集 | 双代 `blob_gen_0`/`blob_gen_1`（`net/netfilter/nf_tables_core.c:267-270`）与 `gencursor` 翻转（`net/netfilter/nf_tables_api.c:10880`） | 引擎结构 |
 | R12 | 规则可导出，导出的表示可原样装回 | 每个种类实现 `dump` | 仅约定。未找到往返一致性的自动检查 |
@@ -80,10 +80,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S23-rule-table.md](examples/S23-rule-table.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S23-rule-table.md](examples/S23-rule-table.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | nf_tables | `nft_do_chain`（`net/netfilter/nf_tables_core.c:250-346`）；校验 `nft_chain_validate`（`net/netfilter/nf_tables_api.c:4091`）、`nf_tables_validate`（`:10003`） | `struct nft_expr_ops`（`include/net/netfilter/nf_tables.h:953-990`），含 `eval/init/validate/dump` | 带 `nft_expr_ops` 的 .c 共 49 个（已复核，源码根下 `rg -l nft_expr_ops --glob '*.c'`，笔记原写 48）；`nft_*.c` 51 个；调用 `nft_chain_validate_hooks/dependency` 的 .c 共 22 个（已复核） | 求值、校验、原子切换三者齐全 |
 | tc | `tcf_action_exec`（`net/sched/act_api.c:1126-1190`）；分类 `tcf_classify`（`net/sched/cls_api.c:1805`） | `tc_action_ops`（注册时检查 `act/dump/init`，`net/sched/act_api.c:1017-1023`）；`tcf_proto_ops`（注册函数 `register_tcf_proto_ops`，`net/sched/cls_api.c:280`） | 笔记计数：`tc_action_ops` 19 个 .c、`tcf_proto_ops` 9 个（未复核） | 裁决码 `TC_ACT_UNSPEC` 到 `TC_ACT_PIPE`（`include/uapi/linux/pkt_cls.h:63-67` 等） |
@@ -204,10 +204,10 @@ interface ConditionKind<C> { void init(Params p); void validate(ValidateCtx v); 
 - 并发替换用例：求值线程与发布线程并行，断言每次求值只看到完整的旧表或新表。
 
 ## 8. 遗留问题
-- **以源码为准纠正的点**：（1）`validate` 在 nf_tables 里是**可选**槽位（`net/netfilter/nf_tables_api.c:4118` 为空则跳过），「必须实现」只是约定；（2）装载期并非通用的环检测，而是深度上界加「非顶层不得跳向基链」（`nft_chain_validate` 里的 `-EMLINK` 与 `-ELOOP`，`:4098-4104`），环通过这两条间接被挡住；（3）链的缺省裁决只有基链才有（`policy`，默认 ACCEPT），普通链走完是返回上层，笔记写成「链必须有缺省裁决」不精确；（4）「计数器归引擎」只部分成立：链级计数归引擎，规则级计数是一个表达式种类（`nft_counter.c`）；（5）笔记里 `nft_chain_validate` 的行号（4082-4135、4096-4097）偏移，本卡用复核后的 4091、4098-4104。
+- **以源码为准纠正的点**：（1）`validate` 在 nf_tables 里是**可选**扩展点（`net/netfilter/nf_tables_api.c:4118` 为空则跳过），「必须实现」只是约定；（2）装载期并非通用的环检测，而是深度上界加「非顶层不得跳向基链」（`nft_chain_validate` 里的 `-EMLINK` 与 `-ELOOP`，`:4098-4104`），环通过这两条间接被挡住；（3）链的缺省裁决只有基链才有（`policy`，默认 ACCEPT），普通链走完是返回上层，笔记写成「链必须有缺省裁决」不精确；（4）「计数器归引擎」只部分成立：链级计数归引擎，规则级计数是一个表达式种类（`nft_counter.c`）；（5）笔记里 `nft_chain_validate` 的行号（4082-4135、4096-4097）偏移，本卡用复核后的 4091、4098-4104。
 - seccomp 的「只增不减」（链表头插入在 `kernel/seccomp.c:961` 已确认）未回源；tc 的控制动作码校验已核对，函数是 `tcf_action_check_ctrlact`（`net/sched/act_api.c:70-87`）。
 - audit 规则表只来自笔记，本次未读源码；DAMOS 与 BPF 都只在单子系统内出现。
 - 规则往返一致性（R12）、规则集完备性检查（R14）在内核里没有找到机器强制，是迁移新增或仅约定。
 - 「VFIO 二维表」「btrfs 准入矩阵」「conntrack 三维表」只核对了表的位置和维度，没有逐格核对。
-- **独立核对改写记录**：（1）骨架第 4 步原写「每条规则先把裁决寄存器置为继续（`net/netfilter/nf_tables_core.c:274`）」，源码里该赋值在 `next_rule` 标号处，只在进入链或从子链返回时执行一次；`NFT_BREAK` 分支（`:292-293`）才重置；已改写，并补记该处理位置。（2）seccomp 裁决常量原写 7 个，实为 8 个互不相同的值（9 条定义，`SECCOMP_RET_KILL` 是别名）。（3）R6 原写 seccomp「无过滤器时返回 KILL_PROCESS」，源码是链表头为空（不应发生）时 `WARN_ON` 加返回，而 `ret` 初值 `SECCOMP_RET_ALLOW` 才是缺省；已改。（4）R10 原把 REPEAT 的 32 次上限记在 `jmp_ttl` 名下，实为 `repeat_ttl`；已拆开。（5）带 `nft_expr_ops` 的 .c 文件数笔记写 48，实测 49。（6）两处 `nf_tables.h` 简写会落到 uapi 同名头文件，已改成 `include/net/netfilter/nf_tables.h`。
+- **独立核对改写记录**：（1）固定流程第 4 步原写「每条规则先把裁决寄存器置为继续（`net/netfilter/nf_tables_core.c:274`）」，源码里该赋值在 `next_rule` 标号处，只在进入链或从子链返回时执行一次；`NFT_BREAK` 分支（`:292-293`）才重置；已改写，并补记该处理位置。（2）seccomp 裁决常量原写 7 个，实为 8 个互不相同的值（9 条定义，`SECCOMP_RET_KILL` 是别名）。（3）R6 原写 seccomp「无过滤器时返回 KILL_PROCESS」，源码是链表头为空（不应发生）时 `WARN_ON` 加返回，而 `ret` 初值 `SECCOMP_RET_ALLOW` 才是缺省；已改。（4）R10 原把 REPEAT 的 32 次上限记在 `jmp_ttl` 名下，实为 `repeat_ttl`；已拆开。（5）带 `nft_expr_ops` 的 .c 文件数笔记写 48，实测 49。（6）两处 `nf_tables.h` 简写会落到 uapi 同名头文件，已改成 `include/net/netfilter/nf_tables.h`。
 **独立核对（2026-12-14）**：引用共 99 条；改写为完整路径 2 条；行号修正 2 条；说法按源码改写 5 条；删除证据 0 条；补标识符 14 条；计数抽查 4 个、修正 2 个（`nft_expr_ops` 48 改 49、seccomp 裁决数 7 改 8）。未能核实：tc_action_ops 19 个、tcf_proto_ops 9 个、DAMOS 构造者三处、BPF 约 20 个子过程仍为笔记计数；seccomp「只增不减」；audit 规则表。

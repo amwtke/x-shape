@@ -1,7 +1,7 @@
 # S14 依赖就绪与聚合装配（Deferred Readiness + Aggregate Assembly）
 
 > **一句话**：单元发现依赖还没就绪，就返回专用的「稍后再试」结果并撤干净自己；引擎维护挂起名单，每当有新东西就绪就重新驱动名单。组合对象由主件声明需要哪些部件，部件到齐时引擎统一绑定，任何部件离开时统一解绑。
-> **族**：B 多步骤｜**填补的空白**：生命周期｜**证据**：5 个独立子系统（驱动模型、媒体子设备装配、音频声卡绑定、USB gadget 组合、input 晚绑定），置信度 高（聚合装配，三处各自独立实现），中（延迟重试：「挂起名单加整单重试」只有驱动模型一处独立实现，见第 4 节的独立性说明）
+> **属于**：[X02 自注册与装配](X02-self-registration.md)｜**填补的空白**：生命周期｜**证据**：5 个独立子系统（驱动模型、媒体子设备装配、音频声卡绑定、USB gadget 组合、input 晚绑定），置信度 高（聚合装配，三处各自独立实现），中（延迟重试：「挂起名单加整单重试」只有驱动模型一处独立实现，见第 4 节的独立性说明）
 > **来源笔记**：z01 01.7、01.8、01.9、01.12、01.E3；z11 11.12、种子之外的发现第 3 条；z12 12.10、12.12；z10 10.2、10.6
 
 <!-- figure:begin -->
@@ -29,7 +29,7 @@
 
 ## 2. 形状
 
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 
 **A. 单元级延迟**
 
@@ -46,9 +46,9 @@
 3. 没到齐就静默返回成功，什么也不绑；到齐才调主件的 `bind`，由它调 `component_bind_all` 按清单顺序逐个绑定部件，中途失败则对已绑的逆序解绑（`drivers/base/component.c:695-727`）。
 4. 任一部件离开（`component_del`，`drivers/base/component.c:820`）时，引擎先对整体解绑（`take_down_aggregate_device`，`:278`），再摘掉该部件。重新到齐时回到第 3 步。
 
-### 槽位（业务代码要填的）
+### 业务这边：要填的扩展点
 
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 单元启动函数 | 获取依赖、做事；依赖缺失返回「稍后再试」 | 是 | 无缺省 | 引擎首次驱动和每次重新驱动；返回「稍后再试」前不得留下副作用 |
 | 依赖声明 | 获取时发现，或事先声明成图 | 是 | 无声明则只能靠获取时发现 | 启动函数内，或定义构建期 |
@@ -69,7 +69,7 @@
 
 ## 3. 唯一写法规则
 
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 单元不轮询也不睡眠等依赖，缺依赖就返回专用「稍后再试」 | 驱动文档：依赖未就绪时返回 `-EPROBE_DEFER`，由 core 入名单稍后重试（`Documentation/driver-api/driver-model/driver.rst:171-176`）；core 自己在 supplier 未就绪时也这样返回（`drivers/base/core.c:1066`） | 仅约定；引擎侧只负责识别该返回值（`drivers/base/dd.c:648`、`:894`） |
 | R2 | 返回「稍后再试」前自己不留副作用，越早返回越好；已创建子设备后不得返回 | 文档警告：已注册子设备后再返回会造成 probe 无限循环（`Documentation/driver-api/driver-model/driver.rst:175-185`）；部件绑定失败时，该部件的资源组整体释放（`drivers/base/component.c:633-675`） | 部件一侧由资源组强制；单元一侧「仅约定」，没有找到对「先建子设备再 defer」的机器检查（笔记结论，本次未找到检查脚本） |
@@ -84,11 +84,11 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S14-deferred-readiness.md](examples/S14-deferred-readiness.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S14-deferred-readiness.md](examples/S14-deferred-readiness.md)
 <!-- example:end -->
 
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 驱动模型（延迟探测） | `drivers/base/dd.c:82-380` | 驱动 `probe` 返回 `-EPROBE_DEFER` | `EPROBE_DEFER` 出现在 1043 个文件（本次 `rg -l` 复核）；`dev_err_probe(` 2309 个 .c 文件 | `drivers/base/core.c:1066` |
 | 驱动模型（依赖图） | `drivers/base/core.c:727` `device_link_add` | 固件里的 phandle，很少直接调用 | 笔记：`device_link_add(` 93 文件，未复核 | `drivers/base/core.c:1050-1066` |
@@ -206,7 +206,7 @@ engine.arrive(orderId, Part.RISK, riskResult);                        // 到达�
 - **笔记与源码不符，已按源码写**：（1）线索说「引擎维护挂起名单，每当有新东西就绪就重新驱动」对 component 不成立：component 没有挂起名单，主件未到齐时 `try_to_bring_up_aggregate_device` 返回 0 静默等待，之后由 `component_add` 的 `try_to_bring_up_masters` 重新判定（`drivers/base/component.c:227-274`）。只有主件的 bind 返回 `-EPROBE_DEFER` 时（`drivers/base/component.c:252`、`:678`），才落到驱动模型的挂起名单。（2）线索「可选的获取返回空对象，所有接口都接受它」只对 clk、gpio、reset 成立；regulator 的必需型在缺失时给哑 regulator 并告警（`drivers/regulator/core.c:2437-2440`），可选型则返回错误，语义不同。（3）v4l2-async 如笔记所说，core 本身不返回 `-EPROBE_DEFER`（`v4l2-async.c` 内无该字符串，本次 `grep` 确认），等待靠 `waiting_list` 非空使 `complete` 不触发（`drivers/media/v4l2-core/v4l2-async.c:257-274` 的 `v4l2_async_nf_can_complete`）。
 - **复现门槛说明**：挂起名单加整单重试只在驱动模型一处；聚合装配在 component、v4l2-async、USB gadget、ASoC 四处各自独立。卡把两件事合为一个形状，是因为业务侧它们同属「没到齐就不做」，但延迟重试那一半的内核独立实例偏弱，以单子系统的大规模复现（1043 个文件）支撑。
 - 11.12 里 ASoC 一项只核对了「`instantiated` 最后置位」，未读完整个绑定函数；ASoC 与 USB gadget 在本卡里是聚合装配的旁证，不是挂起名单的实例。
-- `sync_state`（01.E3）只核对了 `include/linux/device/driver.h:64-112` 的槽位文档与 `dd.c` 的 `state_synced` 属性，未读 `core.c` 的触发逻辑，所以本卡没有为它写规则。它对应业务上的「所有下游都就绪后才收尾」，值得后续补。
+- `sync_state`（01.E3）只核对了 `include/linux/device/driver.h:64-112` 的扩展点文档与 `dd.c` 的 `state_synced` 属性，未读 `core.c` 的触发逻辑，所以本卡没有为它写规则。它对应业务上的「所有下游都就绪后才收尾」，值得后续补。
 - 业务侧 `AggregateDef` 为示意，未编译；12.10 的「绑定顺序不影响结果」只核对了双向遍历两处，无机器检查。
 - device link 的环检测、fw_devlink 超时与 best-effort 行为只读了入口 `device_links_check_suppliers`（`drivers/base/core.c:1050-1066`），其余沿用笔记，未复核。
 

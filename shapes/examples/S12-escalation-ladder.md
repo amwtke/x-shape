@@ -3,10 +3,21 @@
 > 规格卡：[S12 升级阶梯](../S12-escalation-ladder.md)｜源码：Linux 7.0｜实例：SCSI 错误恢复阶梯，实现者是 qlogicfas 主机驱动
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+<!-- gen:what:begin -->
+## 这个形状是什么
+
+处理故障的手段按「由轻到重、影响面由小到大」排成阶梯；框架从最轻的一级试起，不行再升一级，每级有次数和时限。
+
+- **生活里**：看病：先吃药，不行打针，再不行手术。
+- **业务里**：调用失败：重试→换备用通道→降级返回默认值→转人工；告警：通知值班→升级到主管→打电话。
+- **属于**：[X07 重试与升级](../X07-retry-and-escalate.md)，失败或冲突之后，由框架决定再试几次、换什么手段。同一个形下的其它变体：[S13 乐观重试环](../S13-optimistic-retry.md)。
+- **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
+<!-- gen:what:end -->
+
 ## 这个例子讲什么
 引擎是 `drivers/scsi/scsi_error.c` 里的 `scsi_eh_ready_devs`：一批命令超时之后，按固定顺序试取感知数据、启动单元、设备复位、目标复位、总线复位、主机复位，每一级之后检查命令对应的设备是否恢复，最后一级是把设备下线。实现者选 `drivers/scsi/qlogicfas.c` 这个小驱动，它只填了 abort 和主机复位两个回调，其余级别在引擎里按「未实现即失败」处理。读完能看到顺序写在哪、每级怎么被判成功或失败、终局在哪、写错了谁发现。
 
-## 1. 骨架：引擎怎么走
+## 1. 框架这边：固定的流程
 <!-- src: drivers/scsi/scsi_error.c:2235-2246 -->
 ```c
 void scsi_eh_ready_devs(struct Scsi_Host *shost,
@@ -55,13 +66,13 @@ list_for_each_entry_safe(scmd, next, work_q, eh_entry) {
 }
 ```
 读法：
-- `scsi_eh_ready_devs` 是整个阶梯的顺序，只写在这一处，每一级在前一级「没有全部恢复」（返回假）时才被调用（骨架第 2、3 步，R1）。调用者只给 `work_q` 里的待恢复命令，不选级别。
-- 以主机复位一级为例，它的最后一行 `return scsi_eh_test_devices(...)`，由 `drivers/scsi/scsi_error.c:1517` 的 `list_empty` 给出结果，返回「`work_q` 是否已空」：以目标检查为准，不以复位回调自报的 `SUCCESS` 为准（骨架第 5 步，R4）。
-- `rtn == SUCCESS` 只是把命令挪到 `check_list` 等检查；`FAST_IO_FAIL` 直接 `scsi_eh_finish_cmd`，不再往上走，是「放弃」（骨架第 4 步，R3）；其余都是「未解决」，什么也不做，由上面的嵌套 `if` 升级。
-- 最后一个分支 `scsi_eh_offline_sdevs(work_q, done_q)` 不再返回是否恢复，它把还留在 `work_q` 的命令对应的设备置为 `SDEV_OFFLINE`，是终局（骨架第 7 步，R5）。
-- 全局预算由 `eh_deadline` 持有：`scsi_eh_test_devices` 在 `try_stu` 为 0 时先看 `scsi_host_eh_past_deadline`，超过就把命令推回 `work_q` 并跳出（`drivers/scsi/scsi_error.c:1491-1493`，骨架第 8 步，R6）。
+- `scsi_eh_ready_devs` 是整个阶梯的顺序，只写在这一处，每一级在前一级「没有全部恢复」（返回假）时才被调用（固定流程第 2、3 步，R1）。调用者只给 `work_q` 里的待恢复命令，不选级别。
+- 以主机复位一级为例，它的最后一行 `return scsi_eh_test_devices(...)`，由 `drivers/scsi/scsi_error.c:1517` 的 `list_empty` 给出结果，返回「`work_q` 是否已空」：以目标检查为准，不以复位回调自报的 `SUCCESS` 为准（固定流程第 5 步，R4）。
+- `rtn == SUCCESS` 只是把命令挪到 `check_list` 等检查；`FAST_IO_FAIL` 直接 `scsi_eh_finish_cmd`，不再往上走，是「放弃」（固定流程第 4 步，R3）；其余都是「未解决」，什么也不做，由上面的嵌套 `if` 升级。
+- 最后一个分支 `scsi_eh_offline_sdevs(work_q, done_q)` 不再返回是否恢复，它把还留在 `work_q` 的命令对应的设备置为 `SDEV_OFFLINE`，是终局（固定流程第 7 步，R5）。
+- 全局预算由 `eh_deadline` 持有：`scsi_eh_test_devices` 在 `try_stu` 为 0 时先看 `scsi_host_eh_past_deadline`，超过就把命令推回 `work_q` 并跳出（`drivers/scsi/scsi_error.c:1491-1493`，固定流程第 8 步，R6）。
 
-## 2. 槽位：一个实现者填了什么
+## 2. 业务这边：一个实现者写了什么
 <!-- src: drivers/scsi/qlogicfas.c:188-201 -->
 ```c
 static struct scsi_host_template qlogicfas_driver_template = {
@@ -97,11 +108,11 @@ int qlogicfas408_host_reset(struct scsi_cmnd *cmd)
 ```
 读法：
 - 模板里只有 `.eh_abort_handler` 和 `.eh_host_reset_handler` 两个恢复回调，没有设备复位、目标复位、总线复位，这三级对它来说是「未实现」，由引擎按失败处理（第 3 节）。
-- `qlogicfas408_host_reset` 是「各级动作」槽位：入参是触发恢复的命令 `cmd`，做的事是 `ql_zap(priv)`，没有任何重试、也不检查目标是否达成。
+- `qlogicfas408_host_reset` 是「各级动作」扩展点：入参是触发恢复的命令 `cmd`，做的事是 `ql_zap(priv)`，没有任何重试、也不检查目标是否达成。
 - 它直接 `return SUCCESS`。这只是这一级自报的结果，引擎不采信：第 1 节里 `scsi_eh_test_devices` 还要去验证设备（R4）。
-- 驱动没有填准入条件、重试预算、终局动作这几个槽位，终局 `scsi_eh_offline_sdevs` 在引擎里，不是驱动提供的（骨架第 7 步）。
+- 驱动没有填准入条件、重试预算、终局动作这几个扩展点，终局 `scsi_eh_offline_sdevs` 在引擎里，不是驱动提供的（固定流程第 7 步）。
 
-## 3. 强制：写错了谁发现
+## 3. 检查：写错了谁来拦
 <!-- src: drivers/scsi/scsi_error.c:915-918 -->
 ```c
 if (!hostt->eh_host_reset_handler)
@@ -132,20 +143,20 @@ enum scsi_disposition {
 ## 4. 对照规格卡
 | 卡里的元素 | 这个例子里的位置 |
 |---|---|
-| 骨架 2、3：先便宜后昂贵，未达成就升级 | `drivers/scsi/scsi_error.c:2239-2245` 的 `scsi_eh_stu` 起的嵌套 `if` |
-| 骨架 4：三类结果 | `drivers/scsi/scsi_error.c:1836-1838` 的 `SUCCESS`、`FAST_IO_FAIL`、其余 |
-| 骨架 5：每级后重检目标 | `drivers/scsi/scsi_error.c:1849` 的 `scsi_eh_test_devices` |
-| 骨架 7：终局 | `drivers/scsi/scsi_error.c:1857` 的 `scsi_eh_offline_sdevs` |
-| 骨架 8：全局预算 | `drivers/scsi/scsi_error.c:1491` 的 `scsi_host_eh_past_deadline` |
-| 槽位：各级动作 | `drivers/scsi/qlogicfas.c:194-195` 的 `.eh_abort_handler`、`.eh_host_reset_handler` |
-| 槽位缺省：未实现即失败 | `drivers/scsi/scsi_error.c:915-916` 的 `eh_host_reset_handler` 判空 |
+| 固定流程 2、3：先便宜后昂贵，未达成就升级 | `drivers/scsi/scsi_error.c:2239-2245` 的 `scsi_eh_stu` 起的嵌套 `if` |
+| 固定流程 4：三类结果 | `drivers/scsi/scsi_error.c:1836-1838` 的 `SUCCESS`、`FAST_IO_FAIL`、其余 |
+| 固定流程 5：每级后重检目标 | `drivers/scsi/scsi_error.c:1849` 的 `scsi_eh_test_devices` |
+| 固定流程 7：终局 | `drivers/scsi/scsi_error.c:1857` 的 `scsi_eh_offline_sdevs` |
+| 固定流程 8：全局预算 | `drivers/scsi/scsi_error.c:1491` 的 `scsi_host_eh_past_deadline` |
+| 扩展点：各级动作 | `drivers/scsi/qlogicfas.c:194-195` 的 `.eh_abort_handler`、`.eh_host_reset_handler` |
+| 扩展点缺省：未实现即失败 | `drivers/scsi/scsi_error.c:915-916` 的 `eh_host_reset_handler` 判空 |
 | R1、R7 | 只靠约定，顺序写在 `scsi_eh_ready_devs` 函数体 `drivers/scsi/scsi_error.c:2239` 的 `scsi_eh_stu` 起 |
 | R3 | `include/scsi/scsi.h:96` 的 `enum scsi_disposition` |
 | R4 | `drivers/scsi/scsi_error.c:1517` 的 `list_empty(work_q)` |
 | R5 | `drivers/scsi/scsi_error.c:1857` 的 `scsi_eh_offline_sdevs` |
 
 ## 5. 再看一处
-路径查找是同一个骨架的另一种写法：没有槽位，升级由错误码触发。
+路径查找是同一个骨架的另一种写法：没有扩展点，升级由错误码触发。
 <!-- src: fs/namei.c:2839-2843 -->
 ```c
 retval = path_lookupat(&nd, flags | LOOKUP_RCU, path);

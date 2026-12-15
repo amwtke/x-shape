@@ -1,7 +1,7 @@
 # S12 升级阶梯（Escalation Ladder）
 
 > **一句话**：为同一个目标，按代价和影响面递增排好一串手段；引擎先用最便宜的，每一级之后重新检查目标，没达成才升级，最后一级是明确的终局动作。
-> **族**：B 多步骤｜**填补的空白**：—（部分覆盖「配额背压」的失败侧，但不是它的主形状）｜**证据**：6 个独立子系统（内存分配、SCSI 错误恢复、PCI 错误恢复、USB 枚举、路径查找、io_uring 执行），置信度 高
+> **属于**：[X07 重试与升级](X07-retry-and-escalate.md)｜**填补的空白**：—（部分覆盖「配额背压」的失败侧，但不是它的主形状）｜**证据**：6 个独立子系统（内存分配、SCSI 错误恢复、PCI 错误恢复、USB 枚举、路径查找、io_uring 执行），置信度 高
 > **来源笔记**：z05 05.1、05.3、05.7、特别问题 1；z08 08.7；z12 12.8、12.17、特别问题 3；z02 02.9；z18 18.9；z07 7.2；z10 10.12；z21 21.3
 
 <!-- figure:begin -->
@@ -29,7 +29,7 @@
 
 ## 2. 形状
 
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 
 1. 调用者只交上来两样东西：要达成的**目标**，以及一组**约束**（允许哪些级别、能花多少预算）。调用者不指定从哪一级开始，也不指定下一级。
 2. 引擎先用最便宜的一级（常称快路径），然后立即检查目标。
@@ -40,9 +40,9 @@
 7. 最后一级是显式的终局动作（下线、报错、转人工），它自己不再升级。
 8. 全局预算（总时限、总次数）由引擎持有，耗尽即进入终局，不管走到了哪一级。
 
-### 槽位（业务代码要填的）
+### 业务这边：要填的扩展点
 
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 目标检查 | 判断目标是否已达成 | 是 | 无缺省；缺了就无法决定是否升级 | 每一级之后由引擎调用，必须无副作用 |
 | 各级动作 | 这一级具体做什么 | 是（至少一级加终局） | 未实现的级别视为「未解决」，继续升级（`Documentation/scsi/scsi_eh.rst:213`「Callbacks may be omitted and omitted ones are considered to fail always」） | 引擎按序调用，入参是 Context |
@@ -63,11 +63,11 @@
 
 ## 3. 唯一写法规则
 
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 级别顺序只在一处声明 | SCSI 顺序只写在 `scsi_eh_ready_devs`（`drivers/scsi/scsi_error.c:2235-2246`）；USB 的升级点只写在 `drivers/usb/core/hub.c:5605`（`PORT_INIT_TRIES`）。违例：页分配的顺序散在 `goto retry/restart/nopage` 里（`mm/page_alloc.c:4744, 4796, 4953`） | 仅约定；页分配的 `gfp_to_alloc_flags` 位值相等由 `BUILD_BUG_ON` 守护（`BUILD_BUG_ON(__GFP_HIGH != ... ALLOC_MIN_RESERVE)` 与 `__GFP_KSWAPD_RECLAIM`，`mm/page_alloc.c:4505-4506`，独立核对已确认） |
 | R2 | 调用者只表达约束，不选级别、不跳级 | 页分配调用者只传标志位，由 `gfp_to_alloc_flags` 算出每级是否开启（`mm/page_alloc.c:4770`）。违例：io_uring 的 `IOSQE_ASYNC` 让调用者直接跳到线程池（对应请求标志 `REQ_F_FORCE_ASYNC`，`io_uring/io_uring.c:1041, 1509`，`include/uapi/linux/io_uring.h:163` 定义 `IOSQE_ASYNC`）；路径查找的个别调用方在引擎返回错误后自己追加 `LOOKUP_REVAL` 重试（`retry_estale`，`filename_mknodat` 内的 `fs/namei.c:5168-5170`），升级由调用方而不是引擎驱动 | 约束位是类型化标志（笔记 05.3，`gfp_t` 为 `__bitwise`，`include/linux/types.h:163`，未复核）；跳级仅约定，违例是有意保留的逃生口 |
-| R3 | 每级返回三类结果：已解决、未解决、放弃 | SCSI 每级返回 `SUCCESS / FAILED / FAST_IO_FAIL`，`FAST_IO_FAIL` 即放弃，直接收尾该命令（`drivers/scsi/scsi_error.c:1818-1850`）；PCI 返回 `PCI_ERS_RESULT_RECOVERED / NEED_RESET / DISCONNECT`，由 `merge_result` 合并（`drivers/pci/pcie/err.c:24-46`） | 枚举返回类型；未实现的槽位按「恒失败」处理（`!hostt->eh_device_reset_handler` 与 `!hostt->eh_abort_handler` 时 `return FAILED`，`drivers/scsi/scsi_error.c:1013, 1042`） |
+| R3 | 每级返回三类结果：已解决、未解决、放弃 | SCSI 每级返回 `SUCCESS / FAILED / FAST_IO_FAIL`，`FAST_IO_FAIL` 即放弃，直接收尾该命令（`drivers/scsi/scsi_error.c:1818-1850`）；PCI 返回 `PCI_ERS_RESULT_RECOVERED / NEED_RESET / DISCONNECT`，由 `merge_result` 合并（`drivers/pci/pcie/err.c:24-46`） | 枚举返回类型；未实现的扩展点按「恒失败」处理（`!hostt->eh_device_reset_handler` 与 `!hostt->eh_abort_handler` 时 `return FAILED`，`drivers/scsi/scsi_error.c:1013, 1042`） |
 | R4 | 每一级之后必须重新检查目标，以检查结果为准 | SCSI 复位之后用测试单元就绪命令逐设备验证，通过才算恢复（`scsi_eh_test_devices`，`drivers/scsi/scsi_error.c:1478-1518`，由目标复位、总线复位、主机复位三级的尾部调用，`:1737, 1809, 1849`；启动单元与设备复位两级未逐行核对）；页分配每级后再取一次页（`get_page_from_freelist`，`mm/page_alloc.c:4805`，`4846` 起） | 引擎内单点实现（SCSI）；页分配是人工保持，仅约定 |
 | R5 | 终局动作显式，且只有一个 | SCSI `scsi_eh_offline_sdevs`（`drivers/scsi/scsi_error.c:1857-1876`）；PCI `failed:` 标签（`drivers/pci/pcie/err.c:291-296`）；USB 失败后的 `hub_port_disable`（`drivers/usb/core/hub.c` 的 `done:` 标签，`:5621`） | 仅约定 |
 | R6 | 每级的重试有预算，预算耗尽必须升级或终局，不得无限循环 | `MAX_RECLAIM_RETRIES`（`mm/internal.h:610`，用于 `mm/memcontrol.c:2359`）；USB `PORT_INIT_TRIES`（`drivers/usb/core/hub.c:2889`）；SCSI 超过 `eh_deadline` 后（`scsi_host_eh_past_deadline`）逐命令 abort、取感知数据和各复位级直接跳过（`drivers/scsi/scsi_error.c:156, 176, 1377`，另见 `:1564, 1631, 1698, 1763`；主机复位一级 `scsi_eh_host_reset` 内没有此检查）。显式例外：`__GFP_NOFAIL`（`mm/page_alloc.c:4966-4987`） | 常量加引擎内计数；例外靠入口合法性检查（`WARN_ON_ONCE(!can_direct_reclaim)`，`mm/page_alloc.c:4730-4742`，独立核对已确认） |
@@ -78,19 +78,19 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S12-escalation-ladder.md](examples/S12-escalation-ladder.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S12-escalation-ladder.md](examples/S12-escalation-ladder.md)
 <!-- example:end -->
 
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | 页分配慢路径 | `mm/page_alloc.c:4710-4994` 的 `__alloc_pages_slowpath` | 调用者的标志位决定哪些级开启：唤醒后台回收、保留内存、直接回收、压缩、杀进程 | 约 20 步（笔记逐行表，本卡核对了主要入口） | `:4799` 唤醒（`wake_all_kswapds`）、`:4846` 直接回收（`__alloc_pages_direct_reclaim`）、`:4853` 压缩（`__alloc_pages_direct_compact`）、`:4906` 重试判断（`should_reclaim_retry`）、`:4937` OOM（`__alloc_pages_may_oom`）、`:4953-4994` 终局（`nopage:`） |
 | 内存组记账（同一骨架的另一处，计入「内存」子系统） | `mm/memcontrol.c:2355-2475` 的 `try_charge_memcg` | 取库存、记账、回收、清库存、重试、OOM、强制放行 | 一个函数 | `:2370-2471`，`MAX_RECLAIM_RETRIES` 在 `mm/internal.h:610` |
 | SCSI 错误恢复 | `drivers/scsi/scsi_error.c:2235-2246` 的 `scsi_eh_ready_devs`，由 `scsi_unjam_host` 在 `:2324-2325` 先取感知数据再调用 | 主机模板里五个复位回调；未实现即失败 | 7 级：取感知数据、启动单元、设备复位、目标复位、总线复位、主机复位、下线 | `drivers/scsi/scsi_error.c:1360`（`scsi_eh_get_sense`）、`:1556`（`scsi_eh_stu`）、`:1622`（`scsi_eh_bus_device_reset`）、`:1684`（`scsi_eh_target_reset`）、`:1746`（`scsi_eh_bus_reset`）、`:1818`（`scsi_eh_host_reset`）、`:1857`（`scsi_eh_offline_sdevs`） |
 | PCI 错误恢复 | `drivers/pci/pcie/err.c:210-299` 的 `pcie_do_recovery` | 驱动的 `error_detected / mmio_enabled / slot_reset / resume`，返回投票码，引擎用 `merge_result` 合并 | 87 个文件定义了 `struct pci_error_handlers` 变量，其中 79 个设置了 `.error_detected`（独立核对在内核根目录 `rg -l` 实测，原写 91 个，口径不明） | `drivers/pci/pcie/err.c:238-298`，合并 `:24-46` |
-| USB 设备枚举 | `drivers/usb/core/hub.c:5390` 起的 `hub_port_connect` | 无槽位，常量阶梯：4 次外层尝试，第 2 次之后电源循环，内层还有复位、取描述符、设地址各自的重试 | 仅 USB，常量 5 个（`PORT_RESET_TRIES` 等，`drivers/usb/core/hub.c:2885-2896`，`CONFIG_USB_FEW_INIT_RETRIES` 两套取值） | `drivers/usb/core/hub.c:5458`（`PORT_INIT_TRIES` 循环）、`:5605-5611`（`attempt power cycle`）、`:5618-5621`（`unable to enumerate USB device`，`done:`） |
-| 路径查找 | `fs/namei.c:2831-2850` 的 `filename_lookup`，另有 `:2881-2885`（`path_parentat`）、`:4865-4869`、`:4889-4893`（`path_openat`）同形三处 | 无槽位，标志位 `LOOKUP_RCU`、无标志、`LOOKUP_REVAL` 三级 | 4 处同形调用 | `-ECHILD` 退到引用计数遍历，`-ESTALE` 强制重新校验 |
-| io_uring 执行 | `io_uring/io_uring.c:1602-1642` 的 `io_queue_async`、`io_queue_sqe` | 无槽位：先非阻塞执行，`-EAGAIN` 则装 poll，装不上才交线程池 | 3 级 | `:1613-1624` |
+| USB 设备枚举 | `drivers/usb/core/hub.c:5390` 起的 `hub_port_connect` | 无扩展点，常量阶梯：4 次外层尝试，第 2 次之后电源循环，内层还有复位、取描述符、设地址各自的重试 | 仅 USB，常量 5 个（`PORT_RESET_TRIES` 等，`drivers/usb/core/hub.c:2885-2896`，`CONFIG_USB_FEW_INIT_RETRIES` 两套取值） | `drivers/usb/core/hub.c:5458`（`PORT_INIT_TRIES` 循环）、`:5605-5611`（`attempt power cycle`）、`:5618-5621`（`unable to enumerate USB device`，`done:`） |
+| 路径查找 | `fs/namei.c:2831-2850` 的 `filename_lookup`，另有 `:2881-2885`（`path_parentat`）、`:4865-4869`、`:4889-4893`（`path_openat`）同形三处 | 无扩展点，标志位 `LOOKUP_RCU`、无标志、`LOOKUP_REVAL` 三级 | 4 处同形调用 | `-ECHILD` 退到引用计数遍历，`-ESTALE` 强制重新校验 |
+| io_uring 执行 | `io_uring/io_uring.c:1602-1642` 的 `io_queue_async`、`io_queue_sqe` | 无扩展点：先非阻塞执行，`-EAGAIN` 则装 poll，装不上才交线程池 | 3 级 | `:1613-1624` |
 
 **弱实例与不选的**
 

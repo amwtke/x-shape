@@ -1,7 +1,7 @@
 # S08 可逆步骤梯（Reversible Step Ladder）
 
 > **一句话**：一个过程是静态声明的有序步骤表，每步同时写明「做」和「撤销」；引擎记录走到第几步，失败时从失败点逆序执行已完成步骤的撤销，下线就是同一张表反着走。
-> **族**：B 多步骤｜**填补的空白**：补偿回滚｜**证据**：5 个独立子系统有表驱动实例（CPU 热插拔、ALSA PCM、ASoC trigger、mac80211 sta 状态、Rust pin-init；设备电源管理为半表驱动），手写变体遍布全树，置信度 高（骨架），中（「撤销」的统一规则：内核各处差异大，见第 2 节旋钮）
+> **属于**：[X05 步骤链与撤销](X05-steps-and-undo.md)｜**填补的空白**：补偿回滚｜**证据**：5 个独立子系统有表驱动实例（CPU 热插拔、ALSA PCM、ASoC trigger、mac80211 sta 状态、Rust pin-init；设备电源管理为半表驱动），手写变体遍布全树，置信度 高（骨架），中（「撤销」的统一规则：内核各处差异大，见第 2 节旋钮）
 > **来源笔记**：z07 7.3、z07 概览表（7.12、7.13）、z07 本分区特别问题的回答；z01 01.E1；z14 14.3；z11 11.4、11.13、11.14、z11 种子之外的发现；z10 10.10；z09 09.12；z17 17.6；z12 12.11；z13 13.1；z21 种子假设核对（第 7 条 mac80211）
 
 <!-- figure:begin -->
@@ -21,7 +21,7 @@
 - **与 S10 的区别**：S08 里每一步是「做」，撤销是失败后的善后；S10 里每个参与方先被问「能不能」，全体同意才开始做，拒绝是协商结果而不是失败。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 引擎持有「当前位置」和「目标位置」，由两者大小比较得出方向：位置小于目标就向前走（做），否则向后走（撤销）。启动时先记下出发位置，作为失败后回滚的终点（`kernel/cpu.c:714-730`，`cpuhp_set_state`）。
 2. 向前走时，按表的顺序逐步调用每步的「做」；某步没有填「做」就跳过：遍历函数 `cpuhp_next_state` 里用 `cpuhp_step_empty` 筛掉空步骤（`kernel/cpu.c:953`）；若 `cpuhp_invoke_callback` 真的被调到空步骤，它只 `WARN_ON_ONCE(1)` 后返回 0（`kernel/cpu.c:184-186`）。
 3. 某步失败，引擎自己把方向取反、把目标改回出发位置、把当前位置往回挪一格（`kernel/cpu.c:733-760`，`cpuhp_reset_state`），然后用同一个遍历函数逆序调用「撤销」，直到回到出发位置（上行失败的调用点是 `kernel/cpu.c:1034-1036` 的 `cpuhp_invoke_callback_range(false, ...)`；`can_rollback_cpu` 在未开 `CONFIG_HOTPLUG_CPU` 时只允许 `st->state <= CPUHP_BRINGUP_CPU` 才回滚，`:1007-1018`）。失败的那一步本身两个方向都不被撤销或重做：上行时 `cpuhp_next_state` 先自增再执行，失败后 `cpuhp_reset_state` 把 `st->state--`；下行时先执行再自减，`cpuhp_reset_state` 把 `st->state++`（`kernel/cpu.c:945,950,755,757`）。步骤自己不知道回滚的存在。
@@ -29,8 +29,8 @@
 5. 下线（正常方向相反的目标）用同一张表、同一个遍历函数，只是方向为向后；下线中途失败，反过来对已撤销的步骤重新执行「做」，回到出发位置（`kernel/cpu.c:1380-1397`，`cpuhp_down_callbacks`，其中 `WARN_ON` 在 `:1395`）。
 6. 表里划出一段「不可失败段」：其中的步骤在引擎里被用忽略失败的方式遍历，失败只打日志、不触发回滚（`kernel/cpu.c:1295,1587`，`cpuhp_invoke_callback_range_nofail`；在线程里直接执行的原子段另有 `WARN_ON_ONCE`，`:1105-1107`）。不可逆的、对外可见的副作用只能放在这一段或表的末尾。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 步骤在表中的位置 | 一个枚举值，枚举顺序就是执行顺序 | 是 | 无缺省；业务代码不能自己写数字 | 声明时；动态使用者只能占「动态区」的位置，由引擎分配（`include/linux/cpuhotplug.h:123-124` 的 `CPUHP_BP_PREPARE_DYN`，`:243-244` 的 `CPUHP_AP_ONLINE_DYN`） |
 | 做（startup） | 向前走到这一步时执行 | 否（可跳过） | 视为空步骤，直接跳过 | 向前走；引擎持有控制流，可失败，仅可返回错误码 |
@@ -46,10 +46,10 @@
 - **同一步骤对多个对象执行时怎样回滚**：cpuhp 的 `cpuhp_rollback_install` 只对已经执行过「做」的对象（`cpu >= failedcpu` 时 `break`，且 `cpustate >= state`）通过 `cpuhp_issue_call(cpu, state, false, node)` 调撤销，不撤销失败者自己（`kernel/cpu.c:2372-2391`）；ALSA 链接组 `snd_pcm_action_group` 同样只撤销失败成员之前的成员（`if (s1 == s) break;`），且按组内**正序**而不是逆序（`sound/core/pcm_native.c:1272-1278`，函数在 `:1246-1301`），而无链接的单流版本 `snd_pcm_action_single` 在 `do_action` 失败时对失败者自己调 `undo_action`（`:1317-1318`，函数在 `:1306-1321`）。「失败者是否自己撤销」必须在落地时统一规定，内核两处就不一致。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 每步必须写明撤销，或显式声明「无需撤销」；不允许留空而含义不明 | cpuhp 遍历时静默跳过空步骤（`kernel/cpu.c:953`，`cpuhp_step_empty`；`:184` 处是 `WARN_ON_ONCE(1)` 的兜底）；ALSA 的 `snd_pcm_action_stop` 表没有 `.undo_action`，表示不可回滚（`sound/core/pcm_native.c:1554`） | 内核两处都允许留空且不报错，仅约定。显式声明「无需撤销」是**迁移新增** |
-| R2 | 撤销不得失败，只能返回成功或只做尽力而为 | `kernel/cpu.c:2372`（`cpuhp_rollback_install`）、`:2588`（`__cpuhp_remove_state_cpuslocked`，状态移除）注释；mac80211 下降方向 `WARN_ONCE`（`net/mac80211/sta_info.c:1474-1481`）；ALSA `undo_action`、`post_action` 返回 `void`（`sound/core/pcm_native.c:1235-1238`）；热补丁三个后置回调返回 `void`（`include/linux/livepatch_external.h:26-29` 的 `klp_post_patch_t` 等 typedef） | 类型层面：撤销槽位返回 `void`（ALSA、热补丁）；运行期：`WARN_ON`/`WARN_ONCE`（cpuhp 主路径、mac80211），多实例安装回滚是 `BUG_ON`（`kernel/cpu.c:2365`）。cpuhp 的撤销签名仍返回 `int`，所以主路径只靠告警（`WARN_ON`），多实例安装回滚路径更强，是 `BUG_ON`（`kernel/cpu.c:2365`） |
+| R2 | 撤销不得失败，只能返回成功或只做尽力而为 | `kernel/cpu.c:2372`（`cpuhp_rollback_install`）、`:2588`（`__cpuhp_remove_state_cpuslocked`，状态移除）注释；mac80211 下降方向 `WARN_ONCE`（`net/mac80211/sta_info.c:1474-1481`）；ALSA `undo_action`、`post_action` 返回 `void`（`sound/core/pcm_native.c:1235-1238`）；热补丁三个后置回调返回 `void`（`include/linux/livepatch_external.h:26-29` 的 `klp_post_patch_t` 等 typedef） | 类型层面：撤销扩展点返回 `void`（ALSA、热补丁）；运行期：`WARN_ON`/`WARN_ONCE`（cpuhp 主路径、mac80211），多实例安装回滚是 `BUG_ON`（`kernel/cpu.c:2365`）。cpuhp 的撤销签名仍返回 `int`，所以主路径只靠告警（`WARN_ON`），多实例安装回滚路径更强，是 `BUG_ON`（`kernel/cpu.c:2365`） |
 | R3 | 顺序只来自表，业务代码不得指定或假设执行顺序 | `enum cpuhp_state` 按枚举值定序，动态使用者只能占动态区（`include/linux/cpuhotplug.h:123-124,243-244`，`CPUHP_BP_PREPARE_DYN`、`CPUHP_AP_ONLINE_DYN`）；OPP 升降频顺序只写在核心一处，由 `scaling_down` 判定方向（`drivers/opp/core.c:1323-1387`） | 引擎只有一个遍历函数，业务没有写顺序的入口。表与类型枚举的长度一致由 `BUILD_BUG_ON(ARRAY_SIZE(dapm_up_seq) != SND_SOC_DAPM_TYPE_COUNT)` 编译期保证（`sound/soc/soc-dapm.c:1781-1782`） |
 | R4 | 步骤之间不互相调用，步骤只通过 Context 交换数据 | 分级 initcall 的设计目的就是「不允许每个子系统互相调用对方的初始化函数」（z13 13.1 笔记原话，未回源核对） | 仅约定 |
 | R5 | 回滚由引擎决定，步骤不自己回滚，也不知道自己是否在回滚中 | `cpuhp_reset_state` 在核心里翻转方向（`kernel/cpu.c:733-760`）；步骤回调只有方向不同的两个入口 | 结构保证：步骤拿不到引擎状态；步骤内部自行回滚属于仅约定 |
@@ -60,10 +60,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S08-reversible-step-ladder.md](examples/S08-reversible-step-ladder.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S08-reversible-step-ladder.md](examples/S08-reversible-step-ladder.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | CPU 热插拔 | `kernel/cpu.c` | `startup`/`teardown` 两个函数加枚举位置 | `cpuhp_setup_state*` 调用 311 处（本次独立核对：在源码根下 `rg -c 'cpuhp_setup_state\w*\(' -g '*.c' -g '*.h'` 求和，248 个文件；原卡写 326） | `kernel/cpu.c:1021-1039,1380-1397`；`include/linux/cpuhotplug.h:57-248` |
 | ALSA PCM | `sound/core/pcm_native.c` | `struct action_ops` 四个函数，静态 const 表 | 8 个实例，其中 3 个带 undo（start、pause、resume） | `sound/core/pcm_native.c:1230-1239,1246-1301,1490,1670,1845` |
@@ -140,7 +140,7 @@ LADDER.runBackward(ctx, Provision.CREATE_ACCOUNT); // 注销：同一张表向�
 - **租户入驻**：初始化库表、写默认配置、预热缓存、对外开放入口；开放入口是不可回头段。
 
 ## 6. 与其它形状的关系
-- **与 MyLuncher**：MyLuncher 是一串按优先级排序的处理器，引擎逐个调用 `process(ctx)`，任一步抛异常则记入 ctx 后中止（`survey/z00-existing-shapes.md` 3.1 节），**没有**撤销槽位，也没有逆序补偿。S08 是它的自然延伸：给每个步骤加一个撤销槽位，失败时由引擎从失败点逆序补偿，步骤顺序改由枚举或书写顺序而不是 `@SortOrder` 数字给出，Context 对象沿用。把现有 MyLuncher 的步骤升级成可逆步骤梯时，原来的「提前成功结束」不再适用（见第 8 节）。
+- **与 MyLuncher**：MyLuncher 是一串按优先级排序的处理器，引擎逐个调用 `process(ctx)`，任一步抛异常则记入 ctx 后中止（`survey/z00-existing-shapes.md` 3.1 节），**没有**撤销扩展点，也没有逆序补偿。S08 是它的自然延伸：给每个步骤加一个撤销扩展点，失败时由引擎从失败点逆序补偿，步骤顺序改由枚举或书写顺序而不是 `@SortOrder` 数字给出，Context 对象沿用。把现有 MyLuncher 的步骤升级成可逆步骤梯时，原来的「提前成功结束」不再适用（见第 8 节）。
 - **与 statemachine**：状态机描述「对象在哪些状态之间迁移、由什么事件触发」，S08 描述「一次过程中依次做哪些步骤」。mac80211 的阶梯是两者的交界：状态相邻迁移，每步通知驱动。业务上若流程是事件驱动、能停在中间状态等待外部输入，用状态机；若是一口气走完、失败就整体回退，用 S08。
 - **与 pipeliner**：数据流管道处理的是数据批次，S08 处理的是一次业务操作的副作用，不同层。
 - **常一起用**：S09（单个步骤内部，数量不定的资源用作用域登记释放）；S15（发布放在最后一步，释放只有一个出口，对应本形状的不可回头段）；S10（多方先协商，通过后才进入 S08 的步骤表）。

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """draw_figures.py — 把 shapes/figures/src/Snn.json 画成手绘风格的点线图（SVG）。
 
-每个形状一张图，图里没有文字：墨色的点和线画在米色卡片上，底色按族区分，
-橙色只标一处，即这个形状要讲的那个点。图怎么读，写在规格文件的 read 字段里，
+每个变体一张图，图里没有文字：墨色的点和线画在米色卡片上，底色按形所在的大类区分，
+橙色只标一处，即这个变体要讲的那个点。哪个变体属于哪个形、分在哪一类，读 shapes/catalog.json。图怎么读，写在规格文件的 read 字段里，
 由本脚本汇总进 shapes/figures/README.md。
 
 用法（在仓库根目录）:
@@ -20,7 +20,7 @@
    "read": "一两句话：图里每种元素代表什么。",
    "items": [ ... ]}
 
-编号 Snn 是 31 个形状，图的文件名跟规格卡同名，点进去是规格卡。编号 Pnn 是作者已有的
+编号 Snn 是从内核提炼的变体，图的文件名跟规格卡同名，点进去是规格卡。编号 Pnn 是作者已有的
 三个形状，规格里要多写 "slug"（文件名用）和 "link"（仓库地址）；点进去是
 shapes/examples/ 下同名的源码走读页，没有走读页时才用 "link"。
 
@@ -65,16 +65,7 @@ CARD = (84, 64, 632, 472)
 SCALE = 1.45
 OX, OY = W / 2 - 200 * SCALE, H / 2 - 150 * SCALE
 COLORS = {'ink': '#141413', 'accent': '#D97757', 'card': '#FAF9F5'}
-FAMILIES = [
-    ('P', '已有的三个形状', 'P', 1, 3, '#D9CDB8'),
-    ('A', '多实现', 'S', 1, 7, '#D97757'),
-    ('B', '多步骤', 'S', 8, 14, '#E3B56A'),
-    ('C', '生命周期', 'S', 15, 17, '#BCD1CA'),
-    ('D', '异步与事件', 'S', 18, 21, '#CBCADB'),
-    ('E', '规则与裁决', 'S', 22, 25, '#A9C3DB'),
-    ('F', '配额与流控', 'S', 26, 27, '#D9A9A0'),
-    ('G', '接口契约', 'S', 28, 31, '#C5CC9F'),
-]
+GROUP_COLORS = {'结构': '#D97757', '流程': '#E3B56A', '时序': '#BCD1CA', '横切': '#A9C3DB'}
 ID_RE = r'[SP]\d\d'
 GALLERY_BEGIN, GALLERY_END = '<!-- gallery:begin -->', '<!-- gallery:end -->'
 LEGEND = ('实心点是已经存在的东西，空心环是等着被填的位置，虚线是被跳过或撤回的部分，'
@@ -82,16 +73,27 @@ LEGEND = ('实心点是已经存在的东西，空心环是等着被填的位置
 MARK_BEGIN, MARK_END = '<!-- figure:begin -->', '<!-- figure:end -->'
 
 
+def load_groups():
+    """读 shapes/catalog.json：每个形一组，返回 [{id, title, sub, page, color, ids}]。"""
+    with open(os.path.join(SHAPES, 'catalog.json'), encoding='utf-8') as f:
+        d = json.load(f)
+    return [{'id': e['id'], 'title': '%s %s' % (e['id'], e['name']), 'sub': e['sub'],
+             'page': '%s-%s.md' % (e['id'], e['slug']), 'color': GROUP_COLORS[e['group']],
+             'ids': [v['id'] for v in e['variants']]} for e in d['shapes']]
+
+
+GROUPS = load_groups()
+
+
 def family_of(sid):
-    n = int(sid[1:])
-    for f in FAMILIES:
-        if f[2] == sid[0] and f[3] <= n <= f[4]:
-            return f
-    raise SystemExit('no family for ' + sid)
+    for g in GROUPS:
+        if sid in g['ids']:
+            return g
+    raise SystemExit('%s is not listed in shapes/catalog.json' % sid)
 
 
 def family_ids(fam, specs):
-    return [x for x in sorted(specs) if family_of(x) is fam]
+    return [x for x in fam['ids'] if x in specs]
 
 
 # ---------- geometry ----------
@@ -445,7 +447,7 @@ class Fig:
         return '\n'.join([
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" role="img" aria-label="%s">' % (W, H, title),
             '  <title>%s</title>' % title,
-            '  <rect width="%d" height="%d" fill="%s"/>' % (W, H, fam[5]),
+            '  <rect width="%d" height="%d" fill="%s"/>' % (W, H, fam['color']),
             '  <g transform="rotate(%.2f %d %d)">' % (rot, W // 2, H // 2),
             '  <path d="%s" fill="%s"/>' % (card, COLORS['card']),
             '  <g transform="translate(%.1f %.1f) scale(%.3f)">' % (OX, OY, SCALE),
@@ -483,9 +485,8 @@ def load_specs(ids=None):
 
 
 def label(sid, spec):
-    """S 图的名字带编号；P 图（已有的三个形状）只用标题。"""
-    t = spec.get('title', '')
-    return t if sid[0] == 'P' else '%s %s' % (sid, t)
+    """图的名字：编号加标题。"""
+    return '%s %s' % (sid, spec.get('title', ''))
 
 
 def out_name(sid, cards, spec=None):
@@ -529,12 +530,12 @@ def write_readme(specs, cards):
          '- 橙色：这个形状要讲的那一处。',
          '',
          '图由 `tools/draw_figures.py` 从 `shapes/figures/src/` 下的规格文件生成，要改图就改规格文件再重跑脚本。',
-         '底色只区分族，没有别的含义。', '']
-    for fam in FAMILIES:
+         '图按形分组，每个形下面是它的各个变体。底色只区分大类（结构、流程、时序、横切），没有别的含义。', '']
+    for fam in GROUPS:
         ids = family_ids(fam, specs)
         if not ids:
             continue
-        L += ['## %s' % fam_title(fam), '', '<table>']
+        L += ['## [%s](../%s)：%s' % (fam['title'], fam['page'], fam['sub']), '', '<table>']
         for i in range(0, len(ids), 2):
             L.append('<tr>')
             for sid in ids[i:i + 2]:
@@ -552,10 +553,6 @@ def write_readme(specs, cards):
         f.write('\n'.join(L))
 
 
-def fam_title(fam):
-    return fam[1] if fam[0] == 'P' else '%s %s' % (fam[0], fam[1])
-
-
 def write_root_gallery(specs, cards):
     """重写仓库首页 README.md 里 gallery 标记之间的缩略图表；每张图链接到详细页。"""
     p = os.path.join(ROOT, 'README.md')
@@ -565,11 +562,11 @@ def write_root_gallery(specs, cards):
         print('  README.md has no gallery markers, left unchanged')
         return
     L = [GALLERY_BEGIN]
-    for fam in FAMILIES:
+    for fam in GROUPS:
         ids = family_ids(fam, specs)
         if not ids:
             continue
-        L += ['', '**%s**' % fam_title(fam), '', '<table>']
+        L += ['', '**[%s](shapes/%s)**：%s' % (fam['title'], fam['page'], fam['sub']), '', '<table>']
         for i in range(0, len(ids), 4):
             L.append('<tr>')
             row = ids[i:i + 4]
@@ -602,11 +599,12 @@ def write_index(specs, cards):
            'figure{margin:0}img{width:100%;display:block;border-radius:6px}a{color:inherit}',
            'figcaption b{display:block;margin:8px 0 2px}figcaption{color:#3d3d3a;font-size:14px}',
            '</style><h1>形状图总览</h1><p class="lead">%s</p>' % LEGEND]
-    for fam in FAMILIES:
+    for fam in GROUPS:
         ids = family_ids(fam, specs)
         if not ids:
             continue
-        out.append('<h2>%s</h2><main>' % fam_title(fam))
+        out.append('<h2><a href="../%s">%s</a>：%s</h2><main>' % (
+            fam['page'], html.escape(fam['title']), html.escape(fam['sub'])))
         for sid in ids:
             sp = specs[sid]
             link = target(sid, sp, cards, '../')

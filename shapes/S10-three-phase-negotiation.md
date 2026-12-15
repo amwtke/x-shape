@@ -1,7 +1,7 @@
 # S10 三段式协商（Three-phase Negotiation）
 
 > **一句话**：一个操作牵涉 N 个互相独立的参与方。引擎先逐个问「能不能」（可以拒绝，只许做预留）；全体同意后逐个调「做」（不得失败）；有任何一方拒绝，就对已经同意的各方调「取消」，把预留还回去。
-> **族**：B 多步骤｜**填补的空白**：补偿回滚｜**证据**：3 个独立子系统有完整的「问—做—取消」实现（cgroup 的迁移与 fork、通知链的 robust 变体、Live Update Orchestrator），热补丁为半例，PCI 错误恢复为反面教材；置信度 中高（骨架清晰，但内核里的参与方数量普遍很少）
+> **属于**：[X06 先验后提交](X06-prepare-then-commit.md)｜**填补的空白**：补偿回滚｜**证据**：3 个独立子系统有完整的「问—做—取消」实现（cgroup 的迁移与 fork、通知链的 robust 变体、Live Update Orchestrator），热补丁为半例，PCI 错误恢复为反面教材；置信度 中高（骨架清晰，但内核里的参与方数量普遍很少）
 > **来源笔记**：z18 18.2、18.7（仅作对照）、种子之外的发现；z07 7.4；z03 03.14；z09 09.12；z12 12.8；z05 05.6（仅作对照）
 
 <!-- figure:begin -->
@@ -18,20 +18,20 @@
 
 **不适用**：
 - 步骤之间有先后依赖、是同一个所有者一步接一步做，失败就把已做的倒着撤销：用 S08 可逆步骤梯。S10 的参与方互相独立，没有「上一步的输出是下一步的输入」。
-- 改动只落在一个所有者的状态上，先在副本上改完、整体校验，再一次切换：用 S11 校验后原子提交。判别办法：失败时需要有人「取消」别人已经做出的预留，就是 S10；失败时只需把副本扔掉，就是 S11。S10 有「取消」槽位，S11 没有。
+- 改动只落在一个所有者的状态上，先在副本上改完、整体校验，再一次切换：用 S11 校验后原子提交。判别办法：失败时需要有人「取消」别人已经做出的预留，就是 S10；失败时只需把副本扔掉，就是 S11。S10 有「取消」扩展点，S11 没有。
 - 只是想让多个模块能否决某个动作，不需要补偿：用 S20 事件通知链的事前事件。否决者拒绝时，前面已同意的人不会收到任何通知。
 - 沿层级逐级扣额度、失败原路退回：用 S26 层级配额记账。各级之间是父子关系，不是互不知晓的平级参与方。
 
 ## 2. 形状
-### 骨架（引擎持有，业务代码不能改）
+### 框架这边：固定的流程（业务代码不能改）
 1. 引擎按固定顺序逐个参与方调「能不能」。第一个返回错误的就是拒绝者：`can_attach` 出错时 `failed_ssid = ssid` 并 `goto out_cancel_attach`，后面的参与方不再被问（`kernel/cgroup/cgroup.c:2702-2713`）。
 2. 全体通过即进入提交点。引擎先完成自己持有的状态切换，源码注释直接写明「这之后没有失败分支，这里就是提交点」（`kernel/cgroup/cgroup.c:2715-2747`，注释在 `:2716-2718` 的 `commit point`）。
 3. 然后逐个参与方调「做」，「做」没有返回值，不能失败（`kernel/cgroup/cgroup.c:2749-2756`，`ss->attach` 是 `void`）。
 4. 有人拒绝时，引擎对排在拒绝者之前的参与方调「取消」，遇到拒绝者的位置就停（`kernel/cgroup/cgroup.c:2761-2770`，`:2764-2765` 的 `if (ssid == failed_ssid) break;`，在调 `cancel_attach` 之前）。拒绝者自己不会收到「取消」，所以它在返回错误之前必须把自己做了一半的预留清掉。
 5. 无论成败，引擎统一收尾（`kernel/cgroup/cgroup.c:2772` 起的 `out_release_tset` 标签）。
 
-### 槽位（业务代码要填的）
-| 槽位 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
+### 业务这边：要填的扩展点
+| 扩展点 | 含义 | 必填 | 缺省时引擎怎么做 | 调用时机与上下文 |
 |---|---|---|---|---|
 | 能不能（try） | 检查并预留，返回通过或拒绝 | 否 | 参与方不参与本次协商（`kernel/cgroup/cgroup.c:2704` 先判空） | 提交点之前；可以失败；除预留外不得有副作用 |
 | 做（confirm） | 把预留转成正式生效 | 否 | 跳过（`kernel/cgroup/cgroup.c:2751`） | 提交点之后；不得失败，无返回值 |
@@ -41,11 +41,11 @@
 1. **调用顺序**：cgroup 对「问」「做」「取消」三个循环用同一个固定顺序（子系统编号升序），取消并不倒序（`kernel/cgroup/cgroup.c:2702,2750,2762`）。通知链的回滚事件也是沿链从头正向重放，不倒序（`kernel/notifier.c:120-122`）。Live Update Orchestrator 的 `finish` 阶段才倒着走（`kernel/liveupdate/luo_file.c:699` 的 `list_last_entry`，在 `luo_file_finish` 里）。落地时必须选定一种顺序并写进定义。
 2. **「能不能」阶段允许做什么**：纯检查（`can_finish`，`kernel/liveupdate/luo_file.c:615-632`）或预留。预留的例子：cpuset 在「能不能」里用 `dl_bw_alloc` 申请截止期调度带宽（`kernel/cgroup/cpuset.c:3054`），并把 `attach_in_progress++`（`:3066`）；在「做」里把 `nr_migrate_dl_tasks` 转进 `nr_deadline_tasks` 并 `dec_attach_in_progress_locked`（`:3193-3199`），在「取消」里 `dl_bw_free` 归还（`:3081-3086`）。
 3. **取消的范围**：只取消排在拒绝者之前的。cgroup 用 `break`（`kernel/cgroup/cgroup.c:2764-2765`）；通知链用 `nr-1`，把拒绝者本身排除在外（`kernel/notifier.c:122`）；Live Update 的 `__luo_file_unfreeze` 同样遇到失败项 `failed_entry` 就停（`kernel/liveupdate/luo_file.c:424`）。
-4. **取消怎么表达**：cgroup、Live Update 是独立的取消槽位；通知链是同一个回调被换一个事件值再调一遍（`val_down`），参与方在同一个函数里用事件值区分。
+4. **取消怎么表达**：cgroup、Live Update 是独立的取消扩展点；通知链是同一个回调被换一个事件值再调一遍（`val_down`），参与方在同一个函数里用事件值区分。
 5. **提交阶段出现失败**：三个引擎都不允许。通知链的回滚调用返回值被直接丢弃（`kernel/notifier.c:122`）。
 
 ## 3. 唯一写法规则
-| 编号 | 规则 | 内核证据 | 内核里怎样强制 |
+| 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 「能不能」除预留外不得有副作用 | cgroup 的 `cpuset_can_attach` 只改预留（`kernel/cgroup/cpuset.c:3054` 的 `dl_bw_alloc`，`:3066` 的 `attach_in_progress++`）；`can_finish` 是纯检查（`kernel/liveupdate/luo_file.c:615-632`） | 仅约定 |
 | R2 | 「做」不得失败：签名不带返回值 | `ss->attach` 为 `void`（`kernel/cgroup/cgroup.c:2753`）；`finish`、`unfreeze` 为 `void`（`include/linux/liveupdate.h:71-81`）；通知链回滚返回值被丢弃（`kernel/notifier.c:122`） | 编译期（函数签名）。通知链的「做」仍返回 int，仅约定 |
@@ -61,10 +61,10 @@
 
 ## 4. 内核实例
 <!-- example:begin -->
-源码走读（引擎、一个实现者、强制点；代码逐字摘录并经脚本核对）：[examples/S10-three-phase-negotiation.md](examples/S10-three-phase-negotiation.md)
+源码走读（框架的固定流程、一个实现者写了什么、写错了谁来拦；代码逐字摘录并经脚本核对）：[examples/S10-three-phase-negotiation.md](examples/S10-three-phase-negotiation.md)
 <!-- example:end -->
 
-| 子系统 | 引擎在哪 | 槽位是什么 | 规模 | 证据 |
+| 子系统 | 引擎在哪 | 扩展点是什么 | 规模 | 证据 |
 |---|---|---|---|---|
 | cgroup 迁移 | `kernel/cgroup/cgroup.c:2693`（`cgroup_migrate_execute`） | `can_attach`、`cancel_attach`、`attach` | 3 个文件同时实现前两者：pids、cpuset、sched/core（`rg` 复核） | 完整三段，含提交点注释 |
 | cgroup 创建进程 | `kernel/cgroup/cgroup.c:6905`（`cgroup_can_fork`）、`:6944`（`cgroup_cancel_fork`）；调用点 `kernel/fork.c:2322`（`cgroup_can_fork`）、`:2467`（`cgroup_post_fork`，即「做」）、`:2483`（`cgroup_cancel_fork`，取消） | `can_fork`、`cancel_fork` | 2 个文件：pids、cpuset（`rg` 复核） | 完整三段，取消点在后面的失败标签上 |
@@ -84,7 +84,7 @@
 	return ret;
 }
 ```
-第 120 行是「问」，同时数出问了几个；第 121 行判断是否有人拒绝；第 122 行是「取消」，只重放 `nr-1` 个，也就是排除拒绝者本身；回滚的返回值不看。这几行没有留任何槽位给业务，全部由引擎持有。
+第 120 行是「问」，同时数出问了几个；第 121 行判断是否有人拒绝；第 122 行是「取消」，只重放 `nr-1` 个，也就是排除拒绝者本身；回滚的返回值不看。这几行没有留任何扩展点给业务，全部由引擎持有。
 
 ## 5. 迁移到业务系统
 ### 业务元素到代码元素
@@ -137,7 +137,7 @@ NegotiationResult r = engine.run(placeOrder, new OrderCtx(orderId, items, coupon
 | 面对谁 | 多个互相独立的参与方，各自持有自己的状态 | 一个所有者的一份状态 |
 | 预留放在哪 | 每个参与方那里，各自占着一份 | 副本里，生效中的状态没被碰过 |
 | 失败后要做什么 | 对已同意的各方调「取消」，归还预留 | 把副本丢掉，什么也不用还 |
-| 有没有「取消」槽位 | 有 | 没有 |
+| 有没有「取消」扩展点 | 有 | 没有 |
 | 提交的形态 | 逐个调「做」，各方各自生效 | 在一个点上整体切换 |
 | 判别问题 | 拒绝时，别人手里有没有东西要还？有就是 S10 | 拒绝时，是否只丢一个副本？是就是 S11 |
 DRM 的文档把这一点写得很直白：它明确不采用「先试着提交、失败再回滚」，理由是「到处回滚数据结构很难做对」（`Documentation/gpu/drm-kms.rst:245-248`）。两个形状可以串用：每个参与方内部用 S11 在副本上校验，对外再用 S10 协商。
