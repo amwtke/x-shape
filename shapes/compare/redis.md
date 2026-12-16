@@ -1,6 +1,6 @@
 # Redis 里的构形
 
-> 14 个构形在 Redis 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Redis 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -40,15 +40,27 @@
 | X14 | S31 | 命令标志 `noscript`、`no_multi`、`loading`、`stale`、`allow_busy` | 命令表声明每条命令允许在什么场合执行，`processCommand()` 统一检查。 | [文档](https://redis.io/docs/latest/commands/shutdown/)、[源码](https://github.com/redis/redis/blob/unstable/src/server.c) |
 | X14 | S31 | `CLIENT_DENY_BLOCKING` | `EXEC` 执行队列前置此标志，事务里的阻塞命令不会真的阻塞。 | [源码](https://github.com/redis/redis/blob/unstable/src/multi.c)、[源码](https://github.com/redis/redis/blob/unstable/src/server.h) |
 | X14 | S31 | `RedisModule_ThreadSafeContextLock()` | 模块在别的线程里调用 Redis API 之前必须先拿这把全局锁，用完再 `Unlock`。 | [文档](https://redis.io/docs/latest/develop/reference/modules/modules-api-ref/)、[源码](https://github.com/redis/redis/blob/unstable/src/module.c) |
+| X15 | S33 | `appendonly`、AOF | 开了 AOF，每条改数据的命令先追加进日志文件；重启时把日志重放一遍重建数据；日志太长时后台重写成最短的命令序列。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/) |
+| X15 | S35 | `PSYNC` | 副本重连时报上自己的复制 ID 和已处理的偏移量，主节点只补缺的那一段；补不了就退回全量同步。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/) |
+| X15 | S35 | Sentinel 的 `SENTINEL` 配置重设 | 部分对应：即使没有故障转移，Sentinel 也会把声称自己是主的副本、连错主的副本改回正确的主；但它是持续监测，不是读一份保存好的期望再算差。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/) |
+| X16 | S36 | `busy-reply-threshold` | 部分对应：脚本运行超过阈值（默认 5 秒）就算超时，之后可以用 `SCRIPT KILL` 或 `FUNCTION KILL` 处置；处置要人或客户端去发命令，不是回调。 | [文档](https://github.com/redis/redis/blob/unstable/redis.conf) |
+| X16 | S36 | `BLPOP` | 部分对应：阻塞命令带超时参数，到点服务器把客户端放回来，回复空值；没有实现者可写的处置回调。 | [文档](https://redis.io/docs/latest/commands/blpop/) |
+| X16 | S37 | `down-after-milliseconds` | Sentinel 一直 ping 被盯的实例，超过这个毫秒数没有有效回复（不回 PING 或回错误），这个 Sentinel 就开始认为它下线。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/) |
+| X16 | S37 | `SET resource_name my_random_value NX PX 30000` | 锁带一个有效期，到点自动释放；持锁者要在有效期内做完，或者在到期前把有效期延长。 | [文档](https://redis.io/docs/latest/develop/clients/patterns/distributed-locks/) |
+| X17 | S39 | `CLIENT TRACKING` | 服务端记住每个连接读过哪些键；任何客户端写了被跟踪的键，服务端就给读过的客户端推一条失效消息，客户端只丢掉旧值，下次读再取。连接断了客户端把整个本地缓存清空。 | [文档](https://redis.io/docs/latest/develop/clients/client-side-caching/) |
+| X17 | S40 | `-MOVED` | 部分对应：客户端手上缓存着哈希槽到节点的对照表，用的时候发到错的节点，节点回 `-MOVED`，客户端才发现表旧了并更新；靠服务端的回答发现，不是比版本号。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/) |
 
 ## 没有对上的
 
 - X09：核对时没有在 Redis 里找到可以挂靠的机制，不硬补。
 - X05 只对上 P01 一个变体；X06 的 S11 多为部分对应，Redis 没有「在副本上准备好再整体替换」的通用机制，`EXEC` 也不回滚。
 - X07 只对上 S13 和 S12：集群的 `-MOVED`、`-ASK` 属于重定向，和「做完发现被改过再重做」的重试环不同，候选里的这一行已删除。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X12 的 S41 同接口套层；不硬补。
 
 ## 核对记录
 
 候选 36 行，保留 35 行（其中改写 10 行），删除 1 行，新增 0 行。
 
 核对所看版本：源码为 redis/redis 的 unstable 分支，文档为 redis.io/docs/latest；7.0 的版本事实取自 7.0 分支的 00-RELEASENOTES（CONFIG SET 多参数、`shutdown-timeout`、`maxmemory-clients`）。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 9 行，由另一位核对者逐行打开出处核对后保留 9 行（其中改写 1 行），删除 0 行。

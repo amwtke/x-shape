@@ -11,7 +11,7 @@
 图由 `tools/draw_figures.py` 从 `shapes/figures/src/` 下的规格文件生成，要改图就改规格文件再重跑脚本。
 图按构形分组，每个构形下面是它的各个变体。底色只区分大类（结构、流程、时序、横切），没有别的含义。
 
-同一个目录里还有首页用的两样图，也由这个脚本生成：横幅 `banner.svg`，和 14 个构形各一张的封面 `Xnn-*.svg`。封面左边是这个构形第一个变体的点线图，右边的字取自 `shapes/catalog.json`。
+同一个目录里还有首页用的两样图，也由这个脚本生成：横幅 `banner.svg`，和 17 个构形各一张的封面 `Xnn-*.svg`。封面左边是这个构形第一个变体的点线图，右边的字取自 `shapes/catalog.json`。
 
 ## [X01 插件](../X01-plugin.md)：一个接口，多家实现，按规则选一家
 
@@ -147,6 +147,10 @@
 <td width="50%" valign="top"><img src="S20-notifier-chain.svg" alt="S20 事件通知链"><br><a href="../S20-notifier-chain.md"><b>S20 事件通知链</b></a><br>左边橙色的是事件的发出方，它只管往链上喊一声，不知道也不关心谁在听。下面挂着的是各自登记上来的订阅者，引擎按登记时声明的次序挨个叫；谁挂上、谁摘掉，发出方的代码都不用改。</td>
 <td width="50%" valign="top"><img src="S22-hook-verdict-stack.svg" alt="S22 钩子点与裁决栈"><br><a href="../S22-hook-verdict-stack.md"><b>S22 钩子点与裁决栈</b></a><br>横线是核心的主流程，空心环是它在固定位置开的钩子。钩子上面叠着几个互不认识的检查模块，引擎挨个问；橙色那个说不行，裁决到此为止，后面的不再问，主流程被拦下（短粗线），后面的操作没有发生。怎么合并各家的意见由引擎规定，模块自己不决定。</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><img src="S41-wrapper-stack.svg" alt="S41 同接口套层"><br><a href="../S41-wrapper-stack.md"><b>S41 同接口套层</b></a><br>三层方框一层套一层，外层只看得见里面的一层。左边实心点是调用方，一条实线从外往里穿过各层，到最里面的实心点（真正干活的实现）。大多数调用原样穿过去；橙色那个点是中间那层自己拦下的调用（比如缓存命中），它不再往里传，直接答复（虚线回到左下的空心环）。</td>
+<td width="50%"></td>
+</tr>
 </table>
 
 ## [X13 限额与流控](../X13-limits-and-backpressure.md)：资源有限时，谁能用多少、快满了怎么办
@@ -167,6 +171,41 @@
 <table>
 <tr>
 <td width="50%" valign="top"><img src="S31-context-contract.svg" alt="S31 上下文契约"><br><a href="../S31-context-contract.md"><b>S31 上下文契约</b></a><br>左边是核心，它在两种场合调用业务代码。外面的大框是宽松场合，可以做右上角那个会等待的动作。里面的小框是受限场合：橙色的回调是在这里面被叫起来的，它再去做那个会等待的动作就越界了（叉号）。每个扩展点在哪种场合被调用、允许做什么，是契约的一部分。</td>
+<td width="50%"></td>
+</tr>
+</table>
+
+## [X15 恢复与对账](../X15-recovery-and-reconcile.md)：做到一半进程没了，回来能接着做完或撤干净
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S33-intent-log-replay.svg" alt="S33 意图日志与重放"><br><a href="../S33-intent-log-replay.md"><b>S33 意图日志与重放</b></a><br>左边框里是持久的日志：每一行左边是动手前先记下的意图（实心点），右边是做完后配上的完成记录。前两行都配上了。橙色那一行只有意图，完成记录的位置还是空环，说明动手后进程没了。中间的粗线是重启：重启后先扫日志，只把橙色那一条挑出来，沿下面的线交给重放去做完。</td>
+<td width="50%" valign="top"><img src="S34-dirty-mark-redo.svg" alt="S34 待办标记与重做"><br><a href="../S34-dirty-mark-redo.md"><b>S34 待办标记与重做</b></a><br>左边是三件要做的事，每件动手前先在中间的名单上留一个记号（点），做完把记号擦掉（空心环）。右边的粗线是一次重启：重启后名单上还剩一个没擦掉的记号（橙色），就只对它做一遍同样的重做（右边的大点），不管它当时做到了哪一步。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S35-desired-state-reconcile.svg" alt="S35 期望状态对账"><br><a href="../S35-desired-state-reconcile.md"><b>S35 期望状态对账</b></a><br>左边一列是「应该是什么样」，右边一列是「现在是什么样」，同一行对着比。对得上的行（实线）什么也不做；比出来不一样的那一行（虚线箭头）只补那一点，橙色就是这一点差。下面的回环表示每次有变化都再转一圈重新比，不记做到哪一步。</td>
+<td width="50%"></td>
+</tr>
+</table>
+
+## [X16 期限与心跳](../X16-deadlines-and-heartbeats.md)：迟迟不结束、迟迟没动静，由框架发现并处置
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S36-request-deadline.svg" alt="S36 请求期限与超时处置"><br><a href="../S36-request-deadline.md"><b>S36 请求期限与超时处置</b></a><br>左边是刚发出去的一个请求，它同时有两条路：上面那条是对方按时做完（完成），下面那条是等到期限（到期，橙色是到期的那一刻，框架在这里调处置回调）。两条路汇到右边的环，再过一道闸门，只放先到的那一个过去；后到的被挡住。</td>
+<td width="50%" valign="top"><img src="S37-heartbeat-lease.svg" alt="S37 心跳与租约"><br><a href="../S37-heartbeat-lease.md"><b>S37 心跳与租约</b></a><br>上面一行是长期存在的一方（左边大点），每隔一阵报到一次（沿线的小实心点）。下面一行是框架的检查者（左边大点），按固定间隔巡视（竖着的短粗线）。最后一次该报到却漏掉了（橙色空环），巡视到这一站，虚线伸上去，把它摘下。</td>
+</tr>
+</table>
+
+## [X17 缓存与失效](../X17-cache-and-invalidation.md)：留一份下次直接用；源头变了，这一份按规矩作废
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="S38-fill-on-miss.svg" alt="S38 未命中填充"><br><a href="../S38-fill-on-miss.md"><b>S38 未命中填充</b></a><br>左边几个请求同时冲着同一个键来，全部先汇到中间这一个点（橙色）——没有人各自去取，只有它去问右边的数据源，去一次就回来；它再把结果原样发给每一个在等的请求（虚线）。</td>
+<td width="50%" valign="top"><img src="S39-invalidate-on-change.svg" alt="S39 改时通知失效"><br><a href="../S39-invalidate-on-change.md"><b>S39 改时通知失效</b></a><br>左边的实心点是改动的人，短粗线是唯一的改动入口，橙色的点是源头被改的那一刻。右边三个空心环是事先登记过的副本，线是入口主动发出的通知；每个环里的叉号表示这一份已被作废（只作废，不当场重建，下次用到再填）。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S40-validate-on-use.svg" alt="S40 用时校验"><br><a href="../S40-validate-on-use.md"><b>S40 用时校验</b></a><br>左边的大点是源头，它只有一个只增的号，变了就加一，不通知任何人。右边三个环是各处留着的副本，每个环里的小实心点是填充那一刻盖上的号。每次要用副本，就拿它的号去和源头现在的号比一下（指向源头的虚线）。号一样就直接用；橙色那一条是号对不上的那一次，打叉，这一份丢掉重取。</td>
 <td width="50%"></td>
 </tr>
 </table>

@@ -1,6 +1,6 @@
 # MySQL 里的构形
 
-> 14 个构形在 MySQL 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 MySQL 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -56,6 +56,14 @@
 | X14 | S31 | `mysql_mutex_assert_owner()`、`mysql_mutex_assert_not_owner()` | 断言调用时必须持有或不得持有这把锁，只在定义了 SAFE_MUTEX 的调试构建里生效。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/include/mysql/psi/mysql_mutex.h) |
 | X14 | S31 | `CF_DISALLOW_IN_RO_TRANS`、`ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION` | 命令的标志位声明它不能在只读事务里执行，分发时检查并报这个错。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/sql_parse.cc) |
 | X14 | S31 | `ER_COMMIT_NOT_ALLOWED_IN_SF_OR_TRG` | 存储函数和触发器里不允许提交，运行时发现就报这个错。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.cc) |
+| X15 | S33 | redo log、崩溃恢复 | 改数据前先记 redo log；意外关机后，没落到数据文件的修改在初始化时、接受连接之前自动重放。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html) |
+| X15 | S33 | `mysql.innodb_ddl_log` | DDL 先把「怎么前滚、怎么回滚」写进这张隐藏表，再动手，最后重放并删掉；执行中停机的，恢复时按数据字典事务是否已提交，前滚或回滚。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/atomic-ddl.html) |
+| X15 | S35 | `SOURCE_AUTO_POSITION`、`gtid_executed` | 副本握手时报上自己已有的 GTID 集合，源端只发集合里没有的事务。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/replication-gtids-auto-positioning.html) |
+| X16 | S36 | `max_execution_time` | 部分对应：只管只读的 `SELECT`，到点服务器中止这条语句；可以在会话里改，也可以用 `MAX_EXECUTION_TIME(N)` 提示按语句覆盖；没有回调。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html) |
+| X16 | S36 | `innodb_lock_wait_timeout` | 部分对应：等行锁超过这么多秒（默认 50），回滚当前这条语句，整个事务默认不回滚，要回滚整个事务得另开 `innodb_rollback_on_timeout`。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html) |
+| X16 | S37 | `SOURCE_HEARTBEAT_PERIOD`、`replica_net_timeout` | 源库没有数据可发时按这个周期给副本发心跳，默认是 `replica_net_timeout` 的一半；副本超过 `replica_net_timeout`（默认 60 秒）既没收到数据也没收到心跳，就认为连接断了，中止读取并重连。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/replication-options-replica.html) |
+| X17 | S40 | `Com_stmt_reprepare` | 预处理语句里缓存着解析好的结构；下次执行时服务器发现用到的表或视图元数据变了，自动重新解析再执行，表定义被挤出缓存或 `FLUSH TABLES` 也一样。`Com_stmt_reprepare` 统计重新准备的次数。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/statement-caching.html) |
+| X17 | S40 | `information_schema_stats_expiry` | 部分对应：缓存的表统计信息过了这个秒数（默认 86400）才作废，是期限这一路。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html) |
 
 ## 三层结构和内存管理对到哪些构形
 
@@ -86,7 +94,10 @@ MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培�
 - X03 的 S05（例外表）、X04 的 S07（中立中间表示）、X11 的 S18、X01 的 S04：没有核对出明确的对应物，不硬填。（X05 的 P01 和 S09 后来补上了，见上表。）
 - InnoDB 的 doublewrite buffer：它防的是页写到一半（torn page），先写双写区再写到位；这里没有「在副本上准备、校验通过后一次切换」的结构，和 X06 的 S11 对不上，不列行。
 - X14 的互斥锁断言只在调试构建里起作用，发行版里是空语句。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X17 的 S39 改时通知失效、X12 的 S41 同接口套层；不硬补。
 
 ## 核对记录
 
 候选 44 行，保留 42 行（其中改写 25 行），删除 2 行，新增 1 行。2026-12-15 补充：新增 8 行（三层结构与内存管理）。这一批里出自源码的事实对照了从官方仓库 8.4 分支抓下来的原始文件；出自参考手册的事实，因为手册站点对直接抓取返回错误页，是通过网页抓取工具读到的页面内容核对的，没有拿到原始 HTML。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 8 行，由另一位核对者逐行打开出处核对后保留 8 行（其中改写 2 行），删除 0 行。

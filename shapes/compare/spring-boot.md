@@ -1,6 +1,6 @@
 # Spring Boot 里的构形
 
-> 14 个构形在 Spring Boot 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Spring Boot 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -29,6 +29,9 @@
 | X12 | S22 | `EnvironmentPostProcessor` | 部分对应：环境准备好、上下文刷新前的固定钩子，登记的处理器依次改写环境，但没有否决权。 | [源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/env/EnvironmentPostProcessor.java)、[文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/external-config.adoc) |
 | X13 | S25 | `StatusAggregator`、`management.endpoint.health.status.order` | 多个 HealthIndicator 各报状态，默认按 DOWN、OUT_OF_SERVICE、UP、UNKNOWN 取最靠前的。 | [文档](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/health/SimpleStatusAggregator.java) |
 | X13 | S26 | `server.tomcat.max-connections`、`accept-count`、`threads.max` | 部分对应：连接数、等待队列、工作线程三道上限，默认 8192、100、200，逐层限制进来的请求。 | [源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/web/ServerProperties.java) |
+| X15 | S35 | `Flyway.migrate()`、`spring-boot-starter-flyway` | 应用启动时调一次 `migrate()`：Flyway 拿脚本和库里已执行的记录比，只执行还缺的那些。 | [文档](https://docs.spring.io/spring-boot/how-to/data-initialization.html)、[文档](https://documentation.red-gate.com/flyway/flyway-concepts/migrations) |
+| X16 | S37 | `server.servlet.session.timeout` | 部分对应：属性表里写明是会话超时，默认 30 分钟，没写单位按秒；Boot 只提供这个统一的阈值。 | [文档](https://docs.spring.io/spring-boot/appendix/application-properties/index.html) |
+| X17 | S40 | `spring.cache.caffeine.spec` | 部分对应：用 `expireAfterAccess=600s` 这样的期限让缓存项到期作废，是「给缓存项一个期限」这一路；官方示例用的是按访问计时，没有版本号可比。 | [文档](https://docs.spring.io/spring-boot/reference/io/caching.html) |
 
 ## 没有对上的
 
@@ -38,7 +41,10 @@
 - X11 异步与延后：任务执行与调度的自动配置只是把 Framework 的机制接上，Boot 自己没有这一构形的机制。
 - X14 上下文契约：`spring.jpa.open-in-view` 默认开启时会在启动日志给出警告（3.5 源码确认，设置成显式值即消除），但这是对默认值的提醒，不是声明调用前提再由工具检查，原候选行已删。
 - X13 S27 与 X05 S09 等其余变体：Boot 层面没有贴切的对应物。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S33 意图日志与重放、X15 的 S34 待办标记与重做、X16 的 S36 请求期限与超时处置、X17 的 S38 未命中填充、X17 的 S39 改时通知失效、X12 的 S41 同接口套层；不硬补。
 
 ## 核对记录
 
 候选 23 行，保留 20 行（其中改写 12 行），删除 3 行，新增 2 行。2026-12-15 补充：新增 2 行，改写 1 行（模板方法与观察者）。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 4 行，由另一位核对者逐行打开出处核对后保留 3 行（其中改写 2 行），删除 1 行。

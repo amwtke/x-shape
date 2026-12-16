@@ -1,6 +1,6 @@
 # Kafka 里的构形
 
-> 14 个构形在 Kafka 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Kafka 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -43,12 +43,24 @@
 | X13 | S27 | `StreamTask.addRecords()` 里对 `mainConsumer.pause()` 的调用 | 部分对应：某分区缓冲记录超过上限就暂停拉取，降到上限以内再恢复；只有一条线。 | [源码](https://github.com/apache/kafka/blob/trunk/streams/src/main/java/org/apache/kafka/streams/processor/internals/StreamTask.java) |
 | X13 | S26 | 客户端配额：user、client-id 及其组合，含默认值 | 部分对应：官方列出 8 级匹配优先级取最具体的一条，超额时 broker 返回延时并静音连接。 | [文档](https://kafka.apache.org/44/design/design/) |
 | X14 | S31 | `ClassicKafkaConsumer.acquire()` 与 `AsyncKafkaConsumer` 的同名检查 | 部分对应：运行期检查调用线程，多线程并发访问就抛 ConcurrentModificationException；wakeup() 例外。 | [源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/clients/consumer/internals/ClassicKafkaConsumer.java)、[源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/clients/consumer/KafkaConsumer.java) |
+| X15 | S33 | `transaction.state.log.num.partitions`、事务日志 | 部分对应：事务协调器提交前先往事务日志写 PREPARE_COMMIT 或 PREPARE_ABORT，写完标记后再记 COMMITTED 或 ABORTED，日志是它的状态存储；故障后新协调器怎样接着做完，没有在官方页面核实到，不写。 | [源码](https://github.com/apache/kafka/blob/trunk/transaction-coordinator/src/main/java/org/apache/kafka/coordinator/transaction/TransactionLogConfig.java)、[文档](https://cwiki.apache.org/confluence/display/KAFKA/KIP-98+-+Exactly+Once+Delivery+and+Transactional+Messaging) |
+| X15 | S34 | `.kafka_cleanshutdown`、`recovery-point-offset-checkpoint` | 部分对应：正常关机才写 `.kafka_cleanshutdown`；重启时没有它，就从恢复点之后的日志段起逐个检查修复，有它就跳过；记的是「可能没刷盘」的区域，不区分当时做到哪一步。 | [源码](https://github.com/apache/kafka/blob/trunk/storage/src/main/java/org/apache/kafka/storage/internals/checkpoint/CleanShutdownFileHandler.java)、[源码](https://github.com/apache/kafka/blob/trunk/storage/src/main/java/org/apache/kafka/storage/internals/log/LogLoader.java)、[源码](https://github.com/apache/kafka/blob/trunk/storage/src/main/java/org/apache/kafka/storage/internals/log/LogManager.java) |
+| X15 | S35 | Connect 的 `TargetState`、`processTargetStateChanges` | connector 的期望状态（`STARTED`、`PAUSED`、`STOPPED`）单独存在配置存储里，herder 发现变化就把它推给 worker，让任务转到期望状态。 | [源码](https://github.com/apache/kafka/blob/trunk/connect/runtime/src/main/java/org/apache/kafka/connect/runtime/TargetState.java)、[源码](https://github.com/apache/kafka/blob/trunk/connect/runtime/src/main/java/org/apache/kafka/connect/runtime/distributed/DistributedHerder.java) |
+| X16 | S36 | `delivery.timeout.ms` | 部分对应：从 `send()` 返回起算的上限，到点生产者就报告这条记录失败；中间的重试和等待都算在这个期限里；文档没有写到期后让实现者选处置结果。 | [文档](https://kafka.apache.org/41/configuration/producer-configs/) |
+| X16 | S36 | `transaction.timeout.ms` | 部分对应：从第一个分区加入事务起算，到点事务协调者主动中止还没结束的事务；协调者代做处置，实现者不写回调。 | [文档](https://kafka.apache.org/41/configuration/producer-configs/) |
+| X16 | S37 | `session.timeout.ms`、`heartbeat.interval.ms` | 消费者定期发心跳，协调者超过 `session.timeout.ms` 没收到就判它失败，把它的分区分给别人。新的 consumer 协议下这两项改由 broker 一侧设定。 | [文档](https://kafka.apache.org/41/configuration/consumer-configs/) |
+| X16 | S37 | `max.poll.interval.ms` | 靠有没有进展判断死活：两次 `poll()` 的间隔超过这个值，消费者就被认为失败。 | [文档](https://kafka.apache.org/41/configuration/consumer-configs/) |
+| X17 | S40 | `FENCED_LEADER_EPOCH` | 客户端缓存的分区元数据里带着 leader epoch，请求时带上；broker 发现客户端的 epoch 比自己的旧就回这个错误，客户端据此刷新元数据后重试。 | [文档](https://cwiki.apache.org/confluence/display/KAFKA/KIP-320%3A+Allow+fetchers+to+detect+and+handle+log+truncation)、[源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/common/protocol/Errors.java) |
+| X17 | S40 | `metadata.max.age.ms` | 部分对应：元数据缓存超过这个时间就一定会刷新，是「给缓存项一个期限」这一路；官方说明还提到没有看到 leader 变化也会刷新。 | [源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/clients/CommonClientConfigs.java) |
 
 ## 没有对上的
 
 - X02 的 S14、S17，X05 的 S08，X03 的 S05：Kafka 里没有查到明显的对应物，本页没有硬配。
 - 同一个构形下面，上表没出现的变体都没有核对到可靠对应物。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X17 的 S38 未命中填充、X17 的 S39 改时通知失效、X12 的 S41 同接口套层；不硬补。
 
 ## 核对记录
 
 候选 38 行，保留 36 行（其中改写 17 行），删除 2 行，新增 2 行。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 9 行，由另一位核对者逐行打开出处核对后保留 9 行（其中改写 1 行），删除 0 行。

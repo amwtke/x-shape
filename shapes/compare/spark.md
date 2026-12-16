@@ -1,6 +1,6 @@
 # Spark 里的构形
 
-> 14 个构形在 Spark 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Spark 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -47,11 +47,22 @@
 | X13 | S27 | `spark.dynamicAllocation.schedulerBacklogTimeout`、`executorIdleTimeout` | 部分对应：待办任务积压持续一段时间才加 executor，空闲持续一段时间才减。 | [文档](https://spark.apache.org/docs/latest/job-scheduling.html) |
 | X14 | S31 | `SparkContext` 构造时的 `assertOnDriver()` | 在运行中的任务里创建 SparkContext 会抛 IllegalStateException，设 `spark.executor.allowSparkContext` 为 true 才放行。 | [源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/SparkContext.scala)、[源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/internal/config/package.scala) |
 | X14 | S31 | RDD 嵌套（SPARK-5063） | 在 transformation 里调另一个 RDD 的操作会报「This RDD lacks a SparkContext」，说明它只能由 driver 调用。 | [源码](https://github.com/apache/spark/blob/master/common/utils/src/main/resources/error/error-conditions.json)、[源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/rdd/RDD.scala) |
+| X15 | S33 | `MicroBatchExecution`、offset log、commit log | 每批开跑前先把要处理的偏移范围写进 offset log，做完写 commit log；重启时发现最后一批有偏移没提交，就按同一范围重跑，配幂等的输出端。 | [文档](https://spark.apache.org/docs/latest/streaming/getting-started.html)、[源码](https://github.com/apache/spark/blob/master/sql/core/src/main/scala/org/apache/spark/sql/execution/streaming/runtime/MicroBatchExecution.scala) |
+| X15 | S35 | `ExecutorAllocationManager` | 部分对应：目标执行器数随待办和在跑的任务数调整，管理器按目标去增减；但目标是根据负载算出来的，不是用户保存的期望。 | [源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/ExecutorAllocationManager.scala) |
+| X16 | S36 | `spark.speculation` | 部分对应：框架定期检查（`spark.speculation.interval`），比同阶段中位数慢到一定倍数（`spark.speculation.multiplier`）的任务被重新启动一份；没有实现者写的回调。 | [文档](https://spark.apache.org/docs/latest/configuration.html) |
+| X16 | S37 | `spark.executor.heartbeatInterval` | 执行器定期向 driver 发心跳，告诉它自己还活着；这个间隔要明显小于 `spark.network.timeout`。 | [文档](https://spark.apache.org/docs/latest/configuration.html) |
+| X17 | S38 | `CACHE LAZY TABLE` | 部分对应：`LAZY` 让表等到第一次用到才缓存；RDD 的 `persist()` 也是第一次算出来后才留下。没有「同键只填一次、别人等」的说明。 | [文档](https://spark.apache.org/docs/latest/sql-ref-syntax-aux-cache-cache-table.html)、[文档](https://spark.apache.org/docs/latest/rdd-programming-guide.html) |
+| X17 | S39 | `REFRESH TABLE` | 作废这张表缓存的数据和元数据，不立刻重建，下次执行时再懒加载填回来；符合「只作废，下次再填」。部分对应：要使用者手动执行。 | [文档](https://spark.apache.org/docs/latest/sql-ref-syntax-aux-cache-refresh-table.html) |
+| X17 | S39 | `CacheManager.recacheByPath` | 部分对应：通过 Spark 自己写表时，写入命令（如 `InsertIntoHadoopFsRelationCommand`）调缓存管理器，把依赖这条路径的缓存计划重新缓存；改源头走统一的写入口，不是登记回调，而且是重新缓存。 | [源码](https://github.com/apache/spark/blob/master/sql/core/src/main/scala/org/apache/spark/sql/execution/datasources/InsertIntoHadoopFsRelationCommand.scala)、[源码](https://github.com/apache/spark/blob/master/sql/core/src/main/scala/org/apache/spark/sql/execution/CacheManager.scala) |
+| X17 | S40 | `spark.sql.metadataCacheTTLSeconds` | 部分对应：元数据缓存的存活秒数，到期作废；只在 hive 目录且打开文件源分区管理等条件下生效，是期限这一路。 | [源码](https://github.com/apache/spark/blob/master/sql/catalyst/src/main/scala/org/apache/spark/sql/internal/StaticSQLConf.scala) |
 
 ## 没有对上的
 
 X04 的 S07（统一的逻辑计划）没有查到能逐字对上的官方说法，先不列。X06 的 S11 只留了流式的两份日志，分析阶段先报错这条没有核实。X09 只留了批处理的 stage 切分，流式作业那条没有官方原话。
+2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X12 的 S41 同接口套层；不硬补。
 
 ## 核对记录
 
 候选 46 行，保留 42 行（其中改写 9 行），删除 4 行，新增 0 行。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 8 行，由另一位核对者逐行打开出处核对后保留 8 行（其中改写 0 行），删除 0 行。

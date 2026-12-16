@@ -9,7 +9,7 @@
 右边是编号、名字、一句话和来历），以及横幅 shapes/figures/banner.svg。封面上的字取自 shapes/catalog.json。
 
 用法（在仓库根目录）:
-  python3 -I tools/draw_figures.py              画全部（点线图、14 张封面、横幅），并重写
+  python3 -I tools/draw_figures.py              画全部（点线图、各构形的封面、横幅），并重写
                                                 shapes/figures/README.md、shapes/figures/index.html
                                                 和首页 README.md 里 gallery 标记之间的封面墙
   python3 -I tools/draw_figures.py S08 S27      只画这几张（不动 README）
@@ -572,6 +572,9 @@ def banner_svg():
     counts = [sum(1 for g in GROUPS if g['group'] == name) for name in GROUP_ORDER]
     nvar = sum(len(g['ids']) for g in GROUPS)
     cx, cy, first, gap = 1236.0, 232.0, 68.0, 55.0
+    longest = max(counts)
+    if longest > 5:                     # 最长的一臂超过 5 个点：整体左移一点、点距收紧，免得臂和标签伸出画布
+        cx, gap = 1200.0, min(55.0, 250.0 / (longest - 1))
     dirs = [(-0.80, -0.60), (0.80, 0.60), (0.80, -0.60), (-0.80, 0.60)]     # 左上、右下、右上、左下
     lines, dots, labels = [], [], []
     for name, n, d in zip(GROUP_ORDER, counts, dirs):
@@ -697,7 +700,7 @@ def write_readme(specs, cards):
          '图由 `tools/draw_figures.py` 从 `shapes/figures/src/` 下的规格文件生成，要改图就改规格文件再重跑脚本。',
          '图按构形分组，每个构形下面是它的各个变体。底色只区分大类（结构、流程、时序、横切），没有别的含义。',
          '',
-         '同一个目录里还有首页用的两样图，也由这个脚本生成：横幅 `banner.svg`，和 14 个构形各一张的封面 `Xnn-*.svg`。'
+         '同一个目录里还有首页用的两样图，也由这个脚本生成：横幅 `banner.svg`，和 %d 个构形各一张的封面 `Xnn-*.svg`。' % len(GROUPS) +
          '封面左边是这个构形第一个变体的点线图，右边的字取自 `shapes/catalog.json`。', '']
     for fam in GROUPS:
         ids = family_ids(fam, specs)
@@ -722,7 +725,7 @@ def write_readme(specs, cards):
 
 
 def write_root_gallery(specs, cards):
-    """重写仓库首页 README.md 里 gallery 标记之间的封面墙：14 个构形各一张，点进去是它的页面。"""
+    """重写仓库首页 README.md 里 gallery 标记之间的封面墙：每个构形一张，点进去是它的页面。"""
     p = os.path.join(ROOT, 'README.md')
     with open(p, encoding='utf-8') as f:
         s = f.read()

@@ -2,7 +2,7 @@
 """link_examples.py — 把 shapes/examples/ 下的源码走读页接进仓库。
 
 做两件事（都可以重复运行，已有的会被替换，不会重复）:
-  1. 重写 shapes/examples/README.md：走读页的索引，按 shapes/catalog.json 里的 14 个构形分组，
+  1. 重写 shapes/examples/README.md：走读页的索引，按 shapes/catalog.json 里的构形分组，
      一行一页，写明选的是哪个实例；
   2. 在每张规格卡的「## 4. 内核实例」标题下面插一行，链接到它的示例页。
 
@@ -59,7 +59,7 @@ def main():
          'python3 -I tools/excerpt_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md',
          'python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md',
          '```', '',
-         '下面按 14 个构形分组，构形的说明见各自的页面。', '']
+         '下面按 %d 个构形分组，构形的说明见各自的页面。' % len(cat['shapes']), '']
     listed = set()
     for e in cat['shapes']:
         L += ['## [%s %s](../%s-%s.md)' % (e['id'], e['name'], e['id'], e['slug']), '',

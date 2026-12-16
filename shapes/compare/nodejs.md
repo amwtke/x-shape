@@ -1,6 +1,6 @@
 # Node.js 生态 里的构形
 
-> 14 个构形在 Node.js 生态 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Node.js 生态 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -47,18 +47,26 @@
 | X12 | S22 | Express 中间件的 `next()` | 中间件不结束响应也不调 `next()`，请求就卡在那里。 | [文档](https://expressjs.com/en/guide/using-middleware.html) |
 | X12 | S22 | Fastify `fastify.addHook()` 的请求钩子 | 固定顺序是 onRequest、preParsing、preValidation、preHandler、preSerialization、onSend、onResponse。 | [文档](https://github.com/fastify/fastify/blob/main/docs/Reference/Lifecycle.md)、[文档](https://github.com/fastify/fastify/blob/main/docs/Reference/Hooks.md) |
 | X12 | S22 | webpack 依赖的 tapable：`SyncBailHook`、`SyncWaterfallHook` | 钩子类名定合并规则：Bail 有返回值就停，Waterfall 把返回值传给下一个。 | [文档](https://github.com/webpack/tapable) |
+| X12 | S41 | Koa 的 `await next()` | 每个中间件手里只有下一层，`next()` 之前的代码先跑、之后的代码在回来时跑，调不调 `next()` 由这一层自己定。 | [文档](https://github.com/koajs/koa/blob/master/docs/guide.md) |
 | X13 | S27 | Node 核心 `writable.write()` 返回 false、`'drain'` 事件 | 缓冲超过 `highWaterMark`，`write()` 返回 false，应等 `'drain'` 再写。 | [文档](https://nodejs.org/api/stream.html) |
 | X13 | S26 | `new http.Agent({ maxSockets, maxTotalSockets })` | `maxSockets` 限每个主机，`maxTotalSockets` 限所有主机合计，默认都是 Infinity。 | [文档](https://nodejs.org/api/http.html) |
 | X14 | S31 | React Hooks 规则与 `eslint-plugin-react-hooks` | Hook 只能在组件或自定义 Hook 的顶层调用，由 lint 插件检查。 | [文档](https://react.dev/reference/rules/rules-of-hooks)、[文档](https://github.com/facebook/react/blob/main/packages/eslint-plugin-react-hooks/README.md) |
 | X14 | S31 | worker 线程里调 `process.chdir()` | 源码里它在 worker 中被换成直接抛 `ERR_WORKER_UNSUPPORTED_OPERATION` 的函数。 | [文档](https://nodejs.org/api/worker_threads.html)、[源码](https://github.com/nodejs/node/blob/main/lib/internal/bootstrap/switches/does_not_own_process_state.js) |
 | X14 | S31 | Node-API `napi_threadsafe_function` | 文档规定附加线程不能直接用 `napi_env` 调 JavaScript，须经它来回调。 | [文档](https://nodejs.org/api/n-api.html) |
+| X15 | S35 | arborist 的 `reify`、`Diff.calculate` | 把期望的依赖树和磁盘上实际的树求差，只对增、删、改的节点动手，没变的原样保留。 | [源码](https://github.com/npm/cli/blob/latest/workspaces/arborist/lib/arborist/reify.js) |
+| X16 | S36 | `request.setTimeout()` | 部分对应：客户端请求的套接字空闲到点触发 `'timeout'`，回调里要自己调 `request.destroy()`，不调请求就不会被销毁；框架没有规定几种结果。 | [文档](https://nodejs.org/api/http.html) |
+| X16 | S37 | `server.keepAliveTimeout` | 部分对应：服务器给空闲的长连接计时，到点把连接关掉；每次来新请求就重新算，客户端不用显式续约。 | [文档](https://nodejs.org/api/http.html) |
+| X17 | S38 | `require.cache` | 部分对应：模块第一次 `require` 才加载，之后按解析出的文件名直接取缓存；删掉缓存里的键，下次 `require` 就重新加载。但没有「同键只填一次」的并发规定（同步加载），也没有记「没有」。 | [文档](https://nodejs.org/api/modules.html) |
 
 ## 没有对上的
 
 - X01 S04：Express 路由与中间件按顺序逐个匹配这一说，官方文档里没有查到明确的说法，已删除。
 - X02 S32：原生扩展的 `NODE_MODULE`、`NAPI_MODULE_INIT` 只是声明初始化函数，由 `require()` 按路径加载，没有扫描收集再统一拉起，已删除；只有 NestJS 装饰器部分对应。
 - X03 S28 中的 Zod 与 Joi 没有查到官方出处，只保留 Ajv。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S33 意图日志与重放、X15 的 S34 待办标记与重做、X17 的 S39 改时通知失效、X17 的 S40 用时校验；不硬补。
 
 ## 核对记录
 
 候选 48 行，保留 46 行（其中改写 17 行），删除 2 行，新增 1 行（把 `p-retry` 与 `async-retry` 拆成两行）。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 5 行，由另一位核对者逐行打开出处核对后保留 5 行（其中改写 0 行），删除 0 行。

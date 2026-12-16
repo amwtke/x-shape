@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """build_shapes.py — 把 shapes/catalog.json 展开到目录里所有需要它的地方。
 
-shapes/catalog.json 是构形目录的唯一清单：14 个构形（X01–X14）各自回答什么问题、有哪些变体、
-对应哪些设计模式、容易和谁混；35 个变体（S01–S32、P01–P03）各自的一句话和例子。
+shapes/catalog.json 是构形目录的唯一清单：每个构形（Xnn）各自回答什么问题、有哪些变体、
+对应哪些设计模式、容易和谁混；每个变体（Snn、P01–P03）各自的一句话和例子。
 下面这些内容都从它生成，不要手改（标记之间的部分每次运行都会被重写）:
 
   1. shapes/Xnn-<slug>.md      每个构形一页。页面不存在时生成整页骨架；已存在时只重写
@@ -12,7 +12,7 @@ shapes/catalog.json 是构形目录的唯一清单：14 个构形（X01–X14）
                                 并重写 shapes/compare/README.md（总览矩阵）。
                                 清单里给各个设计模式手挑的业界例证也从这些表里取，写进各构形页面的
                                 「对应的设计模式」和 shapes/compare/design-patterns.md 的 gen:industry 块。
-  3. shapes/README.md、GUIDE.md   重写其中 gen:catalog 块（14 个构形的总表）。
+  3. shapes/README.md、GUIDE.md   重写其中 gen:catalog 块（全部构形的总表）。
   4. 规格卡卡头                 把「族」换成「属于：<构形>」的链接。
   5. 源码走读页                 在页头下面插入「这个构形是什么」（一句话、生活和业务里的例子）。
 
@@ -188,7 +188,7 @@ def seen_body(cat, e, rows):
 
 def write_compare_index(cat, rows, counts, changed):
     L = ['# 和业界软件、设计模式的对照', '',
-         '构形是从 Linux 内核里提炼的，但它们不是内核独有的。这个目录把 14 个构形放到常见的业务支撑软件和 23 个设计模式里去对，'
+         '构形是从 Linux 内核里提炼的，但它们不是内核独有的。这个目录把 %d 个构形放到常见的业务支撑软件和 23 个设计模式里去对，' % len(cat.shapes) +
          '看哪些能直接对上。', '',
          '- [23 个设计模式与构形的对照](design-patterns.md)',
          '- [Linux 与业界：这些做法是从哪儿来的](linux-and-industry.md)',

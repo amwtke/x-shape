@@ -1,6 +1,6 @@
 # Spring 里的构形
 
-> 14 个构形在 Spring 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Spring 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -47,19 +47,33 @@
 | X12 | S22 | `HandlerInterceptor.preHandle()` | `preHandle` 返回 false 就中止，后面的拦截器和处理器都不再执行。 | [源码](https://github.com/spring-projects/spring-framework/blob/main/spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerExecutionChain.java)、[源码](https://github.com/spring-projects/spring-framework/blob/main/spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerInterceptor.java) |
 | X12 | S22 | `AuthorizationManagers.anyOf()`、`allOf()` | 部分对应：把多个 `AuthorizationManager` 合成一个，两个方法是任一同意与全部同意两种合并规则。 | [源码](https://github.com/spring-projects/spring-security/blob/main/core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java) |
 | X12 | S22 | 旧版 `AccessDecisionManager` 及 `AffirmativeBased` 等三个实现 | 各投票者表态，三种实现对应三种合并规则；6.0 起弃用，7.0 起移入 `spring-security-access` 模块，尚未删除。 | [源码](https://github.com/spring-projects/spring-security/blob/main/access/src/main/java/org/springframework/security/access/vote/AffirmativeBased.java)、[文档](https://docs.spring.io/spring-security/reference/servlet/authorization/architecture.html) |
+| X12 | S41 | `DelegatingDataSource` | 这个类把所有调用原样转给目标 `DataSource`，子类只重写自己要拦的方法（例如 `getConnection()`）。 | [文档](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/datasource/DelegatingDataSource.html) |
+| X12 | S41 | `MethodInterceptor`、`invoke(MethodInvocation)` | 拦截器套在目标前面，自己在 `invoke` 里决定调不调 `proceed()`，调用前后都能做事。 | [文档](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/aopalliance/intercept/MethodInterceptor.html) |
 | X13 | S27 | `Flux.limitRate(highTide, lowTide)` | 先向上游要到 `highTide` 个，消费到 `lowTide` 再补货，上下限之间保持原状。 | [源码](https://github.com/reactor/reactor-core/blob/main/reactor-core/src/main/java/reactor/core/publisher/Flux.java) |
 | X13 | S27 | Reactive Streams `Subscription.request(n)` | 部分对应：下游要多少上游才发多少，由下游拉动，没有高低两条水位线。 | [源码](https://github.com/reactive-streams/reactive-streams-jvm/blob/master/api/src/main/java/org/reactivestreams/Subscription.java) |
 | X13 | S27 | `ThreadPoolExecutor.CallerRunsPolicy` | 部分对应：队列满了由提交任务的线程自己执行，上游被迫放慢；没有高低水位。 | [源码](https://github.com/openjdk/jdk/blob/master/src/java.base/share/classes/java/util/concurrent/ThreadPoolExecutor.java) |
 | X14 | S31 | `Propagation.MANDATORY`、`IllegalTransactionStateException` | 声明必须在事务里调用，运行期发现没有事务就抛该异常。 | [源码](https://github.com/spring-projects/spring-framework/blob/main/spring-tx/src/main/java/org/springframework/transaction/annotation/Propagation.java)、[源码](https://github.com/spring-projects/spring-framework/blob/main/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java) |
 | X14 | S31 | `RequestContextHolder.currentRequestAttributes()` | 部分对应：不在请求线程里调用就抛 `IllegalStateException`，是运行期检查，没有声明。 | [源码](https://github.com/spring-projects/spring-framework/blob/main/spring-web/src/main/java/org/springframework/web/context/request/RequestContextHolder.java) |
 | X14 | S31 | Reactor：`block()`、`blockFirst()`、`blockLast()` | 在非阻塞线程里调用就抛 `IllegalStateException`，提示该线程不允许阻塞。 | [源码](https://github.com/reactor/reactor-core/blob/main/reactor-core/src/main/java/reactor/core/publisher/BlockingSingleSubscriber.java) |
+| X15 | S33 | `IncompleteEventPublications`、Event Publication Registry | 发布事件时，在原业务事务里给每个监听器写一条登记；监听器做完才标成完成；没做完的留着，可以手动重发，或设 `spring.modulith.events.republish-outstanding-events-on-restart` 在重启时重发。 | [文档](https://docs.spring.io/spring-modulith/reference/events.html)、[源码](https://github.com/spring-projects/spring-modulith/blob/main/spring-modulith-events/spring-modulith-events-core/src/main/java/org/springframework/modulith/events/core/DefaultEventPublicationRegistry.java) |
+| X15 | S33 | Spring Batch 的 `JobRepository`、`ExecutionContext` | 部分对应：作业重启时，框架从库里取回上一次执行存下的 `ExecutionContext`（放着重启要用的状态），同一个作业实例接着做；记的是进度，不是「要做什么」的意图，也没有按类型查表的重放函数。 | [文档](https://docs.spring.io/spring-batch/reference/domain.html)、[源码](https://github.com/spring-projects/spring-batch/blob/main/spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java) |
+| X16 | S36 | `DeferredResult`、`onTimeout(Runnable)` | 部分对应：容器给异步请求计时，到点调登记的 `onTimeout` 回调，回调里可以 `setResult` 或 `setErrorResult` 接着处理；也可以在构造时直接给超时值和超时结果。回调能做什么没有限定在几种固定结果里。 | [文档](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/web/context/request/async/DeferredResult.html) |
+| X16 | S37 | `LockRegistryLeaderInitiator`、`heartBeatMillis` | 候选节点靠持有分布式锁当领导，领导每隔 `heartBeatMillis` 重新抢一次锁；抢不到就撤销领导身份，别人在锁到期后接手。 | [源码](https://github.com/spring-projects/spring-integration/blob/main/spring-integration-core/src/main/java/org/springframework/integration/support/leader/LockRegistryLeaderInitiator.java) |
+| X16 | S37 | `Session.getMaxInactiveInterval()` | 部分对应：会话带一个空闲有效期，到点算过期；Redis 实现里用 `EXPIRE` 记过期，再由后台任务去访问键，逼 Redis 把过期的删掉并发出销毁事件。 | [文档](https://docs.spring.io/spring-session/reference/api.html) |
+| X17 | S38 | `@Cacheable(sync = true)`、`Cache.get(key, valueLoader)` | 使用者只给键和加载函数；缓存里没有就由框架调加载函数；`@Cacheable(sync = true)` 让同一个键只有一个线程在算、其他线程等着。部分对应：`Cache.get` 的文档只写「尽量」保证加载函数只调一次，`sync` 是可选功能，要看所用缓存实现是否支持。 | [文档](https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html)、[文档](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/cache/Cache.html) |
+| X17 | S39 | `@CacheEvict`、`beforeInvocation` | 在改源头的方法上标注，框架在方法成功之后（设了 `beforeInvocation=true` 则在之前）作废对应的缓存项，`allEntries=true` 整个缓存一起作废。部分对应：缓存的持有者不用事先登记，是写在改动方法上的声明，漏标就不会失效。 | [文档](https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html) |
+| X17 | S40 | `WebRequest.checkNotModified()` | 使用者算出当前的 `eTag` 或 `lastModified`，框架拿它和请求头里客户端手上那份的版本比，一致就直接回 304，不再往下处理。 | [文档](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-caching.html) |
+| X17 | S40 | `ShallowEtagHeaderFilter` | 部分对应：过滤器按响应内容算出 ETag，和请求带来的比，一致回 304；省的是带宽，服务端仍要把响应整个生成一遍。 | [文档](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-caching.html) |
 
 ## 没有对上的
 
 X05 的 S09 只有部分对应：Spring 的模板把资源归还和事务收尾包在一处，但不是逐项登记归还动作再按相反顺序执行。
 X13 的 S26（层级配额）和 S25（约束聚合）、X11 的 S21（事件位与单消费者）、X03 的 S05（例外表）和 S30（单一事实源）：没有找到有把握的明确对应物，不硬凑。
 X01 的 S03 只有启动期选择，没有运行中切换。
+2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X15 的 S35 期望状态对账；不硬补。
 
 ## 核对记录
 
 候选 43 行，保留 43 行（其中改写 28 行），删除 0 行，新增 3 行。2026-12-15 补充：新增 2 行，改写 1 行（模板方法与观察者）。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 11 行，由另一位核对者逐行打开出处核对后保留 11 行（其中改写 3 行），删除 0 行。

@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="shapes/figures/banner.svg" width="100%" alt="x-shape：14 个构形，让每一行代码只有一种写法">
+  <img src="shapes/figures/banner.svg" width="100%" alt="x-shape：17 个构形，让每一行代码只有一种写法">
 </p>
 
 <p align="center">
   <b>构形</b>，是架构里反复出现的固定结构：框架定下不变的流程，业务只填留给它的扩展点，填错了有检查拦住。<br>
-  这 14 个构形是从 Linux 7.0 内核源码里提炼出来的。点开任意一张，看它是什么、从哪儿来、什么时候用。
+  这 17 个构形是从 Linux 7.0 内核源码里提炼出来的。点开任意一张，看它是什么、从哪儿来、什么时候用。
 </p>
 
 <!-- gallery:begin -->
@@ -23,6 +23,9 @@
 <a href="shapes/X12-hooks.md"><img src="shapes/figures/X12-hooks.svg" width="49%" alt="X12 钩子：主流程在固定的点上调用别人登记的回调：通知，或者拦截"></a>
 <a href="shapes/X13-limits-and-backpressure.md"><img src="shapes/figures/X13-limits-and-backpressure.svg" width="49%" alt="X13 限额与流控：资源有限时，谁能用多少、快满了怎么办"></a>
 <a href="shapes/X14-context-contract.md"><img src="shapes/figures/X14-context-contract.svg" width="49%" alt="X14 上下文契约：把「什么场合能调我」写成声明，让工具检查"></a>
+<a href="shapes/X15-recovery-and-reconcile.md"><img src="shapes/figures/X15-recovery-and-reconcile.svg" width="49%" alt="X15 恢复与对账：做到一半进程没了，回来能接着做完或撤干净"></a>
+<a href="shapes/X16-deadlines-and-heartbeats.md"><img src="shapes/figures/X16-deadlines-and-heartbeats.svg" width="49%" alt="X16 期限与心跳：迟迟不结束、迟迟没动静，由框架发现并处置"></a>
+<a href="shapes/X17-cache-and-invalidation.md"><img src="shapes/figures/X17-cache-and-invalidation.svg" width="49%" alt="X17 缓存与失效：留一份下次直接用；源头变了，这一份按规矩作废"></a>
 </p>
 <!-- gallery:end -->
 
@@ -30,5 +33,5 @@
   <a href="GUIDE.md">说明与用法</a> ·
   <a href="shapes/README.md">选型：从业务文档到构形</a> ·
   <a href="shapes/compare/README.md">和业界软件、设计模式的对照</a> ·
-  <a href="shapes/figures/README.md">35 个变体的图</a>
+  <a href="shapes/figures/README.md">44 个变体的图</a>
 </p>

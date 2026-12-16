@@ -1,6 +1,6 @@
 # Elasticsearch 里的构形
 
-> 14 个构形在 Elasticsearch 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Elasticsearch 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -50,13 +50,22 @@
 | X13 | S25 | `index.routing.allocation.total_shards_per_node`、`cluster.routing.allocation.total_shards_per_node` | 索引级和集群级两个上限同时生效，分配时两个都要满足。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/cluster/routing/allocation/decider/ShardsLimitAllocationDecider.java) |
 | X14 | S31 | `Transports.assertNotTransportThread(reason)`、`ThreadPool.assertCurrentThreadPool(…)` | 用断言声明「不能在网络线程上跑」或「只能在指定线程池上跑」，测试时违反即失败。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/transport/Transports.java) [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/threadpool/ThreadPool.java) |
 | X14 | S31 | forbidden-apis 预检、`@SuppressForbidden(reason=…)` | 构建时检查被禁的 JDK 调用，确要使用的地方用带理由的注解显式豁免。 | [源码](https://github.com/elastic/elasticsearch/blob/main/build-tools-internal/src/main/java/org/elasticsearch/gradle/internal/precommit/ForbiddenApisPrecommitPlugin.java) [源码](https://github.com/elastic/elasticsearch/blob/main/libs/core/src/main/java/org/elasticsearch/core/SuppressForbidden.java) |
+| X15 | S33 | `index.translog.durability`、translog | 写操作先记进 translog（默认确认前先落盘）；分片恢复时，还没进 Lucene 提交的操作从 translog 重放；flush 之后开新的一代。 | [文档](https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules-translog.html) |
+| X15 | S35 | `IndicesClusterStateService` | 每个节点收到新的集群状态，就和本机已有的索引和分片比，该删的删、该建的建、该更新的更新。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/indices/cluster/IndicesClusterStateService.java) |
+| X16 | S36 | `timed_out` | 部分对应：搜索请求的 `timeout` 管等每个分片的时间；响应里的 `timed_out` 为 true 表示没在时限内做完，结果可能不完整；没有实现者写的回调。 | [文档](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-search) |
+| X16 | S37 | `cluster.fault_detection.follower_check` | 当选的主节点每隔 `interval`（默认 1 秒）检查每个节点，超时 10 秒的算一次失败，连续失败 3 次就把节点移出集群。 | [文档](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/discovery-cluster-formation-settings) |
+| X16 | S37 | `keep_alive` | 部分对应：时间点（PIT）的 `keep_alive` 在打开和搜索请求里传入都会延长它的存活时间，只需覆盖到下一次请求；没人续就到期失效。 | [文档](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-open-point-in-time) |
+| X17 | S39 | `_cache/clear` | 分片请求缓存的结果在分片 refresh 看到新文档或改映射时自动作废，不用人管；也可以调 `POST /index/_cache/clear?request=true` 手动清。部分对应：refresh 时是整个分片的缓存一起作废，不是按登记逐个通知。 | [文档](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/shard-request-cache)、[文档](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/shard-request-cache-settings) |
 
 ## 没有对上的
 
 - X03 的 S23（规则表）：ILM 策略和角色定义这两条候选没能在文档里核实到说法，已删除，所以这个变体没有对应物。
 - 以下变体没有查到明确对应物，不硬补：X01 的 S04（认领链）、X02 的 S14 和 S17、X03 的 S05、X05 的 S08。
 - Logstash 等同门产品：只核对了 Elasticsearch 本体源码，Logstash 的管线没有查证，不在本页范围内。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X17 的 S40 用时校验、X12 的 S41 同接口套层；不硬补。
 
 ## 核对记录
 
 候选 54 行，保留 45 行（其中改写 24 行），删除 9 行，新增 0 行。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 6 行，由另一位核对者逐行打开出处核对后保留 6 行（其中改写 1 行），删除 0 行。

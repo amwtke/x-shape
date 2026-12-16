@@ -1,6 +1,6 @@
 # Python 生态 里的构形
 
-> 14 个构形在 Python 生态 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
+> 17 个构形在 Python 生态 里各自对应什么。每一行都对照官方文档或官方源码核对过，出处在最后一列；核对日期 2026-12-15，所看的版本见出处链接。
 > 构形和变体的含义见 [构形目录](../README.md)。
 
 | 构形 | 变体 | 在哪里 | 怎么对上的 | 出处 |
@@ -53,10 +53,11 @@
 | X11 | S21 | CPython 的信号处理（`signal` 模块） | 官方说法：C 层信号处理函数只置标志，让虚拟机稍后执行 Python 处理函数，且总在主线程。 | [文档](https://docs.python.org/3/library/signal.html) |
 | X11 | S21 | 标准库 `logging.handlers.QueueHandler` 与 `QueueListener` | 部分对应：各线程只把日志记录放进队列，由单独的监听线程取出来交给 handler 处理。 | [文档](https://docs.python.org/3/library/logging.handlers.html) |
 | X12 | S20 | Django 信号（`post_save`、`request_finished`、`@receiver`） | 发送方只管发信号，接收方用 `@receiver` 各自登记，发送方不知道谁在听。 | [文档](https://docs.djangoproject.com/en/5.2/topics/signals/) [文档](https://docs.djangoproject.com/en/5.2/ref/signals/) |
-| X12 | S22 | Django 中间件 | 中间件可以不调用 `get_response` 就直接返回响应，里面的各层和视图都不会执行。 | [文档](https://docs.djangoproject.com/en/5.2/topics/http/middleware/) |
+| X12 | S41 | Django 中间件 | 每层拿到 `get_response`（里面的那一层），调它之前、之后都能做事，也可以不调就直接返回响应，里面的各层和视图都不会执行；官方文档把它比作洋葱。 | [文档](https://docs.djangoproject.com/en/5.2/topics/http/middleware/) |
 | X12 | S22 | DRF 的 `permission_classes` | 视图运行前逐个检查列表里的权限类，任何一个不过就抛异常，视图主体不运行。 | [文档](https://www.django-rest-framework.org/api-guide/permissions/) [源码](https://raw.githubusercontent.com/encode/django-rest-framework/master/rest_framework/views.py) |
 | X12 | S22 | 标准库 `sys.addaudithook()`（PEP 578） | 运行时在审计事件上按顺序调用登记的钩子，钩子抛异常就能中止这次操作。 | [文档](https://docs.python.org/3/library/sys.html) [文档](https://peps.python.org/pep-0578/) |
 | X12 | S22 | pluggy 的 `firstresult=True`、`tryfirst`、`trylast` | 部分对应：钩子按登记顺序调用，可用 `tryfirst`、`trylast` 调次序，`firstresult` 让第一个有结果的接管。 | [文档](https://pluggy.readthedocs.io/en/latest/index.html) |
+| X12 | S41 | WSGI 中间件（PEP 3333） | 部分对应：中间件对服务器是应用，对被包的应用是服务器，同一个接口一层套一层；规范没有规定层数上限或统一转发。 | [文档](https://peps.python.org/pep-3333/) |
 | X13 | S27 | asyncio `set_write_buffer_limits()`、`pause_writing()`、`resume_writing()` | 缓冲升到 high 调 `pause_writing()`，降到 low 才调 `resume_writing()`。 | [文档](https://docs.python.org/3/library/asyncio-protocol.html) |
 | X13 | S26 | aiohttp `TCPConnector(limit=…, limit_per_host=…)` | 部分对应：总连接数和同一端点连接数两层上限都要满足，超限的请求等待而不是退回。 | [文档](https://docs.aiohttp.org/en/stable/client_reference.html) [源码](https://raw.githubusercontent.com/aio-libs/aiohttp/master/aiohttp/connector.py) |
 | X13 | S25 | DRF 的 `throttle_classes` | 多个限流器逐个检查，被限的各给出 `wait()`，框架取其中最大的作为等待时间。 | [源码](https://raw.githubusercontent.com/encode/django-rest-framework/master/rest_framework/views.py) [文档](https://www.django-rest-framework.org/api-guide/throttling/) |
@@ -64,13 +65,25 @@
 | X14 | S31 | Django 的 `select_for_update()` | 在自动提交模式（事务外）求值会抛 `TransactionManagementError`，因为这时行并没有被锁住。 | [文档](https://docs.djangoproject.com/en/5.2/ref/models/querysets/) |
 | X14 | S31 | Flask 的 `current_app`、`request` | 部分对应：在应用上下文或请求上下文之外访问，会抛 `RuntimeError: Working outside of ... context`。 | [文档](https://flask.palletsprojects.com/en/stable/appcontext/) [文档](https://flask.palletsprojects.com/en/stable/reqcontext/) |
 | X14 | S31 | asyncio 调试模式 | 部分对应：从错误的线程调用 `call_soon()` 等非线程安全 API 会抛异常，超过 100 毫秒的回调会被记录。 | [文档](https://docs.python.org/3/library/asyncio-dev.html) |
+| X15 | S34 | Celery 的 `task_acks_late` | 部分对应：消息做完才确认，没确认就等于没做完；但默认情况下工人进程突然退出也会确认，要再开 `task_reject_on_worker_lost` 才会重投。 | [文档](https://docs.celeryq.dev/en/stable/userguide/configuration.html) |
+| X15 | S35 | Django 的 `migrate` | 把数据库状态和当前的模型与迁移文件对齐；不带参数就运行所有 app 的全部迁移；`--check` 会在检测到未执行的迁移时以非零状态退出。 | [文档](https://docs.djangoproject.com/en/stable/ref/django-admin/) |
+| X16 | S36 | `soft_time_limit` | 部分对应：任务超时先软后硬两级；软限制到点抛 `SoftTimeLimitExceeded`，任务可以捕获并收尾；硬限制（`time_limit`）到点执行任务的子进程被终止并换新的。 | [文档](https://docs.celeryq.dev/en/stable/userguide/workers.html) |
+| X16 | S37 | `gunicorn --timeout` | 主进程检查每个工人的心跳文件，工人静默超过这么多秒就被杀掉重启；空闲工人也会继续更新心跳。 | [源码](https://github.com/benoitc/gunicorn/blob/master/gunicorn/config.py) |
+| X16 | S37 | `broker_transport_options` | 部分对应：用 Redis 做 broker 时，任务取走后要在可见性超时内确认，否则回到队列被别的工人重新执行；靠确认而不是心跳续约。 | [文档](https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html) |
+| X17 | S38 | `functools.lru_cache` | 部分对应：按参数当键，没有就调被包装的函数并存下；缓存线程安全，但官方明说另一个线程在第一次调用完成前再调时，函数可能被调不止一次，不保证只调一次。 | [文档](https://docs.python.org/3/library/functools.html) |
+| X17 | S38 | `functools.cached_property` | 部分对应：第一次读属性才算并存进实例，之后直接读；官方说明它不防并发竞争，多线程下可能算多次。 | [文档](https://docs.python.org/3/library/functools.html) |
+| X17 | S39 | `importlib.invalidate_caches()` | 部分对应：导入系统的查找器各自缓存了目录内容，调用它会让 `sys.meta_path` 上实现了 `invalidate_caches()` 的查找器逐个作废；但要使用者自己在新建模块文件后调用，不是改源头时自动通知。 | [文档](https://docs.python.org/3/library/importlib.html) |
+| X17 | S40 | `check_source`、PEP 552 | 哈希式 `.pyc` 里记着源文件的哈希；`check_source` 置位时，导入前先拿源文件算哈希和记录的比，对不上就重新编译。时间戳式 `.pyc` 则记源文件的修改时间。 | [文档](https://peps.python.org/pep-0552/) |
 
 ## 没有对上的
 
 - X02 S17（每租户实例）：Python 生态没有统一的租户生命周期框架，没找到有官方出处的对应物。
 - X03 S05（例外表）、X06 S10（三段式协商）：没找到有官方出处的对应物。
 - X09 P03 的生成器管道：官方文档没有把它当作数据流图来讲，核对时删去。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S33 意图日志与重放；不硬补。
 
 ## 核对记录
 
 候选 64 行，保留 59 行（其中改写 11 行），删除 5 行，新增 0 行。
+
+2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 11 行，由另一位核对者逐行打开出处核对后保留 10 行（其中改写 1 行），删除 1 行。原来挂在 S22 下的「Django 中间件」一行改挂到 S41（官方文档把它比作洋葱，每层自己调里面那一层）。

@@ -4,15 +4,15 @@
 <img src="figures/X12-hooks.svg" alt="X12 钩子：主流程在固定的点上调用别人登记的回调：通知，或者拦截" width="620">
 
 > **回答的问题**：主流程走到某些关键点时，别的模块要知情、要插手、甚至要否决：怎样让它们接进来而不改主流程？
-> **变体**：[S20 事件通知链](S20-notifier-chain.md)、[S22 钩子点与裁决栈](S22-hook-verdict-stack.md)
-> **对应的设计模式**：观察者、责任链（直接）；装饰器、中介者（相关）
-> **也叫**：发布订阅、拦截器、过滤器、中间件、AOP 切面、策略执行点（PEP）
+> **变体**：[S20 事件通知链](S20-notifier-chain.md)、[S22 钩子点与裁决栈](S22-hook-verdict-stack.md)、[S41 同接口套层](S41-wrapper-stack.md)
+> **对应的设计模式**：观察者、责任链、装饰器（直接）；中介者（相关）
+> **也叫**：发布订阅、拦截器、过滤器、中间件、AOP 切面、策略执行点（PEP）、中间件的洋葱模型、装饰器、包装器（wrapper）
 <!-- gen:head:end -->
 
 ## 这个构形是什么
 
 <!-- gen:what:begin -->
-主流程在几个固定的点上留出钩子，别的模块把回调登记上去，框架按次序挨个调用。回调的返回值算不算数是事先定好的：只是通知，还是可以一票否决。
+主流程在几个固定的点上留出钩子，别的模块把回调登记上去，框架按次序挨个调用。回调的返回值算不算数是事先定好的：只是通知，还是可以一票否决。想在调用前后都插手、还要改入参和结果的，改用包一层的办法：同一个接口一层套一层，每层自己决定要不要往里传。
 
 **生活里的例子**
 
@@ -26,27 +26,29 @@
 - 订单状态变化后通知积分、短信、数据仓库。
 - 审计日志、权限校验、数据脱敏。
 
-**业务文档里出现这些说法，就该想到它**：「通知」「订阅」「拦截」「检查」「审计」「任一不通过即」「在……之前先」
+**业务文档里出现这些说法，就该想到它**：「通知」「订阅」「拦截」「检查」「审计」「任一不通过即」「在……之前先」「统一加一层」
 <!-- gen:what:end -->
 
 ## 来历
 
-这个构形是从 Linux 内核里「主流程不认识旁人，旁人却要知情或插手」的几处总结出来的：网络设备（网卡的状态变化）、文件系统事件（给 inotify 一类文件监控用的那一层）、内存管理里的地址区间失效通知，以及三处做检查的地方：LSM（内核里让 SELinux 等安全模块接进来的那一层）、netfilter（内核防火墙的包过滤点）、seccomp（限制进程能调哪些系统调用的过滤器）。两个变体都直接来自内核，没有来自作者仓库的。
+这个构形是从 Linux 内核里「主流程不认识旁人，旁人却要知情或插手」的几处总结出来的：网络设备（网卡的状态变化）、文件系统事件（给 inotify 一类文件监控用的那一层）、内存管理里的地址区间失效通知，以及三处做检查的地方：LSM（内核里让 SELinux 等安全模块接进来的那一层）、netfilter（内核防火墙的包过滤点）、seccomp（限制进程能调哪些系统调用的过滤器）。第三个变体 S41 来自另一类场景：同一个接口一层套一层，比如网络设备上叠 vlan，块设备上叠 dm，网络排队规则里一层管一层。前两个变体直接来自内核；S41 的来历主要是 Kubernetes 的做法，内核只是旁证。没有来自作者仓库的。
 
 | 取自哪个系统 | 它在那里解决什么问题 | 总结成了哪个变体 |
 |---|---|---|
-| 网络设备状态变化 `net/core/dev.c:1730` | 网卡启动、改地址、改 MTU 时，好几个模块都要知道，而网卡代码不该认识它们 | S20 事件通知链 |
-| 文件系统事件 `fs/notify/fsnotify.c:492` | 文件被打开、修改时，监控程序要收到消息，文件系统本身不认识监控程序 | S20 事件通知链 |
-| 内存管理的地址区间失效通知 `mm/mmu_notifier.c:495` | 一段地址的映射要改了，用到它的其他模块必须先收到通知 | S20 事件通知链 |
-| LSM 权限检查 `security/security.c:630` | 文件打开、执行等操作，要让多个安全模块各自表态，主流程只管问 | S22 钩子点与裁决栈 |
-| netfilter 包过滤 `net/netfilter/core.c:616` | 一个网络包经过固定的几个点，各模块可以放行、丢弃或接管 | S22 钩子点与裁决栈 |
-| seccomp 系统调用过滤 `kernel/seccomp.c:404` | 用户装入多个过滤程序，每次系统调用都要问遍，取最严的一个结论 | S22 钩子点与裁决栈 |
+| 网络设备状态变化 `call_netdevice_notifiers`（`net/core/dev.c:1730`） | 网卡启动、改地址、改 MTU 时，好几个模块都要知道，而网卡代码不该认识它们 | S20 事件通知链 |
+| 文件系统事件 `fsnotify`（`fs/notify/fsnotify.c:492`） | 文件被打开、修改时，监控程序要收到消息，文件系统本身不认识监控程序 | S20 事件通知链 |
+| 内存管理的地址区间失效通知 `invalidate_range_end`（`mm/mmu_notifier.c:495`） | 一段地址的映射要改了，用到它的其他模块必须先收到通知 | S20 事件通知链 |
+| LSM 权限检查 `security_capable`（`security/security.c:630`） | 文件打开、执行等操作，要让多个安全模块各自表态，主流程只管问 | S22 钩子点与裁决栈 |
+| netfilter 包过滤 `nf_hook_slow`（`net/netfilter/core.c:616`） | 一个网络包经过固定的几个点，各模块可以放行、丢弃或接管 | S22 钩子点与裁决栈 |
+| seccomp 系统调用过滤 `seccomp_run_filters`（`kernel/seccomp.c:404`） | 用户装入多个过滤程序，每次系统调用都要问遍，取最严的一个结论 | S22 钩子点与裁决栈 |
+| 网络设备叠层 `net/core/dev.c:8944`（`netdev_upper_dev_link`） | vlan 叠在网卡上，对外还是一块网卡；上下层的关系只在一个入口登记，转发要每个上层自己手写 | S41 同接口套层 |
+| 网络排队规则（qdisc）`net/sched/sch_tbf.c:259`（`qdisc_enqueue`） | 限速层要把包交给里面一层，什么时候交、交不交由这一层自己定 | S41 同接口套层 |
 
-能确定它是反复出现的构形，是因为 S20 在 6 个以上独立子系统里出现，S22 在 5 个独立子系统里出现（LSM、netfilter、tc、seccomp、PCI 错误恢复）。更早的源头：《设计模式》一书（1994 年出版）收录了责任链和观察者这两个模式，对应这里的 S22 和 S20，见 [compare/linux-and-industry.md](compare/linux-and-industry.md)；那一页同时说明，没有证据表明 netfilter 的钩子链参照过它。逐个变体的细节见下面「Linux 内核里」一节。
+能确定它是反复出现的构形，是因为 S20 在 6 个以上独立子系统里出现，S22 在 5 个独立子系统里出现（LSM、netfilter、tc、seccomp、PCI 错误恢复）。更早的源头：《设计模式》一书（1994 年出版）收录了责任链和观察者这两个模式，对应这里的 S22 和 S20，见 [compare/linux-and-industry.md](compare/linux-and-industry.md)；那一页同时说明，没有证据表明 netfilter 的钩子链参照过它。S41 要说得保守些：内核里「同一个接口可以叠多层」的有 6 家，但没有一家走完卡里的全部六步，各家写法也不统一，所以 S41 的规矩主要是对照 Kubernetes 的做法归纳的，内核只说明这种写法到处都有。逐个变体的细节见下面「Linux 内核里」一节。
 
 ## 使用场景
 
-需求里出现「某件事发生后，各方各自处理」或「在某一步之前，各方都要检查，任一不通过就拦下」，就该想到它：前者是通知（S20），后者是裁决（S22）。
+需求里出现「某件事发生后，各方各自处理」或「在某一步之前，各方都要检查，任一不通过就拦下」，就该想到它：前者是通知（S20），后者是裁决（S22）。还有第三种：想把整个调用包起来，调用前后都做事、改入参和结果，甚至不往里传（S41）。先问一句：各方是只想知情、想有否决权，还是想把整个调用包起来？三选一。
 
 - **支付成功后各方各做各的（S20）**。需求里写「订单支付成功后，积分、库存、消息、风控各自处理，支付模块不能依赖它们」。不用它时，支付代码里依次调四个服务，每加一个下游就改一次支付代码，其中一个抛异常还会拖垮后面几个。用了之后，支付只管宣布「已支付」，框架按登记次序挨个通知，订阅者只认事件名和数据。以后加一个订阅方，只新写一个订阅者并登记。Spring 里的 `ApplicationEventPublisher.publishEvent()`、`@EventListener`、`ApplicationListener` 就是这个做法。
 - **停用商户前各业务线表态（S20）**。需求里写「停用商户前，结算、营销、订单各业务线都有权说不行，有人说不行，已经同意并做了准备的要撤回」。不用它时，停用接口里写一串 if，撤回逻辑各处自己补，漏撤就留下半截状态。用了之后，事前事件可以被否决，框架在被否决时把回滚事件发给已经同意的前缀；业务只写「我同意或拒绝」和「撤回准备」两件事。以后加一条业务线，加一个订阅者。
@@ -55,12 +57,15 @@
 - **开放平台的请求入口（S22）**。需求里写「第三方请求进来要先验签、查限流、校权限，任一不过就直接拒绝并说明原因」。不用它时，每个接口各写一遍校验，漏掉一个就是安全漏洞。用了之后，入口只有一个钩子点，每个检查者给出放行或拒绝，被谁拦下由框架记录；业务只写各项检查。以后加一道校验，加一个检查者。Spring 里的 `FilterChainProxy`、`SecurityFilterChain` 就是这类做法。
 - **发布前的检查关卡（S22）**。需求里写「上线前必须通过测试通过、变更审批、停服窗口三道检查，任一不过不能发」。不用它时，发布脚本里写死三道检查，换一个团队就复制一份改。用了之后，「发布前」是一个钩子点，每道检查是一个检查者，转人工审批可以返回「接管」；以后加一道检查不改发布流程。
 - **数据导出前的脱敏与审批（S22、S20）**。需求里写「导出含手机号的报表要先审批、再脱敏，导出完成后记审计」。不用它时，导出代码里到处是判断，审计靠开发自觉。用了之后，导出前是裁决点，导出后是通知点，审计只是一个订阅者。以后加一条脱敏规则，加一个检查者。
+- **给第三方客户端统一加打点、重试、限速（S41）**。需求里写「调用支付渠道要打点、重试、限流，三件事彼此独立，还要能按渠道分别开关」。不用它时，每个调用点自己写一遍计时、重试和限速，渠道一多就各写各的，改一处漏三处。用了之后，每件事是一层，和渠道客户端实现同一个接口，只覆盖要拦的方法，其余原样往下传；层的先后顺序只在一个地方定。以后加一件事（比如熔断），只新写一层并登记。Spring 里的 `MethodInterceptor`、`DelegatingDataSource` 就是这个做法。
+- **给数据访问层套缓存或演练开关（S41）**。需求里写「仓储前面加一层缓存，读不到再查库，写了要让缓存失效；演练模式下所有写操作只记录、不真正执行」。不用它时，缓存判断和演练判断散在每个业务方法里，调用方还要知道有缓存。用了之后，缓存层只拦读和写，演练层只拦写，调用方拿到的仍是同一个仓储接口。以后加一种开关，多套一层，不改调用方。
 
 **不适合的场景**
 
 - 找到一个处理者就够，不需要每个都表态：用 X01 的认领链（S04），不要用拦截链。
 - 检查逻辑本身是一张「条件加动作」的数据表，由运营配置：用 X03 的规则表（S23），钩子留给用代码写的检查者。
 - 要长期合成一个共享的值（例如某客户的单日限额），而不是对每次请求现场表态：用 X13 的约束聚合（S25）。
+- 只要一个「过不过」的结论，不需要改入参和结果：用 S22，不要套层。套层是给「要改东西或要控制调几次」准备的。
 
 ## 你早就见过它
 
@@ -77,9 +82,11 @@
 | [Node.js 生态](compare/nodejs.md) | Express 中间件的 `next()` | 中间件不结束响应也不调 `next()`，请求就卡在那里。 | S22 |
 | [Python 生态](compare/python.md) | Django 信号（`post_save`、`request_finished`、`@receiver`） | 发送方只管发信号，接收方用 `@receiver` 各自登记，发送方不知道谁在听。 | S20 |
 | [MySQL](compare/mysql.md) | `BEFORE INSERT` 触发器与 `SIGNAL` | BEFORE 触发器失败则这一行不执行，整条语句失败；SIGNAL 是主动报错的办法。 | S22 |
+| [Spring](compare/spring.md) | `MethodInterceptor`、`invoke(MethodInvocation)` | 拦截器套在目标前面，自己在 `invoke` 里决定调不调 `proceed()`，调用前后都能做事。 | S41 |
+| [Python 生态](compare/python.md) | Django 中间件 | 每层拿到 `get_response`（里面的那一层），调它之前、之后都能做事，也可以不调就直接返回响应，里面的各层和视图都不会执行；官方文档把它比作洋葱。 | S41 |
 
 <details>
-<summary>全部 34 处对照：Spring 5、Spring Boot 2、Redis 3、Kafka 4、MySQL 4、Node.js 4、Python 5、Spark 3、Elasticsearch 4（点开看）</summary>
+<summary>全部 38 处对照：Spring 7、Spring Boot 2、Redis 3、Kafka 4、MySQL 4、Node.js 5、Python 6、Spark 3、Elasticsearch 4（点开看）</summary>
 
 写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
 
@@ -90,6 +97,8 @@
 | [Spring](compare/spring.md) | `HandlerInterceptor.preHandle()` | `preHandle` 返回 false 就中止，后面的拦截器和处理器都不再执行。 | S22 |
 | [Spring](compare/spring.md) | `AuthorizationManagers.anyOf()`、`allOf()` | 部分对应：把多个 `AuthorizationManager` 合成一个，两个方法是任一同意与全部同意两种合并规则。 | S22 |
 | [Spring](compare/spring.md) | 旧版 `AccessDecisionManager` 及 `AffirmativeBased` 等三个实现 | 各投票者表态，三种实现对应三种合并规则；6.0 起弃用，7.0 起移入 `spring-security-access` 模块，尚未删除。 | S22 |
+| [Spring](compare/spring.md) | `DelegatingDataSource` | 这个类把所有调用原样转给目标 `DataSource`，子类只重写自己要拦的方法（例如 `getConnection()`）。 | S41 |
+| [Spring](compare/spring.md) | `MethodInterceptor`、`invoke(MethodInvocation)` | 拦截器套在目标前面，自己在 `invoke` 里决定调不调 `proceed()`，调用前后都能做事。 | S41 |
 | [Spring Boot](compare/spring-boot.md) | `ApplicationStartingEvent` 到 `ApplicationReadyEvent`、`ApplicationFailedEvent` | 启动走到每个阶段都发事件，由 `EventPublishingRunListener` 把回调转成事件；谁关心谁监听。 | S20 |
 | [Spring Boot](compare/spring-boot.md) | `EnvironmentPostProcessor` | 部分对应：环境准备好、上下文刷新前的固定钩子，登记的处理器依次改写环境，但没有否决权。 | S22 |
 | [Redis](compare/redis.md) | `notify-keyspace-events` | 键被修改或过期时发布事件，订阅者各自接收，发布方不知道谁在听。 | S20 |
@@ -107,11 +116,13 @@
 | [Node.js 生态](compare/nodejs.md) | Express 中间件的 `next()` | 中间件不结束响应也不调 `next()`，请求就卡在那里。 | S22 |
 | [Node.js 生态](compare/nodejs.md) | Fastify `fastify.addHook()` 的请求钩子 | 固定顺序是 onRequest、preParsing、preValidation、preHandler、preSerialization、onSend、onResponse。 | S22 |
 | [Node.js 生态](compare/nodejs.md) | webpack 依赖的 tapable：`SyncBailHook`、`SyncWaterfallHook` | 钩子类名定合并规则：Bail 有返回值就停，Waterfall 把返回值传给下一个。 | S22 |
+| [Node.js 生态](compare/nodejs.md) | Koa 的 `await next()` | 每个中间件手里只有下一层，`next()` 之前的代码先跑、之后的代码在回来时跑，调不调 `next()` 由这一层自己定。 | S41 |
 | [Python 生态](compare/python.md) | Django 信号（`post_save`、`request_finished`、`@receiver`） | 发送方只管发信号，接收方用 `@receiver` 各自登记，发送方不知道谁在听。 | S20 |
-| [Python 生态](compare/python.md) | Django 中间件 | 中间件可以不调用 `get_response` 就直接返回响应，里面的各层和视图都不会执行。 | S22 |
+| [Python 生态](compare/python.md) | Django 中间件 | 每层拿到 `get_response`（里面的那一层），调它之前、之后都能做事，也可以不调就直接返回响应，里面的各层和视图都不会执行；官方文档把它比作洋葱。 | S41 |
 | [Python 生态](compare/python.md) | DRF 的 `permission_classes` | 视图运行前逐个检查列表里的权限类，任何一个不过就抛异常，视图主体不运行。 | S22 |
 | [Python 生态](compare/python.md) | 标准库 `sys.addaudithook()`（PEP 578） | 运行时在审计事件上按顺序调用登记的钩子，钩子抛异常就能中止这次操作。 | S22 |
 | [Python 生态](compare/python.md) | pluggy 的 `firstresult=True`、`tryfirst`、`trylast` | 部分对应：钩子按登记顺序调用，可用 `tryfirst`、`trylast` 调次序，`firstresult` 让第一个有结果的接管。 | S22 |
+| [Python 生态](compare/python.md) | WSGI 中间件（PEP 3333） | 部分对应：中间件对服务器是应用，对被包的应用是服务器，同一个接口一层套一层；规范没有规定层数上限或统一转发。 | S41 |
 | [Spark](compare/spark.md) | `SparkListener`、`LiveListenerBus` | 调度事件（onJobStart、onStageCompleted、onTaskEnd 等）异步投递给登记的监听器。 | S20 |
 | [Spark](compare/spark.md) | `StreamingQueryListener`、`QueryExecutionListener` | 流查询开始、进展、结束，批查询成功或失败，都会回调登记的监听器。 | S20 |
 | [Spark](compare/spark.md) | `SparkSessionExtensions.injectCheckRule()` | 注入的检查规则在分析阶段之后执行，发现问题就抛异常，否决这条查询。 | S22 |
@@ -132,6 +143,8 @@
 - 调用方（下单流程、订单状态机）不认识任何一个回调的实现类，加一个回调不改调用方的代码。
 - （S22）把各个检查者的裁决合并成一个结论；合并规则（第一个拒绝就停、还是都问一遍取最严）由钩子点定义一次，不是回调自己商量出来的。
 - （S20）事前事件如果带了否决，拒绝发生之后要把已经同意的回调再叫一遍、通知它们撤回准备。
+- （S41）层的登记只有一个入口，层的先后顺序在这里定；其他地方不能自己偷偷再包一层。层数有上限，不许套成环。
+- （S41）没拦的方法由框架代做原样转发，不用每层手抄；拆的时候按相反顺序，先拆最外层。
 
 ### 你写什么
 - 一个回调类或一个函数：接收一个上下文对象，返回这个钩子点允许的几种结果之一，几十行以内。
@@ -139,6 +152,7 @@
 - （S22）检查者只返回放行、拒绝、或者转交处理，不越权直接操作订单；检查逻辑本身可以很复杂，但对外只暴露这一个返回值。
 - （S20）订阅者只认事件名字和事件带的数据，不引用、不依赖发出事件的那个模块。
 - 否决时附带的原因，供调用方展示或者记日志，一行字符串或一个错误码即可。
+- （S41）一个类，实现和被包的那一层同样的接口，只覆盖自己要拦的几个方法；手里拿着下一层，调不调、调几次由这一层自己定。
 
 ### 写错了谁来拦
 | 写错的情况 | 谁来拦 | 内核里的做法 |
@@ -147,25 +161,28 @@
 | 同一个名字重复登记 | 运行时检查 | 通知链登记时发现同一节点已在链上就拒绝（`kernel/notifier.c:22` 附近的 `WARN` 加 `-EEXIST`） |
 | 必须实现的钩子没有实现 | 启动时校验 | LSM 的钩子登记数组和声明数量对不上时在 `security_add_hooks` 直接让内核无法启动（`security/lsm_init.c:367`） |
 | 回调之间靠谁先登记决定顺序，而不是显式声明 | 只能靠评审 | netfilter 按 `reg->priority` 比较插入位置，同优先级时后登记者排前（`net/netfilter/core.c:151`），顺序在 `CONFIG_DEBUG_MISC` 打开时才校验升序（`:173`），平时无人拦 |
-| 已经否决的事件还被后面的回调当作已发生处理 | 只能靠评审 | 通知链里内核也只靠约定：`NETDEV_UP` 这一事件旁的注释写明「不能否决」（`include/linux/netdevice.h:3146`），并无强制检查 |
+| 已经否决的事件还被后面的回调当作已发生处理 | 只能靠评审 | 通知链里内核也只靠约定：`NETDEV_UP` 这一事件旁的注释写明「不能否决」（`include/linux/netdevice.h:3146`），并没有机器检查 |
 | 回调签名和钩子点声明的上下文类型不符（例如该返回枚举却返回裸整数） | 编译器 | 通知链按 `atomic_notifier_head` 等四种链头结构体绑定登记和调用函数，混用无法通过编译（`include/linux/notifier.h:60`） |
+| （S41）套层时层数太多或套成环 | 运行时检查 | 网络设备登记上下层关系时返回 `-EMLINK`（`net/core/dev.c:8890`）；qdisc 的 `check_loop` 拒绝套成环（`net/sched/sch_api.c:1421`） |
+| （S41）某一层漏转发了接口里的某个方法 | 只能靠评审 | 内核里没有一家检查「该转发的是否都转发了」：vlan 手写整张 `vlan_netdev_ops` 表（`net/8021q/vlan_dev.c:1010`），漏了没人拦 |
 
 表里前三种「谁来拦」的行，落地成业务框架时应当做成 `build()` 时的检查或者对应的单元测试，不要指望运行到生产环境才发现。
 
 ## 变体：怎么选
 
 <!-- gen:variants:begin -->
-先回答这个问题：**回调能不能改变主流程的结果？**
+先回答这个问题：**别的模块是只想知情、想有否决权，还是想把整个调用包起来？**
 
 | 图 | 变体 | 什么时候用它 | 它规定了什么 | 详细 |
 |---|---|---|---|---|
-| <img src="figures/S20-notifier-chain.svg" alt="S20 事件通知链" width="120"> | **S20 事件通知链** | 回调不能改变结果：只是告诉订阅者发生了什么。 | 一方只管宣布「发生了什么」，不知道谁在听；想知道的各自订阅，框架按登记的次序挨个通知。 | [规格卡](S20-notifier-chain.md) · [源码走读](examples/S20-notifier-chain.md) |
-| <img src="figures/S22-hook-verdict-stack.svg" alt="S22 钩子点与裁决栈" width="120"> | **S22 钩子点与裁决栈** | 回调能改变结果：每个回调给出裁决，有人拒绝就拒绝。 | 主流程在几个固定的检查点上依次询问所有登记的检查者，每个给出裁决（放行、拒绝、接管），任何一个拒绝就拒绝。 | [规格卡](S22-hook-verdict-stack.md) · [源码走读](examples/S22-hook-verdict-stack.md) |
+| <img src="figures/S20-notifier-chain.svg" alt="S20 事件通知链" width="120"> | **S20 事件通知链** | 只想知情：回调不能改变结果，只是告诉订阅者发生了什么。 | 一方只管宣布「发生了什么」，不知道谁在听；想知道的各自订阅，框架按登记的次序挨个通知。 | [规格卡](S20-notifier-chain.md) · [源码走读](examples/S20-notifier-chain.md) |
+| <img src="figures/S22-hook-verdict-stack.svg" alt="S22 钩子点与裁决栈" width="120"> | **S22 钩子点与裁决栈** | 想有否决权：每个回调给出裁决，有人拒绝就拒绝。 | 主流程在几个固定的检查点上依次询问所有登记的检查者，每个给出裁决（放行、拒绝、接管），任何一个拒绝就拒绝。 | [规格卡](S22-hook-verdict-stack.md) · [源码走读](examples/S22-hook-verdict-stack.md) |
+| <img src="figures/S41-wrapper-stack.svg" alt="S41 同接口套层" width="120"> | **S41 同接口套层** | 想把整个调用包起来：调用前后都能做事，能改入参和结果，也能不往里传。每层的接口和被包的那一层一样。 | 一层实现包着同一个接口的下一层：大多数调用原样往下传，只拦自己关心的那几个。每层自己决定要不要往里传；层的先后顺序只在一个地方定。 | [规格卡](S41-wrapper-stack.md) · [源码走读](examples/S41-wrapper-stack.md) |
 <!-- gen:variants:end -->
 
 ## Linux 内核里
 
-这是内核里最常见的构形之一：仅两张卡就独立核实了近 10 个子系统（通知链一侧 6 个以上，裁决栈一侧 5 个），覆盖网络、文件系统、权限、设备模型、内存管理等几乎所有子系统。
+这是内核里最常见的构形之一：前两张卡就独立核实了近 10 个子系统（通知链一侧 6 个以上，裁决栈一侧 5 个），覆盖网络、文件系统、权限、设备模型、内存管理等几乎所有子系统。第三张卡 S41 的证据弱一些：内核里有 6 家「同一个接口可以叠多层」，但没有一家走完全部六步，写法也不统一，置信度中等。
 
 | 变体 | 内核里的哪一块 | 框架是谁 | 接进来的各家要写什么 |
 |---|---|---|---|
@@ -175,8 +192,10 @@
 | S22 | 文件打开、执行等权限检查 | `security/security.c:630` 的 `security_capable` 等一系列入口，统一走 `call_int_hook` 宏 | 各安全模块（SELinux、AppArmor 等）实现对应的钩子函数，返回值非默认即拒绝 |
 | S22 | 网络包过滤 | `net/netfilter/core.c:616` 的 `nf_hook_slow` | 各模块注册 `struct nf_hook_ops`，返回 `NF_ACCEPT`、`NF_DROP` 等封闭枚举值之一 |
 | S22 | 系统调用过滤 | `kernel/seccomp.c:404` 的 `seccomp_run_filters`，所有过滤器都跑一遍取最严 | 用户态装入的 BPF 过滤程序，返回值用数值大小编码严厉程度 |
+| S41 | 网络设备叠层（vlan、macvlan、bond） | `net/core/dev.c:8944` 的 `netdev_upper_dev_link`，上下层关系只在这一个入口登记，超限返回 `-EMLINK`（`net/core/dev.c:8890`） | 整张 `net_device_ops` 自己手写，没拦的方法也要逐个转发（`vlan_netdev_ops`，`net/8021q/vlan_dev.c:1010`） |
+| S41 | 网络排队规则（qdisc）树 | `net/sched/sch_api.c:1421` 的 `check_loop`，防止套成环 | 实现 `enqueue` 与 `dequeue`，内层调用 `qdisc_enqueue`，拿 `NET_XMIT_SUCCESS` 比较结果（`net/sched/sch_tbf.c:259`） |
 
-每个变体各有一页源码走读，见上面「变体：怎么选」表格的最后一列。
+S41 的另外几家（块设备、中断域、i2c 复用器、clk）见 [S41 规格卡](S41-wrapper-stack.md) 第 4 节。每个变体各有一页源码走读，见上面「变体：怎么选」表格的最后一列。
 
 ## 对应的设计模式
 
@@ -185,7 +204,7 @@
 |---|---|---|---|
 | 观察者 Observer | 直接 | S20 就是观察者。 | [Spring](compare/spring.md)：`ApplicationEventPublisher.publishEvent()`、`@EventListener`、`ApplicationListener`<br>[Spring Boot](compare/spring-boot.md)：`ApplicationStartingEvent` 到 `ApplicationReadyEvent`、`ApplicationFailedEvent`<br>[Node.js](compare/nodejs.md)：Node 核心 `EventEmitter`、`diagnostics_channel`<br>[Python](compare/python.md)：Django 信号（`post_save`、`request_finished`、`@receiver`） |
 | 责任链 | 直接 | S22 是责任链的过滤器形态：每一环都能放行或拦下。 | [Spring](compare/spring.md)：`HandlerInterceptor.preHandle()`<br>[Spring](compare/spring.md)：`FilterChainProxy`、`SecurityFilterChain`<br>[Node.js](compare/nodejs.md)：Express 中间件的 `next()` |
-| 装饰器 Decorator | 相关 | 拦截器包在主流程外面，前后各做一点事；内核里的钩子不包裹主流程，只在固定的点上被调用。 |  |
+| 装饰器 Decorator | 直接 | S41 就是装饰器：包一层同样的接口，调用前后各做一点事，再决定要不要往里传。S20、S22 不包裹主流程，只在固定的点上被调用。 | [Spring](compare/spring.md)：`DelegatingDataSource`<br>[Node.js](compare/nodejs.md)：Koa 的 `await next()`<br>[Python](compare/python.md)：Django 中间件 |
 | 中介者 Mediator | 相关 | 发布方和订阅方互不认识，中间隔着框架。 |  |
 
 23 个模式的完整对照见 [compare/design-patterns.md](compare/design-patterns.md)，例证的出处在各软件的对照页里。
@@ -197,6 +216,7 @@
 - 和 X01 的认领链（S04）：认领链找到一个处理者就停；拦截链是每个都要过，除非有人拦下。
 - 和 X03 的规则表（S23）：规则是数据用规则表，检查者是代码用钩子。
 - 和 X13 的约束聚合（S25）：钩子是每次请求现场问一遍；约束聚合是各方把要求长期挂着，框架维护一个生效值。
+- S22 和 S41：S22 是框架拿着一串检查者挨个问，检查者互相看不到；S41 是一层包一层，外层能改里层的入参和结果，也能干脆不往里传。只要一个「过不过」的结论，用 S22。
 <!-- gen:confuse:end -->
 
 ## 最小示意
@@ -244,5 +264,7 @@ afterPlace.fire(OrderEvent.ORDER_CREATED, ctx);        // 积分、短信的返�
 - **框架规定死的**：检查点和通知点各自的调用顺序，裁决枚举和事件枚举只能用声明过的值，检查点的合并规则（任一拒绝即停）和通知点里所有订阅者都会被调用这两件事。
 - **业务自由填的**：三个检查者和两个订阅者的具体判断逻辑，各自的登记顺序号和订阅的事件名。
 - **build() 会拒绝的**：两个检查者用了相同的顺序号；某个检查者返回了裁决枚举之外的值；通知点上的订阅者声明了否决返回类型（通知点不允许否决）。
+
+- **和 S41 的分界**：上面的检查者互相看不到，只返回放行或拒绝，往不往下走由框架定。要是某一层得自己决定「调不调下一层、调几次」（缓存命中就不往里传，重试要传好几次），或者要改入参和结果，就不是检查点，要改用 S41 套层：每层手里只有下一层，层的顺序在一个 `build()` 里定。
 
 参考了 `shapes/S22-hook-verdict-stack.md` 第 5 节「落地草图」（钩子点部分）和 `shapes/S20-notifier-chain.md` 第 5 节「落地草图」（事件链部分），场景换成了下单前检查和下单后通知。

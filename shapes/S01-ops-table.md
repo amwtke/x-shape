@@ -16,6 +16,7 @@
 - 业务文档说「某个操作有的渠道不支持」，并且需要写清楚不支持时平台怎么办：报错、跳过、还是走通用做法。
 - 业务文档要求「所有对渠道的调用统一打点、统一鉴权、统一限流」：这些横切动作需要一个唯一的挂载位置。
 - 业务文档说「渠道接入时要做合法性检查」：必填操作缺失、两个互斥操作同时提供，要在接入（启动）时发现，不要等到第一笔交易。
+- 业务文档说「把一棵树或一张清单从头到尾过一遍，每一项由业务决定继续、跳过还是停」：见第 2 节的「一种常见用法：遍历回调」。
 - 不适用：要在运行时按评分或名字切换同一机制下的不同策略，用 S03；只是按输入特征挑出第一个能处理的实现，用 S04；接口清单本身（每个对外接口一行，带权限、幂等、审计属性），用 S24。
 - **与 S24 的区别（最易混淆）**：S01 的一张表属于「一个实现者」，行是引擎规定的操作位置（扩展点），内容是该实现者的函数，有多少个实现者就有多少张表，表里没有权限、幂等这类属性，属性在引擎里。S24 的一张表属于「整个系统」，全系统只有一张，行是对外的操作，每行带声明式属性，由唯一的分发器按行执行。判别问题：「行是谁规定的？」引擎规定、每个实现者各填一遍，是 S01；业务清单规定、全系统一份，是 S24。
 
@@ -43,23 +44,62 @@
 1. **空扩展点的语义**：VFS 里同一个「空」有五种处理（回落通用、报错、必填不判空、折算能力位、返回无事常量，z02 特别问题 1），另有 `setlease` 这类「空即拒绝」要显式填通用实现才启用（z02 02.1，`Documentation/filesystems/porting.rst`）。落地时每个扩展点必须显式标注属于哪一类，不让调用点各自判空。
 2. **必填校验的后果**：拒绝登记（cpufreq `drivers/cpufreq/cpufreq.c:2918-2924`、regulator `drivers/regulator/core.c:6008-6035`、watchdog `drivers/watchdog/watchdog_core.c:249`，`!wdd->ops->start` 即返回 `-EINVAL`）；只 WARN 继续（KVM `arch/x86/kvm/x86.c:10008`，`KVM_X86_OP` 里的 `WARN_ON`、cfg80211 蕴含对，z21 21.7）；降级（RDMA 缺必填则 `kverbs_provider = false`，`drivers/infiniband/core/device.c:305-309`）。业务版建议默认拒绝，降级必须显式声明。
 3. **校验的写法**：逐项 if、一个大条件、蕴含对、按偏移遍历的数据表（RDMA `IB_MANDATORY_FUNC`，`drivers/infiniband/core/device.c:280`）。业务版取数据表，因为清单可被测试遍历。
-4. **是否有包装层**：mac80211 的包装自己断言锁与上下文（`net/mac80211/driver-ops.c:134-148`）；cfg80211 的包装只打点，锁由入口统一加（`net/wireless/rdev-ops.h` 中 `lockdep_assert` 为 0 处）。选择：断言放每个包装，还是放入口统一满足（后者见 S24）。
+4. **是否有包装层**：mac80211 的包装 `drv_sta_state` 自己断言锁与上下文（`net/mac80211/driver-ops.c:134-148`）；cfg80211 的包装只打点，锁由入口统一加（`net/wireless/rdev-ops.h` 中 `lockdep_assert` 为 0 处）。选择：断言放每个包装，还是放入口统一满足（后者见 S24）。
 5. **一张表还是拆分**：按职责拆成多张（`netdev_stat_ops`、`netdev_queue_mgmt_ops`，z03 03.15）；core 表加 helper 表双层，helper 可选（DRM，z11 11.2）；三层加中间层吸收公共逻辑，实现者只填最窄的一层（serial_core，z12 12.14）；把族间差异收敛到一张表（TCP 的 v4/v6，z03 03.13）。
-6. **缺省实现从哪来**：空对象桩（`sock_no_*`，如 `net/ipv4/af_inet.c:1072` 的 `sock_no_socketpair`）；描述符驱动的通用函数（regulator 的 regmap 实现，z10 10.5）；登记时复制一份再补默认（target `memcpy` 后调 `target_set_default_ops`，`drivers/target/target_core_configfs.c:486-487`）；先预填默认再由平台覆盖（`arch/x86/kernel/x86_init.c:65` 的 `x86_init`，z20 20.2）；多份表逐字段「第一个非空者生效」（RDMA `SET_DEVICE_OP`，`drivers/infiniband/core/device.c:2687-2692`，`if (!((ptr)->name))` 才赋值）。
+6. **缺省实现从哪来**：空对象桩（`sock_no_*`，如 `net/ipv4/af_inet.c:1072` 的 `sock_no_socketpair`）；描述符驱动的通用函数（regulator 的 regmap 实现，z10 10.5）；登记时复制一份再补默认（target `memcpy` 后调 `target_set_default_ops`，`drivers/target/target_core_configfs.c:486-487`）；先预填默认再由平台覆盖（`arch/x86/kernel/x86_init.c:65` 的 `x86_init`，z20 20.2）；多份表逐字段「第一个非空者生效」（RDMA 的宏 `SET_DEVICE_OP` 定义在 `drivers/infiniband/core/device.c:2687-2692`，`if (!((ptr)->name))` 才赋值）。
+
+### 一种常见用法：遍历回调
+
+有一类接口表，表里的方法不是「做一件事」，而是「每到一处调一次」。怎么走归框架：加锁、定位起点、写循环、收尾。实现者只交一个回调。回调不自己控制流程，只返回框架定义的裁决码（继续、跳过这一支、停下……），框架照裁决往下走。
+
+它用的还是接口表，只是表里的方法是「每一项调一次」，所以算 S01 的一种用法，不单独立变体。
+
+| 内核里的哪一处 | 回调能返回什么 | 框架替它做了什么 |
+|---|---|---|
+| VFS 目录项遍历 `d_walk`（`fs/dcache.c:1322`） | `enum d_walk_ret`（`fs/dcache.c:1307`）：继续、停、不重试、跳过这一支，共四个值 | 管锁；遇到有人改名，整棵树重走 |
+| ACPI 命名空间遍历 `acpi_ns_walk_namespace`（`drivers/acpi/acpica/nswalk.c:150`） | `AE_OK`、`AE_CTRL_DEPTH`（不再往下，`drivers/acpi/acpica/nswalk.c:259`）、`AE_CTRL_TERMINATE`（`drivers/acpi/acpica/nswalk.c:264`） | 按标志在调回调前后放锁、拿锁 |
+| IPv6 路由表遍历 `fib6_walk`（`net/ipv6/ip6_fib.c:2224`） | 遍历回调：0 继续、正数挂起、负数终止；清理回调：0 保留、`-1` 删当前路由、`-2` 跳过整条多路径路由 | 真的替回调执行删除；删节点时用 `FOR_WALKERS`（`net/ipv6/ip6_fib.c:1940`）修正所有在册的游标 |
+| `seq_file` 的 `seq_operations`（`include/linux/seq_file.h:31`） | `show` 可以返回 `SEQ_SKIP`（`include/linux/seq_file.h:38`），意思是丢掉这一项继续；多数使用者从不返回它 | 存读到哪里，分批吐给用户 |
+| netlink 分批输出 `netlink_dump`（`net/netlink/af_netlink.c:2253`） | 回调 `dump`（`include/linux/netlink.h:284`）：正数是「还有」，0 是「完」，负数是错误 | 存游标，一批一批地反复调回调 |
+| 页表遍历 `mm_walk_ops`（`include/linux/pagewalk.h:70`） | 每一层页表一个回调；回调可以通过 `enum page_walk_action` 说「往下走」（`ACTION_SUBTREE`，`include/linux/pagewalk.h:102`）、「跳过这一支」（`ACTION_CONTINUE`）或「再调一次」（`ACTION_AGAIN`） | `walk_page_range`（`mm/pagewalk.c:598`）自己下探各层页表 |
+
+检查有多强：回调返回值的范围，只有 BPF 的 verifier 做机器检查，退出时用 `retval_range_within` 判断，不在范围内就拒绝加载（`kernel/bpf/verifier.c:11272`）。其余都是普通整数或枚举，靠约定。
+
+业界的现成参照：Java 的 `Files.walkFileTree` 配 `FileVisitResult`。回调（`FileVisitor`）每到一个文件或目录被调一次，返回 `CONTINUE`、`TERMINATE`、`SKIP_SUBTREE`、`SKIP_SIBLINGS` 四个值之一，怎么走由 JDK 管。
+
+下面是示意，没有编译过。业务场景是遍历组织架构树：
+
+```java
+enum Walk { CONTINUE, SKIP_DEPT, STOP }                    // 框架定义的裁决码
+interface DeptVisitor { Walk visit(Dept d); }              // 每到一个部门调一次
+
+void walkOrg(Dept root, DeptVisitor v) {                   // 循环归框架，业务不写
+    Deque<Dept> todo = new ArrayDeque<>(List.of(root));
+    while (!todo.isEmpty()) {
+        Dept d = todo.pop();
+        Walk w = v.visit(d);
+        if (w == Walk.STOP) return;
+        if (w == Walk.CONTINUE) d.children().forEach(todo::push);   // SKIP_DEPT 就不往下
+    }
+}
+walkOrg(root, d -> d.frozen() ? Walk.SKIP_DEPT : (d.id() == target ? Walk.STOP : Walk.CONTINUE));
+```
+
+和规则 R7 的关系：R7 管「返回值只能是框架定义的裁决码」，这一小节补的是另一半，「循环归框架」。
 
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
 | R1 | 接口表必须是 const，登记后不可改 | ops 的 const 实例 20,169 个，非 const 实例 1,568 个，归一化增长 0.67（相对 5.11.4 在收缩，z19 笔记计数，未复核） | `scripts/const_structs.checkpatch` 共 113 行类型名，`scripts/checkpatch.pl:7503-7510` 对未带 const 的实例发 `WARN("CONST_STRUCT"`；仅警告。例外：`x86_init` 先预填再覆盖，声明为 `__initdata`（`arch/x86/kernel/x86_init.c:65`，初始化结束后整个释放，不是冻结），同文件 `x86_platform`、`x86_apic_ops` 用 `__ro_after_init`（`:146`、`:174`） |
 | R2 | 每个扩展点的空语义由引擎定义，只写在一处，调用点不得自行判空 | VFS 五种空处理（z02 特别问题 1）；`vfs_poll` 一处判空（`include/linux/poll.h:78-83`）；`phy_config_aneg` 一处回落（`drivers/net/phy/phy.c:984-996`） | 仅约定，由文档逐扩展点说明。反例：同一个 `vfs_read` 里 `read` 与 `read_iter` 分支各判一次（`fs/read_write.c:571-576`） |
-| R3 | 登记时校验必填、互斥、成对、能力蕴含，失败即拒绝 | cpufreq `drivers/cpufreq/cpufreq.c:2918-2924`；regulator `drivers/regulator/core.c:6008-6035`；watchdog `drivers/watchdog/watchdog_core.c:249`；blk-mq `block/blk-mq.c:4856-4860`（`get_budget` 与 `put_budget` 必须成对） | 登记函数里的 `-EINVAL` 或 `WARN_ON`；无统一设施，每个子系统手写。KVM 用清单宏标注必填，缺失只 WARN（`arch/x86/kvm/x86.c:10008`）。nfsd 等大表无登记期校验，只在用到时崩（z21 21.7） |
+| R3 | 登记时校验必填、互斥、成对、能力蕴含，失败即拒绝 | cpufreq 的 `driver_data`（`drivers/cpufreq/cpufreq.c:2918-2924`）；regulator `drivers/regulator/core.c:6008-6035`；watchdog `drivers/watchdog/watchdog_core.c:249`；blk-mq `block/blk-mq.c:4856-4860`（`get_budget` 与 `put_budget` 必须成对） | 登记函数里的 `-EINVAL` 或 `WARN_ON`；无统一设施，每个子系统手写。KVM 用清单宏标注必填，缺失只 WARN（`arch/x86/kvm/x86.c:10008`）。nfsd 等大表无登记期校验，只在用到时崩（z21 21.7） |
 | R4 | 互斥扩展点不得同时提供 | `mmap` 与 `mmap_prepare` 互斥（`include/linux/fs.h:2053`）；`sta_state` 与 `sta_add/sta_remove`（`net/mac80211/main.c:805`） | `WARN_ON_ONCE` 或 `WARN_ON` 加拒绝。注意 `read` 与 `read_iter` 同时提供只在内核内部读路径被拒（`fs/read_write.c:526-527`），用户读路径优先 `read`（`:571`），不算机器强制的互斥 |
-| R5 | 引擎在打开或登记时把扩展点是否已填折算成能力位，热路径只测位 | `fs/open.c:954-963` 设 `FMODE_CAN_READ/WRITE`，`llseek` 为空清 `FMODE_LSEEK`；`vfs_llseek` 只测位（`fs/read_write.c:387-391`）；`d_op_flags`（`fs/dcache.c:1896`） | 仅约定 |
+| R5 | 引擎在打开或登记时把扩展点是否已填折算成能力位，热路径只测位 | `fs/open.c:954-963` 设 `FMODE_CAN_READ`、`FMODE_CAN_WRITE`，`llseek` 为空清 `FMODE_LSEEK`；`vfs_llseek` 只测位（`fs/read_write.c:387-391`）；`d_op_flags`（`fs/dcache.c:1896`） | 仅约定 |
 | R6 | 所有扩展点调用经包装函数，包装里断言上下文并打点 | mac80211 `drv_*`、cfg80211 `rdev_*`（z21 21.5，计数为笔记数字，未复核） | `drv_sta_state` 里的 `might_sleep`、`lockdep_assert_wiphy`（`net/mac80211/driver-ops.c:142-143`）。「不许绕过包装」无机器检查；`local->ops->` 在 `driver-ops.c` 之外仍有判空读取（`net/mac80211/agg-tx.c:623`，`net/mac80211/cfg.c:3090`），是否都是判空未逐个确认 |
 | R7 | 扩展点返回值只能是引擎定义的裁决码 | `queue_rq` 返回 `blk_status_t`（`include/linux/blk-mq.h:580`，类型定义 `include/linux/blk_types.h:96`）；超时回调返回 `enum blk_eh_timer_return` 的 `BLK_EH_DONE/RESET_TIMER` 二选一（`include/linux/blk-mq.h:313-314`）；`enum lru_status`、`SHRINK_STOP`（z05 05.17） | 类型标注：`blk_status_t` 是 `u8 __bitwise`，只有 sparse 检查，编译器不拦 |
-| R8 | 私有数据只通过引擎给的访问器取，大小由引擎统一分配 | `blk_mq_rq_to_pdu` / `blk_mq_rq_from_pdu`（`include/linux/blk-mq.h:993-1015`）；`skb->cb[48]`（`include/linux/skbuff.h:918`） | 尺寸守卫 `BUILD_BUG_ON(sizeof(struct br_input_skb_cb) > sizeof_field(struct sk_buff, cb))`（`net/bridge/br.c:429`） |
+| R8 | 私有数据只通过引擎给的访问器取，大小由引擎统一分配 | `blk_mq_rq_to_pdu` / `blk_mq_rq_from_pdu`（`include/linux/blk-mq.h:993-1015`）；字段 `cb` 带 `__aligned` 声明，在 `include/linux/skbuff.h:918`， | 尺寸守卫 `BUILD_BUG_ON(sizeof(struct br_input_skb_cb) > sizeof_field(struct sk_buff, cb))`（`net/bridge/br.c:429`） |
 | R9 | 实现者之间不得直接调用对方的扩展点，要复用就走引擎提供的通用实现 | 内核里通用实现放在 core（`genphy_*`、`simple_*`、`generic_*`），实现者引用的是 core 函数 | 仅约定。**迁移新增**：内核里没有查到专门检查，业务版建议用包依赖检查（实现者包不得依赖其它实现者包）在构建期强制 |
-| R10 | 缺省补全发生在登记时，对副本进行，不改调用者的表 | target `memcpy` 后补默认（`drivers/target/target_core_configfs.c:486` 的 `memcpy`，`:487` 调用 `target_set_default_ops`，其定义在 `:438-463`） | 仅约定；RDMA 的合并规则是「已有非空则不覆盖」（`drivers/infiniband/core/device.c:2687-2692`） |
+| R10 | 缺省补全发生在登记时，对副本进行，不改调用者的表 | target `memcpy` 后补默认（`drivers/target/target_core_configfs.c:486` 的 `memcpy`，`:487` 调用 `target_set_default_ops`，其定义在 `:438-463`） | 仅约定；RDMA 的合并规则是「已有非空则不覆盖」（宏 `SET_DEVICE_OP` 在 `drivers/infiniband/core/device.c:2687-2692`） |
 
 ## 4. 内核实例
 <!-- example:begin -->
@@ -78,7 +118,7 @@
 | target、mac80211、cgroup、tty/serial、DRM | 见 z21 21.7、21.5，z18 18.1，z12 12.14，z11 11.2 | 必填校验、`drv_*` 包装、控制器回调表、三层表、core 加 helper 双表 | 笔记计数，未复核；cgroup 控制器定义命中 16 个文件（本卡 `rg` 粗计） | `struct cgroup_subsys`（`include/linux/cgroup-defs.h:772`） |
 
 ### 最小真实示例
-下面两段说明引擎怎样消化扩展点：打开文件时把已填扩展点折算成能力位（`fs/open.c:954-963`），登记 cpufreq 驱动时校验必填与互斥（`drivers/cpufreq/cpufreq.c:2918-2924`）。
+下面两段说明引擎怎样消化扩展点：打开文件时把已填扩展点折算成能力位 `FMODE_CAN_READ`（`fs/open.c:954-963`），登记 cpufreq 驱动时校验必填与互斥 `driver_data`（`drivers/cpufreq/cpufreq.c:2918-2924`）。
 
 ```c
 if ((f->f_mode & FMODE_READ) && likely(f->f_op->read || f->f_op->read_iter))
@@ -170,3 +210,4 @@ Verdict v = engine.invoke(PayChannel.WECHAT, Op.PAY, ctx);   // 业务只能经�
 - 与笔记不符之处：(1) z02 02.1 说 `read` 与 `read_iter` 不得同时提供，源码只在内核内部读路径（`fs/read_write.c:526-527`）拒绝，用户读路径是 `read` 优先（`:571-576`），R4 已按源码改写；(2) 块层 `blk_mq_ops` 有实例的文件复跑为 38 个，笔记约 30 个；(3) Rust `#[vtable]` 的 `USE_VTABLE_ATTR` 在 `rust/macros/vtable.rs:30` 与 `:70`，笔记写 23-27、66-68；Rust 部分（z17 17.1，39 行 17 个文件）只核对了宏文件，未复核计数。
 - 业务侧「权限钩子」落在包装层，内核里 cfg80211 的做法是入口统一满足（S24），两种放置位置的取舍没有定论，见旋钮 4。
 - **独立核对（2026-12-14）**：引用共 70 条；改写为完整路径 2 条；行号修正 1 条；说法按源码改写 3 条（R1 的 `x86_init` 是 `__initdata` 初始化后释放而非冻结，`__ro_after_init` 的是 `x86_platform` 与 `x86_apic_ops`；R7 的 `blk_status_t` 是 `u8 __bitwise`，只有 sparse 检查，`BLK_EH_*` 属另一个枚举；R10 的 `target_set_default_ops` 调用在 `memcpy` 下一行，其定义另在别处）；删除证据 0 条；补标识符 12 条；计数抽查 3 个（`file_operations` 的 `fs/**/*.c` 166 个、`blk_mq_ops` 实例文件 38 个、`drivers/net/phy` 含 `phy_driver` 64 个，口径 `grep -rl`，均与卡一致）、修正 0 个。未能核实：z19 的 const 实例计数、`sock_no_` 66 个文件、RDMA 26 个驱动、mac80211 包装数量（均为笔记计数，未重跑）。
+- **并入（2026-12-16）**：候选 C14「框架持循环的遍历加回调裁决码」并入本卡第 2 节，作为一种用法；引用取自候选页 C14 小节，已随本卡一起过 cite_check。

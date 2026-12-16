@@ -4,14 +4,14 @@
 
 - 代码块逐字摘自所标位置（块上面的 `<!-- src: 路径:起-止 -->`），只统一去掉了缩进；`tools/excerpt_check.py` 逐行核对，改一个字就报错。
 - 正文里的 `路径:行号` 由 `tools/cite_check.py` 核对。
-- 32 个内核变体的代码摘自 Linux 7.0，共涉及 147 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
+- 41 个内核变体的代码摘自 Linux 7.0，共涉及 182 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
 
 ```bash
 python3 -I tools/excerpt_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 ```
 
-下面按 14 个构形分组，构形的说明见各自的页面。
+下面按 17 个构形分组，构形的说明见各自的页面。
 
 ## [X01 插件](../X01-plugin.md)
 
@@ -127,6 +127,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 |---|---|---|
 | [S20 事件通知链](S20-notifier-chain.md) | 通用通知链 `kernel/notifier.c`，生产者是模块加载，订阅者是 `jump_label` 的模块回调 | 13 |
 | [S22 钩子点与裁决栈](S22-hook-verdict-stack.md) | netfilter 的钩子遍历与 IPv4 分片重组钩子 | 12 |
+| [S41 同接口套层](S41-wrapper-stack.md) | 网络设备的叠层：vlan 虚拟设备套在真实网卡上，登记、层数上限、状态通知由核心做，转发写在 vlan 自己手里 | 9 |
 
 ## [X13 限额与流控](../X13-limits-and-backpressure.md)
 
@@ -145,3 +146,32 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | 变体 | 选的实例 | 代码块 |
 |---|---|---|
 | [S31 上下文契约](S31-context-contract.md) | 无线栈 `mac80211` 的 `sta_state` 回调 | 9 |
+
+## [X15 恢复与对账](../X15-recovery-and-reconcile.md)
+
+做到一半进程没了，回来能接着做完或撤干净。
+
+| 变体 | 选的实例 | 代码块 |
+|---|---|---|
+| [S33 意图日志与重放](S33-intent-log-replay.md) | XFS 的延迟操作与日志恢复（意图项、完成项、`xfs_defer_op_type` 的回调表） | 9 |
+| [S34 待办标记与重做](S34-dirty-mark-redo.md) | ext4 的孤儿 inode 链（登记、摘除、挂载时统一重做） | 10 |
+| [S35 期望状态对账](S35-desired-state-reconcile.md) | 网络设备的特性对账（`wanted_features` 存期望，`features` 是现状） | 10 |
+
+## [X16 期限与心跳](../X16-deadlines-and-heartbeats.md)
+
+迟迟不结束、迟迟没动静，由框架发现并处置。
+
+| 变体 | 选的实例 | 代码块 |
+|---|---|---|
+| [S36 请求期限与超时处置](S36-request-deadline.md) | 块层 blk-mq 的请求超时（期限登记、到期扫描、`mq_ops->timeout` 回调），nvme 驱动是写回调的实现者 | 11 |
+| [S37 心跳与租约](S37-heartbeat-lease.md) | nfsd 的 NFSv4 客户端租约（续约、`nfs4_laundromat` 周期检查、过期收回） | 10 |
+
+## [X17 缓存与失效](../X17-cache-and-invalidation.md)
+
+留一份下次直接用；源头变了，这一份按规矩作废。
+
+| 变体 | 选的实例 | 代码块 |
+|---|---|---|
+| [S38 未命中填充](S38-fill-on-miss.md) | 目录项缓存的并发查找（`__lookup_slow` 与 `d_alloc_parallel`） | 9 |
+| [S39 改时通知失效](S39-invalidate-on-change.md) | mm 的页表通知（`mmu_notifier`），KVM 是登记回调的使用者 | 11 |
+| [S40 用时校验](S40-validate-on-use.md) | NFS 的目录项缓存，目录上一个只增的变更号，目录项上盖着填充时的号，路径查找用之前比一次 | 11 |
