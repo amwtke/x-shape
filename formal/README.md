@@ -133,6 +133,8 @@ cd formal && quint run X05-steps-and-undo.qnt --main=B_memory_crash --invariant=
 
 穷举检查器默认会用满所有 CPU 核。`check.py` 通过 [`tlc.json`](tlc.json) 把它限制为 2 个线程，默认同时跑 4 条检查（环境变量 `JOBS`），单条超过 180 秒会被杀掉并报超时（环境变量 `TIMEOUT`）。超时通常说明模型的规模写大了。
 
+检查器把状态写在临时目录里，一条跑不完的检查能写出几十 G。`check.py` 给每条检查单独的临时目录，跑完就删。想把它放到别的盘，设环境变量 `TMPDIR`。直接敲 `quint verify` 不走 `check.py` 时没有这层清理，被中断后要自己去系统临时目录删 `quint-tlc-*`。
+
 ## 改一份描述或加一个构形
 
 1. 照上面的五段写，实例和 `@check` 行写全。

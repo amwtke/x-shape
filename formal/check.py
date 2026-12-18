@@ -25,7 +25,7 @@
 
 退出码：全部和预期一致为 0，否则为 1。
 """
-import concurrent.futures, os, pathlib, queue, re, signal, subprocess, sys, time
+import concurrent.futures, os, pathlib, queue, re, shutil, signal, subprocess, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 QUINT = os.environ.get("QUINT", "quint")
@@ -55,6 +55,8 @@ def kill_group(pgid):
 def on_signal(signum, _frame):
     for pgid in list(LIVE):
         kill_group(pgid)
+    for d in pathlib.Path(tempfile.gettempdir()).glob("xshape-check-*"):
+        shutil.rmtree(d, ignore_errors=True)
     sys.exit(130)
 
 
@@ -125,12 +127,16 @@ def run_with_port(path, module, inv, sim, port):
     t = time.time()
     # 单条检查超过时限就连同它起的 Java 进程一起杀掉。超时通常说明模型的规模写大了。
     limit = int(os.environ.get("TIMEOUT", "180"))
+    # 穷举检查器把状态写在临时目录里，一条跑不完的检查能写出几十 G，被杀掉后不会自己清。
+    # 所以每条检查用自己的临时目录，跑完就删。想换地方放（比如外接盘）就设环境变量 TMPDIR。
+    tmp = tempfile.mkdtemp(prefix="xshape-check-")
     proc = subprocess.Popen(cmd, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, start_new_session=True)
+                            text=True, start_new_session=True, env={**os.environ, "TMPDIR": tmp})
     # 看门狗：本脚本自己被杀掉时（比如外面的命令超时），上面起的 Java 进程不会跟着死，
     # 会变成一直占着 CPU 的孤儿。所以另起一个小进程，到点无条件把那一组进程杀掉。
-    dog = subprocess.Popen(["sh", "-c", f"sleep {limit + 10}; kill -9 -{proc.pid} 2>/dev/null"],
-                           start_new_session=True)
+    dog = subprocess.Popen(["sh", "-c", f"sleep {limit + 10}; kill -9 -{proc.pid} 2>/dev/null; rm -rf '{tmp}'"],
+                           start_new_session=True, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     LIVE.add(proc.pid)
     try:
         text, _ = proc.communicate(timeout=limit)
@@ -141,8 +147,9 @@ def run_with_port(path, module, inv, sim, port):
     finally:
         kill_group(proc.pid)      # 检查器起的后台服务也在这一组里，一并收掉
         LIVE.discard(proc.pid)
-        dog.kill()
+        kill_group(dog.pid)       # 连同它里面的 sleep 一起杀，不留下睡着的进程
         dog.wait()
+        shutil.rmtree(tmp, ignore_errors=True)
     if "[violation]" in text:
         got = "violation"
     elif "[ok]" in text and "No violation" in text:
