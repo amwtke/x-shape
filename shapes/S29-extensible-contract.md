@@ -60,6 +60,13 @@
 - **严格度分界**：按属性编号（`strict_start_type`）、按命令编号（`resv_start_op`）、按系统调用（老 `open` 静默清掉非法标志，新 `openat2` 全部检查，`fs/open.c:1196-1204` 的 `build_open_flags` 注释与 `VALID_OPEN_FLAGS` 检查）、按接口版本（KVM 的 `KVM_CAP_DISABLE_QUIRKS` 静默裁掉未知位，`KVM_CAP_DISABLE_QUIRKS2` 拒绝，`arch/x86/kvm/x86.c:6732-6738`）。
 - **弃用与移除**：只追加的变更日志加等级（`porting.rst`）；弃用表加检查脚本（`Documentation/process/deprecated.rst`，`scripts/checkpatch.pl:858-868` 的 `%deprecated_apis` 共 9 条）；编号永不复用（系统调用表脚本对乱序和重复报错，`scripts/syscalltbl.sh:60` 的 `syscall table is not sorted or duplicates` 报错）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X04-integration.md](../formal/X04-integration.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 新枚举值必须有明确处理分支（忽略/缺省/报错三选一），不能没有分支 | 写扩展点的人要守 |
+
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|

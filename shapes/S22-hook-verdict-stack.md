@@ -51,6 +51,13 @@
 - **没人挂时的缺省**：LSM 每个钩子自带；netfilter 为放行；seccomp 为放行但有保险：链表为空时按「杀进程」处理而不是放行（`kernel/seccomp.c:412-414`）。
 - **钩子清单怎样维护**：LSM 用一份清单被多个站点展开（笔记称 5 个；独立核对 `rg 'lsm_hook_defs\.h' --glob '*.[ch]'` 在源码根得 9 处 `#include`，分布在 `security/security.c`、`security/bpf/hooks.c`、`kernel/bpf/bpf_lsm.c`、`include/linux/lsm_hooks.h`、`include/linux/bpf_lsm.h`，口径不同）；netfilter 没有清单，只有一个钩子点枚举（`include/uapi/linux/netfilter.h:42-49` 的 `enum nf_inet_hooks`）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X12-hooks.md](../formal/X12-hooks.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 检查者抛异常必须算拒绝，不能算放行 | 补充说明 |
+
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|

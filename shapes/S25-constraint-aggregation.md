@@ -51,6 +51,13 @@
 - **变化时是否通知**：PM QoS 只在生效值变化时通知（`prev_value == curr_value` 时直接返回，`kernel/power/qos.c:139-143`）；interconnect 每次设置都重新聚合并调用下发，是否变化留给提供方判断（`icc_set_bw` 内的 `apply_constraints`，`drivers/interconnect/core.c:713-726`）。
 - **有没有层级**：memcg、ucount 沿父链逐级检查，子级设置得再宽也突破不了父级（第 3 节 R6）；PM QoS、interconnect 无层级。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X13-limits-and-backpressure.md](../formal/X13-limits-and-backpressure.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 撤回要求和重新聚合必须是同一步，不能分两步 | 落地时要定 |
+
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|

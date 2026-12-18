@@ -58,6 +58,13 @@
 5. **是否永久关闭**：`usb_kill_urb` 是临时的，等完就把 `reject` 减回去（`drivers/usb/core/urb.c:719`）；`usb_poison_urb` 一直拦住，直到显式 `usb_unpoison_urb`（`drivers/usb/core/urb.c:750、771`）；Rust 的 `Revocable::revoke` 一次性撤销（`rust/kernel/revocable.rs:204`），之后 `try_access` 永远返回 `None`（`rust/kernel/revocable.rs:99-106`）。
 6. **关闸之后怎样确认「新进入真的进不来」**：`percpu_ref_kill` 返回时不保证所有 CPU 都已看到，要确认须用 `percpu_ref_kill_and_confirm` 的回调（`include/linux/percpu-refcount.h:296-302`；css 因此用确认版，`kernel/cgroup/cgroup.c:6110-6125` 附近）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X10-publish-and-retire.md](../formal/X10-publish-and-retire.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 暂停标记在多实例部署下必须是共享状态，不能只放单实例内存 | 落地时要定 |
+
 ## 3. 唯一写法规则
 
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |

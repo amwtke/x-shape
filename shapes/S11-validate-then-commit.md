@@ -51,6 +51,13 @@
 5. **旧状态何时释放**：等读者离开后异步释放（nf_tables 走工作队列，`net/netfilter/nf_tables_api.c:10603-10611` 的 `nf_tables_commit_release`，其中 `schedule_work` 在 `:10632`；dm 在 RCU 同步之后销毁旧表，`drivers/md/dm-ioctl.c:1233-1238` 的 `dm_table_destroy`）；引用计数归零后释放（凭证，`kernel/cred.c:436` 的 `put_cred_many`）；立即释放（ethtool，持 rtnl 与设备锁，`net/ethtool/netlink.c:934` 的 `kfree`）。
 6. **并发冲突怎么处理**：提交时比对基线版本，不一致就整批重放（nf_tables 的 `valid_genid` 必填，`net/netfilter/nfnetlink.c:411,423`；`-EAGAIN` 重放，`net/netfilter/nfnetlink.c:576-579`）；或回退锁后整体重来（DRM 的 `-EDEADLK`，`drivers/gpu/drm/drm_atomic_uapi.c:1724-1728`）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X06-prepare-then-commit.md](../formal/X06-prepare-then-commit.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 草稿在校验通过前不能被外部读到 | 落地时要定 |
+
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|

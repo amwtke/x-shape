@@ -58,6 +58,13 @@
 - **回调是自己作废，还是只发信号**：mmu_notifier、SELinux、VFIO 的回调都在回调里直接作废。租约的默认回调只发一个信号（`fs/locks.c:575` 的 `lease_break_callback` 调 `kill_fasync`），由持有者之后自己交还，改的人在 `__break_lease` 里用 `wait_event_interruptible_timeout` 等到超时或交还（`fs/locks.c:1683`）。后者是「请求交还」，不是「通知作废」，业务里对应「改之前要先征得持有者同意」，别和纯推混用。
 - **登记表能不能变**：mmu_notifier 和 VFIO 随时登记、注销；SELinux 的登记表标了 `__ro_after_init`（`security/selinux/avc.c:120`），启动时一次建好。表固定的好处是入口不用管注销与回调的竞争。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X17-cache-and-invalidation.md](../formal/X17-cache-and-invalidation.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 没有过期时间兜底时，缓存落后源头的时间没有上限 | 补充说明 |
+
 ## 3. 唯一写法规则
 
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |

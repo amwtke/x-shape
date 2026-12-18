@@ -47,6 +47,14 @@ module StepChain {
   // 决定回退的那一刻，要不要把「已决定回退」也落盘。
   const RECORD_DECISION: bool
 
+  // ───────────── 框架有没有做该做的事（用来看少做一步会怎样） ─────────────
+
+  // 撤销按相反的顺序来。为假表示框架按做的顺序撤销。
+  const UNDO_REVERSED: bool
+
+  // 重启后看到「记了意图」的那一步，是当成「可能没做，重做」（假），还是当成「做过了，接着做下一步」（真）。
+  const TRUST_INTENT: bool
+
   // ───────────── 状态 ─────────────
 
   type Mode = Forward | RollingBack | Succeeded | RolledBack
@@ -145,9 +153,10 @@ module StepChain {
 
   // 撤销栈顶那一步。顺序由栈决定，所以一定和做的顺序相反。
   pure def undoTop(st: State): State = {
-    pure val i = st.undoStack.head()
+    pure val n = st.undoStack.length()
+    pure val i = if (UNDO_REVERSED) st.undoStack.head() else st.undoStack[n - 1]
     pure val skip = STEPS[i].undo != "undoable"
-    { ...st, undoStack: st.undoStack.tail(),
+    { ...st, undoStack: if (UNDO_REVERSED) st.undoStack.tail() else st.undoStack.slice(0, n - 1),
       world: if (skip) st.world else st.world.exclude(Set(i)),
       calls: if (skip) st.calls
              else st.calls.append({ kind: "undo", step: i, hadEffect: st.world.contains(i) }) }
@@ -169,7 +178,7 @@ module StepChain {
       { ...base, mode: RollingBack, next: 0, undoStack: desc(st.jSteps), sub: "ready" }
     else if (pastNoReturn(st.jSteps))
       // 记录里已经过了不可回头点：只能接着往前做
-      if (JOURNAL == "intent-first")
+      if (JOURNAL == "intent-first" and not(TRUST_INTENT))
         { ...base, mode: Forward, next: last, undoStack: desc(st.jSteps.exclude(Set(last))), sub: "await-do" }
       else
         { ...base, mode: Forward, next: last + 1, undoStack: desc(st.jSteps), sub: "ready" }
@@ -277,42 +286,52 @@ module OrderSteps {
 // 甲：状态只在内存，不考虑进程没了。
 module A_memory_no_crash {
   import OrderSteps.*
-  import StepChain(STEPS = placeOrder, JOURNAL = "memory", CRASHES = 0, UNDO_UNKNOWN = true, RECORD_DECISION = true).*
+  import StepChain(STEPS = placeOrder, JOURNAL = "memory", CRASHES = 0, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = false).*
 }
 // 乙：状态只在内存，进程可能没了。
 module B_memory_crash {
   import OrderSteps.*
-  import StepChain(STEPS = placeOrder, JOURNAL = "memory", CRASHES = 1, UNDO_UNKNOWN = true, RECORD_DECISION = true).*
+  import StepChain(STEPS = placeOrder, JOURNAL = "memory", CRASHES = 1, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = false).*
 }
 // 丙：落盘，但先做后记。
 module C_effect_first_crash {
   import OrderSteps.*
-  import StepChain(STEPS = placeOrder, JOURNAL = "effect-first", CRASHES = 1, UNDO_UNKNOWN = true, RECORD_DECISION = true).*
+  import StepChain(STEPS = placeOrder, JOURNAL = "effect-first", CRASHES = 1, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = false).*
 }
 // 丁：落盘，先记后做，但「已决定回退」没有落盘。
 module D_intent_first_no_decision {
   import OrderSteps.*
-  import StepChain(STEPS = placeOrder, JOURNAL = "intent-first", CRASHES = 2, UNDO_UNKNOWN = true, RECORD_DECISION = false).*
+  import StepChain(STEPS = placeOrder, JOURNAL = "intent-first", CRASHES = 2, UNDO_UNKNOWN = true, RECORD_DECISION = false, UNDO_REVERSED = true, TRUST_INTENT = false).*
 }
 // 丁二：落盘，先记后做，「已决定回退」也落盘。这是推荐的落地方式。
 module D2_intent_first_full {
   import OrderSteps.*
-  import StepChain(STEPS = placeOrder, JOURNAL = "intent-first", CRASHES = 2, UNDO_UNKNOWN = true, RECORD_DECISION = true).*
+  import StepChain(STEPS = placeOrder, JOURNAL = "intent-first", CRASHES = 2, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = false).*
 }
 // 戊：步骤表写错了（不可回头点之后还有会失败的步骤）。
 module E_bad_table {
   import OrderSteps.*
-  import StepChain(STEPS = badOrder, JOURNAL = "intent-first", CRASHES = 0, UNDO_UNKNOWN = true, RECORD_DECISION = true).*
+  import StepChain(STEPS = badOrder, JOURNAL = "intent-first", CRASHES = 0, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = false).*
 }
 // 己：把「结果不明」当成普通失败，不撤销那一步。
 module F_ignore_unknown {
   import OrderSteps.*
-  import StepChain(STEPS = reserveOnly, JOURNAL = "intent-first", CRASHES = 0, UNDO_UNKNOWN = false, RECORD_DECISION = true).*
+  import StepChain(STEPS = reserveOnly, JOURNAL = "intent-first", CRASHES = 0, UNDO_UNKNOWN = false, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = false).*
 }
 // 庚：同一张表，结果不明的那一步也撤销。
 module G_undo_unknown {
   import OrderSteps.*
-  import StepChain(STEPS = reserveOnly, JOURNAL = "intent-first", CRASHES = 2, UNDO_UNKNOWN = true, RECORD_DECISION = true).*
+  import StepChain(STEPS = reserveOnly, JOURNAL = "intent-first", CRASHES = 2, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = false).*
+}
+// 辛：框架按做的顺序撤销，没有倒过来。
+module H_undo_same_order {
+  import OrderSteps.*
+  import StepChain(STEPS = placeOrder, JOURNAL = "memory", CRASHES = 0, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = false, TRUST_INTENT = false).*
+}
+// 壬：重启后把「记了意图」当成「做过了」，直接做下一步。
+module I_trust_intent {
+  import OrderSteps.*
+  import StepChain(STEPS = placeOrder, JOURNAL = "intent-first", CRASHES = 1, UNDO_UNKNOWN = true, RECORD_DECISION = true, UNDO_REVERSED = true, TRUST_INTENT = true).*
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -345,6 +364,8 @@ module SequentialChain {
 
   const ENGINE_SORTS: bool            // 框架按顺序号排好再执行
   const ENGINE_STOPS_ON_ERROR: bool   // 某一步抛异常后，框架不再执行后面的步骤
+  const ENGINE_HONORS_SKIP: bool      // 框架把要跳过的步骤去掉
+  const ENGINE_RECORDS_ERROR: bool    // 某一步抛异常后，框架把它记进上下文
 
   // ───────────── 状态 ─────────────
 
@@ -374,7 +395,7 @@ module SequentialChain {
 
   // 框架实际要执行的序列：排序（如果框架做了这件事），再去掉要跳过的
   pure val plan: List[Step] =
-    (if (ENGINE_SORTS) sorted else STEPS).select(x => not(SKIP.contains(x.order)))
+    (if (ENGINE_SORTS) sorted else STEPS).select(x => not(ENGINE_HONORS_SKIP) or not(SKIP.contains(x.order)))
 
   // 步骤表自己合不合规，启动时就能查：
   //   · 至少有一步（MyLuncher 在构造管线时检查）；
@@ -409,7 +430,7 @@ module SequentialChain {
       s' = if (b == "error")
              // 抛异常：这一步什么都没写下。框架把它记进上下文，然后停
              { ...s, log: ran.append({ kind: "error", order: x.order }),
-               errors: s.errors.append(x.order),
+               errors: if (ENGINE_RECORDS_ERROR) s.errors.append(x.order) else s.errors,
                phase: if (ENGINE_STOPS_ON_ERROR) Failed else Running,
                pos: s.pos + 1 }
            else
@@ -447,7 +468,10 @@ module SequentialChain {
       s.log.indices().forall(j => j > i implies s.log[j].kind != "run"))
 
   /// 规则四：以失败收场时，出错的那一步记在上下文里；没人出错就不会以失败收场。
-  val errorRecorded = (s.phase == Failed) iff (s.phase != Running and s.errors.length() > 0)
+  val errorRecorded = and {
+    (s.phase == Failed) iff (s.phase != Running and s.errors.length() > 0),
+    s.log.indices().forall(i => s.log[i].kind == "error" implies s.errors.select(o => o == s.log[i].order).length() > 0),
+  }
 
   /// 规则五：一步被调用时，它要读的东西已经在上下文里（写它的步骤被跳过的除外）。
   val inputsReady = s.log.indices().forall(i => s.log[i].kind == "run" implies
@@ -457,7 +481,7 @@ module SequentialChain {
 
   /// 规则六：正常走完（没有提前结束、没有出错）时，没被跳过的步骤每个都做了。
   val allDoneOnSuccess = (s.phase == Done and not(s.log.indices().exists(i => s.log[i].kind == "finish")))
-    implies (s.written == plan.indices().map(i => plan[i].order))
+    implies (s.written == sorted.indices().map(i => sorted[i].order).exclude(SKIP))
 
   /// 规则七：以失败收场时，外面不留下东西。
   /// 这条规则划出了 P01 和 S08 的界线：P01 不会撤销，所以只有步骤表本身保证「留下东西之后不会再失败」才成立。
@@ -493,32 +517,47 @@ module MessageSteps {
 // 好的：框架排序、出错就停。
 module P01_ok {
   import MessageSteps.*
-  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true).*
+  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = true).*
 }
 // 好的：调用方要求跳过「转成内部格式」这一步。
 module P01_ok_with_skip {
   import MessageSteps.*
-  import SequentialChain(STEPS = handleCallback, SKIP = Set(30), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true).*
+  import SequentialChain(STEPS = handleCallback, SKIP = Set(30), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = true).*
 }
 // 坏的：框架不排序，按代码里写的先后执行。
 module P01_engine_does_not_sort {
   import MessageSteps.*
-  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = false, ENGINE_STOPS_ON_ERROR = true).*
+  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = false, ENGINE_STOPS_ON_ERROR = true, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = true).*
 }
 // 坏的：某一步抛了异常，框架还接着往下做。
 module P01_engine_ignores_error {
   import MessageSteps.*
-  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = false).*
+  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = false, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = true).*
 }
 // 坏的：顺序号重复。
 module P01_duplicate_order {
   import MessageSteps.*
-  import SequentialChain(STEPS = duplicateOrder, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true).*
+  import SequentialChain(STEPS = duplicateOrder, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = true).*
 }
 // 坏的：拿只往前走的步骤链去做需要撤销的事。
 module P01_used_where_undo_needed {
   import MessageSteps.*
-  import SequentialChain(STEPS = needsUndo, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true).*
+  import SequentialChain(STEPS = needsUndo, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = true).*
+}
+// 坏的：框架不理会「要跳过哪些步骤」。
+module P01_engine_ignores_skip {
+  import MessageSteps.*
+  import SequentialChain(STEPS = handleCallback, SKIP = Set(30), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true, ENGINE_HONORS_SKIP = false, ENGINE_RECORDS_ERROR = true).*
+}
+// 坏的：某一步抛了异常，框架停了，但没把它记进上下文。
+module P01_engine_drops_error {
+  import MessageSteps.*
+  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = true, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = false).*
+}
+// 坏的：框架把异常吞了，既不停也不记。出过错的这一趟会被当成正常走完。
+module P01_engine_swallows_error {
+  import MessageSteps.*
+  import SequentialChain(STEPS = handleCallback, SKIP = Set(), ENGINE_SORTS = true, ENGINE_STOPS_ON_ERROR = false, ENGINE_HONORS_SKIP = true, ENGINE_RECORDS_ERROR = false).*
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -704,7 +743,15 @@ module S09_manual_release {
 // @check F_ignore_unknown wellFormed ok static
 // @check F_ignore_unknown cleanAfterRollback violation
 // @check G_undo_unknown allRules ok
+// @check H_undo_same_order undoInReverse violation
+// @check H_undo_same_order doInDeclaredOrder ok
+// @check I_trust_intent doInDeclaredOrder violation
+// @check I_trust_intent completeAfterSuccess violation
 // P01 顺序步骤链
+// @check P01_engine_ignores_skip skippedNeverRun violation
+// @check P01_engine_drops_error errorRecorded violation
+// @check P01_engine_swallows_error allDoneOnSuccess violation
+// @check P01_engine_swallows_error errorRecorded violation
 // @check P01_ok wellFormed ok static
 // @check P01_ok allRules ok
 // @check P01_ok_with_skip allRules ok

@@ -64,6 +64,13 @@
 - **阈值固定还是自适应**：内存水位由两个参数固定；块层的写回限速按延迟反馈放大或缩小允许的并发深度（`rq_depth_scale_up`，`block/blk-rq-qos.c:158-195`；wbt 的 `scale_up` 调它，`block/blk-wbt.c:382-396`）；脏页的限速速率按带宽重估（`wb_update_dirty_ratelimit`，`mm/page-writeback.c:1330-1336`）。
 - **唤醒批量**：令牌池每释放一批才唤醒一次，批量按深度推出，上限 8（`sbq_calc_wake_batch`，`lib/sbitmap.c:440-446`；`SBQ_WAKE_BATCH`，`include/linux/sbitmap.h:87-88`），这是用批量拉开停与醒的间隔。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X13-limits-and-backpressure.md](../formal/X13-limits-and-backpressure.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 消费者排空后必须去叫醒被停的生产者，没有别的唤醒机制 | 写扩展点的人要守 |
+
 ## 3. 唯一写法规则
 
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |

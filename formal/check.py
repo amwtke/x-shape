@@ -15,10 +15,17 @@
     python3 -I formal/check.py --sim X08       # 随机模拟，快，但「成立」只是没抽到反例
     QUINT=/path/to/quint python3 -I formal/check.py
     JOBS=1 PORT=9100 python3 -I formal/check.py   # 并行数（默认 4）和检查器服务的起始端口（默认 8822）
+    TIMEOUT=600 python3 -I formal/check.py        # 单条检查的时限，秒（默认 180）。超时的会被杀掉并报「超时」
+    python3 -I formal/check.py --audit         # 不跑检查器，只看声明：哪条规则没有配「被推翻」的实例
+
+--audit 还查「落地选择是不是摆设」：声明了一个 const，却没有任何动作或规则用到它。
+
+--audit 查的是「规则是不是空话」：写进 allRules 的每条规则，都应该至少有一行 @check 声明它在
+某个坏实例里被推翻。一条规则如果在所有实例里都成立，就没有证据说明它真的在管事。
 
 退出码：全部和预期一致为 0，否则为 1。
 """
-import concurrent.futures, os, pathlib, queue, re, subprocess, sys, time
+import concurrent.futures, os, pathlib, queue, re, signal, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 QUINT = os.environ.get("QUINT", "quint")
@@ -35,6 +42,67 @@ def declared(path):
 
 
 PORTS = queue.Queue()
+LIVE = set()   # 正在跑的检查各自的进程组
+
+
+def kill_group(pgid):
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def on_signal(signum, _frame):
+    for pgid in list(LIVE):
+        kill_group(pgid)
+    sys.exit(130)
+
+
+RULESET = re.compile(r"val\s+allRules\s*=\s*and\s*\{([^}]*)\}", re.S)
+
+
+def inert_consts(text):
+    """声明了却不起作用的 const：除了声明和「取值是否合法」的判断，哪儿都没用到。"""
+    code = "\n".join(line.split("//")[0] for line in text.splitlines())
+    parts = re.split(r"\nmodule (\w+) \{", "\n" + code)
+    out = []
+    for name, body in zip(parts[1::2], parts[2::2]):
+        for c in re.findall(r"^\s*const (\w+)\s*:", body, re.M):
+            uses = [l for l in body.splitlines()
+                    if re.search(r"\b" + c + r"\b", l) and not re.match(r"\s*const ", l)
+                    and not re.search(r"Set\([^)]*\)\.contains\(" + c + r"\)", l)]
+            if not uses:
+                out.append(f"{name}.{c}")
+    return out
+
+
+def audit(files):
+    """每个文件里，写进 allRules 的规则和 wellFormed，有没有至少一行 violation 声明。"""
+    bad = 0
+    for p in files:
+        text = p.read_text(encoding="utf-8")
+        rules = set()
+        for block in RULESET.findall(text):
+            rules.update(x.strip() for x in block.replace("\n", " ").split(",") if x.strip())
+        if re.search(r"\bval\s+wellFormed\b", text):
+            rules.add("wellFormed")
+        checks = declared(p)
+        refuted = {i for (_m, i, e, _s) in checks if e == "violation"}
+        upheld = {i for (_m, i, e, _s) in checks if e == "ok"}
+        never_refuted = sorted(r for r in rules if r not in refuted)
+        never_upheld = sorted(r for r in rules if r not in upheld and "allRules" not in upheld)
+        inert = inert_consts(text)
+        print(f"{p.name}: {len(rules)} 条规则，{len(checks)} 条检查")
+        for c in inert:
+            print(f"  ✗ {c}：声明了这个选择，但它不影响任何动作或规则")
+        bad += len(inert)
+        for r in never_refuted:
+            print(f"  ✗ {r}：没有任何实例让它被推翻")
+        for r in never_upheld:
+            print(f"  ✗ {r}：没有任何实例让它成立")
+        bad += len(never_refuted) + len(never_upheld)
+    print(f"\n{bad} 处问题")
+    return 1 if bad else 0
 
 
 def run_one(path, module, inv, sim):
@@ -52,13 +120,29 @@ def run_with_port(path, module, inv, sim, port):
                "--max-samples=20000", "--max-steps=40", "--verbosity=1"]
     else:
         cmd = [QUINT, "verify", path.name, f"--main={module}", f"--invariant={inv}", "--backend=tlc",
-               f"--server-endpoint=localhost:{port}"]
+               f"--server-endpoint=localhost:{port}",
+               "--tlc-config=tlc.json"]   # 限制检查器只用 2 个线程；不加的话每条检查会占满所有 CPU 核
     t = time.time()
+    # 单条检查超过时限就连同它起的 Java 进程一起杀掉。超时通常说明模型的规模写大了。
+    limit = int(os.environ.get("TIMEOUT", "180"))
+    proc = subprocess.Popen(cmd, cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, start_new_session=True)
+    # 看门狗：本脚本自己被杀掉时（比如外面的命令超时），上面起的 Java 进程不会跟着死，
+    # 会变成一直占着 CPU 的孤儿。所以另起一个小进程，到点无条件把那一组进程杀掉。
+    dog = subprocess.Popen(["sh", "-c", f"sleep {limit + 10}; kill -9 -{proc.pid} 2>/dev/null"],
+                           start_new_session=True)
+    LIVE.add(proc.pid)
     try:
-        p = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=900)
-        text = p.stdout + p.stderr
+        text, _ = proc.communicate(timeout=limit)
     except subprocess.TimeoutExpired:
+        kill_group(proc.pid)
+        proc.wait()
         return "timeout", time.time() - t, ""
+    finally:
+        kill_group(proc.pid)      # 检查器起的后台服务也在这一组里，一并收掉
+        LIVE.discard(proc.pid)
+        dog.kill()
+        dog.wait()
     if "[violation]" in text:
         got = "violation"
     elif "[ok]" in text and "No violation" in text:
@@ -69,10 +153,14 @@ def run_with_port(path, module, inv, sim, port):
 
 
 def main(argv):
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, on_signal)
     sim = "--sim" in argv
     prefixes = [a for a in argv if not a.startswith("--")]
     files = sorted(p for p in HERE.glob("*.qnt")
                    if not prefixes or any(p.name.startswith(x) for x in prefixes))
+    if "--audit" in argv:
+        return audit(files)
     jobs = [(p, m, i, e, st) for p in files for (m, i, e, st) in declared(p)]
     if not jobs:
         print("没有找到任何 @check 声明")

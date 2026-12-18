@@ -47,6 +47,15 @@
 - **取消的语义**：`usb_kill_urb` 是同步取消，返回时回调已结束，注释写明不能在中断上下文调用（`drivers/usb/core/urb.c:696-703`，`usb_kill_urb` 入口有 `might_sleep`，`:705`）；drm_sched 的 `cancel_job` 要求只 signal 完成信号、不得释放 job（`include/drm/gpu_scheduler.h:520-535` 的 `cancel_job` 注释）。
 - **超时由谁管**：同步外观里由调用者给超时，到期后引擎先取消再返回 `-ETIMEDOUT`（`drivers/usb/core/message.c:68-85`）；blk-mq、drm_sched 由引擎的定时器触发实现者的超时回调，返回值决定重新计时还是收场（`include/linux/blk-mq.h:306-316` 的 `BLK_EH_DONE`、`BLK_EH_RESET_TIMER`；`drivers/gpu/drm/scheduler/sched_main.c:537-562` 的 `drm_sched_job_timedout` 调 `timedout_job`，返回 `DRM_GPU_SCHED_STAT_ENODEV` 时不重新计时，见 `:577-578`）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X11-async-and-deferred.md](../formal/X11-async-and-deferred.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 判重的「查」和「写」必须是一步，不能分两步 | 落地时要定 |
+| 写标记与做业务处理要在同一个事务里 | 落地时要定 |
+| 先处理后写标记时，处理函数必须可重做 | 写扩展点的人要守 |
+
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|

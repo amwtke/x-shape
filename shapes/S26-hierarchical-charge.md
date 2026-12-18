@@ -60,6 +60,15 @@
 - **预留与实际使用是否分开**：日志事务先按最坏情况预留，句柄结束时把整笔预留从「在途额度」里扣除（`atomic_sub(handle->h_total_credits, &transaction->t_outstanding_credits)`，`fs/jbd2/transaction.c:726-727`），实际用量另按缓冲区统计；hugetlb cgroup 另有「预留」计数器与「使用」计数器两套（使用侧与预留侧共用 `page_counter_try_charge`，`mm/hugetlb_cgroup.c:272`；归还时预留侧走 `page_counter_uncharge`，`mm/hugetlb_cgroup.c:419`）；其余不分开。
 - **额度是存量还是窗口**：内存、pids 是存量，归还才减少；DAMOS 的配额是每个时间窗一份，每次施行累加 `quota->charged_sz`（`mm/damon/core.c:1967-1986`），到 `reset_interval` 后把 `charged_sz` 置 0（`mm/damon/core.c:2298-2303`），结构体 `struct damos_quota` 在 `include/linux/damon.h:258`，属于速率额度，不是层级记账。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X13-limits-and-backpressure.md](../formal/X13-limits-and-backpressure.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 「推进到第几步」要跟着用量一起落盘，不能只落用量 | 落地时要定 |
+| 确认过的账不能因进程重启凭空消失 | 补充说明 |
+| 预占不确认也不释放时要有对账期限，到期自动收回 | 落地时要定 |
+
 ## 3. 唯一写法规则
 
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |

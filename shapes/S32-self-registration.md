@@ -50,6 +50,13 @@
 - **内建与模块**：级别只对内建代码有意义。编成模块时，各级宏全部退化成 `module_init`，只剩「加载时调一次」（`include/linux/module.h:131` 的 `module_init(initfn)` 生成别名 `init_module`，`:112-125` 的各级宏都是 `module_init(fn)`）。
 - **失败后怎么办**：initcall 忽略返回值（R5）；LSM 记一条警告，继续下一个（`security/lsm_init.c:54` 的 `failed LSM`）；`timer_probe` 记错误，继续下一个（`drivers/clocksource/timer-probe.c:33` 的 `pr_err`）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X02-self-registration.md](../formal/X02-self-registration.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 清单收集完成后不能再接受新登记 | 落地时要定 |
+
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|

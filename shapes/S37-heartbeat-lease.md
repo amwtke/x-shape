@@ -62,6 +62,14 @@
 - **要不要先宽限**：nfsd 判定租约过期后，没有在用的客户端先标成 `NFSD4_COURTESY`（礼遇状态），不立刻清（`fs/nfsd/nfs4state.c:6828`）；其余多数立即处置。
 - **检查节奏**：固定周期（工作队列看门狗每个 `thresh` 重挂一次，`mod_timer(&wq_watchdog_timer`，`kernel/workqueue.c:7760`）；按下一个到期点自己排下一次（`laundromat_main` 用 `nfs4_laundromat` 返回的 `t` 排自己，`fs/nfsd/nfs4state.c:7038`；sched_ext 每半个超时周期一次，`scx_watchdog_workfn`，`kernel/sched/ext.c:2828`）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X16-deadlines-and-heartbeats.md](../formal/X16-deadlines-and-heartbeats.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 纪元号校验和「同一次过期只处置一次」互相依赖，必须同时做对 | 补充说明 |
+| 检查者自己崩溃时要能认出「收回做了一半」并接着做完 | 落地时要定 |
+
 ## 3. 唯一写法规则
 
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |

@@ -45,6 +45,15 @@
 - **登记粒度**：整条链（通知链，订阅者自己在 `switch` 里过滤）、按事件掩码过滤（fsnotify，引擎用 `mask & inode_mark->mask` 判断标记是否关心该事件，`fs/notify/fsnotify.c:268-270`）、按对象类别订阅并在登记时回放已存在对象（`class_interface_register`、`register_netdevice_notifier`，见规则 S20-R9）。
 - **回滚事件怎么配对**：robust 调用（`MODULE_STATE_COMING`/`GOING`，`kernel/module/main.c:3293-3294`；`CGROUP_LIFETIME_ONLINE`/`OFFLINE`，`kernel/cgroup/cgroup.c:5920-5922`；`NETDEV_OFFLOAD_XSTATS_ENABLE`/`DISABLE`，`net/core/dev.c:9170-9171`）；成对的 start/end（mmu_notifier：start 失败时引擎遍历订阅者对实现了 `invalidate_range_end` 的补发 end，`mm/mmu_notifier.c:501-514`）；或没有回滚，事前事件的订阅者只允许校验（`NETDEV_PRE_UP`，`net/core/dev.c:1689-1692`，否决后直接返回，已同意者不会收到任何后续事件）。
 
+### 落地时要定的事
+这张卡是从内核总结的。内核进程不会中途消失，没有数据库事务，通常也只有一个实例，所以上面的流程没有提下面这几件事。业务系统落地时要逐项定下来。每一条都有检查器穷举给出的反例，见 [formal/X12-hooks.md](../formal/X12-hooks.md)。
+
+| 要定的事或要补的要求 | 类别 |
+|---|---|
+| 提交后发通知时，待发表记录要落盘才扛得住进程重启 | 落地时要定 |
+| 订阅者不能假设排在自己前面的订阅者都执行成功 | 写扩展点的人要守 |
+| 订阅者回调里再发的事件要排队，不能插队处理 | 落地时要定 |
+
 ## 3. 唯一写法规则
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
 |---|---|---|---|
