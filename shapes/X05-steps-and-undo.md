@@ -95,21 +95,66 @@
 - 有好几个 `return`，每个前面都带一段准备工作，而且这些准备工作长得很像；
 - 方法长到要翻屏才看得完，但每一段其实互不相干。
 
-**一个真实例子**。下面这段是一个聚合支付平台里的风控定性方法，一个方法 113 行，作者自己标了 7 步：
+**一个真实例子**。下面这段来自一个聚合支付平台的风控定性方法，`RiskGuardService.assess`，一个方法 113 行，作者自己在注释里标了 7 步。先看原样（略去与此处无关的赋值）：
 
 ```java
 public RiskAssessment assess(RiskCommand command) {
-    // 1. 已有结论就直接返回（幂等）
-    // 2. 查商户
-    // 3. 命中黑名单 → 构造明细、构造命中项、转 JSON、落决策 → 返回拒绝
-    // 4. 商户被风控暂停 → 构造明细、构造命中项、转 JSON、落决策 → 返回拒绝
-    // 5. 命中白名单 → 只跑高风险商户封顶规则 → 构造明细、转 JSON、落决策 → 返回
-    // 6. 按优先级跑全部启用的规则
-    // 7. 汇总打分，按阈值定性 → 落决策 → 返回
+    // …参数校验…
+
+    // 1. Idempotency: an existing decision is final and is returned without any side effect.
+    Optional<RiskDecision> existing = decisionRepository.findByOrderNo(orderNo);
+    if (existing.isPresent()) {
+        return toAssessment(existing.get());
+    }
+
+    // …从 command 里取出 settle、amount、cardNoHash、device、clientIp、ipGeo 等十来个局部变量…
+
+    // 2. Merchant lookup.
+    MerchantDirectory.MerchantSnapshot merchant = merchantDirectory.require(merchantId);
+    if (merchant == null) {
+        throw new BusinessException(ErrorCode.MERCHANT_NOT_FOUND, "商户不存在: " + merchantId);
+    }
+    RiskEvalContext ctx = new RiskEvalContext(command, merchant, now, settle, cardNoHash, device);
+
+    // 3. Black list first: direct rejection.
+    List<RiskListEntry> blackHits = matchEntries(RiskListType.BLACK, merchantId, device, clientIp, cardNo, cardNoHash);
+    if (!blackHits.isEmpty()) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("listType", RiskListType.BLACK.name());
+        details.put("entries", blackHits.stream().map(this::entrySummary).toList());
+        Map<String, Object> hit = hit(RULE_BLACKLIST, "黑名单", RULE_BLACKLIST, 100,
+                RiskDecisionType.REJECT, RULE_BLACKLIST, details);
+        String json = hitDetailsJson(List.of(), List.of(hit), 100, null);
+        return persistDecision(command, orderNo, merchantId, amount, settle, cardNoHash, device, clientIp,
+                ipGeo, 100, RiskDecisionType.REJECT, RULE_BLACKLIST, json, now, false);
+    }
+
+    // 4. Merchant paused by risk growth alert: direct reject, never creates another review.
+    if (merchant.riskPaused()) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("merchantId", merchantId);
+        details.put("riskPaused", true);
+        Map<String, Object> hit = hit(RULE_MERCHANT_RISK_PAUSED, "商户风控暂停", RULE_MERCHANT_RISK_PAUSED,
+                100, RiskDecisionType.REJECT, RULE_MERCHANT_RISK_PAUSED, details);
+        String json = hitDetailsJson(List.of(), List.of(hit), 100, null);
+        return persistDecision(command, orderNo, merchantId, amount, settle, cardNoHash, device, clientIp,
+                ipGeo, 100, RiskDecisionType.REJECT, RULE_MERCHANT_RISK_PAUSED, json, now, false);
+    }
+
+    // 5. White list: skip scoring/frequency, but HIGH_RISK_MERCHANT_CAP is still enforced.
+    //    （又是一段三十行的 if 块，里面再次构造 details、hit、json，然后两处 persistDecision）
+
+    // 6. Evaluate all ACTIVE rules by ascending priority through the registry.
+    // 7. Aggregate. → 第四次 persistDecision
 }
 ```
 
-第 3、4、5、7 步各有一次「构造明细 → 构造命中项 → 转 JSON → 调 `persistDecision`」，那个 `persistDecision` 有 15 个参数，被调了 4 次。想知道「白名单命中时到底跑不跑限额规则」，要读到第 5 步中间才看得出来。
+毛病不在哪一段写得不好，而在整体：
+
+- 第 3、4、5、7 步各有一遍「构造 `details` → 构造 `hit` → 转 `json` → 调 `persistDecision`」。那个 `persistDecision` 有 15 个参数，在这一个方法里被调了 4 次，每次 3 行。
+- 想知道「命中白名单时到底还跑不跑限额规则」，得读到第 5 步中间；想知道「黑名单和商户暂停哪个优先」，得通读前四步。
+- 第 2 步之后那十几个局部变量（`settle`、`cardNoHash`、`device`…）要一路带到方法末尾，所以后面每一段都看得见它们，哪一段真正用到了哪几个，看不出来。
+- 想单独测「商户被暂停时直接拒绝」，没有别的办法，只能构造一整个 `RiskCommand` 把整个方法跑一遍。
 
 排成步骤表之后是这样：
 
@@ -124,12 +169,102 @@ public RiskAssessment assess(RiskCommand command) {
 | 70 | 汇总定性 | 按命中项和阈值得出结论 | 否 |
 | 80 | 落决策 | 把上下文里的结论写库 | 否 |
 
+代码上长这样。先是上下文——原来那十几个局部变量和「当前有没有结论」都放在这里，步骤之间只通过它传话：
+
+```java
+public class RiskContext {
+    final RiskCommand command;
+    MerchantSnapshot merchant;
+    List<Map<String, Object>> evaluated = new ArrayList<>();
+    List<Map<String, Object>> hits = new ArrayList<>();
+    List<RiskRule> rulesToRun;          // 第 50 步可能把它缩小到只剩封顶规则
+    RiskDecisionType decision;          // 定性结果，由某一步填上
+    String reason;
+    int score;
+    RiskAssessment result;              // 第 10 步命中幂等时直接放这里
+    boolean finished;                   // 置上就不再往下走
+
+    void decide(RiskDecisionType d, String reason, int score) {
+        this.decision = d; this.reason = reason; this.score = score;
+    }
+    void finishWith(RiskAssessment r) { this.result = r; this.finished = true; }
+}
+```
+
+每一步是一个小类，只管一件事。黑名单这一步，原来 11 行塞在大方法里，现在是：
+
+```java
+@Order(30)
+class BlacklistStep implements Step<RiskContext> {
+    public String name() { return "黑名单"; }
+
+    public void execute(RiskContext ctx) {
+        List<RiskListEntry> hits = matchEntries(RiskListType.BLACK, ctx);
+        if (hits.isEmpty()) return;                   // 没命中就什么都不做，交给下一步
+
+        Map<String, Object> details = Map.of(
+                "listType", RiskListType.BLACK.name(),
+                "entries", hits.stream().map(this::entrySummary).toList());
+        ctx.hits.add(hit(RULE_BLACKLIST, "黑名单", RULE_BLACKLIST, 100,
+                RiskDecisionType.REJECT, RULE_BLACKLIST, details));
+        ctx.decide(RiskDecisionType.REJECT, RULE_BLACKLIST, 100);
+    }
+}
+```
+
+注意它**不落库、不返回、不知道自己是第几步**，只是在上下文里留下「我认为该拒绝」。商户暂停那一步同理，原来那 11 行几乎原样搬过来，只把结尾的 `persistDecision(...)` 换成 `ctx.decide(...)`。
+
+落库收成表的最后一步，整个链里只有这一处：
+
+```java
+@Order(80)
+class PersistDecisionStep implements Step<RiskContext> {
+    public String name() { return "落决策"; }
+
+    public void execute(RiskContext ctx) {
+        RiskDecision entity = toEntity(ctx);          // 原来 15 个参数，现在从上下文里取
+        decisionRepository.save(entity);
+        if (ctx.decision == RiskDecisionType.REVIEW) {
+            reviewService.createReview(entity);
+        }
+        ctx.finishWith(toAssessment(entity));
+    }
+}
+```
+
+幂等那一步是唯一会半路结束整条链的（最后一步也置 `finished`，但那是正常走到头）：
+
+```java
+@Order(10)
+class ExistingDecisionStep implements Step<RiskContext> {
+    public String name() { return "已有结论直接返回"; }
+
+    public void execute(RiskContext ctx) {
+        decisionRepository.findByOrderNo(ctx.command.orderNo())
+                .ifPresent(d -> ctx.finishWith(toAssessment(d)));   // 置上 finished，后面都不跑
+    }
+}
+```
+
+顺序只写在一处，`assess` 本身缩成三行：
+
+```java
+public RiskAssessment assess(RiskCommand command) {
+    RiskContext ctx = new RiskContext(command);
+    ladder.run(ctx);           // 引擎按 @Order 排好挨个跑，看到 finished 就停
+    return ctx.result;
+}
+```
+
 关键在于**第 80 步只写一次**。原来四处重复的「构造明细、转 JSON、落库」，现在是表的最后一步，前面的步骤只往上下文里放结论，不自己落库。于是：
 
-- 想知道这段逻辑的顺序，看这张表就够了，不用读代码。
-- 「白名单命中时跑不跑限额规则」变成第 50 步一行代码的事。
-- 加一条新的定性规则，就是在表里插一行，别的步骤一行都不用改。
-- 每一步可以单独测：给一个上下文，看它有没有定性、定成什么。
+- 想知道这段逻辑的顺序，看那张表就够了，不用读代码。
+- 「白名单命中时跑不跑限额规则」变成第 50 步里 `ctx.rulesToRun = …` 一行的事，写在哪一眼就看见。
+- 加一条新的定性规则，就是加一个带 `@Order` 的小类，别的步骤一行都不用改。
+- 每一步可以单独测：造一个 `RiskContext`，跑这一步，看它有没有填 `decision`、填成什么。原来要构造整个 `RiskCommand` 把 113 行跑一遍。
+- 十几个局部变量不再一路带到方法末尾。每一步用到什么就从上下文里取什么，用不到的看不见。
+
+上面「改写后」的代码是为这一页写的示意，不是从某个仓库里摘的；「原样」那段是真实代码。两段放在一起是为了说明拆法，不是说必须照这个命名来。
 
 这里需要的框架能力只有一个：**某一步得出结论后能结束整条链**。P01 里就是 `processContext.isFinished()`，引擎每跑完一步看一眼，为真就不再往下走（见 [P01 顺序步骤链](examples/P01-myluncher.md)）。Spring Security 的过滤器链是同一个做法：每个过滤器要么放行给下一个，要么自己把响应写掉、整条链就结束了。
 
