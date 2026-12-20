@@ -268,6 +268,116 @@ public RiskAssessment assess(RiskCommand command) {
 
 这里需要的框架能力只有一个：**某一步得出结论后能结束整条链**。P01 里就是 `processContext.isFinished()`，引擎每跑完一步看一眼，为真就不再往下走（见 [P01 顺序步骤链](examples/P01-myluncher.md)）。Spring Security 的过滤器链是同一个做法：每个过滤器要么放行给下一个，要么自己把响应写掉、整条链就结束了。
 
+**另一个真实例子：这次有东西要撤**
+
+同一个仓库里的结算出款，`SettlementService.payoutSettlement`，161 行。它和上面那个风控方法的区别在于：**每一步都真的改了东西**，有的改在自己库里，有的改在外面。先看它的步骤和各步留下了什么：
+
+| 它的第几段 | 做什么 | 留下了什么 | 撤得回吗 |
+|---|---|---|---|
+| 1 | 已成功就直接返回 | 什么都没留 | — |
+| 2 | 校验单据状态、商户状态 | 什么都没留 | — |
+| 3 | 按最新已验证账户刷新收款账户 | 改了单据字段、写了事件日志、写了审计 | 能，存下旧值即可 |
+| 4 | 状态改成「出款中」并保存 | 改了单据状态、写了事件日志 | 能，改回去 |
+| 5 | 待结算余额预检 | 什么都没留 | — |
+| 6 | **调代付渠道** | **钱出去了** | **撤不回** |
+| 7 | 记账 | 账务分录 | 能，冲正 |
+| 8 | 状态改成「成功」并保存 | 改了单据状态 | 能 |
+| 9 | 建风险保证金 | 多了一条保证金记录 | 能 |
+| 10 | 发结算结果通知 | 投递了通知 | 撤不回，但无害 |
+
+**问题出在第 6 步的位置。** 原代码在调完代付渠道之后，还有第 7 步记账：
+
+```java
+// Call the payout gateway (external system simulation)
+PayoutGateway.PayoutResult result;
+try {
+    result = payoutGateway.payout(new PayoutGateway.PayoutRequest(
+            settlementNo, merchantId, order.getAccountBankName(), order.getAccountAccountNo(),
+            order.getAccountAccountName(), order.getPayoutAmount(), SettlementConstants.CURRENCY));
+} catch (Exception e) { … }
+if (!result.success()) {
+    return failPayout(order, failCode, failMessage, now);
+}
+
+// Ledger posting (same transaction): if it throws, the exception propagates and rolls back the
+// PAYING_OUT state to GENERATED/FAILED so the payout can be retried.
+ledgerPort.postSettlementPayout(new LedgerPort.SettlementPayoutPosting(
+        merchantId, settlementNo, order.getPayoutAmount(), order.getReserveAmount(), order.getSettlementAmount()));
+```
+
+注释自己写明了：记账抛异常时，事务回滚，单据状态退回 `GENERATED/FAILED`，**好让这笔出款可以重试**。可是钱在上一步已经打出去了。单据退回可重试状态，下一次重试会**再调一次代付渠道**。这个仓库里的代付网关没有任何按单号去重的逻辑，每次调用都生成一个新的流水号：
+
+```java
+public PayoutResult payout(PayoutRequest request) {
+    …
+    return PayoutResult.ok(txnNo, "MOCK_PAYOUT_OK txnNo=" + txnNo + …);   // 每次都是新流水号
+}
+```
+
+也就是说，只要记账失败一次，商户就可能收到两笔钱。
+
+S08 的规矩正是为了堵这一类：**撤不回的步骤放在表的最后，它后面不能再有会失败的步骤。** 把表重排，第 6 步往后挪：
+
+| 顺序 | 步骤 | 这一步属于哪种 |
+|---|---|---|
+| 10 | 已成功直接返回 | 不留痕 |
+| 20 | 校验单据与商户状态 | 不留痕 |
+| 30 | 刷新收款账户 | 可撤销 |
+| 40 | 置为出款中 | 可撤销 |
+| 50 | 余额预检 | 不留痕 |
+| 60 | 记账（先扣） | 可撤销 |
+| 70 | 建风险保证金 | 可撤销 |
+| 80 | **调代付渠道** | **不可撤销，放最后** |
+| 90 | 置为成功、发通知 | 不留痕（通知失败不影响出款） |
+
+每一步写成一对动作，`execute` 和 `undo`：
+
+```java
+@Order(60)
+class LedgerPostingStep implements Step<PayoutContext> {
+    public String name() { return "记账"; }
+
+    public void execute(PayoutContext ctx) {
+        ledgerPort.postSettlementPayout(new SettlementPayoutPosting(
+                ctx.merchantId, ctx.settlementNo, ctx.payoutAmount,
+                ctx.reserveAmount, ctx.settlementAmount));
+    }
+
+    public void undo(PayoutContext ctx) {                 // 第 80 步失败时框架会调它
+        ledgerPort.reverseSettlementPayout(ctx.settlementNo);   // 冲正，不是删分录
+    }
+}
+
+@Order(80)
+class CallPayoutGatewayStep implements Step<PayoutContext> {
+    public String name() { return "调代付渠道"; }
+
+    public void execute(PayoutContext ctx) {
+        PayoutResult r = payoutGateway.payout(ctx.toRequest());
+        if (!r.success()) {
+            throw new StepFailed(r.failCode(), r.failMessage());   // 抛出去，框架按相反顺序撤前面的
+        }
+        ctx.payoutTxnNo = r.payoutTxnNo();
+    }
+
+    // 不写 undo：这一步撤不回，所以它必须是最后一个会失败的步骤
+}
+```
+
+这样一来，记账失败发生在打款之前，框架按相反顺序把第 40、30 步撤掉，钱一分没出，重试是安全的；而第 80 步一旦成功，后面只剩置状态和发通知，都不会让整件事失败。**「撤不回的放最后」这条规矩，在表上是一眼能看出来的；写在一个 161 行的方法里，就得读完全文才知道顺序对不对。**
+
+**两个例子的区别**
+
+| | 风控定性（P01） | 结算出款（S08） |
+|---|---|---|
+| 每一步做什么 | 只看、只判断 | 真的改了东西 |
+| 失败了要做什么 | 什么都不用做 | 把前面做过的按相反顺序撤回 |
+| 步骤要写几个方法 | 一个 `execute` | 一对 `execute` + `undo` |
+| 为什么要用步骤表 | 让人看清顺序、好加好测 | 同左，**外加**保证撤销不漏、顺序不错 |
+| 最要紧的一条规矩 | 某步得出结论能结束整条链 | 撤不回的步骤放最后，后面不能再有会失败的 |
+
+判断用哪一档，看一件事：**这段逻辑里有没有步骤留下了外面看得见的东西**（打了款、发了短信、改了别人的库、调了外部系统）。有，用 S08，每步配撤销；没有，或者整件事在一个数据库事务里、回滚交给事务，用 P01 就够。
+
 **所以判断该不该用它，只问一句话**：这段逻辑能不能排出「先做什么、再做什么」？能，就排成表。有没有东西要撤销，决定的是用 P01 还是 S08 这一档，不决定用不用。
 
 **不适合的场景**
