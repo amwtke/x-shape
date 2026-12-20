@@ -156,7 +156,7 @@ public PlannedOrderResponse cancelRelease(String id, String remark) {
 
 三个方法各二十行，**真正不同的只有一行**：释放时登记一笔在途订单，撤销释放时把它撤掉；确认时一行都没有。其余十九行在三处一字不差地重复：取锁、开事务、查单、读旧状态、查表、取时间、改状态、改经办人字段、存库、写审计、标脏、转响应。
 
-**另写一个小类型，丢掉的不只是动作。** 只留 `next`、`transition`、`table` 三个方法，等于把接口上另外那十几个方法连同它们带来的便利一起扔了：`acceptedEvents` 没了，页面上哪个按钮该亮只能前端自己判断，判断逻辑和转移表迟早对不上；`canFire` 没了，想「先问能不能做」只能真做一次再回滚；`phaseOf`／`eventOf` 没了，接口收到的字符串要自己 `valueOf` 加 try-catch；`isTerminal` 没了，终态判断变成一串 `==`；活动那一套压根无处可挂，将来真要分流就得推倒重写。
+**另写一个小类型，丢掉的不只是动作。** 现成的实现摆在那里，`build()` 一调就能拿到十八个方法，它却从零写了一个只有 `next`、`transition`、`table` 三个方法的类——连同接口上另外那十几个方法带来的便利一起扔了：`acceptedEvents` 没了，页面上哪个按钮该亮只能前端自己判断，判断逻辑和转移表迟早对不上；`canFire` 没了，想「先问能不能做」只能真做一次再回滚；`phaseOf`／`eventOf` 没了，接口收到的字符串要自己 `valueOf` 加 try-catch；`isTerminal` 没了，终态判断变成一串 `==`；活动那一套压根无处可挂，将来真要分流就得推倒重写。
 
 照着构形该怎么改：
 
@@ -331,6 +331,23 @@ public interface StateMachine<P extends PhaseEnum, E extends EventEnum, C>
 ```
 
 三个类型参数分别是阶段、事件、业务上下文；上下文原样传给条件、动作、活动。这个接口是无状态的——它不记「当前在哪」，调用方给出当前阶段和事件，它回答下一个阶段。所以**一个实例可以被任意多个业务对象、任意多个线程同时使用**，建一次存成常量即可，不要每个单据 new 一个。
+
+**接口不用自己实现，实现已经有了。** 仓库里的 `DefaultStateMachine` 是这个接口唯一的实现，`build()` 直接把它交给你，大部分开发到此为止，不必再写一行：
+
+```java
+// 建一次，存成常量，全程就用它
+static final StateMachine<PoPhase, PoEvent, PoCtx> PLANNED_ORDER =
+    StateMachineBuilder.<PoPhase, PoEvent, PoCtx>create("planned-order")
+        .name("计划订单")
+        .initState(PLANNED)
+        .transition(PLANNED, FIRM, FIRMED)
+        // ……其余的边
+        .build();        // 返回类型就是 StateMachine<P, E, C>
+```
+
+它是包级私有的，业务代码里根本写不出 `new DefaultStateMachine(...)`，只能从 builder 拿——这是故意的：所有的定义检查都在 `build()` 里，绕过它就绕过了检查。构造完成后全部字段只读，所以线程安全，存成 `static final` 没有问题。
+
+**所以「按接口来」的意思是用它，不是实现它。** 业务要写的只有两个枚举、一个 Context、几行转移表，外加条件、动作、活动这些回调。真需要自己实现这个接口的场合极少（比如要包一层做埋点），绝不该因为「想要一个状态机」就动手写实现。
 
 接口上的方法分四组，照着用就不会漏：
 
