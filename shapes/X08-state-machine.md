@@ -66,6 +66,196 @@
 
 - **客户工单的流转（P02）**。需求写「工单由一线受理，需要时转专家，客户确认解决后才能关闭，关闭后可以重开一次」。不用它时，转派、关闭、重开各写一份状态判断，「重开一次」这类条件散在三个类里。用了之后，每条边带条件和动作，「重开一次」写成一个 guard；框架本身不保存当前状态，由业务存进自己的工单表（Spring 的 Statemachine 也是把流程声明成一张图）。以后加一个「待客户补充材料」状态，在图上加边，其余不动。
 
+**只拿它当校验表，等于只用了一成**
+
+这是实测中最常见的半途而废：状态机建起来了，业务也真的在用，但只用了「查表、不许乱走」这一层，把它当成 `if-else` 的替代品。X08 真正省事的地方——**条件、动作、监听者挂在边上**——一个没碰，于是每个状态变化的方法里，前后还是各抄一遍同样的七步。
+
+**怎么认出来**：状态机的调用长这样，`transition` 返回一个新状态，然后下面全是手写的活儿。
+
+```java
+PlannedOrderStatus to = stateMachine.transition(from, RELEASE);   // 只判了合法性
+scheduledReceiptService.createGenerated(...);                      // 真正的活儿在外面
+order.setStatus(to);
+orderRepository.save(order);
+writeAudit(order.getId(), "RELEASE", from, to, user.username(), now, remark);
+```
+
+只要 `transition` 的返回值被赋给一个变量、接着在方法体里继续干活，就说明动作没有挂到边上。
+
+**一个真实例子。** 一份物料需求计划系统，计划订单有三个动作：确认、释放、撤销释放。状态机本身写得很规矩——转移表不可变、重复声明在构建时报错、图上没有的走法抛状态冲突：
+
+```java
+private final StateMachine<PlannedOrderStatus, PlannedOrderAction> machine =
+        StateMachine.<PlannedOrderStatus, PlannedOrderAction>builder()
+                .add(PLANNED,  FIRM,           FIRMED)
+                .add(FIRMED,   RELEASE,        RELEASED)
+                .add(RELEASED, CANCEL_RELEASE, FIRMED)
+                .build();
+```
+
+问题出在用它的地方。三个服务方法原样如下（已略去备注赋值）：
+
+```java
+public PlannedOrderResponse firm(String id, String remark) {
+    AuthUser user = CurrentUserContext.require();
+    return gate.locked(() -> gate.inTransaction(() -> {
+        PlannedOrderEntity order = requireOrder(id);
+        PlannedOrderStatus from = order.getStatus();
+        PlannedOrderStatus to = stateMachine.transition(from, PlannedOrderAction.FIRM);
+        Instant now = Instant.now();
+        order.setStatus(to);
+        order.setFirmedBy(user.username());
+        order.setFirmedAt(now);
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+        writeAudit(order.getId(), "FIRM", from, to, user.username(), now, remark);
+        dirtyMarker.markItem(order.getItemCode());
+        return toResponse(order);
+    }));
+}
+
+public PlannedOrderResponse release(String id, String remark) {
+    AuthUser user = CurrentUserContext.require();
+    return gate.locked(() -> gate.inTransaction(() -> {
+        PlannedOrderEntity order = requireOrder(id);
+        PlannedOrderStatus from = order.getStatus();
+        PlannedOrderStatus to = stateMachine.transition(from, PlannedOrderAction.RELEASE);
+        Instant now = Instant.now();
+        scheduledReceiptService.createGenerated(order.getItemCode(), order.getReceiptPeriod(),
+                order.getQty(), order.getId());          // ← 这一行是 release 独有的
+        order.setStatus(to);
+        order.setReleasedBy(user.username());
+        order.setReleasedAt(now);
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+        writeAudit(order.getId(), "RELEASE", from, to, user.username(), now, remark);
+        dirtyMarker.markItem(order.getItemCode());
+        return toResponse(order);
+    }));
+}
+
+public PlannedOrderResponse cancelRelease(String id, String remark) {
+    AuthUser user = CurrentUserContext.require();
+    return gate.locked(() -> gate.inTransaction(() -> {
+        PlannedOrderEntity order = requireOrder(id);
+        PlannedOrderStatus from = order.getStatus();
+        PlannedOrderStatus to = stateMachine.transition(from, PlannedOrderAction.CANCEL_RELEASE);
+        Instant now = Instant.now();
+        scheduledReceiptService.removeGeneratedForOrder(order.getId());   // ← 这一行是它独有的
+        order.setStatus(to);
+        order.setReleasedBy(null);
+        order.setReleasedAt(null);
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+        writeAudit(order.getId(), "CANCEL_RELEASE", from, to, user.username(), now, remark);
+        dirtyMarker.markItem(order.getItemCode());
+        return toResponse(order);
+    }));
+}
+```
+
+三个方法各二十行，**真正不同的只有一行**：释放时登记一笔在途订单，撤销释放时把它撤掉；确认时一行都没有。其余十九行在三处一字不差地重复：取锁、开事务、查单、读旧状态、查表、取时间、改状态、改经办人字段、存库、写审计、标脏、转响应。
+
+照着构形该怎么改：
+
+- **登记和撤销在途订单是「动作」**，挂到那条边上。X08 的骨架写着「转移成功才依次执行动作」，这两件事正是边上的动作，不该出现在服务方法里。
+- **写审计是「监听者」**，一次注册，所有转移都走它。现在三处各调一遍 `writeAudit`，动作名 `"FIRM"`、`"RELEASE"`、`"CANCEL_RELEASE"` 还是手敲的字符串——而事件枚举里本来就有这三个名字，抄一遍纯属多余，敲错了也没人拦。
+- **标脏同样是监听者**，三个方法都调了 `dirtyMarker.markItem`，没有一次是例外。
+- 剩下的取锁、开事务、查单、存库，是每条边都一样的外壳，收进一个 `fire(id, 事件, 备注)` 里。
+
+改完之后，三个方法各剩一行：
+
+```java
+public PlannedOrderResponse firm(String id, String remark) {
+    return fire(id, PlannedOrderAction.FIRM, remark);
+}
+public PlannedOrderResponse release(String id, String remark) {
+    return fire(id, PlannedOrderAction.RELEASE, remark);
+}
+public PlannedOrderResponse cancelRelease(String id, String remark) {
+    return fire(id, PlannedOrderAction.CANCEL_RELEASE, remark);
+}
+```
+
+那些重复的活儿，回到它们该在的地方——转移表上。下面按仓库现有 API 写，条件、动作、活动、监听者四样都用上了：
+
+```java
+enum PoPhase implements PhaseEnum {
+    PLANNED, FIRMED, RELEASED, SOURCING_ROUTING,
+    PURCHASE_REQUESTED, WORK_ORDER_CREATED, CANCELLED }
+enum PoEvent implements EventEnum {
+    FIRM, RELEASE, CANCEL_RELEASE, OBSOLETE,
+    ROUTE_BUY, ROUTE_MAKE }                      // 后两个由活动自动发出
+
+record PoCtx(String orderId, String itemCode, int qty,
+             int releasePeriod, int receiptPeriod,
+             int currentPeriod, SourceType source) {}
+
+StateMachine<PoPhase, PoEvent, PoCtx> plannedOrder =
+    StateMachineBuilder.<PoPhase, PoEvent, PoCtx>create("planned-order")
+        .name("计划订单")
+        .initState(PLANNED)
+        .terminalState(PURCHASE_REQUESTED, WORK_ORDER_CREATED, CANCELLED)
+
+        .transition(PLANNED, FIRM, FIRMED)
+
+        // 条件：下达期没到，不许提前释放；动作：登记一笔在途订单
+        .transition(FIRMED, RELEASE, RELEASED,
+            ctx -> ctx.context().releasePeriod() <= ctx.context().currentPeriod(),
+            ctx -> scheduledReceipts.createGenerated(ctx.context().itemCode(),
+                       ctx.context().receiptPeriod(), ctx.context().qty(),
+                       ctx.context().orderId()))
+
+        // 动作：撤销释放必须把那笔在途一并撤掉，不能只改状态
+        .transition(RELEASED, CANCEL_RELEASE, FIRMED, null,
+            ctx -> scheduledReceipts.removeGeneratedForOrder(ctx.context().orderId()))
+
+        // 条件：只有还没被确认过的建议订单，才允许被新一轮运算作废
+        .transition(PLANNED, OBSOLETE, CANCELLED,
+            ctx -> ctx.context().releasePeriod() > ctx.context().currentPeriod())
+
+        // 活动：释放后按物料来源自动分流，采购件开采购申请，自制件开生产工单
+        .activity(SOURCING_ROUTING, Activity.decide(
+            po -> po.source() == SourceType.PURCHASED ? ROUTE_BUY : ROUTE_MAKE))
+        .transition(RELEASED, ROUTE_BUY,  SOURCING_ROUTING)
+        .transition(SOURCING_ROUTING, ROUTE_BUY,  PURCHASE_REQUESTED,
+            null, ctx -> purchaseRequests.create(ctx.context()))
+        .transition(SOURCING_ROUTING, ROUTE_MAKE, WORK_ORDER_CREATED,
+            null, ctx -> workOrders.create(ctx.context()))
+
+        // 监听者：每条边都要做的两件事，注册一次，不再在方法里各抄一遍
+        .listener(this::writeAudit)                                   // 用 ctx.event() 当动作名
+        .listener(ctx -> dirtyMarker.markItem(ctx.context().itemCode()))
+        .build();                       // 定义有错在这里一次性抛出
+```
+
+调用方只发事件，活动会把分流自动走完，走到该等人了才停：
+
+```java
+plannedOrder.fireAndRun(RELEASED, ROUTE_BUY, ctx);
+```
+
+四样东西各管一摊，别混：
+
+| | 它负责什么 | 这个例子里是 |
+|---|---|---|
+| **条件** guard | 这条边**能不能走**，返回布尔值 | 下达期没到不许释放；确认过的不许被作废 |
+| **动作** action | 这条边走通后**顺带做什么**，只在这条边上发生 | 登记在途订单、撤掉在途订单、开采购申请 |
+| **活动** activity | 到了这个状态后**该往哪儿走**，返回要发的事件或「等人」 | 按物料来源分流到采购或自制 |
+| **监听者** listener | **每条边**都要做的事，注册一次全局生效 | 写审计流水、标记物料需要重算 |
+
+常见的三处错位，照着自查：
+
+- 把本该是动作的事写在服务方法里 —— 就是上面那份真实代码的毛病，一行业务换来十九行重复。
+- 把本该是条件的判断写成动作里的 `if` —— 条件为假时状态不该变，写在动作里状态已经改完了,再回滚就晚了。
+- 把本该是活动的分流写成两个接口 —— 「同一个状态加同一个事件只能有一个目标」是框架定死的，要分叉就加一个中转状态挂活动，而不是让调用方自己判断该调哪个接口。
+
+**检验标准：再加一个动作要改几处。** 改之前，新增一个「作废已确认订单」要把那二十行再抄一遍，审计字符串再手敲一个；少写一行 `dirtyMarker.markItem`，重算时就会漏掉这个物料，而且不报错、不崩溃，只是算出来的数字悄悄不对。改之后只多一行转移表，审计和标脏自动跟上。
+
+**活动不是必选项，但别因为用不上就把另外三样一起丢了。** 那份真实代码里的三个动作全是人点出来的，不挂活动是对的；错在条件、动作、监听者同样一个没用。四样里用几样看业务，但凡有「这条边走通后要顺带做点什么」就该有动作，但凡有「每次状态变化都要做」就该有监听者。
+
+上面这段改写是为这一页写的示意，没有编译过；本节开头那三个服务方法则是真实代码的原样摘录。采购自制分流在原需求里没有，是为了说明活动而补的一条常见后续需求。
+
 **不适合的场景**
 
 - 每次都走同一条直线，没有分支也没有回头路：用 X05 步骤链，不必画状态图。
@@ -136,6 +326,7 @@
 - 条件（guard）：某条边在什么业务条件下才允许走，例如「请假天数大于零」。一个返回布尔值的回调，写在这条边的后面。
 - 动作（action）：转移成功时顺带做的事，例如「清掉会签签字」。一个回调，同样挂在这条边上。
 - 活动：需要按数据自动分流的状态，写一个回调，返回要发的事件，或者返回「等人」。按金额、天数分叉的逻辑就写在这里。
+- 监听者（listener）：每条边转移成功后都要做的事，例如写审计流水、发通知、标记缓存失效。注册一次，对所有转移生效。**凡是在多个状态变化处重复出现的代码，都该是监听者或边上的动作，而不是在每个服务方法里再抄一遍。**
 - 一个 Context 类：把业务单号、金额、天数这些数据放进去，让条件、动作、活动从里面取。
 
 ### 写错了谁来拦
