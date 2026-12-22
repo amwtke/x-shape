@@ -1,0 +1,784 @@
+[
+ {
+  "id": "Z05-01",
+  "name": "缓存提供方接口 Cache",
+  "what": "把不同的缓存实现（ConcurrentMap、Caffeine、JCache、NoOp）收在同一套读写接口后面，缓存切面只认这个接口。",
+  "fixed": "调用方只经 Cache 的 get/put/evict/clear 等方法访问；接口给可选方法定了缺省行为（retrieve 抛不支持，evictIfPresent、invalidate 退化为 evict、clear）；AbstractValueAdaptingCache 固定「查到的存储值再转回用户值、null 用 NullValue 代存」。",
+  "slot": "实现 Cache，或继承 AbstractValueAdaptingCache 只写 lookup 和各写方法；经某个 CacheManager 交给框架。",
+  "check": "编译器：抽象方法没实现编不过。运行时：没实现 retrieve 的缓存用在 CompletableFuture 或响应式方法上抛 UnsupportedOperationException；不允许 null 时放 null 抛 IllegalArgumentException。「同一键只加载一次」「evict 可延后、evictIfPresent 要立即可见」只写在注释里，无人查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/Cache.java",
+    32,
+    "Cache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/Cache.java",
+    125,
+    "retrieve"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/AbstractValueAdaptingCache.java",
+    66,
+    "lookup"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCache.java",
+    44,
+    "AbstractValueAdaptingCache"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/caffeine/CaffeineCache.java",
+    37,
+    "CaffeineCache"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-02",
+  "name": "缓存值适配模板 AbstractValueAdaptingCache",
+  "what": "不少缓存库存不了 null 或要存序列化后的字节；读写两侧的值转换统一做在基类里。",
+  "fixed": "读：lookup 取存储值，经 fromStoreValue 转回（NullValue 还原成 null），再包成 ValueWrapper；写：经 toStoreValue 转换，不允许 null 时直接报错。",
+  "slot": "子类实现 lookup 和写方法，写时调 toStoreValue；可覆盖 toStoreValue / fromStoreValue（ConcurrentMapCache 加序列化）。",
+  "check": "编译器：lookup 是抽象方法。运行时：不允许 null 却放 null 抛 IllegalArgumentException。子类写方法忘了调 toStoreValue 无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/AbstractValueAdaptingCache.java",
+    47,
+    "toValueWrapper"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/AbstractValueAdaptingCache.java",
+    66,
+    "lookup"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/AbstractValueAdaptingCache.java",
+    91,
+    "NullValue"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCache.java",
+    194,
+    "toStoreValue"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/JCacheCache.java",
+    88,
+    "toStoreValue"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "没有「各方声明能力、框架求交集」：是否代存 null 由使用者开关 allowNullValues 决定；只兜底 null 和按值存储两项。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-03",
+  "name": "同键单次加载 Cache.get(key, valueLoader) / retrieve（sync=true）",
+  "what": "热点键过期时只让一个调用去取，其他调用等这一次的结果。",
+  "fixed": "sync=true 时切面只调 get(key, loader)（异步、响应式调 retrieve(key, loader)）：命中返回，未命中由缓存实现调 loader 并存入；loader 失败包成 ValueRetrievalException，切面再拆出原异常。限单个缓存、单个操作、不带 unless。",
+  "slot": "缓存实现用自己的原子操作实现（ConcurrentMapCache 用 computeIfAbsent，Caffeine 用 cache.get，JCache 用 EntryProcessor）；使用者在 @Cacheable 上写 sync=true。",
+  "check": "运行时：sync 与其它操作混用、多缓存、带 unless 抛 IllegalStateException；不支持异步取的缓存抛 UnsupportedOperationException。实现是否真的只加载一次：无，仅约定（注释写 If possible）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    461,
+    "doGet"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    772,
+    "IllegalStateException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/Cache.java",
+    95,
+    "valueLoader"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCache.java",
+    136,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/caffeine/CaffeineCache.java",
+    124,
+    "LoadFunction"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/JCacheCache.java",
+    79,
+    "valueLoaderEntryProcessor"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-04",
+  "name": "按名字取缓存 CacheManager / AbstractCacheManager",
+  "what": "用名字找到缓存实例；启动时装一批，运行中缺的再按需建。",
+  "fixed": "getCache(name)：先查表；没有就调 getMissingCache，拿到的经 decorateCache 装饰后在锁内二次检查再登记。启动时 afterPropertiesSet 调 loadCaches 装表。resetCaches 统一清空。resetCaches 是整库作废的统一入口，各实现自己决定清空还是丢掉现建的缓存。",
+  "slot": "继承 AbstractCacheManager 实现 loadCaches（可覆盖 getMissingCache、decorateCache）；或直接实现 CacheManager（ConcurrentMapCacheManager、CaffeineCacheManager 用 computeIfAbsent 按名现建，给了固定名单就不再现建）。",
+  "check": "编译器：loadCaches 是抽象方法。运行时：名字不存在时 getCache 返回 null，由 AbstractCacheResolver 抛「Cannot find cache named」。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+    79,
+    "getCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+    73,
+    "loadCaches"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+    170,
+    "getMissingCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCacheManager.java",
+    160,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/CacheManager.java",
+    32,
+    "getCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "AbstractCacheManager 在锁外调 getMissingCache，并发时填充函数可能被调多次，只保证只登记一个；不记「没有」的负结果；表里的缓存对象不会因源头变化而作废。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "「按名惰性建实例的注册表」与「缓存数据」是否该分开记。"
+ },
+ {
+  "id": "Z05-05",
+  "name": "缓存管理器串联 CompositeCacheManager",
+  "what": "同时有几套缓存时，按固定顺序问哪一套有这个名字。",
+  "fixed": "getCache 按登记顺序逐个问，第一个返回非 null 的胜出；全都返回 null 则返回 null；可在末尾自动补 NoOpCacheManager 兜底。",
+  "slot": "setCacheManagers 按顺序传入多个 CacheManager；fallbackToNoOpCache 开兜底。",
+  "check": "运行时：都不认领时上层 AbstractCacheResolver 抛异常。顺序排错（能现建缓存的放在前面吞掉所有名字）无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/CompositeCacheManager.java",
+    92,
+    "getCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/CompositeCacheManager.java",
+    93,
+    "cacheManagers"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/support/CompositeCacheManager.java",
+    86,
+    "NoOpCacheManager"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheResolver.java",
+    80,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-06",
+  "name": "缓存解析策略 CacheResolver / AbstractCacheResolver",
+  "what": "这一次调用用哪些缓存，做成可替换的接口。",
+  "fixed": "取值次序固定：操作点名的 cacheResolver，其次点名的 cacheManager，再次全局缺省（SimpleCacheResolver）；AbstractCacheResolver 固定「取缓存名、逐个向 CacheManager 要、缺一个就报错」。",
+  "slot": "实现 CacheResolver，或继承 AbstractCacheResolver 只写 getCacheNames；登记成 bean 后在注解上写名字，或经 CachingConfigurer 设缺省。JSR-107 的解析器由 CacheResolverAdapter 接入。",
+  "check": "启动时：没有 CacheManager 抛异常；cacheManager 与 cacheResolver 同写抛 IllegalStateException。运行时：点名的 bean 找不到、缓存名不存在、解析出空集合抛异常。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    325,
+    "getCacheResolver"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheResolver.java",
+    78,
+    "getCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheResolver.java",
+    95,
+    "getCacheNames"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheResolver.java",
+    29,
+    "resolveCaches"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResolverAdapter.java",
+    27,
+    "CacheResolverAdapter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "不是全局同一时刻只有一套：每个操作可各点各的；没有按名字的专用登记表（借用 bean 容器），不为运行中切换设计，也没有出错退回缺省。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "「全局缺省 + 单点按名覆盖」的策略选择。"
+ },
+ {
+  "id": "Z05-07",
+  "name": "缓存键生成策略 KeyGenerator",
+  "what": "用什么键存取缓存，做成可替换的接口。",
+  "fixed": "操作写了 key 表达式就用表达式；否则用操作点名的 KeyGenerator，没点名用全局缺省 SimpleKeyGenerator；生成结果为 null 报错。",
+  "slot": "实现 KeyGenerator 并登记成 bean，在注解上写名字或经 CachingConfigurer 设缺省。JSR-107 的 CacheKeyGenerator 由 KeyGeneratorAdapter 接入。",
+  "check": "启动时：key 与 keyGenerator 同写抛 IllegalStateException。运行时：点名的 bean 找不到、键为 null 抛异常。键是否足以区分参数无人查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    927,
+    "generate"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/KeyGenerator.java",
+    31,
+    "generate"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/SimpleKeyGenerator.java",
+    32,
+    "KeyGenerator"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/KeyGeneratorAdapter.java",
+    32,
+    "KeyGeneratorAdapter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "不是全局同一时刻只有一套：每个操作可各点各的；没有按名字的专用登记表（借用 bean 容器），不为运行中切换设计，也没有出错退回缺省。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "「全局缺省 + 单点按名覆盖」的策略选择。"
+ },
+ {
+  "id": "Z05-08",
+  "name": "缓存操作的声明与解析 CacheOperationSource",
+  "what": "给定方法，找出它有哪些缓存操作；切面和切点都只向这一个来源问。",
+  "fixed": "查找次序固定：具体方法、具体类、接口方法、接口，先找到的算数（JSR-107 只看方法）；多个来源的结果合并；切点用同一来源决定要不要代理。",
+  "slot": "实现 CacheOperationSource，或继承 AbstractFallbackCacheOperationSource 写 findCacheOperations；自带注解版、按方法名配置版、组合版、JSR-107 版。",
+  "check": "运行时：来源返回 null 就当没有缓存操作，静默不缓存；自调用代理拦不到无人拦。启动时：缓存切面没设来源抛异常。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractFallbackCacheOperationSource.java",
+    139,
+    "findCacheOperations"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheOperationSource.java",
+    65,
+    "getCacheOperations"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/NameMatchCacheOperationSource.java",
+    39,
+    "nameMap"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CompositeCacheOperationSource.java",
+    73,
+    "getCacheOperations"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheOperationSourcePointcut.java",
+    45,
+    "hasCacheOperations"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "一行是一个方法的缓存规则，但行分散在各方法注解上，没有一张集中的总表；分发靠 AOP 而不是唯一分发器按操作名查表。",
+  "also": [],
+  "refine": "「就地声明的操作元数据 + 通用引擎解释」与集中总表的区别。"
+ },
+ {
+  "id": "Z05-09",
+  "name": "声明翻译成缓存操作 CacheAnnotationParser / SpringCacheAnnotationParser（含 JSR-107、XML 翻译）",
+  "what": "注解、XML 等写法不同，先翻译成操作对象，执行引擎只认操作对象。",
+  "fixed": "逐个解析器翻译并合并结果；Spring 注解：合并注解、多个时本地声明优先、类级 @CacheConfig 只补没写的项、校验互斥。JSR-107：一个方法只许一个注解，@CacheDefaults 补缺，转成 JCacheOperation。XML：cache:advice 生成按方法名的操作表。",
+  "slot": "实现 CacheAnnotationParser 传给 AnnotationCacheOperationSource（可传多个）；或继承 AnnotationJCacheOperationSource 覆盖 create*Operation。使用者写注解或 XML。",
+  "check": "启动时：key 与 keyGenerator、cacheManager 与 cacheResolver 同写抛 IllegalStateException；多个 JSR-107 注解抛异常；JSR @CachePut 缺 @CacheValue 抛异常；XML 缺 cache 或 method 报配置错误。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/AnnotationCacheOperationSource.java",
+    133,
+    "annotationParsers"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/CacheAnnotationParser.java",
+    68,
+    "parseCacheAnnotations"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/SpringCacheAnnotationParser.java",
+    187,
+    "validateCacheOperation"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/SpringCacheAnnotationParser.java",
+    239,
+    "applyDefault"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/AnnotationJCacheOperationSource.java",
+    62,
+    "IllegalStateException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/config/CacheAdviceParser.java",
+    146,
+    "NameMatchCacheOperationSource"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "「声明格式 → 中间表示」：JSR-107 一侧翻成另一套操作类型，中间表示并不唯一。"
+ },
+ {
+  "id": "Z05-10",
+  "name": "按（方法, 类）惰性解析元数据并缓存（含「没有」）",
+  "what": "注解解析很贵，每个方法只解析一次；解析出「没有」也记下来。多处自己实现同一写法。",
+  "fixed": "以 MethodClassKey 查 ConcurrentHashMap；没有就解析后放入；空结果放占位标记（缓存与 JCache 的 OperationSource）。重试拦截器按同一写法存 MethodRetrySpec。",
+  "slot": "子类实现 findCacheOperations / findCacheOperation / getRetrySpec 作为填充函数。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractFallbackCacheOperationSource.java",
+    92,
+    "operationCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractFallbackCacheOperationSource.java",
+    106,
+    "NULL_CACHING_MARKER"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/AbstractFallbackJCacheOperationSource.java",
+    68,
+    "computeCacheOperation"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/resilience/annotation/RetryAnnotationBeanPostProcessor.java",
+    106,
+    "putIfAbsent"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "同一键并发时会重复解析（不保证只填一次，结果等价所以无害）；每处各写一个 Map，不是框架统一持有的缓存；元数据运行中不变，没有作废（只有切面销毁时清一次）。重试那处不记「没有」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-11",
+  "name": "声明式读缓存模板 CacheAspectSupport（@Cacheable / @CacheResult）",
+  "what": "业务方法只写「怎么取」，查缓存、命中直接返回、未命中执行方法并回填由框架做；代理与 AspectJ 两种织入共用。",
+  "fixed": "execute：先做 beforeInvocation 清除，按 condition 算键查各缓存，未命中才调原方法，再按 unless 回填；返回值是 Optional、CompletableFuture、响应式类型时各有固定处理。响应式返回值走 ReactiveCachingHandler，次序相同，回填等发布者完成。sync=true 改走单次加载（见同键单次加载那条）。",
+  "slot": "在方法上写 @Cacheable / @CacheResult；原方法经 CacheOperationInvoker 交给模板（CacheInterceptor、AbstractCacheAspect 各包一层）。",
+  "check": "运行时：键为 null、解析不出缓存抛异常。缓存了会过期失真的结果、方法有副作用无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    401,
+    "execute"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    772,
+    "IllegalStateException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheOperationInvoker.java",
+    30,
+    "invoke"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheInterceptor.java",
+    53,
+    "execute"
+   ],
+   [
+    "spring-aspects/src/main/java/org/springframework/cache/aspectj/AbstractCacheAspect.aj",
+    91,
+    "cacheMethodExecution"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    1116,
+    "ReactiveCachingHandler"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缺省路径不合并并发的未命中，同一键可能同时执行多次原方法；不记依赖、不等待他人结果（单次填充是另一条，要 sync=true 才走）。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": "「单次填充是可选开关」的旁路缓存模板。"
+ },
+ {
+  "id": "Z05-12",
+  "name": "声明式失效与回写 @CacheEvict / @CachePut / @CacheRemove",
+  "what": "改数据的方法声明要清哪个键、写哪个键，框架在固定时点做。",
+  "fixed": "beforeInvocation 的清除立即执行（evictIfPresent/invalidate）；否则方法成功后才写入、清除，异步返回值要等完成且无异常；JSR-107 版按异常类型决定失败时是否仍执行。",
+  "slot": "在每个改源头的方法上写 @CacheEvict / @CachePut（或 @CacheRemove、@CacheRemoveAll），给出键、condition、allEntries。",
+  "check": "启动时：JSR-107 的 @CachePut 缺 @CacheValue 抛异常。运行时：缓存操作抛错交 CacheErrorHandler。漏标一个改源头的方法、或键与读侧对不上，无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    631,
+    "processCacheEvicts"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    647,
+    "performCacheEvicts"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+    676,
+    "doEvict"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/CacheEvict.java",
+    150,
+    "beforeInvocation"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheRemoveEntryInterceptor.java",
+    50,
+    "getExceptionTypeFilter"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CachePutInterceptor.java",
+    39,
+    "isEarlyPut"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "没有「缓存持有者登记依赖」这一步，改源头也没有强制的统一入口：谁改谁自己在方法上标，漏标就留下旧值；只作用于配置的那套缓存。",
+  "also": [],
+  "refine": "「改的一方就地声明失效」的推式失效。"
+ },
+ {
+  "id": "Z05-13",
+  "name": "JSR-107 异常结果缓存（CacheResultInterceptor exceptionCache）",
+  "what": "让注定失败的调用不反复打到源头：把抛出的异常也缓存起来，下次直接重抛。",
+  "fixed": "主缓存未命中后先查异常缓存，有就克隆异常、改写调用栈后抛出；调方法抛错且类型匹配才写入异常缓存。",
+  "slot": "@CacheResult 上写 exceptionCacheName、cachedExceptions / nonCachedExceptions，可换异常缓存解析器（SimpleExceptionCacheResolver、JCacheConfigurer.exceptionCacheResolver）。",
+  "check": "运行时：异常缓存解析出多个缓存抛异常。异常缓存没有过期设置会一直重抛旧异常：无人拦，过期靠缓存库配置。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+    50,
+    "checkForCachedException"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+    85,
+    "doPut"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/SimpleExceptionCacheResolver.java",
+    40,
+    "getExceptionCacheName"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/AnnotationJCacheOperationSource.java",
+    100,
+    "getExceptionCacheResolver"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "是负结果缓存，但不合并并发加载，留多久框架不管；只在 JSR-107 一侧有。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-14",
+  "name": "缓存故障处理 CacheErrorHandler",
+  "what": "缓存系统出错时要不要让业务失败，做成一处可换的决定。",
+  "fixed": "AbstractCacheInvoker 把每次缓存访问包进 try/catch，异常交给处理器；处理器不抛就当作未命中或忽略写入，get 带加载函数时改为直接执行加载函数。",
+  "slot": "实现 CacheErrorHandler（自带 SimpleCacheErrorHandler 原样抛出、LoggingCacheErrorHandler 只记日志），经 CachingConfigurer.errorHandler 或 setErrorHandler 接入。",
+  "check": "编译器：四个方法都要实现。处理器吞掉清除失败会留下旧值，无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheInvoker.java",
+    70,
+    "handleCacheGetError"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/CacheErrorHandler.java",
+    27,
+    "CacheErrorHandler"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/SimpleCacheErrorHandler.java",
+    23,
+    "throw"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/LoggingCacheErrorHandler.java",
+    28,
+    "CacheErrorHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有一个实例被设置进来，没有按名字登记的策略表，也没有策略出错时退回缺省。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-15",
+  "name": "事务内缓存写延后到提交后 TransactionAwareCacheDecorator",
+  "what": "事务没提交就改缓存会让别人看到未提交或最终回滚的数据；写操作记下，提交后再做。",
+  "fixed": "put/evict/clear：有活动事务同步就注册 afterCommit 回调，没有就立即做；回滚则回调不执行。读、putIfAbsent、evictIfPresent、invalidate、带加载函数的 get 直接透传。",
+  "slot": "AbstractTransactionSupportingCacheManager 设 transactionAware=true，或用 TransactionAwareCacheManagerProxy 包住任意 CacheManager。",
+  "check": "无：立即类操作在事务里照样立即生效，只在注释里提醒。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/transaction/TransactionAwareCacheDecorator.java",
+    97,
+    "registerSynchronization"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/transaction/TransactionAwareCacheDecorator.java",
+    99,
+    "afterCommit"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/transaction/AbstractTransactionSupportingCacheManager.java",
+    47,
+    "TransactionAwareCacheDecorator"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/transaction/TransactionAwareCacheManagerProxy.java",
+    71,
+    "TransactionAwareCacheDecorator"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41",
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z05-16",
+  "name": "缓存开关装配与织入方式选择 @EnableCaching / CachingConfigurationSelector",
+  "what": "一个开关把缓存基础设施装起来，并决定用代理还是 AspectJ、要不要加装 JSR-107 那套。",
+  "fixed": "按 mode 选导入的配置类；类路径上有 JSR-107 就追加对应配置；XML annotation-driven 做同样的选择，并按固定 bean 名避免重复注册。",
+  "slot": "写 @EnableCaching（mode、proxyTargetClass、order）或 cache:annotation-driven；手工代理可用 CacheProxyFactoryBean 设 pointcut。",
+  "check": "编译器：mode 是枚举。启动时：注解缺失抛 IllegalArgumentException。选了 ASPECTJ 却没有织入时缓存静默不生效：无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/CachingConfigurationSelector.java",
+    60,
+    "adviceMode"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/CachingConfigurationSelector.java",
+    74,
+    "JSR_107_PRESENT"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/EnableCaching.java",
+    187,
+    "mode"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/config/AnnotationDrivenCacheBeanDefinitionParser.java",
+    73,
+    "aspectj"
+   ],
+   [
+    "spring-aspects/src/main/java/org/springframework/cache/aspectj/AspectJCachingConfiguration.java",
+    33,
+    "aspectOf"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两套实现由配置二选一，但启动时定死，运行中不能换，没有出错退回缺省，也没有按名字登记的策略表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-17",
+  "name": "全局缓存定制点 CachingConfigurer",
+  "what": "用一个回调接口一次性换掉缓存管理器、解析器、键生成器、错误处理器。",
+  "fixed": "框架收集该接口的 bean，至多一个；四个方法缺省返回 null，null 就用内置缺省；惰性取值。JCacheConfigurer 在此之上加异常缓存解析器。",
+  "slot": "实现 CachingConfigurer（或 JCacheConfigurer），覆盖要改的方法。",
+  "check": "启动时：超过一个实现抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/AbstractCachingConfiguration.java",
+    69,
+    "IllegalStateException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/AbstractCachingConfiguration.java",
+    83,
+    "CachingConfigurer::cacheManager"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/cache/annotation/CachingConfigurer.java",
+    59,
+    "cacheManager"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/cache/jcache/config/AbstractJCacheConfiguration.java",
+    40,
+    "JCacheConfigurer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-18",
+  "name": "方法级重试 @Retryable / AbstractRetryInterceptor",
+  "what": "声明式地给方法加失败重试，循环、退避和超时归框架。",
+  "fixed": "取到 MethodRetrySpec 后：命令式方法建 RetryPolicy 交 RetryTemplate，每次用克隆的调用链重做；响应式返回值改用 Reactor 的 retryWhen。每次失败和最终放弃经应用事件发 MethodRetryEvent，放弃时命令式路径抛原异常，响应式路径抛 Reactor 的重试耗尽异常、原异常在 cause 里。",
+  "slot": "写 @Retryable（次数、延迟、抖动、倍数、超时、异常包含排除），可给 MethodRetryPredicate；或子类实现 getRetrySpec（SimpleRetryInterceptor）。用 @EnableResilientMethods 接入（proxyTargetClass、order）。",
+  "check": "运行时（首次调用）：字符串值解析失败、判断器实例化失败抛异常。被重试的方法是否可重复执行无人查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/resilience/retry/AbstractRetryInterceptor.java",
+    122,
+    "execute"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/resilience/retry/AbstractRetryInterceptor.java",
+    156,
+    "getRetrySpec"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/resilience/retry/MethodRetryPredicate.java",
+    27,
+    "shouldRetry"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/resilience/retry/SimpleRetryInterceptor.java",
+    30,
+    "getRetrySpec"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/resilience/annotation/Retryable.java",
+    117,
+    "maxRetries"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S13 要求用凭据检测并发冲突后丢弃中间结果重做；这里按异常类型和判断器决定、带退避和总超时地重做同一调用，不检测冲突、不清理上一次的副作用；S12 的换手段也没有。",
+  "also": [
+   "X12/S41",
+   "X16/S36"
+  ],
+  "refine": "X07 下「瞬时故障退避重试」变体：同一操作、按异常分类、次数加总时限。"
+ },
+ {
+  "id": "Z05-19",
+  "name": "方法级并发上限 @ConcurrencyLimit",
+  "what": "限制某个实例上同时执行某方法（或整类）的调用数。",
+  "fixed": "进方法前 beforeAccess 申请名额，finally 里归还；满了按策略阻塞（可带超时）或拒绝。按代理实例分别记数，方法级注解独占一份，类级注解的方法共用一份。",
+  "slot": "写 @ConcurrencyLimit（limit / limitString、policy、accessTimeout），用 @EnableResilientMethods 接入。",
+  "check": "运行时（首次调用）：limit 小于 -1（含没配）或超时为负抛 IllegalStateException；运行中超限抛 InvocationRejectedException。同一线程在上限内递归重入导致自锁无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/resilience/annotation/ConcurrencyLimitBeanPostProcessor.java",
+    140,
+    "invoke"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/resilience/annotation/ConcurrencyLimitBeanPostProcessor.java",
+    191,
+    "InvocationRejectedException"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/ConcurrencyThrottleInterceptor.java",
+    61,
+    "afterAccess"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/util/ConcurrencyThrottleSupport.java",
+    155,
+    "onLimitReached"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/resilience/annotation/ConcurrencyLimit.java",
+    119,
+    "ThrottlePolicy"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "单层并发名额：不分层级（不是 S26），没有高低两条水位（不是 S27），也不是多方约束取最严（不是 S25）。",
+  "also": [
+   "X05/S09",
+   "X12/S41",
+   "X16/S36"
+  ],
+  "refine": "X13 下「并发许可：进门申请、finally 归还、满了等或拒」。"
+ }
+]

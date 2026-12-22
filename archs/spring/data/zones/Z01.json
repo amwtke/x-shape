@@ -1,0 +1,1240 @@
+[
+ {
+  "id": "Z01-01",
+  "name": "单例按名只创建一次（DefaultSingletonBeanRegistry.getSingleton）",
+  "what": "同名单例全工厂只造一个；并发请求时决定谁造、谁等、谁放宽加锁，重入的创建要识别出来。",
+  "fixed": "查缓存→拿 singletonLock（拿不到时按线程身份决定阻塞还是宽松创建）→beforeSingletonCreation 记“创建中”→调 ObjectFactory→afterSingletonCreation→addSingleton 入缓存；宽松创建的其他线程在条件变量上等结果，并查等待环。原型 bean 另用 ThreadLocal 记“创建中”。",
+  "slot": "调用方给一个 ObjectFactory（AbstractBeanFactory 传入调 createBean 的 lambda）；子类覆盖 isCurrentThreadAllowedToHoldSingletonLock 决定加锁方式。",
+  "check": "运行时：同名重入抛 BeanCurrentlyInCreationException；重复注册抛 IllegalStateException；销毁期间创建抛 BeanCreationNotAllowedException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    244,
+    "getSingleton"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    529,
+    "singletonsCurrentlyInCreation"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    333,
+    "getSingleton"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1055,
+    "isCurrentThreadAllowedToHoldSingletonLock"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "S38 可分“一把大锁串行填”和“按线程身份决定阻塞或绕行、并做等待环检测”。"
+ },
+ {
+  "id": "Z01-02",
+  "name": "单例提前暴露解开循环引用（singletonFactories / getEarlyBeanReference）",
+  "what": "两个单例互相引用时，让对方先拿到尚未装配完的引用。",
+  "fixed": "实例化后、填属性前登记一个早期引用工厂；被再次请求时才调用并把结果挪到 earlySingletonObjects；初始化完核对：被后处理器换过而早期原件已被别人拿走就报错。",
+  "slot": "SmartInstantiationAwareBeanPostProcessor.getEarlyBeanReference 决定提前交出什么（例如提前生成代理）；allowCircularReferences 可整体关掉。",
+  "check": "运行时：原件已注入别处、最终对象又被包装时抛 BeanCurrentlyInCreationException；构造器循环依赖同样在运行时抛出。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    583,
+    "addSingletonFactory"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    215,
+    "getObject"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    957,
+    "getEarlyBeanReference"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    614,
+    "BeanCurrentlyInCreationException"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是“互相依赖的对象怎样先拿到半成品”，与 X10“建好才露面”正好相反，也不是依赖没好就稍后重试（S14），17 个构形的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-03",
+  "name": "Bean 创建步骤链（createBean / doCreateBean）",
+  "what": "把按定义造一个对象分成固定几步。",
+  "fixed": "解析类→实例化前短路→createBeanInstance（supplier、工厂方法、构造器依次判断）→合并定义后处理→提前暴露→populateBean→initializeBean→登记销毁；任一步异常统一包成 BeanCreationException，单例失败时 destroySingleton 清理。",
+  "slot": "BeanDefinition 给出类、supplier（InstanceSupplier）、工厂方法、属性值；各步之间的后处理器插手；子类可覆盖 createBeanInstance、populateBean 等 protected 方法。",
+  "check": "运行时：BeanCreationException 带 bean 名和定义来源；abstract 定义抛 BeanIsAbstractException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    543,
+    "doCreateBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    589,
+    "populateBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    590,
+    "initializeBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1174,
+    "obtainFromSupplier"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    341,
+    "destroySingleton"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doCreateBean 里，不是登记进来的；失败只销毁已登记的部分，没有逐步撤销。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-04",
+  "name": "初始化回调序列（Aware → 前置处理 → InitializingBean / init-method → 后置处理）",
+  "what": "对象属性填完后，按固定顺序告诉它容器信息并让它自检启动。",
+  "fixed": "invokeAwareMethods（名字、类加载器、工厂）→postProcessBeforeInitialization→afterPropertiesSet→自定义 init 方法→postProcessAfterInitialization。",
+  "slot": "bean 实现 Aware 子接口、InitializingBean，或在定义里写 initMethodName。",
+  "check": "启动时/运行时：enforceInitMethod 为真而方法不存在时抛 BeanDefinitionValidationException；回调抛错包成 BeanCreationException。Aware 回调漏实现无人检查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1805,
+    "invokeAwareMethods"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1813,
+    "invokeInitMethods"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1864,
+    "afterPropertiesSet"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1901,
+    "BeanDefinitionValidationException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤固定在 initializeBean 里，实现者只填其中几步；没有撤销。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-05",
+  "name": "BeanPostProcessor 初始化前后处理链",
+  "what": "让别的模块在每个 bean 初始化前后改它或换成代理。",
+  "fixed": "按登记顺序逐个调用，上一个的返回值交给下一个；返回 null 则停止并沿用当前对象。synthetic 定义跳过。",
+  "slot": "实现 BeanPostProcessor（两个默认方法），经 addBeanPostProcessor 登记。",
+  "check": "无：返回类型不对要到使用处才暴露；抛异常则创建失败。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    428,
+    "getBeanPostProcessors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    429,
+    "postProcessAfterInitialization"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/BeanPostProcessor.java",
+    96,
+    "postProcessAfterInitialization"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    976,
+    "add"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "不是放行/拒绝的裁决，而是逐个接力改写或替换对象；null 表示短路而非否决。",
+  "also": [],
+  "refine": "S22 之外可细分“返回值接力改写”的钩子链。"
+ },
+ {
+  "id": "Z01-06",
+  "name": "实例化感知后处理器的接管与否决（InstantiationAwareBeanPostProcessor）",
+  "what": "允许后处理器整个替代默认实例化，或阻止属性装配。",
+  "fixed": "实例化前依次问，第一个非 null 直接当成品（只再过后置处理）；实例化后任一返回 false 即不装配属性；postProcessProperties 返回 null 也终止。",
+  "slot": "实现 InstantiationAwareBeanPostProcessor 的三个默认方法。",
+  "check": "运行时：实例化前抛错包成 BeanCreationException；返回值语义靠约定。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1142,
+    "postProcessBeforeInstantiation"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1405,
+    "postProcessAfterInstantiation"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1431,
+    "postProcessProperties"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/InstantiationAwareBeanPostProcessor.java",
+    59,
+    "postProcessBeforeInstantiation"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-07",
+  "name": "类型预测与构造器挑选的认领链（SmartInstantiationAwareBeanPostProcessor、按类型匹配）",
+  "what": "不创建对象也要知道它是什么类型、该用哪个构造器。",
+  "fixed": "依次问各 Smart 后处理器，第一个给出非 null 的作数；都不给就用定义里推断的类型或默认构造器规则。isTypeMatch 在此基础上处理 FactoryBean，必要时做半创建探测。",
+  "slot": "实现 predictBeanType、determineCandidateConstructors。",
+  "check": "运行时：探测中的创建异常记为 suppressed 后返回未知；其余无。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    646,
+    "predictBeanType"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1306,
+    "determineCandidateConstructors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/SmartInstantiationAwareBeanPostProcessor.java",
+    67,
+    "determineCandidateConstructors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    652,
+    "predictBeanType"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "都不认领时走默认推断，不报统一错误。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-08",
+  "name": "后处理器分类缓存随列表变更失效（BeanPostProcessorCacheAwareList）",
+  "what": "每次创建都要按子接口分组遍历后处理器，分组结果缓存下来。",
+  "fixed": "getBeanPostProcessorCache 未命中时分组填充；列表的每个写方法都调 resetBeanPostProcessorCache。",
+  "slot": "新增后处理器只能经这个列表（addBeanPostProcessor 或直接改列表）；新增一种子接口要在缓存类和分组处各加一项。",
+  "check": "无，仅靠列表子类覆盖了写方法；经迭代器等未覆盖的途径没有拦截（CopyOnWriteArrayList 迭代器本身不支持删除）。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1013,
+    "getBeanPostProcessorCache"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1038,
+    "resetBeanPostProcessorCache"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    2009,
+    "BeanPostProcessorCacheAwareList"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    2021,
+    "resetBeanPostProcessorCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-09",
+  "name": "合并定义后处理与重置通知（MergedBeanDefinitionPostProcessor）",
+  "what": "让后处理器在首次创建前检查并补充合并定义（如登记外部管理的注入点），定义变了时清掉自己的缓存。",
+  "fixed": "每个合并定义在 postProcessingLock 下只跑一次；定义被重置时逐个调 resetBeanDefinition。",
+  "slot": "实现 postProcessMergedBeanDefinition，可选 resetBeanDefinition。",
+  "check": "运行时：处理抛错包成 BeanCreationException；忘记实现重置无人检查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    564,
+    "applyMergedBeanDefinitionPostProcessors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1099,
+    "postProcessMergedBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1422,
+    "resetBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/MergedBeanDefinitionPostProcessor.java",
+    36,
+    "postProcessMergedBeanDefinition"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调会改写合并定义，不只是知情。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-10",
+  "name": "合并定义缓存（getMergedBeanDefinition 父子合并）",
+  "what": "把父子定义叠成一份运行时 RootBeanDefinition 并缓存。",
+  "fixed": "缓存命中且不 stale 直接用；否则加锁递归取父定义、复制后用子定义覆盖、补默认作用域；仅当允许缓存时写入；旧副本里已解析的类型信息搬到新副本。",
+  "slot": "注册方提供带 parentName 的定义；子类覆盖 cacheMergedBeanDefinition、isBeanEligibleForMetadataCaching。",
+  "check": "运行时：父定义找不到抛 BeanDefinitionStoreException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1367,
+    "mergedBeanDefinitions"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1402,
+    "synchronized"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1447,
+    "overrideFrom"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1528,
+    "stale"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1026,
+    "cacheMergedBeanDefinition"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S40"
+  ],
+  "refine": "S39 与 S40 之间有“改方打 stale 标记、用方取时检查”的中间做法。"
+ },
+ {
+  "id": "Z01-11",
+  "name": "改定义时的级联失效（registerBeanDefinition → resetBeanDefinition）",
+  "what": "覆盖或删除定义后，所有从它派生的东西一起作废。",
+  "fixed": "只经 registerBeanDefinition / removeBeanDefinition：标记合并定义 stale→销毁单例→清 primary 记录→通知合并定义后处理器→递归处理以它为 parent 的子定义。冻结状态下新增定义清按类型缓存。",
+  "slot": "持有派生缓存的模块实现 MergedBeanDefinitionPostProcessor.resetBeanDefinition；子类可覆盖 resetBeanDefinition。",
+  "check": "启动时：不允许覆盖时抛 BeanDefinitionOverrideException。直接改已取出的定义对象不会触发失效，无人检查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1318,
+    "resetBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1410,
+    "clearMergedBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1415,
+    "destroySingleton"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1422,
+    "processor"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1431,
+    "resetBeanDefinition"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-12",
+  "name": "按类型查名字的缓存（allBeanNamesByType）",
+  "what": "按类型找 bean 要遍历全部定义，冻结配置后把结果缓存。",
+  "fixed": "仅 isConfigurationFrozen 时读写缓存；addSingleton 删掉能匹配新实例的键，手工注册、销毁、新增定义整体或部分清空。",
+  "slot": "无需使用者填；freezeConfiguration 开启，子类注册单例要走 addSingleton。",
+  "check": "无，仅约定：改动要走这些入口。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    607,
+    "cache"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1475,
+    "removeIf"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1542,
+    "clearByTypeCache"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    996,
+    "configurationFrozen"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "没有按依赖逐项登记，靠几个固定入口按类型筛或整体清；也没有给外部扩展的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-13",
+  "name": "构造器、工厂方法与参数解析结果缓存（ConstructorResolver）",
+  "what": "原型 bean 反复创建时不再重做反射匹配。",
+  "fixed": "首次解析后在 constructorArgumentLock 下存下选中的方法和参数（需要重算的存描述符）；之后直接用；按快捷 bean 名取失败时清掉快捷方式重新解析。",
+  "slot": "依赖描述符覆盖 resolveShortcut 提供快捷路径；显式传参时不缓存。",
+  "check": "运行时：缓存参数取失败时回退重解析，不报错。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+    141,
+    "constructorArgumentsResolved"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+    1368,
+    "constructorArgumentLock"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+    441,
+    "resolvePreparedArguments"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+    830,
+    "setShortcut"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "并发下可能重复解析，没有“同时只填一次”；失效靠定义整体换新，另有失败后回退。",
+  "also": [
+   "X17/S40"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-14",
+  "name": "FactoryBean 间接创建契约",
+  "what": "需要用代码造对象时，bean 本身当工厂，按名取到的是产品，加 & 取工厂。",
+  "fixed": "取到实例后若是 FactoryBean 且名字不带 & 就换成 getObject 的结果；null 记为 NullBean；产品再过后置处理。",
+  "slot": "实现 FactoryBean（getObject、getObjectType，isSingleton 有默认），或 SmartFactoryBean 多填几项；AbstractFactoryBean 只需写 createInstance。",
+  "check": "运行时：非工厂却用 & 抛 BeanIsNotAFactoryException；getObject 抛错包成 BeanCreationException；接口签名由编译器检查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1881,
+    "getObjectFromFactoryBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+    192,
+    "getObject"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/FactoryBean.java",
+    84,
+    "getObject"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/AbstractFactoryBean.java",
+    206,
+    "createInstance"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-15",
+  "name": "FactoryBean 产品缓存（factoryBeanObjectCache）",
+  "what": "单例工厂的产品只造一次。",
+  "fixed": "缓存命中直接返回；否则在单例锁和工厂对象锁下调 getObject、做后处理、放入缓存；removeSingleton、clearSingletonCache 时一起清。SmartFactoryBean 不缓存。",
+  "slot": "工厂用 isSingleton 声明要不要缓存；子类覆盖 postProcessObjectFromFactoryBean。",
+  "check": "无：isSingleton 填错不会被发现。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+    136,
+    "factoryBeanObjectCache"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+    150,
+    "put"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+    273,
+    "remove"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+    111,
+    "isSingleton"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-16",
+  "name": "自定义作用域 SPI（Scope / registerScope）",
+  "what": "让 bean 的实例按请求、会话等范围存放。",
+  "fixed": "定义的 scope 名查注册表→scope.get(name, ObjectFactory)，工厂里做原型式循环检查并 createBean；需要销毁的交 registerDestructionCallback；destroyScopedBean 经 remove 取出后销毁。",
+  "slot": "实现 Scope 的 get、remove、registerDestructionCallback，用 registerScope 或 CustomScopeConfigurer 登记。",
+  "check": "启动时：替换 singleton/prototype 抛 IllegalArgumentException；运行时：未注册的作用域名抛 IllegalStateException，不活跃抛 ScopeNotActiveException。实现是否真的回调销毁无人检查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    366,
+    "scopes"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    371,
+    "get"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1071,
+    "put"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/Scope.java",
+    64,
+    "get"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1939,
+    "registerDestructionCallback"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09",
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-17",
+  "name": "单个 bean 的销毁步骤（DisposableBeanAdapter）",
+  "what": "把三种销毁写法统一成一个可调用对象。",
+  "fixed": "DestructionAware 后处理器→DisposableBean.destroy→AutoCloseable.close 或自定义/推断出的销毁方法（返回 Future 或发布者则等完成）；每步异常只记日志。",
+  "slot": "bean 实现 DisposableBean/AutoCloseable、定义里写 destroyMethodName，或实现 DestructionAwareBeanPostProcessor（requiresDestruction 过滤）。",
+  "check": "启动时：声明了强制销毁方法而不存在、参数不合规抛 BeanDefinitionValidationException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DisposableBeanAdapter.java",
+    189,
+    "postProcessBeforeDestruction"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DisposableBeanAdapter.java",
+    198,
+    "destroy"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DisposableBeanAdapter.java",
+    236,
+    "invokeCustomDestroyMethod"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DisposableBeanAdapter.java",
+    121,
+    "BeanDefinitionValidationException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤固定写在 destroy 里，不是登记进来的。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-18",
+  "name": "销毁登记与按依赖顺序关停（registerDisposableBean / destroySingletons）",
+  "what": "创建时记下要销毁的东西，关闭时先拆依赖别人的、再拆被依赖的。",
+  "fixed": "创建成功即登记；destroySingletons 先置“销毁中”禁止新建，按登记逆序逐个销毁；每个先销毁依赖它的 bean，再调自己的 destroy，再销毁内部 bean，最后清缓存。",
+  "slot": "框架自动登记；手工依赖用 registerDependentBean、registerContainedBean；作用域 bean 交给 Scope 的回调。",
+  "check": "运行时：销毁中请求创建抛 BeanCreationNotAllowedException；销毁异常只记警告。原型 bean 不登记，无人提醒。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    628,
+    "registerDisposableBeanIfNecessary"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    558,
+    "disposableBeans"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    692,
+    "disposableBeanNames"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    777,
+    "destroySingleton"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    686,
+    "singletonsCurrentlyInDestruction"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-19",
+  "name": "依赖关系登记与 depends-on 先行创建",
+  "what": "声明的先后依赖要先建好，并且记下来供销毁定序。",
+  "fixed": "取合并定义后，对每个 dependsOn：查环→registerDependentBean→getBean，全部成功后才建自己。",
+  "slot": "定义里写 dependsOn；注入解析出的依赖由框架自动登记。",
+  "check": "运行时：环抛 BeanCreationException（Circular depends-on），缺失同样抛。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    303,
+    "dependsOn"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    305,
+    "isDependent"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    309,
+    "registerDependentBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    588,
+    "registerDependentBean"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "不是“稍后再试”，而是当场递归拉起依赖；没有多部件到齐的聚合。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-20",
+  "name": "单例预实例化与后台并行初始化（preInstantiateSingletons）",
+  "what": "启动时把非懒加载单例建好，标了 backgroundInit 的交给线程池。",
+  "fixed": "按定义顺序遍历；后台 bean 先在主线程建好 dependsOn 和工厂 bean，提交线程池并登记一个会 join 的早期工厂；最后等全部 future；用线程标记核对 bean 在对的线程创建。",
+  "slot": "定义里设 backgroundInit、lazyInit；setBootstrapExecutor 给线程池。",
+  "check": "运行时：在错误线程请求抛 BeanCurrentlyInCreationException；后台异常在 join 处重抛；没配线程池退回主线程并记日志。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1117,
+    "preInstantiateSingleton"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1166,
+    "runAsync"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1125,
+    "allOf"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1039,
+    "BeanCurrentlyInCreationException"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "没有请求对象，用 CompletableFuture 汇总等待；只用于启动这一次。",
+  "also": [
+   "X14/S31",
+   "X02/S14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-21",
+  "name": "启动阶段回调（SmartInitializingSingleton、BeanFactoryInitializer）",
+  "what": "在预实例化之前或全部单例建完之后让某些 bean 做一次事。",
+  "fixed": "全部单例建完后按定义顺序逐个调 afterSingletonsInstantiated；BeanFactoryInitializer 由 AbstractApplicationContext（Z04）在预实例化前调用。",
+  "slot": "单例实现对应接口即可。",
+  "check": "无：懒加载或原型 bean 实现了也不会被调，仅文档约定。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1143,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/SmartInitializingSingleton.java",
+    45,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/BeanFactoryInitializer.java",
+    28,
+    "initialize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-22",
+  "name": "BeanDefinition 中立表示与注册表",
+  "what": "XML、properties、注解、代码等来源都翻成同一种定义，工厂只认它。",
+  "fixed": "读取器解析来源→构造 BeanDefinition（引用和集合用 RuntimeBeanReference、Managed* 等占位）→registerBeanDefinition 校验入表→创建时由 BeanDefinitionValueResolver 按占位类型换成实物。",
+  "slot": "新来源实现 BeanDefinitionReader 或直接向 BeanDefinitionRegistry 注册（BeanDefinitionBuilder 辅助）。",
+  "check": "启动时：validate 失败抛 BeanDefinitionStoreException；重名按覆盖开关抛 BeanDefinitionOverrideException；无法识别的占位值原样当普通值。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1256,
+    "validate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/BeanDefinitionRegistry.java",
+    50,
+    "registerBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/PropertiesBeanDefinitionReader.java",
+    492,
+    "registerBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/BeanDefinitionValueResolver.java",
+    123,
+    "RuntimeBeanReference"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": "值占位的解释是封闭的 instanceof 分派，扩展来源不能扩展值种类。"
+ },
+ {
+  "id": "Z01-23",
+  "name": "工厂级后处理器（BeanFactoryPostProcessor / BeanDefinitionRegistryPostProcessor）",
+  "what": "在任何业务 bean 创建前批量改定义或补注册。",
+  "fixed": "接口在本区；调用流程在 PostProcessorRegistrationDelegate（Z04）：先注册型、后工厂型，按 PriorityOrdered、Ordered、其余分批。",
+  "slot": "实现 postProcessBeanFactory 或 postProcessBeanDefinitionRegistry。",
+  "check": "无：处理器里提前 getBean 只会得到日志提示（Z04）或行为异常。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/BeanFactoryPostProcessor.java",
+    69,
+    "postProcessBeanFactory"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/CustomScopeConfigurer.java",
+    86,
+    "postProcessBeanFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    57,
+    "invokeBeanFactoryPostProcessors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/BeanDefinitionRegistryPostProcessor.java",
+    33,
+    "postProcessBeanDefinitionRegistry"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调可以任意改写定义，不只是知情；固定流程在另一分区。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-24",
+  "name": "属性文件配置器模板（PropertyResourceConfigurer）",
+  "what": "用外部属性文件改定义：拉（占位符）或推（按 bean.属性 覆盖）。",
+  "fixed": "mergeProperties→convertProperties→processProperties；占位符一支再用 BeanDefinitionVisitor 遍历除自己外的全部定义，并挂一个内嵌值解析器。IO 错误统一报 BeanInitializationException。",
+  "slot": "子类实现 processProperties，可覆盖 convertPropertyValue、resolvePlaceholder。",
+  "check": "启动时：占位符解不开或键格式错抛异常，可用 ignore 开关放过。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyResourceConfigurer.java",
+    75,
+    "processProperties"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyResourceConfigurer.java",
+    140,
+    "processProperties"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyOverrideConfigurer.java",
+    93,
+    "processProperties"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/PlaceholderConfigurerSupport.java",
+    239,
+    "visitBeanDefinition"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-25",
+  "name": "内嵌值解析器链（addEmbeddedValueResolver）",
+  "what": "注解值等字符串里的占位符要交给所有登记的解析器处理。",
+  "fixed": "按登记顺序依次改写，某个返回 null 就结束。",
+  "slot": "实现 StringValueResolver 并 addEmbeddedValueResolver。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    946,
+    "embeddedValueResolvers"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    961,
+    "resolveStringValue"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/EmbeddedValueResolver.java",
+    41,
+    "resolveStringValue"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/PlaceholderConfigurerSupport.java",
+    251,
+    "addEmbeddedValueResolver"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤共享的只是上一步的字符串，没有上下文对象和失败处理。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-26",
+  "name": "编程式注册（BeanRegistrar / BeanRegistry）",
+  "what": "用代码按环境条件批量登记 bean。",
+  "fixed": "适配器调 registrar.register(registry, env)；每次 registerBean 生成专用定义、套用 Spec 和外部定制器，再写入定义注册表。",
+  "slot": "实现 BeanRegistrar，或用 Kotlin 的 BeanRegistrarDsl。",
+  "check": "编译器检查类型；启动时由定义注册表校验。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/BeanRegistryAdapter.java",
+    78,
+    "register"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/BeanRegistrar.java",
+    96,
+    "register"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/BeanRegistryAdapter.java",
+    125,
+    "registerBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/kotlin/org/springframework/beans/factory/BeanRegistrarDsl.kt",
+    407,
+    "register"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "清单不会自动收集，登记器要被导入（Z03）才执行，也没有分级顺序。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-27",
+  "name": "按类型解析依赖与候选挑选（resolveDependency）",
+  "what": "注入点只说类型，框架从多个候选里定一个或全要。",
+  "fixed": "特殊类型（Optional、ObjectProvider、延迟代理）先处理→建议值→按名捷径→收集候选（含回退匹配）→多个时按 primary/fallback、依赖名、限定名、优先级、默认候选依次裁决→唯一或报错；集合类型全收并排序。",
+  "slot": "注册 bean 时设 primary、fallback、autowireCandidate、限定符；registerResolvableDependency 塞固定对象。",
+  "check": "运行时：找不到抛 NoSuchBeanDefinitionException，定不下来抛 NoUniqueBeanDefinitionException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1660,
+    "doResolveDependency"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1721,
+    "findAutowireCandidates"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    2039,
+    "determinePrimaryCandidate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1744,
+    "resolveNotUnique"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    884,
+    "registerResolvableDependency"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "钥匙相同有多家时的固定优先级裁决，可单列一种。"
+ },
+ {
+  "id": "Z01-28",
+  "name": "候选判定策略（AutowireCandidateResolver）",
+  "what": "限定符、泛型、懒代理等判断规则可整套换掉。",
+  "fixed": "解析依赖时固定调用：是否候选、是否必需、建议名、建议值、懒代理。",
+  "slot": "实现接口（方法都有默认），setAutowireCandidateResolver 设入；自带 Simple、GenericTypeAware，限定符注解版在 Z02。",
+  "check": "编译器检查签名；逻辑错误无人拦。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1674,
+    "getSuggestedValue"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    957,
+    "isAutowireCandidate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AutowireCandidateResolver.java",
+    34,
+    "isAutowireCandidate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/GenericTypeAwareAutowireCandidateResolver.java",
+    52,
+    "isAutowireCandidate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-29",
+  "name": "实例化策略（InstantiationStrategy）",
+  "what": "怎样真正 new 出对象可以替换。",
+  "fixed": "无参、指定构造器、工厂方法三种入口由创建流程统一调用。",
+  "slot": "实现接口并 setInstantiationStrategy；默认是 CGLIB 版，继承简单版。",
+  "check": "编译器检查签名；不支持方法注入时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    1323,
+    "instantiate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    184,
+    "instantiationStrategy"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/InstantiationStrategy.java",
+    38,
+    "instantiate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/SimpleInstantiationStrategy.java",
+    75,
+    "instantiate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有一个设值位置，没有按名登记多套。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-30",
+  "name": "方法注入（lookup / replaced method 的 CGLIB 子类）",
+  "what": "单例里某个方法每次调用都要从容器取新对象，或整个换实现。",
+  "fixed": "定义带 MethodOverrides 时生成子类；回调过滤器按方法匹配分到放行、查找、替换三种拦截器。",
+  "slot": "定义里加 LookupOverride 或 ReplaceOverride；替换逻辑实现 MethodReplacer。",
+  "check": "启动时：方法名不存在抛 BeanDefinitionValidationException，与工厂方法同用也拒绝；运行时原始类型返回 null 抛错。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java",
+    201,
+    "getOverride"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/CglibSubclassingInstantiationStrategy.java",
+    273,
+    "reimplement"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/MethodReplacer.java",
+    29,
+    "reimplement"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanDefinition.java",
+    1257,
+    "BeanDefinitionValidationException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有一层子类，匹配到的方法是整个替换，不能叠层也不调原实现。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-31",
+  "name": "Bean 名生成策略（BeanNameGenerator）",
+  "what": "没给名字的定义要起名。",
+  "fixed": "读取器和扫描器在注册前调用；默认按类名加序号查重。",
+  "slot": "实现 generateBeanName 并设到读取器；注解版实现在 Z03。",
+  "check": "编译器检查签名；重名由注册表按覆盖规则处理。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/BeanNameGenerator.java",
+    26,
+    "generateBeanName"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultBeanNameGenerator.java",
+    29,
+    "generateBeanName"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanDefinitionReader.java",
+    155,
+    "beanNameGenerator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "各读取器各持有一个，不是全局登记切换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-32",
+  "name": "父子工厂逐级查找",
+  "what": "子容器找不到时问父容器，本地同名遮住父级。",
+  "fixed": "本地有单例或定义就用本地，否则委托 parent；按类型查时合并两级名字并去掉被遮住的。",
+  "slot": "setParentBeanFactory 或构造时给父工厂；父工厂只需实现 BeanFactory 系列接口。",
+  "check": "启动时：重复设父或设成自己抛 IllegalStateException；运行时到根仍没有抛 NoSuchBeanDefinitionException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    269,
+    "containsBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    273,
+    "doGetBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    552,
+    "resolveBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/BeanFactoryUtils.java",
+    157,
+    "getBeanNamesForType"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    825,
+    "parentBeanFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "链是固定的父子嵌套，不是登记多家按序认领；钥匙就是名字。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-33",
+  "name": "YAML 文档匹配裁决（YamlProcessor.DocumentMatcher）",
+  "what": "多文档 YAML 里挑哪些文档参与合并。",
+  "fixed": "逐个匹配器判 FOUND/NOT_FOUND/ABSTAIN，有 FOUND 即接收；全弃权时按 matchDefault。",
+  "slot": "实现 DocumentMatcher，setDocumentMatchers 设入；结果处理由子类给 MatchCallback。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/YamlProcessor.java",
+    262,
+    "matcher"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/YamlProcessor.java",
+    393,
+    "matches"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/YamlProcessor.java",
+    274,
+    "matchDefault"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "任一认可即通过（与否决相反）；本框架内没有自带匹配器实现。",
+  "also": [],
+  "refine": ""
+ }
+]

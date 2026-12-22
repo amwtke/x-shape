@@ -1,0 +1,1261 @@
+[
+ {
+  "id": "Z18-01",
+  "name": "监听容器生命周期模板 AbstractJmsListeningContainer",
+  "what": "让各种监听容器按同一套步骤初始化、启动、停止、销毁，并统一管理共享 JMS Connection。",
+  "fixed": "afterPropertiesSet 先校验配置再 initialize（置 active，调 doInitialize，失败释放连接）；start 先建连接、置 running、补跑挂起任务、最后 start 连接；shutdown 先清 running/active、停连接、调 doShutdown、finally 释放连接。",
+  "slot": "子类实现抽象的 sharedConnectionEnabled、doInitialize、doShutdown，可覆盖 validateConfiguration、prepareSharedConnection、runningAllowed。",
+  "check": "编译器：三个抽象方法必须实现。启动时：validateConfiguration 抛 IllegalArgumentException。运行时：没启用或没建好共享连接时 getSharedConnection 抛异常。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+    188,
+    "initialize"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+    211,
+    "shutdown"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+    682,
+    "doInitialize"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java",
+    205,
+    "doInitialize"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    725,
+    "doShutdown"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01",
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-02",
+  "name": "被拒任务挂起与补跑 rescheduleTaskIfNecessary",
+  "what": "监听任务当下派发不出去（容器停着或执行器拒绝）时先记下来，之后补派。",
+  "fixed": "容器在跑就派发，被拒则记日志并进 pausedTasks；没在跑但仍 active 也进 pausedTasks；不再 active 则返回 false 丢弃。start 和收到消息时 resumePausedTasks 逐个重派，成功才移除。",
+  "slot": "子类覆盖 doRescheduleTask 决定怎么派发，可覆盖 logRejectedTask。",
+  "check": "运行时：没覆盖 doRescheduleTask 就调用会抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+    573,
+    "rescheduleTaskIfNecessary"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+    597,
+    "resumePausedTasks"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+    643,
+    "doRescheduleTask"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    935,
+    "doRescheduleTask"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "记下和补做的时机固定，但补做点是 start() 和“又收到一条消息”，不是事务提交那样的一次性边界；记的只是同一种可重派任务，框架内只有 DMLC 用。",
+  "also": [],
+  "refine": "暂时做不了的任务挂起，等条件恢复时补派"
+ },
+ {
+  "id": "Z18-03",
+  "name": "监听容器停机排空 DefaultMessageListenerContainer",
+  "what": "停监听容器时不让正在处理的消息被砍断，全部调用者退出后才回调、释放资源。",
+  "fixed": "stop(callback) 记下回调并 stop；每个调用者进出时增减 activeInvokerCount，归零时清资源、释放连接、执行回调；doShutdown 在条件变量上等归零，超过 receiveTimeout 打断线程，再超时放弃；停下后到达的消息回滚并拒收。",
+  "slot": "SmartLifecycle 的 stop(Runnable) 回调由外面给；acceptMessagesWhileStopping、receiveTimeout 调行为。",
+  "check": "运行时：等待超时打断调用者线程；停机中收到的消息抛 MessageRejectedWhileStoppingException 并回滚。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    802,
+    "stop"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    1505,
+    "decreaseActiveInvokerCount"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    733,
+    "activeInvokerCount"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+    712,
+    "isAcceptMessagesWhileStopping"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+    260,
+    "run"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "部分",
+  "gap": "关闸、计数、排空、开闸（start 后挂起的调用者继续）齐全，但写死在 DMLC 里，别的部件不能在“排空后”插入改动，只有停机回调这一个口子；SimpleMessageListenerContainer 没有这套计数排空。",
+  "also": [
+   "X16/S36",
+   "X11/S18"
+  ],
+  "refine": "排空带上限：先等，超时打断，再超时放弃"
+ },
+ {
+  "id": "Z18-04",
+  "name": "消费者动态伸缩 scheduleNewInvokerIfAppropriate",
+  "what": "按忙闲在 concurrentConsumers 与 maxConcurrentConsumers 之间增减消费任务。",
+  "fixed": "收到消息时标记忙并在空闲者少于 idleConsumerLimit、总数未到上限时加一个调用者；任务跑完后按空闲次数和上下限决定续派还是退出。",
+  "slot": "使用者配并发范围、idleConsumerLimit、idleTaskExecutionLimit、maxMessagesPerTask、TaskExecutor；子类可覆盖 messageReceived、noMessageReceived、scheduleNewInvokerIfAppropriate。",
+  "check": "启动时：setter 断言取值为正、并发字符串格式不对抛 IllegalArgumentException。运行时：调用者被拒导致数量不足时只记日志。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    969,
+    "scheduleNewInvokerIfAppropriate"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    994,
+    "shouldRescheduleInvoker"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    357,
+    "setConcurrency"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+    315,
+    "messageReceived"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "按分界先看问题对不对得上：这里问的是“忙闲变化时该开几个工人”，不是有限资源分给谁、超了拒不拒、满了让不让上游停；问题对不上，虽有固定流程和可覆盖的钩子也记 OUT。X13 三个变体是层级记账、高低水位停放上游、多方约束取严，这里都不是：不记账不拒绝、不让上游停、上限也只由一方配置。",
+  "also": [],
+  "refine": "在上下限之间按忙闲伸缩的工作者池（X13 可考虑新增变体）"
+ },
+ {
+  "id": "Z18-05",
+  "name": "监听资源缓存级别 CACHE_*",
+  "what": "决定每个消费任务把 Connection、Session、Consumer 中的哪几层留下来重复用。",
+  "fixed": "CACHE_AUTO 在 initialize 时按有无事务管理器定级；每次接收前 initResourcesIfNecessary 按级别补建缺的资源；出错或退出时 clearResources 关掉并置空，下次重建。",
+  "slot": "使用者设 cacheLevel / cacheLevelName。",
+  "check": "启动时：setCacheLevel、setCacheLevelName 只接受已定义常量，否则 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    1520,
+    "initResourcesIfNecessary"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    1560,
+    "clearResources"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    336,
+    "setCacheLevel"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    670,
+    "CACHE_CONSUMER"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "未命中时由框架建、出错时整份丢弃都有；但缓存按任务私有、没有键，填充逻辑写死，使用者只能选级别。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-06",
+  "name": "轮询接收模板 receiveAndExecute",
+  "what": "同步接收消息的固定步骤：开事务、取会话和消费者、接收、执行监听器、提交或回滚、关掉本次临时建的资源。",
+  "fixed": "有 PlatformTransactionManager 就先 getTransaction，异常回滚、正常提交；doReceiveAndExecute 按需建 Connection/Session/Consumer，收到后绑定会话资源、执行监听器、解绑，finally 按相反顺序关。",
+  "slot": "子类覆盖 receiveMessage、messageReceived、noMessageReceived、shouldCommitAfterNoMessageReceived、getConnection、getSession；使用者注入事务管理器。",
+  "check": "启动时：没设目的地在 validateConfiguration 报错。运行时：异常触发回滚后原样抛给调用循环。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+    224,
+    "receiveAndExecute"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+    271,
+    "doReceiveAndExecute"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+    426,
+    "receiveMessage"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+    447,
+    "noMessageReceived"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    954,
+    "noMessageReceived"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，子类只覆盖其中几步，步骤不是登记进来的。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-07",
+  "name": "监听执行与确认模板 executeListener",
+  "what": "保证消息只在监听器成功后才确认或提交，失败则回滚/恢复，并把异常交给统一出口。",
+  "fixed": "停机中先拒收；invokeListener 按监听器类型调用；抛异常按会话模式 rollback 或 recover；成功后 commit 或 acknowledge；最外层异常进 ExceptionListener 和 ErrorHandler。",
+  "slot": "监听器实现 MessageListener 或 SessionAwareMessageListener；注入 ErrorHandler、ExceptionListener；子类可覆盖 isSessionLocallyTransacted、createConsumer。",
+  "check": "启动时：setMessageListener 对其他类型抛 IllegalArgumentException。运行时：监听器异常回滚并交给 ErrorHandler，没设就记 warn。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+    675,
+    "executeListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+    711,
+    "doExecuteListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+    306,
+    "checkMessageListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+    740,
+    "invokeListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+    978,
+    "invokeErrorHandler"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/SessionAwareMessageListener.java",
+    45,
+    "onMessage"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定的几步：拒收、调用、按结果提交或回滚、异常归口；可填的只有监听器本身和错误处理器，步骤不能登记。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-08",
+  "name": "监听连接恢复与退避 recoverAfterListenerSetupFailure",
+  "what": "连接或消费者坏掉后自动重建，避免多个消费任务同时重复恢复，恢复不了就停。",
+  "fixed": "任务出错先清自己的资源；首次立即走恢复，连续失败按 BackOff 等待；只有记号与当前一致的那个任务做恢复（清目的地缓存、刷新连接并试建消费者验证），完成后换记号；退避给出 STOP 则任务退出或容器 stop。SimpleMessageListenerContainer 在 onException 里刷新连接重建消费者一次。",
+  "slot": "使用者给 BackOff 或 recoveryInterval、ExceptionListener；子类可覆盖 handleListenerSetupFailure、recoverAfterListenerSetupFailure、refreshConnectionUntilSuccessful、applyBackOffTime。",
+  "check": "运行时：退避耗尽记 error 并停容器；所有任务挂起时记 error，要求人工 start()。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    1142,
+    "refreshConnectionUntilSuccessful"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    1386,
+    "currentRecoveryMarker"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    279,
+    "setBackOff"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    1259,
+    "applyBackOffTime"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java",
+    247,
+    "onException"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "有由轻到重的处置（清本任务资源→刷新共享连接和目的地→停容器），次数间隔由 BackOff 定；但阶梯写死在代码里，各级手段不能登记，中段本质是同一动作的退避重试。",
+  "also": [
+   "X17/S40",
+   "X16/S36",
+   "X06/S11"
+  ],
+  "refine": "同一件事按退避策略重试；并发失败只让一个人做恢复，用代次记号去重"
+ },
+ {
+  "id": "Z18-09",
+  "name": "连接异常广播 AggregatedExceptionListener / ChainedExceptionListener",
+  "what": "一个 JMS Connection 只能设一个异常监听器，这里让多方都收到，并让工厂借此重置连接。",
+  "fixed": "prepareConnection 把工厂自身和用户监听器装进聚合器；异常来时复制一份名单依次通知；代理上的 setExceptionListener 加入名单，close 时摘除。",
+  "slot": "使用者给 ExceptionListener，或在借到的代理连接上 setExceptionListener；ChainedExceptionListener.addDelegate。",
+  "check": "运行时：没开 reconnectOnException 时在代理连接上 setExceptionListener 抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    792,
+    "onException"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    478,
+    "AggregatedExceptionListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    647,
+    "add"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/ChainedExceptionListener.java",
+    32,
+    "addDelegate"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    334,
+    "onException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-10",
+  "name": "单连接共享代理 SingleConnectionFactory",
+  "what": "让很多使用者以为各拿各的 Connection，实际共用一条：close 不真关，start/stop 按引用计数。",
+  "fixed": "createConnection 惰性建一条真连接并返回动态代理；代理拦 close、start、stop、setClientID、createSession，其余原样下传；resetConnection 关掉真连接，下次再建。",
+  "slot": "子类覆盖 getSession（提供缓存会话）、doCreateConnection、prepareConnection、getSharedConnectionProxy。",
+  "check": "启动时：没给目标连接也没给目标工厂抛 IllegalArgumentException。运行时：代理上 setClientID、带用户名建连抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    603,
+    "invoke"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    225,
+    "getSharedConnectionProxy"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    502,
+    "getSession"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    230,
+    "getSession"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    746,
+    "startedCount"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X14/S31",
+   "X17/S38"
+  ],
+  "refine": "套层用来把一份独占资源伪装成多份：拦生命周期调用并计数"
+ },
+ {
+  "id": "Z18-11",
+  "name": "ConnectionFactory 套层：Delegating / UserCredentials / TransactionAware",
+  "what": "在不改业务代码的前提下给 ConnectionFactory 加账号、事务同步、停连策略等行为。",
+  "fixed": "每层实现同一个 ConnectionFactory 接口包住下一层，大多数调用下传；事务层再代理 Connection，把 createSession 换成事务内会话，并挡住 commit/rollback/close。",
+  "slot": "继承 DelegatingConnectionFactory 或 TransactionAwareConnectionFactoryProxy 覆盖个别方法，装配时设 targetConnectionFactory。",
+  "check": "启动时：缺 targetConnectionFactory 抛 IllegalArgumentException 或 Assert 失败。运行时：受管事务里 commit/rollback 抛 TransactionInProgressException。层序只靠装配约定。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/DelegatingConnectionFactory.java",
+    99,
+    "createConnection"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+    228,
+    "TransactionAwareConnectionInvocationHandler"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+    327,
+    "TransactionInProgressException"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/UserCredentialsConnectionFactoryAdapter.java",
+    146,
+    "createConnection"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/JmsTransactionManager.java",
+    125,
+    "getTargetConnectionFactory"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X14/S31",
+   "X04/S06"
+  ],
+  "refine": "SmartConnectionFactory.shouldStop 是套层上的可选能力：有就问，没有按默认处理"
+ },
+ {
+  "id": "Z18-12",
+  "name": "JMS 会话缓存池 CachingConnectionFactory",
+  "what": "把 Session 借出去用完还回来重复用，省掉反复创建。",
+  "fixed": "按应答模式分队列，有空闲就借出，没有就建并套代理；代理的 close 在池未满时回滚未结事务、归还队列，否则连同生产者消费者真关；resetConnection 先停收、关掉全部缓存会话再重置连接。",
+  "slot": "使用者设 sessionCacheSize、cacheProducers、cacheConsumers；子类可覆盖 getCachedSessionProxy。",
+  "check": "启动时：sessionCacheSize 小于 1 断言失败。运行时：逻辑关闭失败则丢弃改为真关。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    230,
+    "getSession"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    467,
+    "logicalClose"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    201,
+    "resetConnection"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    131,
+    "setSessionCacheSize"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    266,
+    "getCachedSessionProxy"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "是独占借还的对象池，没有“同一键只填一次、其他人等结果”；池大小只限归还后的保留数，不限借出数。",
+  "also": [
+   "X17/S39",
+   "X05/S09",
+   "X12/S41"
+  ],
+  "refine": "缓存项是可借还的资源，close 被改成归还；连接重置时整批作废"
+ },
+ {
+  "id": "Z18-13",
+  "name": "会话内生产者/消费者按目的地缓存",
+  "what": "同一个缓存会话上按目的地等条件复用 MessageProducer、MessageConsumer。",
+  "fixed": "代理拦 createProducer/createConsumer 等：临时目的地直通；按键查不到就向真会话建并记下；返回的包装对象 close 不真关（生产者还原改过的设置）；带订阅名的消费者在归还时关掉并移除。",
+  "slot": "cacheProducers、cacheConsumers 开关；缓存键固定为目的地、selector、noLocal、订阅名、durable。",
+  "check": "无（键的构成只能改源码）。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    414,
+    "getCachedProducer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    433,
+    "getCachedConsumer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    149,
+    "setCacheProducers"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachedMessageProducer.java",
+    211,
+    "close"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachedMessageConsumer.java",
+    81,
+    "close"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "未命中填充有，但填充写死、没有留给别人的填充函数；会话单线程使用，不需要同键只填一次。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-14",
+  "name": "事务内 JMS 会话绑定 ConnectionFactoryUtils.doGetTransactionalSession",
+  "what": "同一事务里所有 JMS 操作拿到同一个会话，事务结束时统一提交并关闭。",
+  "fixed": "先查线程上绑定的 JmsResourceHolder；没有且有事务同步才建连接和会话、绑定并登记同步；主事务提交后 commitAll，结束时 closeAll；监听线程用冻结的 holder 暴露当前会话。",
+  "slot": "调用方实现 ResourceFactory（取/建连接与会话、是否允许同步本地事务）。",
+  "check": "编译器：接口五个方法。运行时：本地提交失败抛 SynchedLocalTransactionFailedException；向冻结的 holder 加资源断言失败。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+    267,
+    "doGetTransactionalSession"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+    412,
+    "processResourceAfterCommit"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+    346,
+    "ResourceFactory"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+    476,
+    "MessageListenerContainerResourceFactory"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    1201,
+    "JmsTemplateResourceFactory"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": "主事务提交后才提交消息会话（尽力一阶段提交）"
+ },
+ {
+  "id": "Z18-15",
+  "name": "JmsTemplate 执行模板与回调",
+  "what": "发、收、浏览都走同一段取资源、执行回调、关资源、翻译异常的代码。",
+  "fixed": "execute：优先取事务会话，否则新建连接和会话，回调 SessionCallback，JMSException 统一翻译，finally 关会话再释放连接；生产者、浏览器同样套一层开关；接收超时不超过事务剩余时间。",
+  "slot": "使用者写 SessionCallback、ProducerCallback、BrowserCallback、MessageCreator、MessagePostProcessor；子类覆盖 createProducer、createConsumer、createBrowser、doSend。",
+  "check": "编译器：回调签名。运行时：JMSException 转成 JmsException；默认目的地缺失抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    509,
+    "execute"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    536,
+    "closeSession"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/SessionCallback.java",
+    34,
+    "doInJms"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/ProducerCallback.java",
+    43,
+    "doInJms"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    1151,
+    "doCreateProducer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "资源固定为连接、会话、生产者或浏览器，按代码嵌套关闭，不是边拿边登记的清单；实质是固定模板加回调。",
+  "also": [
+   "X05/P01",
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-16",
+  "name": "请求-应答发送 sendAndReceive",
+  "what": "发一条请求并同步等回复。",
+  "fixed": "另建不带事务的连接和会话；没给应答队列就建临时队列、用完删除；给了固定队列就按 JMSCorrelationID 选择器收；设 JMSReplyTo、发送、带超时接收、关闭。",
+  "slot": "使用者给 MessageCreator 和可选应答队列，设 receiveTimeout。",
+  "check": "运行时：超时返回 null；JMSException 翻译后抛出。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    923,
+    "doSendAndReceive"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    928,
+    "createTemporaryQueue"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    967,
+    "JMSCorrelationID"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/MessageCreator.java",
+    37,
+    "createMessage"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "请求与回音靠应答队列和关联号对上，但只能阻塞等，没有请求对象和完成回调；超时只返回 null。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-17",
+  "name": "监听返回值应答流水线 handleResult",
+  "what": "监听方法有返回值时自动组装回复并发到正确的目的地。",
+  "fixed": "依次 buildMessage（preProcessResponse 加转换）、postProcessResponse（关联号）、定目的地（JmsResponse 指定 → 请求的 JMSReplyTo → 默认应答目的地）、sendResponse。",
+  "slot": "监听方法返回值或 JmsResponse、@SendTo；子类覆盖 preProcessResponse、postProcessResponse、getResponseDestination、postProcessProducer。",
+  "check": "启动时：@SendTo 不是恰好一个目的地抛 IllegalStateException。运行时：没有任何可用目的地抛 InvalidDestinationException，发送失败包成 ReplyFailureException；没有 Session 只记 warn。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+    255,
+    "handleResult"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+    368,
+    "getResponseDestination"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+    317,
+    "preProcessResponse"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessagingMessageListenerAdapter.java",
+    119,
+    "preProcessResponse"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/JmsResponse.java",
+    79,
+    "resolveDestination"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 handleResult 里，子类只覆盖几步，没有登记步骤。",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-18",
+  "name": "监听适配器 MessageListenerAdapter / MessagingMessageListenerAdapter",
+  "what": "让普通对象的任意方法当监听器，不用认识 JMS 接口。",
+  "fixed": "onMessage：转换消息 → 定方法和实参 → 反射或 InvocableHandlerMethod 调用 → 非空返回值进应答流水线；异常包成 ListenerExecutionFailedException。",
+  "slot": "给 delegate 和方法名，或由端点设 InvocableHandlerMethod；子类覆盖 getListenerMethodName、buildListenerArguments、invokeListenerMethod。",
+  "check": "运行时：方法找不到或实参对不上抛 ListenerExecutionFailedException，没有编译期检查。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+    190,
+    "onMessage"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+    244,
+    "getListenerMethodName"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+    265,
+    "buildListenerArguments"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessagingMessageListenerAdapter.java",
+    97,
+    "invoke"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+    207,
+    "onMessage"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "是转换、调用、应答的固定模板加钩子；接口不一样的被调方靠适配抹平，没有步骤登记。",
+  "also": [
+   "X04/S07",
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-19",
+  "name": "订阅名默认值 SubscriptionNameProvider",
+  "what": "持久订阅需要稳定的名字，包了适配器后不能都叫适配器类名。",
+  "fixed": "setMessageListener 时若没配订阅名：监听器实现了该接口就用它给的，否则用类名；适配器再向 delegate 递归问。",
+  "slot": "监听器实现 getSubscriptionName。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+    322,
+    "SubscriptionNameProvider"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/SubscriptionNameProvider.java",
+    25,
+    "getSubscriptionName"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+    222,
+    "getSubscriptionName"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessagingMessageListenerAdapter.java",
+    144,
+    "getSubscriptionName"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "可选接口加框架兜底，是单项能力声明；没有两边求交集的协商。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-20",
+  "name": "监听容器工厂 JmsListenerContainerFactory",
+  "what": "按端点声明造出对应种类的监听容器，公共配置集中设一次。",
+  "fixed": "每个端点用指名或默认的工厂；AbstractJmsListenerContainerFactory 依次 createContainerInstance、套非空公共属性、initializeContainer、endpoint.setupListenerContainer。",
+  "slot": "实现 createListenerContainer，或继承抽象工厂写 createContainerInstance、initializeContainer；注册成 bean，用 @JmsListener(containerFactory) 指名。",
+  "check": "启动时：指名的工厂找不到抛 BeanInitializationException；没有指名也没有默认抛 IllegalStateException；JCA 工厂同时给 activationSpecFactory 和 destinationResolver 抛异常。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerContainerFactory.java",
+    197,
+    "createListenerContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerContainerFactory.java",
+    261,
+    "createContainerInstance"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerContainerFactory.java",
+    26,
+    "createListenerContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/DefaultJmsListenerContainerFactory.java",
+    113,
+    "createContainerInstance"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/annotation/JmsListenerAnnotationBeanPostProcessor.java",
+    279,
+    "getBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-21",
+  "name": "监听端点描述 JmsListenerEndpoint",
+  "what": "把“听哪个目的地、什么选择器、并发多少、交给谁”与具体容器种类分开描述。",
+  "fixed": "容器造好后调 setupListenerContainer：普通容器套 id、目的地、订阅、selector、并发，再挂 createMessageListener 的结果；JCA 容器改写进 ActivationSpecConfig。",
+  "slot": "继承 AbstractJmsListenerEndpoint 实现 createMessageListener；自带 Method 与 Simple 两种。",
+  "check": "编译器：抽象方法。启动时：容器既非 JMS 也非 JCA 抛 IllegalArgumentException；端点缺监听器或方法时 Assert 失败。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerEndpoint.java",
+    117,
+    "setupListenerContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerEndpoint.java",
+    149,
+    "createMessageListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/MethodJmsListenerEndpoint.java",
+    128,
+    "createMessageListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/SimpleJmsListenerEndpoint.java",
+    44,
+    "createMessageListener"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/JmsMessageEndpointManager.java",
+    169,
+    "setupMessageListener"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-22",
+  "name": "@JmsListener 扫描与端点登记",
+  "what": "在业务方法上标注即成为监听端点，不写总清单。",
+  "fixed": "BeanPostProcessor 在每个 bean 初始化后找注解方法生成端点交给 Registrar；所有单例建完后先调各 JmsListenerConfigurer，再一次性注册到注册表；之后的登记立即注册。",
+  "slot": "方法上加 @JmsListener；实现 JmsListenerConfigurer 编程登记或换默认工厂、方法工厂、注册表；@EnableJms 或 <jms:annotation-driven/> 打开。",
+  "check": "启动时：端点 id 为空 Assert 失败，工厂找不到抛异常。忘了打开开关则注解静默无效。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/annotation/JmsListenerAnnotationBeanPostProcessor.java",
+    208,
+    "postProcessAfterInitialization"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/annotation/JmsListenerAnnotationBeanPostProcessor.java",
+    158,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/annotation/JmsListenerConfigurer.java",
+    37,
+    "configureJmsListeners"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistrar.java",
+    151,
+    "registerEndpoint"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/annotation/JmsBootstrapConfiguration.java",
+    36,
+    "jmsListenerAnnotationProcessor"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S19",
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-23",
+  "name": "监听容器注册表 JmsListenerEndpointRegistry",
+  "what": "集中持有所有监听容器，按 id 查，跟着应用上下文一起起停销毁。",
+  "fixed": "登记时查重、用工厂造容器并初始化、核对 phase 后入表；按 autoStartup 或上下文已刷新决定启动；stop(callback) 等所有容器回调齐了才回调；destroy 逐个销毁、单个失败只记日志。",
+  "slot": "传入端点和工厂（registerListenerContainer）；子类可覆盖 createListenerContainer。",
+  "check": "启动时：id 重复、phase 不一致抛 IllegalStateException，初始化失败抛 BeanInitializationException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+    120,
+    "registerListenerContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+    172,
+    "phase mismatch"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+    204,
+    "stop"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+    155,
+    "createListenerContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+    248,
+    "AggregatingCallback"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "造好初始化完才入表、停机等全部回调；但没有单个容器的摘除下线，查到容器的人也不需要“尝试进入”。",
+  "also": [
+   "X02/S14",
+   "X11/S18"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-24",
+  "name": "JMS XML 监听容器解析模板 AbstractListenerContainerParser",
+  "what": "<jms:listener-container> 与 <jms:jca-listener-container> 用同一套解析骨架。",
+  "fixed": "parse：解析公共属性和专有属性 → 有 factory-id 就登记工厂 → 对每个 listener 子元素拼适配器定义、建容器定义并注册。",
+  "slot": "子类实现 parseSpecificContainerProperties、createContainerFactory、createContainer；XML 里 container-type、container-class 选实现。",
+  "check": "启动时：属性为空或取值不认识时经 ReaderContext.error 报错。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/AbstractListenerContainerParser.java",
+    94,
+    "parse"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/AbstractListenerContainerParser.java",
+    310,
+    "createContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerContainerParser.java",
+    75,
+    "createContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JcaListenerContainerParser.java",
+    45,
+    "createContainer"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerContainerParser.java",
+    86,
+    "setBeanClassName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板方法加三个钩子，步骤不是登记进来的；仅两个包内子类。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-25",
+  "name": "JMS 消息转换器 MessageConverter",
+  "what": "业务对象与 JMS Message 互转，格式可换。",
+  "fixed": "模板发送和接收、适配器取参和应答都只经 toMessage/fromMessage；是 SmartMessageConverter 时多传序列化提示。",
+  "slot": "实现 MessageConverter；自带 Simple、Marshalling、Jackson、Jackson2；Jackson 类靠类型标识属性、映射表和可信包选目标类型。",
+  "check": "启动时：Marshalling 缺 marshaller 报错。运行时：不支持的类型、缺类型标识、不可信包抛 MessageConversionException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    679,
+    "toMessage"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+    478,
+    "SmartMessageConverter"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/converter/MessageConverter.java",
+    36,
+    "toMessage"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/converter/SimpleMessageConverter.java",
+    56,
+    "toMessage"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/converter/JacksonJsonMessageConverter.java",
+    469,
+    "idClassMappings"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07",
+   "X04/S06"
+  ],
+  "refine": "类型标识→类的映射表加可信包白名单，反序列化前把关"
+ },
+ {
+  "id": "Z18-26",
+  "name": "JMS 与通用 Message 互译 MessagingMessageConverter + JmsHeaderMapper",
+  "what": "让监听方法和 JmsMessagingTemplate 只面对 spring-messaging 的 Message。",
+  "fixed": "收：headerMapper 取头、payloadConverter 取体、合成 Message；发：拆出体和转换提示建 JMS 消息，再把头映射回属性；适配器里体和头延迟到用时才取。",
+  "slot": "换 payloadConverter 或 JmsHeaderMapper；子类覆盖 extractPayload、createMessageForPayload。",
+  "check": "启动时：两个部件缺失断言失败。运行时：没有消息体抛 MessageConversionException；单个头映射失败只记日志跳过。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/converter/MessagingMessageConverter.java",
+    106,
+    "fromMessage"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/converter/MessagingMessageConverter.java",
+    92,
+    "toMessage"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/JmsHeaderMapper.java",
+    22,
+    "JmsHeaderMapper"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/SimpleJmsHeaderMapper.java",
+    115,
+    "toHeaders"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+    486,
+    "LazyResolutionMessage"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-27",
+  "name": "目的地解析 DestinationResolver",
+  "what": "把目的地名字变成 Queue 或 Topic，来源可换。",
+  "fixed": "模板、容器、应答都经 resolveDestinationName(session, name, pubSubDomain) 取目的地。",
+  "slot": "实现 DestinationResolver；自带 Dynamic、Simple、Jndi、BeanFactory；经 setDestinationResolver 装上。",
+  "check": "编译器：单方法签名。运行时：查不到或类型不符抛 DestinationResolutionException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/destination/JmsDestinationAccessor.java",
+    104,
+    "resolveDestinationName"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/destination/DestinationResolver.java",
+    45,
+    "resolveDestinationName"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/destination/DynamicDestinationResolver.java",
+    40,
+    "resolveDestinationName"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/destination/BeanFactoryDestinationResolver.java",
+    63,
+    "resolveDestinationName"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-28",
+  "name": "目的地缓存与失效 CachingDestinationResolver",
+  "what": "解析过的目的地记住复用，连接出问题时作废重查。",
+  "fixed": "按名字查缓存，未命中才建或查 JNDI 再放入；DMLC 恢复时对缓存型解析器调 removeFromCache。",
+  "slot": "实现 CachingDestinationResolver 的 removeFromCache、clearCache；Jndi 可关缓存。",
+  "check": "编译器：两个方法。没实现该接口的自带缓存不会被恢复流程清掉，无检查。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    1209,
+    "removeFromCache"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/destination/CachingDestinationResolver.java",
+    24,
+    "removeFromCache"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/destination/SimpleDestinationResolver.java",
+    41,
+    "resolveTopic"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/destination/JndiDestinationResolver.java",
+    120,
+    "put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "失效入口统一，但源头在消息服务器上、改动看不见，通知由出错恢复触发；没有依赖登记。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-29",
+  "name": "JCA ActivationSpec 生成 JmsActivationSpecFactory",
+  "what": "把一份中立的监听配置填进各家 JCA 资源适配器各不相同的 ActivationSpec。",
+  "fixed": "定类、实例化、套默认属性，再 populateActivationSpecProperties：标准属性直接设，厂商属性按是否可写挨个试，不支持的特性抛错。",
+  "slot": "实现 createActivationSpec，或继承 Standard 覆盖 determineActivationSpecClass、populateActivationSpecProperties、applyAcknowledgeMode。",
+  "check": "启动时：推不出类抛 IllegalStateException；不支持的订阅或应答模式抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/StandardJmsActivationSpecFactory.java",
+    94,
+    "createActivationSpec"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/StandardJmsActivationSpecFactory.java",
+    132,
+    "populateActivationSpecProperties"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/JmsActivationSpecFactory.java",
+    36,
+    "createActivationSpec"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/DefaultJmsActivationSpecFactory.java",
+    132,
+    "populateActivationSpecProperties"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/DefaultJmsActivationSpecFactory.java",
+    135,
+    "isWritableProperty"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "方向是中立配置译成各家对象；各家没有各自的翻译器，一个默认实现靠类名约定和探测可写属性通吃。",
+  "also": [
+   "X04/S06",
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-30",
+  "name": "JMS 受检异常翻译 convertJmsAccessException",
+  "what": "把各家抛的受检 JMSException 统一成运行期 JmsException 层级。",
+  "fixed": "模板和容器捕获 JMSException 一律经翻译方法：按标准子类型逐一对应到镜像异常，认不出的归 UncategorizedJmsException。",
+  "slot": "子类覆盖 JmsAccessor.convertJmsAccessException。",
+  "check": "无（新代码不经翻译直接抛，没人拦）。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/JmsUtils.java",
+    256,
+    "convertJmsAccessException"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/JmsAccessor.java",
+    184,
+    "convertJmsAccessException"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/JmsUtils.java",
+    297,
+    "UncategorizedJmsException"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    533,
+    "convertJmsAccessException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "各家异常归一成一套类型；但只有一个写死的 instanceof 链，没有按厂商加翻译器的登记处。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,1085 @@
+[
+ {
+  "id": "Z29-01",
+  "name": "请求匹配条件契约（RequestCondition / RequestMappingInfo 的组合、匹配、比较）",
+  "what": "路径、方法、参数、头、内容类型、版本、自定义条件各不相同，要能做类级与方法级合并、按请求过滤、多个命中时排出先后。",
+  "fixed": "每个条件实现 combine、getMatchingCondition、compareTo 三个方法。RequestMappingInfo 逐个条件组合；匹配时任一条件返回 null 就整体不匹配；比较按固定先后（HEAD 请求先比方法，再比路径、params、headers、consumes、produces、version、方法、自定义）直到分出胜负。",
+  "slot": "实现 RequestCondition，经 getCustomTypeCondition / getCustomMethodCondition 挂到映射上；内置七类条件是现成实现。",
+  "check": "编译器：三个方法必须实现。运行时：RequestConditionHolder 发现两个自定义条件类型不同抛 ClassCastException；CompositeRequestCondition 条件个数不同时断言失败。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/condition/RequestCondition.java",
+    34,
+    "combine"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/condition/RequestCondition.java",
+    56,
+    "compareTo"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfo.java",
+    410,
+    "getMatchingCondition"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfo.java",
+    465,
+    "compareTo"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/condition/RequestConditionHolder.java",
+    89,
+    "clazz"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+    321,
+    "getCustomMethodCondition"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": "接口表里带代数性质的一类：每张表要给出合并、过滤、排序三个操作，复合对象按固定字段顺序逐项套用。"
+ },
+ {
+  "id": "Z29-02",
+  "name": "@RequestMapping / @HttpExchange 注解映射登记与匹配（RequestMappingHandlerMapping）",
+  "what": "控制器方法就地用注解声明自己处理什么请求，框架收集成映射表；请求来了按表找最合适的方法，落空时说清是方法、类型还是参数不对。",
+  "fixed": "判定 @Controller 类；方法级与类级注解各转成 RequestMappingInfo 后合并，再加路径前缀；登记到父类的注册表（另一半在 AbstractHandlerMethodMapping）。匹配命中后 handleMatch 把路径变量等写进请求属性；全部落空时 handleNoMatch 按 方法→Content-Type→Accept→params 的顺序报出对应异常，OPTIONS 由框架代答。",
+  "slot": "写 @Controller 类和 @RequestMapping / @HttpExchange 方法；可配 pathPrefixes，可覆盖 createRequestMappingInfo、getCustom*Condition。",
+  "check": "启动时：同一元素混用两类注解或多个 @HttpExchange 断言失败；CGLIB 代理类上的 private 方法抛 IllegalStateException；多个 @RequestMapping 只告警。运行时：handleNoMatch 抛 405/415/406/400 对应异常。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+    189,
+    "getMappingForMethod"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+    196,
+    "combine"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+    166,
+    "isHandler"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+    338,
+    "Assert.state"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfoHandlerMapping.java",
+    234,
+    "handleNoMatch"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S24",
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-03",
+  "name": "内置参数解析器与返回值处理器清单及自定义插入位（RequestMappingHandlerAdapter）",
+  "what": "谁能解析某个参数、处理某个返回值由一张有先后的清单决定，清单顺序就是认领优先级。",
+  "fixed": "afterPropertiesSet 时拼清单：按注解认的在前，按类型认的其次，自定义插在固定位置，兜底（不带注解也接的）放最后。@InitBinder 方法、异常处理方法各有一张裁剪过的清单。",
+  "slot": "setCustomArgumentResolvers / setCustomReturnValueHandlers 追加；setArgumentResolvers / setReturnValueHandlers 整张替换。",
+  "check": "无，仅约定：自定义项排在内置项后面，想接管内置已认领的类型不会生效，也没有提示。无人认领时的报错在 spring-web 的 Composite 里。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    637,
+    "getDefaultArgumentResolvers"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    674,
+    "addAll"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    723,
+    "getDefaultReturnValueHandlers"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ExceptionHandlerExceptionResolver.java",
+    428,
+    "getDefaultArgumentResolvers"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "认领循环、缓存和“没人认领就报错”在 spring-web 的 HandlerMethod*Composite（别的分区）；本分区只决定清单内容、顺序和插入位。",
+  "also": [],
+  "refine": "认领链的清单分三段：精确认领、用户插入、宽松兜底。"
+ },
+ {
+  "id": "Z29-04",
+  "name": "消息体读写：按顺序问消息转换器（AbstractMessageConverterMethodArgumentResolver / Processor）",
+  "what": "同一个请求体或返回对象可能是 JSON、XML、表单、字节等，要选出能处理“这个类型 + 这个媒体类型”的转换器。",
+  "fixed": "按清单顺序问 canRead / canWrite（分 Generic、Smart、基本三种签名），第一个认领的负责；读时空请求体走 handleEmptyBody；没人认领时读抛 415，写抛 406 或 HttpMessageNotWritableException。",
+  "slot": "实现 HttpMessageConverter（接口在 spring-web）并放进 messageConverters。",
+  "check": "启动时：转换器清单为空时断言失败。运行时：无人认领抛 HttpMediaTypeNotSupportedException / HttpMediaTypeNotAcceptableException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodArgumentResolver.java",
+    167,
+    "for"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodArgumentResolver.java",
+    223,
+    "HttpMediaTypeNotSupportedException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    427,
+    "for"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    430,
+    "canWrite"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-05",
+  "name": "响应媒体类型协商（writeWithMessageConverters 前半段）",
+  "what": "客户端能收什么（Accept）和服务端能产出什么各不相同，要定出这次写哪种类型。",
+  "fixed": "响应已预设 Content-Type 就直接用；否则取可接受类型与可产出类型（映射的 produces 或各转换器支持的）求兼容交集，按具体程度排序取第一个具体类型；ProblemDetail 再退到 problem+json/xml；错误状态下 Accept 头解析失败则丢掉响应体。",
+  "slot": "@RequestMapping(produces)、转换器的 getSupportedMediaTypes、ContentNegotiationManager 的策略。",
+  "check": "运行时：交集为空抛 HttpMediaTypeNotAcceptableException；没有任何转换器可产出抛 HttpMessageNotWritableException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    381,
+    "getProducibleMediaTypes"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    387,
+    "determineCompatibleMediaTypes"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    391,
+    "PROBLEM_MEDIA_TYPES"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfoHandlerMapping.java",
+    140,
+    "PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-06",
+  "name": "请求体/响应体改写切面（RequestBodyAdvice / ResponseBodyAdvice）",
+  "what": "不改控制器就能在读请求体前后、写响应体前统一加工数据或补充序列化提示。",
+  "fixed": "框架在固定点（读前、读后、空体、写前、取提示）依次过一遍所有适用的 advice，前一个的输出是后一个的输入；是否适用由 ControllerAdvice 的作用范围和 supports 决定。",
+  "slot": "实现两个接口之一并标 @ControllerAdvice，或 setRequestBodyAdvice / setResponseBodyAdvice 登记。",
+  "check": "编译器：接口方法必须实现（RequestBodyAdviceAdapter 给默认）。运行时：返回错误类型的对象要到后续使用时才失败，框架不检查。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestResponseBodyAdviceChain.java",
+    129,
+    "for"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestResponseBodyAdviceChain.java",
+    147,
+    "isApplicableToBeanType"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestBodyAdvice.java",
+    33,
+    "RequestBodyAdvice"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyAdvice.java",
+    34,
+    "ResponseBodyAdvice"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    444,
+    "beforeBodyWrite"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S20 只通知、S22 只给裁决、S41 是一层包一层可以不往里传；这里是一串回调依次改写同一个值，每个都过，不能拦截。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "建议的新变体：改值流水钩子（回调收到值、返回新值）。"
+ },
+ {
+  "id": "Z29-07",
+  "name": "@ControllerAdvice 的全局 @InitBinder / @ModelAttribute 与控制器本地方法合并",
+  "what": "绑定器设置和公共模型数据要能全局声明一次、对一批控制器生效，也能在单个控制器里局部声明。",
+  "fixed": "启动时扫描所有 @ControllerAdvice，按类缓存其中的 @ModelAttribute、@InitBinder 方法；每次请求先放适用的全局方法，再放控制器自己的，交给 ModelFactory 和数据绑定工厂执行。",
+  "slot": "写一个带 @ControllerAdvice 的类（可限定包、注解、类型），或在控制器里写这两种方法。",
+  "check": "启动时：advice bean 类型解析不出抛 IllegalStateException。方法签名写错要到首次调用时解析参数才失败。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    583,
+    "findAnnotatedBeans"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    590,
+    "IllegalStateException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    955,
+    "modelAttributeAdviceCache"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    989,
+    "initBinderAdviceCache"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "收集和按序合并对得上，但没有级别化的统一初始化：收集到的是请求时才执行的回调，顺序只有“全局在前、本地在后”加 advice 的 order。ControllerAdviceBean 本身在 spring-web。",
+  "also": [
+   "X12",
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-08",
+  "name": "@ExceptionHandler 查找与回退（ExceptionHandlerExceptionResolver）",
+  "what": "异常按类型和客户端可接受的媒体类型找到处理方法，局部优先于全局。",
+  "fixed": "先查抛出异常的控制器自己（按类缓存解析结果），再按顺序查适用的 @ControllerAdvice，最后是可选的 ProblemDetail 兜底；处理方法自身抛错时改用兜底处理器，仍不行返回 null 交给下一个异常解析器。",
+  "slot": "在控制器或 @ControllerAdvice 里写 @ExceptionHandler 方法。",
+  "check": "启动时：同一类里映射冲突由 spring-web 的 ExceptionHandlerMethodResolver 抛错（advice 启动时解析，控制器首次用到时解析）。运行时：处理方法失败记警告日志后回退。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ExceptionHandlerExceptionResolver.java",
+    650,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ExceptionHandlerExceptionResolver.java",
+    669,
+    "exceptionHandlerAdviceCache"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ExceptionHandlerExceptionResolver.java",
+    685,
+    "getProblemDetailHandlerMethod"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ExceptionHandlerExceptionResolver.java",
+    394,
+    "put"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ExceptionHandlerExceptionResolver.java",
+    571,
+    "isProblemDetailHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "分层查表：局部表→按序的全局表→兜底，钥匙是（异常类型, 媒体类型）。"
+ },
+ {
+  "id": "Z29-09",
+  "name": "内置 MVC 异常的逐类默认处理表（ResponseEntityExceptionHandler / DefaultHandlerExceptionResolver）",
+  "what": "框架自己抛的二十来种异常要有默认状态码和响应体，使用者只想改其中几种。",
+  "fixed": "一个入口方法按异常类型分派到对应的 handleXxx。ResponseEntityExceptionHandler 的各分支汇到 handleExceptionInternal（响应已提交则放弃、补 ProblemDetail、记录 5xx）再到 createResponseEntity，只有客户端已断开那一支直接返回 null。DefaultHandlerExceptionResolver 对 ErrorResponse 类异常，handleXxx 返回 null 就走公共的 handleErrorResponse 写状态和头；处理过程自身出错只记日志返回 null。",
+  "slot": "继承两者之一后覆盖某个 protected handleXxx；ResponseEntityExceptionHandler 还可覆盖 createProblemDetail、handleExceptionInternal、createResponseEntity，子类标 @ControllerAdvice 生效。",
+  "check": "编译器：覆盖签名要对得上。漏覆盖走默认。新异常类型不在分派表里时抛回原异常或返回 null。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java",
+    128,
+    "handleException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java",
+    611,
+    "handleExceptionInternal"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java",
+    657,
+    "createResponseEntity"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/support/DefaultHandlerExceptionResolver.java",
+    184,
+    "HttpRequestMethodNotSupportedException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/support/DefaultHandlerExceptionResolver.java",
+    272,
+    "handleHttpRequestMethodNotSupported"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "是“一张带默认实现、可逐项覆盖的方法表”，在一个实例内按异常类型分派；多个子类可并存，但在它们之间选哪个是 @ExceptionHandler 查找和解析器链的事。分派表写死在 if 链里，使用者加不了行。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-10",
+  "name": "ModelAndViewResolver 自定义返回值认领链",
+  "what": "旧式扩展点：应用想把自定义返回类型翻成视图和模型。",
+  "fixed": "兜底返回值处理器挨个调 resolveModelAndView，第一个返回值不是 UNRESOLVED 的生效；都不认时退到按模型属性处理，还不行抛错。",
+  "slot": "实现 ModelAndViewResolver，setModelAndViewResolvers 登记。",
+  "check": "运行时：无人认领且不能当模型属性时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ModelAndViewResolverMethodReturnValueHandler.java",
+    75,
+    "for"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ModelAndViewResolverMethodReturnValueHandler.java",
+    81,
+    "UNRESOLVED"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/annotation/ModelAndViewResolver.java",
+    46,
+    "resolveModelAndView"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    762,
+    "ModelAndViewResolverMethodReturnValueHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-11",
+  "name": "异步返回值：交出去、再派发后接回返回值处理链",
+  "what": "Callable、DeferredResult、CompletionStage、WebAsyncTask、StreamingResponseBody 不能当场得到结果，要释放容器线程，结果出来后仍按同步返回值的规则写出。",
+  "fixed": "返回值处理器把结果源交给 WebAsyncManager；完成后请求再次派发，适配器发现 hasConcurrentResult，取回挂起时的 ModelAndViewContainer，用 wrapConcurrentResult 造一个“返回该结果（异常则抛出）”的假处理方法，走同一套返回值处理与异常处理。超时、拦截器在适配器里装配。",
+  "slot": "返回上述任一类型；实现 CallableProcessingInterceptor / DeferredResultProcessingInterceptor；配 asyncRequestTimeout、taskExecutor。",
+  "check": "运行时：结果上下文缺失断言失败；结果是 Throwable 时重新抛出进异常处理。用默认执行器时只告警一次。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    914,
+    "hasConcurrentResult"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    924,
+    "wrapConcurrentResult"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ServletInvocableHandlerMethod.java",
+    191,
+    "wrapConcurrentResult"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/CallableMethodReturnValueHandler.java",
+    41,
+    "startCallableProcessing"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/DeferredResultMethodReturnValueHandler.java",
+    58,
+    "startDeferredResultProcessing"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    883,
+    "setTimeout"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "请求对象和“只完成一次”的保证在 spring-web 的 WebAsyncManager / DeferredResult（别的分区）；本分区是发起端和完成后的续接端。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-12",
+  "name": "ResponseBodyEmitter / SseEmitter 发射器生命周期",
+  "what": "应用线程分多次往响应里推数据，可能在框架接手之前就开始发，也可能和超时、断连同时发生。",
+  "fixed": "未接手时 send 先记账；initialize 时补发积压，已 complete 的直接结束，否则挂超时、出错、完成回调；complete / completeWithError / 超时 / 出错都置完成标志，之后再 send 断言失败；所有操作持 writeLock。",
+  "slot": "应用返回 emitter 并调用 send/complete，登记 onTimeout/onError/onCompletion；子类覆盖 extendResponse 设响应头；框架侧实现内部接口 Handler。",
+  "check": "运行时：完成后 send 抛 IllegalStateException。忘记 complete 只能靠超时。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyEmitter.java",
+    112,
+    "initialize"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyEmitter.java",
+    193,
+    "Assert.state"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyEmitter.java",
+    207,
+    "earlySendAttempts"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyEmitter.java",
+    424,
+    "complete"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyEmitterReturnValueHandler.java",
+    231,
+    "initialize"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/SseEmitter.java",
+    59,
+    "extendResponse"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "状态（未接手、已接手、已完成、失败）靠 handler 是否为空和 complete 布尔量表达，没有声明出来的转移图，只拦“完成后再发”。",
+  "also": [
+   "X11/S19",
+   "X12/S20"
+  ],
+  "refine": "“接手前先记账、接手时一次补做”可作为 S19 的一个子类。"
+ },
+ {
+  "id": "Z29-13",
+  "name": "响应式返回值到发射器的订阅泵（ReactiveTypeHandler.AbstractEmitterSubscriber）",
+  "what": "响应式流的元素要在阻塞的 Servlet 写出上发出去，不能并发写，也不能让上游跑得比写得快。",
+  "fixed": "每次只向上游要一个元素；信号到达后用 executing 计数保证只有一个发送任务在跑，任务发一个、再要一个，看到终止标志就结束发射器；超时或发送失败取消订阅。",
+  "slot": "子类实现 send（SSE、JSON 行、纯文本三种）；按可接受媒体类型选用。",
+  "check": "运行时：发送异常取消订阅并 completeWithError；执行器拒绝任务时终止订阅。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+    314,
+    "getAndIncrement"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+    350,
+    "request"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+    407,
+    "send"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+    425,
+    "send"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+    283,
+    "onTimeout"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S21",
+  "fit": "部分",
+  "gap": "用原子计数合并唤醒、单消费者对得上，但没有常驻工人，每次现投一个任务；背压是“发一个要一个”，不是高低水位。",
+  "also": [
+   "X13/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-14",
+  "name": "Controller 接口与 AbstractController 模板",
+  "what": "不用注解的控制器：统一做方法检查、会话检查、缓存头和可选的会话串行，业务只写处理本身。",
+  "fixed": "handleRequest 固定：OPTIONS 直接答 Allow → checkRequest → prepareResponse → 可选按会话加锁 → handleRequestInternal；SimpleControllerHandlerAdapter 负责调用。",
+  "slot": "实现 Controller，或继承 AbstractController 覆盖 handleRequestInternal；现成子类有视图控制器、URL 转视图名、转发/包装 Servlet。",
+  "check": "编译器：抽象方法必须实现。运行时：方法不支持或缺会话时抛异常。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/AbstractController.java",
+    143,
+    "handleRequest"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/AbstractController.java",
+    152,
+    "checkRequest"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/AbstractController.java",
+    174,
+    "handleRequestInternal"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/Controller.java",
+    113,
+    "handleRequest"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/SimpleControllerHandlerAdapter.java",
+    38,
+    "handleRequest"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 handleRequest 里，不是登记进来的，只留一个钩子，不传共享上下文。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-15",
+  "name": "AbstractView 渲染模板",
+  "what": "所有视图都要先合并静态属性、路径变量、模型，再设响应头，最后按各自技术输出。",
+  "fixed": "render 固定：createMergedOutputModel（静态 < 路径变量 < 模型）→ prepareResponse → renderMergedOutputModel；AbstractTemplateView、Excel/PDF/Feed 基类把中间一步 final 掉再开更细的钩子；Jackson 视图基类实现中间一步，留 filterModel、writePrefix/writeSuffix。",
+  "slot": "继承 AbstractView 实现 renderMergedOutputModel，或继承二级基类实现 buildXxx / renderMergedTemplateModel。",
+  "check": "编译器：抽象方法必须实现。运行时：模板视图暴露请求/会话属性与模型重名时抛 ServletException。启动时：URL 视图缺 url 报错。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractView.java",
+    285,
+    "render"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractView.java",
+    294,
+    "createMergedOutputModel"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractView.java",
+    408,
+    "renderMergedOutputModel"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractTemplateView.java",
+    196,
+    "renderMergedTemplateModel"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractTemplateView.java",
+    115,
+    "ServletException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractUrlBasedView.java",
+    59,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记进来的，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-16",
+  "name": "视图对象缓存（AbstractCachingViewResolver）",
+  "what": "视图按名字和语言建一次就够，建的代价高；查不到的也要记住。",
+  "fixed": "先无锁查 viewAccessCache，没有则加锁再查，由 createView/loadView 填充；查不到缓存占位的 UNRESOLVED_VIEW；超过上限淘汰最老的一条（表开了按访问排序，但命中只走快表、不刷新顺序，实际接近先进先出）；removeFromCache / clearCache 手工作废。",
+  "slot": "子类实现 loadView；可覆盖 getCacheKey、设 CacheFilter、cacheLimit、cacheUnresolved。",
+  "check": "编译器：loadView 必须实现。其余无检查；关了缓存时 removeFromCache 只告警。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+    159,
+    "resolveViewName"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+    167,
+    "synchronized"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+    173,
+    "UNRESOLVED_VIEW"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+    277,
+    "loadView"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+    215,
+    "removeFromCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "填充锁是整张表一把（不是按键）；带“没有”占位和过滤器。"
+ },
+ {
+  "id": "Z29-17",
+  "name": "按视图名拼 URL 建视图（UrlBasedViewResolver 模板）",
+  "what": "视图名直接对应资源路径时不用逐个配置，还要认 redirect:、forward: 前缀，资源不存在就让下一个解析器接手。",
+  "fixed": "createView：canHandle 不认返回 null → 前缀 redirect:/forward: 直接造对应视图 → 否则 loadView：buildView（实例化、前缀后缀、公共属性）→ 按 bean 初始化 → checkResource 失败返回 null。",
+  "slot": "子类覆盖 requiredViewClass、instantiateView、buildView、loadView；视图覆盖 checkResource。",
+  "check": "启动时：没设 viewClass 抛 IllegalArgumentException；setViewClass 类型不符同样抛。运行时：返回 null 交给下一个解析器。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/UrlBasedViewResolver.java",
+    438,
+    "createView"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/UrlBasedViewResolver.java",
+    525,
+    "checkResource"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/UrlBasedViewResolver.java",
+    542,
+    "buildView"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/UrlBasedViewResolver.java",
+    415,
+    "IllegalArgumentException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/InternalResourceViewResolver.java",
+    97,
+    "buildView"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记进来的。",
+  "also": [
+   "X01/S04",
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-18",
+  "name": "按内容协商挑视图（ContentNegotiatingViewResolver）",
+  "what": "同一个视图名可能有 HTML、JSON 等多种表现，要按请求接受的类型挑一个。",
+  "fixed": "启动时收集其他 ViewResolver 并排序；解析时求请求类型与 produces 的兼容类型，向每个解析器要候选（含加扩展名再问）并加默认视图；重定向视图优先，否则按类型先后匹配视图的 contentType；都不合适时返回 null 或 406。",
+  "slot": "登记任意 ViewResolver、defaultViews、ContentNegotiationManager。",
+  "check": "启动时：没有解析器只告警。运行时：null 交给下一个解析器，或按 useNotAcceptableStatusCode 回 406。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/ContentNegotiatingViewResolver.java",
+    207,
+    "resolveViewName"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/ContentNegotiatingViewResolver.java",
+    298,
+    "resolveViewName"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/ContentNegotiatingViewResolver.java",
+    320,
+    "getBestView"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/ContentNegotiatingViewResolver.java",
+    226,
+    "NOT_ACCEPTABLE_VIEW"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/ContentNegotiatingViewResolver.java",
+    172,
+    "beansOfTypeIncludingAncestors"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-19",
+  "name": "模板引擎配置对象按类型查找（FreeMarkerConfig / GroovyMarkupConfig / ScriptTemplateConfig）",
+  "what": "视图实例很多，引擎配置只应有一份；视图自己去容器里按类型拿。",
+  "fixed": "视图初始化时按类型找唯一的配置 bean，取出引擎和设置；脚本视图再核对 engine、engineSupplier、engineName 恰好给一个。",
+  "slot": "声明一个 Configurer bean，或自己实现对应的 Config 接口。",
+  "check": "启动时：找不到配置 bean 抛 ApplicationContextException 类错误；脚本引擎三选一不满足断言失败。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/freemarker/FreeMarkerView.java",
+    225,
+    "beanOfTypeIncludingAncestors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/groovy/GroovyMarkupView.java",
+    79,
+    "beanOfTypeIncludingAncestors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+    357,
+    "beanOfTypeIncludingAncestors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+    236,
+    "Assert.isTrue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "由配置决定用哪一份且全局一份，但运行中不能换，容器里同时登记多份会直接报错而不是选一份。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-20",
+  "name": "脚本引擎按线程各持一份（ScriptTemplateView）",
+  "what": "有的脚本引擎不是线程安全的，要么共享一个，要么每线程一个并按脚本集合区分。",
+  "fixed": "sharedEngine 关闭时 getEngine 从 ThreadLocal 表按（引擎名, 脚本）取，没有就创建、加载脚本并放回。",
+  "slot": "配 engineName 或 engineSupplier，设 sharedEngine。",
+  "check": "启动时：非共享模式却直接给了 engine 实例断言失败；要 renderFunction 但引擎不支持 Invocable 断言失败。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+    73,
+    "ThreadLocal"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+    269,
+    "engines.get"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+    277,
+    "engines.put"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+    302,
+    "engineSupplier"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缺了就填充对得上，但按线程各一份，没有失效也不回收。",
+  "also": [
+   "X02/S17"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-21",
+  "name": "标签基类流程（RequestContextAwareTag）",
+  "what": "每个 Spring JSP 标签都要拿到同一个 RequestContext、统一处理异常、结束时清掉字段（标签实例会复用）。",
+  "fixed": "final 的 doStartTag：取或建页面级 RequestContext → 调 doStartTagInternal → 异常记日志并包装；doFinally 清引用。HtmlEscapingAwareTag 再按 标签属性>页面默认>应用配置 决定转义。",
+  "slot": "继承后实现 doStartTagInternal。",
+  "check": "编译器：抽象方法必须实现、doStartTag 是 final。子类覆盖 doFinally 要记得调 super，无检查。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/RequestContextAwareTag.java",
+    62,
+    "doStartTag"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/RequestContextAwareTag.java",
+    66,
+    "JspAwareRequestContext"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/RequestContextAwareTag.java",
+    96,
+    "doStartTagInternal"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/RequestContextAwareTag.java",
+    105,
+    "doFinally"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/HtmlEscapingAwareTag.java",
+    51,
+    "htmlEscape"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记进来的。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-22",
+  "name": "表单标签分层渲染模板（AbstractFormTag 一族）",
+  "what": "二十来个表单标签都要解析绑定路径、生成 id/name、写公共属性、让 RequestDataValueProcessor 改值。",
+  "fixed": "AbstractFormTag 把 doStartTagInternal 固定为 writeTagContent(TagWriter)；数据绑定层惰性建 BindStatus；元素层写公共属性和错误样式；带体标签层固定 shouldRender→exposeAttributes→体内容或默认内容→removeAttributes；单选/多选框层固定 input+label。",
+  "slot": "继承对应层实现 writeTagContent、renderDefaultContent、writeTagDetails、getInputType 等。",
+  "check": "编译器：抽象方法必须实现。运行时：动态属性被 isValidDynamicAttribute 拒绝时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractFormTag.java",
+    75,
+    "writeTagContent"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractFormTag.java",
+    112,
+    "writeTagContent"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractHtmlElementBodyTag.java",
+    39,
+    "shouldRender"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractHtmlElementBodyTag.java",
+    137,
+    "renderDefaultContent"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/ErrorsTag.java",
+    273,
+    "shouldRender"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractHtmlElementTag.java",
+    391,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤靠继承层次写死，不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-23",
+  "name": "子标签向祖先标签登记或取用（ParamAware / ArgumentAware / EditorAwareTag / select）",
+  "what": "param、argument、transform、option 只有放在特定标签里才有意义，要找到那个祖先并把东西交给它。",
+  "fixed": "子标签沿父链按接口或类型找祖先，找到就调 addParam / addArgument / getEditor，找不到抛错。",
+  "slot": "自定义标签实现 ParamAware、ArgumentAware 或 EditorAwareTag 即可接收内置子标签。",
+  "check": "运行时（渲染页面时）：找不到祖先抛 JspException；JSP 编译期不查。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/ParamTag.java",
+    89,
+    "findAncestorWithClass"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/ParamTag.java",
+    91,
+    "JspException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/ArgumentTag.java",
+    73,
+    "findAncestorWithClass"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/TransformTag.java",
+    126,
+    "EditorAwareTag"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/OptionTag.java",
+    367,
+    "assertHasAncestorOfType"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "“只能在某某里面用”是运行期断言，不是声明出来给工具查的；同时还承担父子传值，这一半不属于任何构形。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-24",
+  "name": "标签临时改页面/请求变量，结束时还原",
+  "what": "嵌套标签靠 nestedPath、status、messages、selected 值等作用域变量传上下文，里层改完要还给外层。",
+  "fixed": "开始时记下旧值再写新值，doEndTag 或 doFinally 里写回旧值或删除；AbstractHtmlElementBodyTag 用 exposeAttributes / removeAttributes 固定成一对钩子。",
+  "slot": "自定义标签按同样写法成对保存与还原；嵌套路径由外层标签设置、数据绑定标签读取。",
+  "check": "无，仅约定。BindTag、NestedPathTag 只在 doEndTag 还原，中途抛异常不还原；FormTag、带体标签在 doFinally 还原。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/NestedPathTag.java",
+    94,
+    "previousNestedPath"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/NestedPathTag.java",
+    110,
+    "previousNestedPath"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/BindTag.java",
+    153,
+    "previousPageStatus"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/FormTag.java",
+    695,
+    "previousNestedPath"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractDataBoundFormElementTag.java",
+    170,
+    "NESTED_PATH_VARIABLE_NAME"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractHtmlElementBodyTag.java",
+    84,
+    "removeAttributes"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "每个标签手写保存与还原，框架没有登记表，也不是所有标签都保证异常路径上归还。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-25",
+  "name": "从映射注解反向生成链接（MvcUriComponentsBuilder）",
+  "what": "页面和重定向里要拼指向某个控制器方法的 URL，手写路径会和映射声明脱节。",
+  "fixed": "按控制器和方法取类级、方法级 @RequestMapping 的第一个路径并拼上路径前缀，再让每个参数经 UriComponentsContributor 把实参填进路径变量或查询串。",
+  "slot": "业务只给控制器方法和实参；自定义参数解析器实现 UriComponentsContributor 参与拼装。",
+  "check": "运行时：方法没有 @RequestMapping、重名方法、实参个数不符时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/MvcUriComponentsBuilder.java",
+    488,
+    "fromMethodInternal"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/MvcUriComponentsBuilder.java",
+    507,
+    "applyContributors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/MvcUriComponentsBuilder.java",
+    596,
+    "contributeMethodArgument"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/PathVariableMethodArgumentResolver.java",
+    116,
+    "contributeMethodArgument"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "路由和链接都从同一份注解来，对得上；但这里另写了一套读法：只认 @RequestMapping（不认 @HttpExchange）、只取第一个路径，与登记映射时的逻辑可能不一致，没有机制保证两边一致。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-26",
+  "name": "ProblemDetail 写出前的回调链（ErrorResponse.Interceptor）",
+  "what": "错误响应写出前，应用要统一记录或补充 ProblemDetail，不必改各个异常处理方法。",
+  "fixed": "返回值处理器发现响应体是 ProblemDetail 时，按清单顺序逐个调 handleError（带当前请求），之后才做错误视图或消息转换器写出；整个循环包在一个 try 里，任何一个抛错都被静默吞掉，排在后面的不再执行。",
+  "slot": "实现 ErrorResponse.Interceptor（接口在 spring-web），经 configureErrorResponseInterceptors / setErrorResponseInterceptors 登记。",
+  "check": "无，仅约定：异常被静默忽略，不记日志；清单顺序即调用顺序。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    212,
+    "for"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+    213,
+    "handleError"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/HttpEntityMethodProcessor.java",
+    205,
+    "invokeErrorResponseInterceptors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+    387,
+    "setErrorResponseInterceptors"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "固定点上按登记次序通知对得上，但回调拿到的是即将写出的 ProblemDetail 本身，可以原地改结果，又没有否决权，介于通知和改写之间；失败处理是整链中断且不留痕。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,160 @@
+[
+ {
+  "page": "x17/S38-cache-get-loader.md",
+  "claims": 24,
+  "wrong": [
+   {
+    "was": "sync=true 时切面只调 cache.get(key, loader) 这一个方法",
+    "now": "限返回普通值；CompletableFuture/响应式走 retrieve",
+    "proof": "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java:426-459"
+   },
+   {
+    "was": "缓存不支持异步取时抛 UnsupportedOperationException",
+    "now": "接口默认抛它；没开异步模式的 CaffeineCache 抛 IllegalStateException",
+    "proof": "spring-context-support/src/main/java/org/springframework/cache/caffeine/CaffeineCache.java:113"
+   },
+   {
+    "was": "ConcurrentMapCache 加载期间同一格的别的键也要等",
+    "now": "同一格的写入和加载要等（读不被挡）",
+    "proof": "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCache.java:136"
+   },
+   {
+    "was": "业务骨架永久缓存“没有”，与本页规则 4（要记就带期限）冲突",
+    "now": "“没有”只给正在等的人，完成前移出表",
+    "proof": "本页规则 4"
+   }
+  ],
+  "unsure": []
+ },
+ {
+  "page": "x17/S38-view-cache.md",
+  "claims": 25,
+  "wrong": [
+   {
+    "was": "业务骨架：ttl=Long.MAX_VALUE-now1，expireAt=now2+ttl",
+    "now": "两次取时间跨毫秒就溢出成负数，永远算过期；改为直接 until=Long.MAX_VALUE",
+    "proof": "本页骨架（Java long 溢出）"
+   }
+  ],
+  "unsure": []
+ },
+ {
+  "page": "x17/S39-advice-changed.md",
+  "claims": 24,
+  "wrong": [
+   {
+    "was": "每个改动入口在改完后调 adviceChanged",
+    "now": "只有增删 Advisor、添加接口等会调；removeInterface、setTargetSource 不调",
+    "proof": "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java:142-145,230-232"
+   },
+   {
+    "was": "监听者抛异常时自己的缓存已经先清了",
+    "now": "仅 AdvisedSupport 的缓存；ProxyFactoryBean 的单例置空也被跳过",
+    "proof": "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java:557-564"
+   },
+   {
+    "was": "骨架：List.copyOf 处会抛非法项",
+    "now": "只挡 null，别的校验要另写",
+    "proof": "本页骨架"
+   },
+   {
+    "was": "骨架缓存直接外露 build 返回的列表，违反规则 1",
+    "now": "List.copyOf 后再缓存",
+    "proof": "本页规则 1"
+   }
+  ],
+  "unsure": [
+   "改动与并发调用交错时 getInterceptors 读到 methodCache=null 可能空指针（推断，页面未写）"
+  ]
+ },
+ {
+  "page": "x17/S39-cascade-reset.md",
+  "claims": 22,
+  "wrong": [
+   {
+    "was": "唯一的硬检查是不允许覆盖",
+    "now": "改定义还有校验、别名、删除不存在等检查；作废本身没有检查",
+    "proof": "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java:1255-1300,1372-1377"
+   },
+   {
+    "was": "框架固定流程：回调里只删不重建",
+    "now": "框架这几步与自带回调只删；框架不强制",
+    "proof": "DefaultListableBeanFactory.java:1421-1423"
+   },
+   {
+    "was": "骨架：子项递归抛异常会中断其余子项，并丢掉前面记下的首个异常，违反规则 3",
+    "now": "递归调用单独 try/catch",
+    "proof": "本页规则 3"
+   },
+   {
+    "was": "骨架没有版本号，漏了规则 6",
+    "now": "加 version/fillIfSame",
+    "proof": "本页规则 6"
+   }
+  ],
+  "unsure": []
+ },
+ {
+  "page": "x17/S40-message-reload.md",
+  "claims": 28,
+  "wrong": [
+   {
+    "was": "立刻生效靠手工 clearCache",
+    "now": "默认 cacheSeconds=-1 时非 JVM 列表 Locale 的合并缓存不被清",
+    "proof": "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java:116,263,633-637"
+   },
+   {
+    "was": "文件写坏了旧内容被空项顶掉",
+    "now": "限 XML 写坏或 IOException；.properties 的 \\u 错误抛 IllegalArgumentException；非 JVM Locale 不留空项",
+    "proof": "ReloadableResourceBundleMessageSource.java:413-414,502-511"
+   },
+   {
+    "was": "没有启动检查",
+    "now": "启动时不检查文件内容（setFileExtensions 等仍有参数检查）",
+    "proof": "ReloadableResourceBundleMessageSource.java:135-143"
+   },
+   {
+    "was": "有旧值时用 tryLock",
+    "now": "仅 concurrentRefresh 开着（默认）时",
+    "proof": "ReloadableResourceBundleMessageSource.java:445"
+   },
+   {
+    "was": "骨架没有连续失败告警，漏了规则 5",
+    "now": "加失败计数",
+    "proof": "本页规则 5"
+   }
+  ],
+  "unsure": [
+   "清空与加载并发时旧结果回填（按代码推断，页面已标推断）"
+  ]
+ },
+ {
+  "page": "x17/S40-refreshable-script.md",
+  "claims": 26,
+  "wrong": [
+   {
+    "was": "只有 Groovy 版多看 wasModifiedForTypeCheck",
+    "now": "BeanShell 版也一样",
+    "proof": "spring-context/src/main/java/org/springframework/scripting/bsh/BshScriptFactory.java:191-195"
+   },
+   {
+    "was": "proxy-target-class 用在非 groovy 脚本上启动时报错",
+    "now": "只在开了刷新时查，创建该 bean 时报",
+    "proof": "spring-context/src/main/java/org/springframework/scripting/support/ScriptFactoryPostProcessor.java:320-331"
+   },
+   {
+    "was": "骨架 final 字段没有构造器，编译不过",
+    "now": "补构造器",
+    "proof": "本页骨架"
+   },
+   {
+    "was": "“失败后不重试”在对比节没标推断",
+    "now": "补（推断）",
+    "proof": "本页“写错了谁来拦”"
+   }
+  ],
+  "unsure": [
+   "编译失败后是否真的不重试：若刷新路径先走到 getScriptedObjectType，wasModifiedForTypeCheck 失败时不复位会每个间隔重试；未运行验证"
+  ]
+ }
+]

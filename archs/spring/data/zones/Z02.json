@@ -1,0 +1,1009 @@
+[
+ {
+  "id": "Z02-01",
+  "name": "属性访问器骨架（AbstractNestablePropertyAccessor / PropertyHandler）",
+  "what": "按属性路径读写对象，读写字段还是读写 JavaBean 方法可换，路径解析、类型转换、报错统一。",
+  "fixed": "解析路径→逐层取嵌套访问器（按路径段缓存在对象上，被包对象换了实例就重建；中间值为空且开启自动增长时先造默认值）→按键处理数组、List、Map 或本级属性→转换→写入；批量写时收集 PropertyAccessException，最后合成一个 PropertyBatchUpdateException。",
+  "slot": "子类实现 getLocalPropertyHandler、newNestedPropertyAccessor、createNotWritablePropertyException；自带 BeanWrapperImpl 和 DirectFieldAccessor，调用方经 PropertyAccessorFactory 或直接构造来选。",
+  "check": "编译器要求实现抽象方法；运行时属性不可写、路径不合法、类型不符分别抛 NotWritablePropertyException、InvalidPropertyPathException、TypeMismatchException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/AbstractNestablePropertyAccessor.java",
+    224,
+    "setPropertyValue"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/AbstractNestablePropertyAccessor.java",
+    754,
+    "getLocalPropertyHandler"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/BeanWrapperImpl.java",
+    184,
+    "BeanPropertyHandler"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/DirectFieldAccessor.java",
+    90,
+    "FieldPropertyHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-02",
+  "name": "属性编辑器登记表（PropertyEditorRegistry）",
+  "what": "按类型或属性路径登记 PropertyEditor，转换时查出该用哪一个。",
+  "fixed": "先按属性路径查（带下标的路径逐级去掉键再查），再按类型查（精确，然后按可赋值关系，结果缓存）；默认编辑器表第一次用时才建。",
+  "slot": "registerCustomEditor(类型, 路径, 编辑器) 登记；overrideDefaultEditor 换掉默认项。propertyeditors 包是自带实现。",
+  "check": "类型和路径都为空时 registerCustomEditor 抛 IllegalArgumentException；登记了不合适的编辑器要到转换时才失败。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+    327,
+    "findCustomEditor"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+    307,
+    "registerCustomEditor"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+    212,
+    "createDefaultEditors"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-03",
+  "name": "编辑器登记器（PropertyEditorRegistrar）",
+  "what": "编辑器有状态不能共享，改为登记“怎么往一张新表里填编辑器”，每张新表现填。",
+  "fixed": "工厂初始化每个包装器时依次调用所有登记器（BeanFactory 侧在 factory/support/AbstractBeanFactory.java）；声明覆盖默认编辑器的那批推迟到第一次查默认编辑器时才调。",
+  "slot": "实现 registerCustomEditors(registry)，经 addPropertyEditorRegistrar 或 CustomEditorConfigurer 接入；自带 ResourceEditorRegistrar。",
+  "check": "编译器查签名；overridesDefaultEditors 返回值与实际行为是否一致无人检查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrar.java",
+    35,
+    "registerCustomEditors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+    195,
+    "registerCustomEditors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1336,
+    "registerCustomEditors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/support/ResourceEditorRegistrar.java",
+    91,
+    "registerCustomEditors"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调不是只知情，而是往框架给的新登记表里填内容；顺序只是登记顺序，没有否决。",
+  "also": [
+   "X02/S17"
+  ],
+  "refine": "每个新实例出现时回调登记者去填充"
+ },
+ {
+  "id": "Z02-04",
+  "name": "类型转换的认领顺序（TypeConverterDelegate）",
+  "what": "一个值要转成目标类型时，几种转换办法按固定优先级挨个试。",
+  "fixed": "自定义编辑器→ConversionService→默认编辑器→按“类名+Editor”约定找到的编辑器→内置的集合、枚举、数字、String 构造器转换；都不行就报错。",
+  "slot": "登记自定义编辑器、设置 ConversionService，或在目标类旁放一个 XxxEditor 类。",
+  "check": "运行时抛 IllegalStateException 或 IllegalArgumentException，属性访问器再包成 ConversionNotSupportedException 或 TypeMismatchException；集合和 Map 逐元素递归转换，建不出副本时原样注入、只记 debug。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/TypeConverterDelegate.java",
+    103,
+    "convertIfNecessary"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/TypeConverterDelegate.java",
+    330,
+    "findDefaultEditor"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/BeanUtils.java",
+    541,
+    "findEditorByConvention"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "认领者不是登记成一条链的对象，而是写死在方法里的几个来源；来源内部可扩展，顺序不可改。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-05",
+  "name": "内省结果提供方链（BeanInfoFactory）",
+  "what": "决定一个类有哪些属性，允许换一套内省规则。",
+  "fixed": "按 Ordered 顺序挨个调 getBeanInfo，第一个非 null 的胜出，都返回 null 时用 SimpleBeanInfoFactory。",
+  "slot": "实现 BeanInfoFactory，写进 META-INF/spring.factories；自带 StandardBeanInfoFactory、ExtendedBeanInfoFactory。",
+  "check": "抛 IntrospectionException 时框架转成 FatalBeanException；返回内容是否正确无检查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+    205,
+    "beanInfoFactory"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/BeanInfoFactory.java",
+    46,
+    "getBeanInfo"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/ExtendedBeanInfoFactory.java",
+    37,
+    "ExtendedBeanInfo"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-06",
+  "name": "类内省结果缓存（CachedIntrospectionResults）",
+  "what": "每个类只内省一次，同时不让缓存拖住要卸载的类加载器。",
+  "fixed": "查强引用表、软引用表，没有就内省并放入；类加载器安全的进强表，否则进软表；clearClassLoader 按类加载器清除（应用上下文刷新结束、刷新失败和关闭时都调用）。",
+  "slot": "使用者只按类取；可用 acceptClassLoader 声明某个类加载器可强缓存；重新部署时调用 clearClassLoader。",
+  "check": "无，仅约定：acceptClassLoader 之后忘了清会泄漏类加载器。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+    131,
+    "forClass"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+    116,
+    "clearClassLoader"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1035,
+    "clearClassLoader"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "并发未命中时可能各算一遍，靠 putIfAbsent 只留一份，不保证同一键只填一次；填充函数固定，不由使用者给。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-07",
+  "name": "父子定义的值合并（Mergeable）",
+  "what": "子定义里的集合值要不要和父定义的同名值合并，由值自己决定怎么合。",
+  "fixed": "追加同名属性值时，新值实现 Mergeable 且开启合并，就用 merge(旧值) 的结果替换，否则直接覆盖。",
+  "slot": "实现 isMergeEnabled 和 merge；自带的 ManagedList、ManagedSet、ManagedMap、ManagedProperties 在 factory/support。",
+  "check": "ManagedList 等在未开启时调 merge 抛 IllegalStateException，父值类型不对抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/MutablePropertyValues.java",
+    213,
+    "mergeIfRequired"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/Mergeable.java",
+    38,
+    "merge"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/ManagedList.java",
+    104,
+    "merge"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只是值对象的一个可选能力，没有按钥匙或规则在多家里选一家，按值的实际类型分派。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-08",
+  "name": "注入元素清单（InjectionMetadata / InjectedElement）",
+  "what": "字段和方法注入的共同骨架：收集成清单，按清单顺序注入。",
+  "fixed": "取清单→逐个 shouldInject（XML 已显式给值的属性跳过并记为已处理）→inject；字段直接赋值，方法反射调用。",
+  "slot": "继承 InjectedElement 覆盖 getResourceToInject 或 inject，用 forElements 装成清单；@Autowired、@Resource（context）、JPA 注解（orm）三处在用。",
+  "check": "资源类型与字段或参数类型不兼容时 checkResourceType 抛 IllegalStateException；注入异常由后处理器包成 BeanCreationException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+    53,
+    "inject"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+    325,
+    "getResourceToInject"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    711,
+    "AutowiredFieldElement"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+    278,
+    "checkPropertySkipping"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-09",
+  "name": "配置成员认领标记（externallyManaged*）",
+  "what": "多个注解处理器可能看到同一个字段或生命周期方法，保证只有一个处理它。",
+  "fixed": "合并定义后处理阶段，处理器先查定义上是否已被认领，没有才登记并记进自己的清单，之后只处理清单内的；定义上声明的 init、destroy 方法遇到已认领的也不再调。",
+  "slot": "新写的注解注入或生命周期处理器照样调用 isExternallyManaged* / registerExternallyManaged*。",
+  "check": "无，仅约定：不认领就会重复注入或重复调用。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+    121,
+    "registerExternallyManagedConfigMember"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InitDestroyAnnotationBeanPostProcessor.java",
+    355,
+    "registerExternallyManagedInitMethod"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/RootBeanDefinition.java",
+    459,
+    "isExternallyManagedConfigMember"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "是处理器之间先到先得的认领，但框架不问“这是你的吗”，也没有无人认领的错误。",
+  "also": [],
+  "refine": "先到先得的认领标记"
+ },
+ {
+  "id": "Z02-10",
+  "name": "注解声明注入点（AutowiredAnnotationBeanPostProcessor）",
+  "what": "使用者在类里用注解声明要什么，容器自己找出来并注入，包括挑构造器和 @Lookup 方法。",
+  "fixed": "从父类到子类扫描字段和方法生成清单→解析依赖→记录依赖关系；构造器按 required 规则挑选；AOT 时把同一清单生成为直接调用的代码。",
+  "slot": "在字段、方法、构造器上标 @Autowired、@Value、@Inject，或用 setAutowiredAnnotationTypes 换注解类型。",
+  "check": "启动时：多个 required 构造器抛 BeanCreationException，找不到依赖抛 UnsatisfiedDependencyException；静态成员只打 info 日志并忽略。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    536,
+    "buildAutowiringMetadata"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    338,
+    "determineCandidateConstructors"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/Autowired.java",
+    92,
+    "Autowired"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/AutowiredFieldValueResolver.java",
+    147,
+    "resolveAndSet"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "就地声明、框架收集成立，但清单是按单个 Bean 类在创建时扫出来的，不是系统级部件清单，也没有级别。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-11",
+  "name": "注入元数据缓存（injectionMetadataCache）",
+  "what": "每个 Bean 的注入清单只扫一次，类变了或定义重置时重扫；生命周期清单、候选构造器也用同样的双重检查缓存。",
+  "fixed": "按 beanName 取→needsRefresh 比较目标类→双重检查加锁重建，重建前清掉属性跳过记录；容器 resetBeanDefinition 时删除。",
+  "slot": "后处理器实现 build 清单的方法；@Resource 和 JPA 处理器照同样写法。容器一侧在 factory/support/DefaultListableBeanFactory.java 触发重置。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    516,
+    "findAutowiringMetadata"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+    176,
+    "needsRefresh"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    285,
+    "resetBeanDefinition"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1318,
+    "resetBeanDefinition"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S39",
+   "X17/S38"
+  ],
+  "refine": "用时比对类对象，外加定义重置时主动删"
+ },
+ {
+  "id": "Z02-12",
+  "name": "注入实参解析缓存（ShortcutDependencyDescriptor）",
+  "what": "原型等会反复注入的 Bean，不必每次按类型重找候选。",
+  "fixed": "第一次解析后缓存依赖描述符，唯一匹配时换成按名字直取的快捷描述符；下次按缓存解析，失败就作废并完整重解析。",
+  "slot": "无扩展位；AOT 生成代码用 withShortcut 给出同样的快捷名。",
+  "check": "按快捷名取不到时抛 BeansException，框架捕获后重解析，不向外报。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    683,
+    "resolveCachedArgument"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    909,
+    "resolveShortcut"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/AutowiredElementResolver.java",
+    50,
+    "ShortcutDependencyDescriptor"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "不比版本号，靠取用失败来发现过期；缓存的是解析线索，使用者不提供填充函数。",
+  "also": [],
+  "refine": "用失败了才发现过期"
+ },
+ {
+  "id": "Z02-13",
+  "name": "注解生命周期回调（InitDestroyAnnotationBeanPostProcessor）",
+  "what": "用注解声明初始化和销毁方法。",
+  "fixed": "按类扫描并缓存；初始化方法父类先、子类后，销毁方法子类先、父类后；初始化前和销毁前调用；AOT 时并进定义的方法名。",
+  "slot": "在无参方法上标 @PostConstruct、@PreDestroy，或用 addInitAnnotationType 加注解类型。",
+  "check": "方法带参数时抛 IllegalStateException；初始化失败抛 BeanCreationException，销毁失败只记警告。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InitDestroyAnnotationBeanPostProcessor.java",
+    203,
+    "postProcessBeforeInitialization"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InitDestroyAnnotationBeanPostProcessor.java",
+    270,
+    "buildLifecycleMetadata"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InitDestroyAnnotationBeanPostProcessor.java",
+    423,
+    "LifecycleMethod"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调者是 Bean 自己而不是别的模块；钩子点和顺序固定，但回调不能否决（只能抛异常中止创建）。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-14",
+  "name": "限定符匹配（@Qualifier 与自定义限定注解）",
+  "what": "同类型有多个候选时，按限定注解筛出匹配的。",
+  "fixed": "依次查定义上登记的限定符、元素与工厂方法上的注解、类上的注解、属性值与 Bean 名；任一限定属性不等就淘汰。按限定值直接取 Bean 时另走 BeanFactoryAnnotationUtils 的固定顺序：Bean 名→别名→XML 限定符→工厂方法注解→类注解。",
+  "slot": "注解上标 @Qualifier 做自定义限定符，或经 CustomAutowireConfigurer 登记注解类型；XML 用 qualifier 子元素。接口 AutowireCandidateResolver 在 factory/support。",
+  "check": "CustomAutowireConfigurer 登记非注解类型时启动抛 IllegalArgumentException；匹配不到则候选为空，按缺依赖报错。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/QualifierAnnotationAutowireCandidateResolver.java",
+    165,
+    "checkQualifiers"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/QualifierAnnotationAutowireCandidateResolver.java",
+    107,
+    "addQualifierType"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/CustomAutowireConfigurer.java",
+    107,
+    "addQualifierType"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/BeanFactoryAnnotationUtils.java",
+    154,
+    "isQualifierMatch"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙是注解类型加属性值，逐个候选比对过滤，不是查表直接得到一家。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-15",
+  "name": "XML 命名空间处理器登记（spring.handlers）",
+  "what": "别的模块给 XML 配置加自己的标签。",
+  "fixed": "遇到非默认命名空间→按 URI 查映射→首次用时实例化并 init→交给它解析或装饰；映射表懒加载并合并所有 jar。",
+  "slot": "实现 NamespaceHandler，在 META-INF/spring.handlers 写“URI=类名”。",
+  "check": "解析时：类找不到或没实现接口抛 FatalBeanException；元素没有处理器按解析错误快速失败；装饰时非 springframework 的未知命名空间只记 debug。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/DefaultNamespaceHandlerResolver.java",
+    103,
+    "resolve"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/BeanDefinitionParserDelegate.java",
+    1363,
+    "resolve"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/NamespaceHandler.java",
+    38,
+    "NamespaceHandler"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/UtilNamespaceHandler.java",
+    32,
+    "UtilNamespaceHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-16",
+  "name": "命名空间内的元素分发表（NamespaceHandlerSupport）",
+  "what": "一个命名空间里每个元素或属性各有解析器或装饰器。",
+  "fixed": "按节点本地名查解析器表、元素装饰器表或属性装饰器表，查到就转交。",
+  "slot": "在 init 里调 registerBeanDefinitionParser、registerBeanDefinitionDecorator、...ForAttribute。",
+  "check": "查不到时经 ReaderContext.fatal 抛 BeanDefinitionParsingException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/NamespaceHandlerSupport.java",
+    69,
+    "findParserForElement"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/NamespaceHandlerSupport.java",
+    122,
+    "registerBeanDefinitionParser"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/UtilNamespaceHandler.java",
+    39,
+    "registerBeanDefinitionParser"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-17",
+  "name": "标签解析器模板链（AbstractBeanDefinitionParser 一族）",
+  "what": "写一个自定义标签时，取 id、登记、发事件这些事不用重写。",
+  "fixed": "parse 是 final：parseInternal→定 id 和别名→注册→发组件事件；单定义版再固定建构造器、设父名和类、继承作用域和懒加载，然后调 doParse。",
+  "slot": "继承后实现 parseInternal，或覆盖 getBeanClass、doParse；属性名直通版只要给类。",
+  "check": "缺 id、重复注册经 ReaderContext.error 抛 BeanDefinitionParsingException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/AbstractBeanDefinitionParser.java",
+    51,
+    "parse"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/AbstractSingleBeanDefinitionParser.java",
+    77,
+    "doParse"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/AbstractSimpleBeanDefinitionParser.java",
+    139,
+    "isEligibleAttribute"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 final 方法里、子类只覆盖其中几步，步骤不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-18",
+  "name": "定义装饰流水（BeanDefinitionDecorator）",
+  "what": "<bean> 上的自定义属性和子元素可以依次改写或整个换掉这条定义。",
+  "fixed": "先按属性、再按子元素的文档顺序，每个非默认命名空间节点交给处理器 decorate，上一步的结果传给下一步。",
+  "slot": "实现 BeanDefinitionDecorator，返回原定义或新的 BeanDefinitionHolder。",
+  "check": "同命名空间处理器：缺处理器按解析错误报；返回 null 时沿用原定义。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/BeanDefinitionParserDelegate.java",
+    1397,
+    "decorateIfRequired"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/BeanDefinitionDecorator.java",
+    59,
+    "decorate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/SimplePropertyNamespaceHandler.java",
+    57,
+    "decorate"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤由 XML 文档里出现的节点决定，只往前传一个定义对象，没有撤销。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-19",
+  "name": "Schema/DTD 本地解析（spring.schemas）",
+  "what": "XML 校验时不联网，按系统标识找类路径里的 XSD 和 DTD。",
+  "fixed": "按后缀分给 DTD 解析器或 XSD 解析器；XSD 查 META-INF/spring.schemas 映射（https 退回查 http）；ResourceEntityResolver 再退到资源加载，最后才远程取。",
+  "slot": "在 META-INF/spring.schemas 写“URL=类路径位置”，或换 EntityResolver。",
+  "check": "找不到返回 null，由 XML 解析器按默认方式处理；映射文件读取失败抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/DelegatingEntityResolver.java",
+    70,
+    "resolveEntity"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/PluggableSchemaResolver.java",
+    102,
+    "getSchemaMappings"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/ResourceEntityResolver.java",
+    126,
+    "resolveSchemaEntity"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-20",
+  "name": "XML 读取流水线的可换部件（XmlBeanDefinitionReader）",
+  "what": "读 XML 定义的几个环节可以分别换实现。",
+  "fixed": "加载文档→建 DocumentReader→按元素分发注册→返回新增数量；所有异常统一包装。",
+  "slot": "setDocumentLoader、setEntityResolver、setDocumentReaderClass、setNamespaceHandlerResolver；DocumentReader 子类还可覆盖 preProcessXml、postProcessXml。",
+  "check": "编译器查类型；解析异常转成带行号的 XmlBeanDefinitionStoreException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/XmlBeanDefinitionReader.java",
+    387,
+    "doLoadBeanDefinitions"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/XmlBeanDefinitionReader.java",
+    245,
+    "setDocumentLoader"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/DocumentLoader.java",
+    34,
+    "loadDocument"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/DefaultBeanDefinitionDocumentReader.java",
+    319,
+    "preProcessXml"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "每个环节框架只带一个实现，靠 setter 换，没有登记在册的多套可选。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-21",
+  "name": "解析问题上报（ProblemReporter + ParseState）",
+  "what": "解析定义出错时带上位置和嵌套层次，并由可换的上报器决定快速失败还是收集。",
+  "fixed": "解析各层 push/pop ParseState 条目→error 时取快照、组成 Problem（资源、源、层次）→交给 ProblemReporter。",
+  "slot": "实现 ProblemReporter（默认 FailFastProblemReporter），经 setProblemReporter 设置；自定义解析器用 ReaderContext.error 上报。",
+  "check": "默认实现抛 BeanDefinitionParsingException；不走 ReaderContext 自己抛异常的写法无人拦。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/ReaderContext.java",
+    109,
+    "problemReporter"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/ProblemReporter.java",
+    17,
+    "ProblemReporter"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/FailFastProblemReporter.java",
+    50,
+    "BeanDefinitionParsingException"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/BeanDefinitionParserDelegate.java",
+    262,
+    "snapshot"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "主代码里只带一个实现，另一些留给工具。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-22",
+  "name": "配置来源提取（SourceExtractor）",
+  "what": "要不要把定义的来源对象挂到定义上，由工具决定。",
+  "fixed": "解析器生成元数据时统一经 extractSource 取来源。",
+  "slot": "实现 extractSource，经 setSourceExtractor 设置；自带 NullSourceExtractor、PassThroughSourceExtractor。",
+  "check": "编译器查签名。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/ReaderContext.java",
+    197,
+    "extractSource"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/SourceExtractor.java",
+    38,
+    "extractSource"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/NullSourceExtractor.java",
+    28,
+    "extractSource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只带两个平凡实现，运行中不切换；是单个方法的策略。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-23",
+  "name": "解析事件通知（ReaderEventListener）",
+  "what": "工具想知道解析出了哪些组件、别名、导入和默认值。",
+  "fixed": "解析器在注册默认值、组件、别名、导入后经 ReaderContext.fire* 通知；嵌套组件先压栈合成 CompositeComponentDefinition 再一次发出。",
+  "slot": "实现 ReaderEventListener，经 setEventListener 设置；自定义解析器用 ParserContext.registerComponent 发事件。",
+  "check": "无：自定义解析器不发事件也不会报错。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/ReaderContext.java",
+    154,
+    "fireComponentRegistered"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/parsing/ReaderEventListener.java",
+    33,
+    "componentRegistered"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/ParserContext.java",
+    96,
+    "popAndRegisterContainingComponent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-24",
+  "name": "容器外对象装配（BeanWiringInfoResolver / @Configurable）",
+  "what": "自己 new 出来的对象也能按 Bean 定义注入。",
+  "fixed": "问解析器拿装配信息，没有就放过→按自动装配或按定义配置→初始化；循环引用时放弃注入。",
+  "slot": "实现 resolveWiringInfo；自带按类名和按 @Configurable 两种。触发切面在 spring-aspects。",
+  "check": "启动时断言有 BeanFactory；未设置工厂时只记 debug 不注入。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/wiring/BeanConfigurerSupport.java",
+    111,
+    "configureBean"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/wiring/BeanWiringInfoResolver.java",
+    33,
+    "resolveWiringInfo"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AnnotationBeanWiringInfoResolver.java",
+    33,
+    "Configurable"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "一个配置器只持有一个解析器，经 setter 指定，没有登记表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-25",
+  "name": "AOT 工厂级贡献者（BeanFactoryInitializationAotProcessor）",
+  "what": "构建期让各模块把运行时本要做的工厂初始化改成生成代码。",
+  "fixed": "收集所有处理器→逐个 processAheadOfTime，返回 null 表示没有→再按序 applyTo，往初始化代码里加内容（收集与执行在 spring-context 的 context/aot）。",
+  "slot": "实现处理器，登记到 META-INF/spring/aot.factories 或声明成 Bean；本区自带 BeanRegistrationsAotProcessor。",
+  "check": "编译器查签名；生成代码要到编译生成物时才暴露错误。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/BeanFactoryInitializationAotContributions.java",
+    83,
+    "applyTo"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanFactoryInitializationAotProcessor.java",
+    51,
+    "processAheadOfTime"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessor.java",
+    30,
+    "processAheadOfTime"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationsAotContribution.java",
+    68,
+    "addInitializer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "回调的返回值既不是通知也不是裁决，而是一份“贡献”对象，框架先收齐再统一应用。",
+  "also": [],
+  "refine": "收集贡献的钩子"
+ },
+ {
+  "id": "Z02-26",
+  "name": "AOT 单个 Bean 的贡献者（BeanRegistrationAotProcessor）",
+  "what": "构建期为每条 Bean 定义生成注册方法，各处理器可追加注入、生命周期等代码。",
+  "fixed": "对每个 Bean 问所有处理器收贡献→生成定义、属性、实例供应器代码→贡献可追加实例后处理方法。",
+  "slot": "实现 BeanRegistrationAotProcessor，登记到 aot.factories 或声明成 Bean；本区的注解注入和生命周期处理器就是实现。",
+  "check": "构建时：带实例供应器的定义、找不到构造器抛 AotBeanProcessingException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGeneratorFactory.java",
+    142,
+    "processAheadOfTime"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationAotContribution.java",
+    46,
+    "applyTo"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGenerator.java",
+    154,
+    "applyTo"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    291,
+    "processAheadOfTime"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "返回贡献对象，框架收齐后应用；不是通知也不是裁决。",
+  "also": [],
+  "refine": "收集贡献的钩子"
+ },
+ {
+  "id": "Z02-27",
+  "name": "AOT 排除过滤器（BeanRegistrationExcludeFilter）",
+  "what": "有些 Bean 不该生成注册代码。",
+  "fixed": "先看隐含规则（忽略属性、处理器自身），再问所有过滤器，任一说排除就排除。",
+  "slot": "实现 isExcludedFromAotProcessing，登记到 aot.factories 或声明成 Bean。",
+  "check": "以 Bean 方式提供却没同时实现某个 AOT 处理器接口时，构建时 Assert.state 抛错。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGeneratorFactory.java",
+    105,
+    "isExcluded"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationExcludeFilter.java",
+    27,
+    "isExcludedFromAotProcessing"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGeneratorFactory.java",
+    110,
+    "isExcludedFromAotProcessing"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-28",
+  "name": "AOT 服务收集（AotServices + aot.factories）",
+  "what": "AOT 各类扩展点的实现统一从文件和容器两处收齐。",
+  "fixed": "读所有 META-INF/spring/aot.factories，加上容器里同类型的 Bean，按 Ordered 排序，并记下每个来自哪里。",
+  "slot": "在自己 jar 的 aot.factories 里写一行，或声明一个 Bean。",
+  "check": "类加载或实例化失败时构建报错；写漏了文件则静默不生效。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/AotServices.java",
+    56,
+    "collectServices"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/AotServices.java",
+    41,
+    "FACTORIES_RESOURCE_LOCATION"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGeneratorFactory.java",
+    57,
+    "load"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "声明在资源文件或 Bean 定义里而不是部件自身的标记上；只排序，不拉起初始化。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-29",
+  "name": "注册代码片段套层（BeanRegistrationCodeFragments）",
+  "what": "某个贡献者只想改生成代码的某一段。",
+  "fixed": "从默认实现起，每个贡献按序包一层；生成器按固定顺序向最外层要各段代码。",
+  "slot": "继承 BeanRegistrationCodeFragmentsDecorator 覆盖个别方法，经 withCustomCodeFragments 接入。",
+  "check": "编译器查接口；生成代码错误到编译时才发现。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGenerator.java",
+    142,
+    "customizeBeanRegistrationCodeFragments"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationCodeFragmentsDecorator.java",
+    43,
+    "delegate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationAotContribution.java",
+    57,
+    "withCustomCodeFragments"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationCodeFragments.java",
+    38,
+    "BeanRegistrationCodeFragments"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-30",
+  "name": "XML 默认值逐层继承（<beans> 的 default-*）",
+  "what": "一份文件或一段嵌套 <beans> 统一设默认值，单个 <bean> 只写与默认不同的。",
+  "fixed": "进入一层 <beans> 就新建解析代理：本层写了 default-* 用本层的，否则取外层代理的，再没有用内置值；解析 <bean> 时属性没写或为 default 才取默认值；退出后换回外层代理。",
+  "slot": "使用者在 <beans> 上写 default-lazy-init、default-autowire、default-merge、default-init-method 等；子类可覆盖 populateDefaults 或 createDelegate；自定义解析器经 ParserContext 读同一份默认值。",
+  "check": "无专门校验；由默认值带来的初始化、销毁方法名不强制存在（enforce 置为 false）。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/BeanDefinitionParserDelegate.java",
+    309,
+    "populateDefaults"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/DefaultBeanDefinitionDocumentReader.java",
+    142,
+    "createDelegate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/ParserContext.java",
+    76,
+    "isDefaultLazyInit"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "默认值按“元素→本层→外层→内置”就近回落，X03 现有变体都是一行一个元素，没有分层默认值；行也不是由一个通用引擎解释。",
+  "also": [],
+  "refine": ""
+ }
+]

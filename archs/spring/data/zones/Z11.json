@@ -1,0 +1,775 @@
+[
+ {
+  "id": "Z11-01",
+  "name": "属性源适配：PropertySource",
+  "what": "系统属性、环境变量、命令行参数、Map、.properties 文件的取值方式各不相同，统一包成“有名字、按键取值”的 PropertySource。",
+  "fixed": "上层只调 getProperty(name)，返回 null 表示没有。各适配器在内部抹平差异：环境变量把 . 和 - 换成 _ 并尝试大写；命令行多值拼成逗号分隔；相等性只看名字。",
+  "slot": "继承 PropertySource 实现 getProperty；能列出键的继承 EnumerablePropertySource；命令行的继承 CommandLinePropertySource 填 containsOption、getOptionValues、getNonOptionArgs；多个同名来源用 CompositePropertySource 合并。",
+  "check": "编译器要求实现抽象方法；名字为空或 source 为 null 时构造器用 Assert 抛 IllegalArgumentException；CompositePropertySource 列键时遇到不可列举的子源抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/env/PropertySource.java",
+    117,
+    "getProperty"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/SystemEnvironmentPropertySource.java",
+    96,
+    "resolvePropertyName"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/CommandLinePropertySource.java",
+    258,
+    "getProperty"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/CommandLinePropertySource.java",
+    298,
+    "getOptionValues"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-02",
+  "name": "属性源分层查找：MutablePropertySources 与 PropertySourcesPropertyResolver",
+  "what": "同一个键可能在多个来源里都有，要有确定的覆盖顺序。",
+  "fixed": "解析器按列表顺序逐个问属性源，第一个非 null 的值胜出，再解占位符、转类型。StandardEnvironment 固定先系统属性、后系统环境变量。",
+  "slot": "用 addFirst、addLast、addBefore、addAfter、replace 把属性源插到指定优先级；子类覆写 customizePropertySources 放入默认源；还拿不到的源可先放 StubPropertySource 占位、之后替换。",
+  "check": "相对插入时参照名不存在或等于自己，抛 IllegalArgumentException；键缺失只返回 null，getRequiredProperty 抛 IllegalStateException；顺序插错无人检查。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/env/PropertySourcesPropertyResolver.java",
+    64,
+    "propertySources"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/MutablePropertySources.java",
+    92,
+    "addFirst"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/AbstractEnvironment.java",
+    127,
+    "customizePropertySources"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/StandardEnvironment.java",
+    85,
+    "customizePropertySources"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/PropertySource.java",
+    192,
+    "StubPropertySource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领链里“同一个键多家都有、靠顺序定覆盖”的一类：分层覆盖，没人认领只返回空。"
+ },
+ {
+  "id": "Z11-03",
+  "name": "Profile 选择与表达式：AbstractEnvironment、Profiles、ProfilesParser",
+  "what": "由配置决定哪一批定义生效：激活集、默认集，以及带 ! & | 和括号的条件表达式。",
+  "fixed": "激活集为空时从 spring.profiles.active 惰性读取；仍为空则按默认集判断。表达式由 ProfilesParser 解析成 Profiles 谓词再对激活集求值；& 和 | 不许无括号混用。",
+  "slot": "使用者设 spring.profiles.active/default 或调 setActiveProfiles、addActiveProfile；声明方写表达式；子类可覆写 doGetActiveProfilesProperty、getReservedDefaultProfiles。",
+  "check": "名字为空或以 ! 开头由 validateProfile 抛 IllegalArgumentException；表达式格式错误在解析时由 assertWellFormed 抛出；激活了不存在的名字无人检查。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/env/AbstractEnvironment.java",
+    261,
+    "doGetActiveProfiles"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/AbstractEnvironment.java",
+    396,
+    "isProfileActive"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/ProfilesParser.java",
+    36,
+    "parse"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/Profiles.java",
+    32,
+    "matches"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "可以同时激活多个；本区没有登记多套实现的表，选的是各处声明上带条件的定义，条件由声明方给出；启动后再改不会重新装配（推断）。",
+  "also": [],
+  "refine": "按配置开关决定哪些声明生效（条件装配），不同于多套算法里选一套。"
+ },
+ {
+  "id": "Z11-04",
+  "name": "必备属性启动校验：setRequiredProperties / validateRequiredProperties",
+  "what": "启动所必需的配置键先登记，刷新前一次查齐。",
+  "fixed": "应用上下文在 prepareRefresh 里调 validateRequiredProperties；解析器逐个查登记过的键，把所有缺失的收进一个异常一次抛出。",
+  "slot": "在 initPropertySources 等早期时机调 setRequiredProperties 追加键名。",
+  "check": "启动时：缺任何一个抛 MissingRequiredPropertiesException，列出全部缺失键。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/env/AbstractPropertyResolver.java",
+    176,
+    "setRequiredProperties"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/env/AbstractPropertyResolver.java",
+    181,
+    "validateRequiredProperties"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    677,
+    "validateRequiredProperties"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "表里只有键名和“必填”一项，没有类型、范围、默认值；业务拿值仍要另行读取。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-05",
+  "name": "属性文件装载：PropertySourceProcessor 与 PropertySourceFactory",
+  "what": "把声明的资源位置装成属性源放进 Environment，文件格式可换。",
+  "fixed": "对每个位置先解占位符，再按模式找资源，交给工厂生成属性源；后处理的声明优先级更高，但排在原有源之后；同名的并成 CompositePropertySource；可忽略找不到的资源。",
+  "slot": "描述符里指定 PropertySourceFactory 实现类（换格式，如 YAML），不指定用 DefaultPropertySourceFactory；@PropertySource 注解在 context 模块接入。",
+  "check": "启动时：没给位置 Assert 失败；工厂类无法实例化抛 IllegalStateException；资源缺失且未设 ignoreResourceNotFound 时原样抛出。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PropertySourceProcessor.java",
+    68,
+    "processPropertySource"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PropertySourceProcessor.java",
+    130,
+    "addBefore"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PropertySourceFactory.java",
+    41,
+    "createPropertySource"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/DefaultPropertySourceFactory.java",
+    23,
+    "PropertySourceFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个方法的接口，框架只自带一种实现；选哪家由每条声明直接写类名，没有注册表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-06",
+  "name": "资源抽象接口表：Resource / AbstractResource",
+  "what": "类路径、文件、URL、模块、VFS、内存字节等来源用同一组方法访问。",
+  "fixed": "调用方只用 Resource。AbstractResource 给出默认行为：exists 先试文件再试开流，contentLength 靠读一遍，做不到的 getURL、getFile、createRelative 抛 FileNotFoundException；相等和哈希只看 getDescription；isFile、isReadable、isOpen 报告能力。",
+  "slot": "继承 AbstractResource，必须实现 getInputStream 和 getDescription，按能力覆写其余；可写的再实现 WritableResource；带上下文内路径的实现 ContextResource；按 URL 访问的继承 AbstractFileResolvingResource，可覆写 customizeConnection 调整连接。",
+  "check": "编译器要求实现抽象方法；不支持的操作运行时抛 FileNotFoundException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/Resource.java",
+    48,
+    "interface Resource"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/AbstractResource.java",
+    45,
+    "exists"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/AbstractResource.java",
+    120,
+    "getFile"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/ClassPathResource.java",
+    36,
+    "class ClassPathResource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07",
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-07",
+  "name": "位置字符串解析：DefaultResourceLoader 与 ProtocolResolver",
+  "what": "把一个位置字符串变成对应类型的 Resource，并允许外部增加自定义协议。",
+  "fixed": "先按登记顺序问每个 ProtocolResolver，第一个返回非 null 的胜出；否则按内置规则：/ 开头、classpath:、classpath*:、URL、最后当相对路径交给 getResourceByPath。",
+  "slot": "addProtocolResolver 登记解析器，不认识就返回 null；子类覆写 getResourceByPath 换掉路径的含义（FileSystemResourceLoader、ClassRelativeResourceLoader）。",
+  "check": "无统一报错：没人认领就落到默认规则，写错前缀通常到读资源时才发现。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/DefaultResourceLoader.java",
+    147,
+    "ProtocolResolver"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/ProtocolResolver.java",
+    32,
+    "resolve"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/DefaultResourceLoader.java",
+    107,
+    "addProtocolResolver"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/FileSystemResourceLoader.java",
+    39,
+    "getResourceByPath"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-08",
+  "name": "按值类型分区的资源缓存：DefaultResourceLoader.getResourceCache",
+  "what": "别的部件想按 Resource 缓存解析结果（如类元数据），表放在加载器上统一清。",
+  "fixed": "加载器按值类型各给一张 ConcurrentMap；应用上下文刷新完或测试要求时 clearResourceCaches 整体丢掉。",
+  "slot": "使用者调 getResourceCache(值类型) 取表自己读写（CachingMetadataReaderFactory 就这样用）。",
+  "check": "无，仅约定：绕开这张表自建缓存就清不到。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/DefaultResourceLoader.java",
+    129,
+    "getResourceCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/DefaultResourceLoader.java",
+    138,
+    "clearResourceCaches"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+    72,
+    "getResourceCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    997,
+    "clearResourceCaches"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "没有按依赖登记和回调，只能整表清空；填充由使用者自己写，不保证同一键只填一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-09",
+  "name": "模式匹配资源扫描：PathMatchingResourcePatternResolver",
+  "what": "把 classpath*: 和 Ant 通配路径展开成一组资源。",
+  "fixed": "拆出不含通配的根目录，取根资源，逐个按协议走 VFS、jar 或文件系统三条遍历路，用 PathMatcher 过滤；classpath*: 还要并上模块路径。",
+  "slot": "setPathMatcher 换匹配规则；子类覆写 resolveRootDirResource、isJarResource、doFindPathMatchingJarResources 接入特殊容器。",
+  "check": "运行时：根目录或 jar 打不开时多记日志并返回空集合；覆写错了无人检查。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+    354,
+    "getResources"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+    674,
+    "findPathMatchingResources"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+    816,
+    "resolveRootDirResource"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+    838,
+    "isJarResource"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，子类只覆写个别钩子，不是登记进来的；没有共享上下文，也没有统一的失败处理。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-10",
+  "name": "扫描结果缓存：rootDirCache / jarEntriesCache / manifest 缓存",
+  "what": "重复扫描同一目录和 jar 很贵，结果留着复用。",
+  "fixed": "扫描时先查根目录缓存和 jar 条目表，没有才读；useCaches 为 false 时不写入；上下文刷新完调 clearCache 整体清空。",
+  "slot": "使用者只能 setUseCaches 开关或调 clearCache。",
+  "check": "无：源头变了而没有调 clearCache 就一直用旧结果。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+    253,
+    "rootDirCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+    964,
+    "jarEntriesCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+    392,
+    "clearCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1042,
+    "clearCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "改源头的一方不会通知，只有刷新结束这一个固定清空点；没有按依赖登记；并发下同一根目录可能扫两次。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-11",
+  "name": "实现自动发现与实例化：SpringFactoriesLoader",
+  "what": "框架或第三方 jar 只靠一个声明文件就把自己的实现加进来，不改总清单。",
+  "fixed": "收集类路径上所有 META-INF/spring.factories，合并去重；逐个按构造器实例化并检查类型，失败交给 FailureHandler，最后按 @Order/Ordered 排序返回。",
+  "slot": "各 jar 在 spring.factories 写“接口=实现类”；调用方可给 ArgumentResolver 提供构造器参数、给 FailureHandler 决定失败是抛还是只记日志。",
+  "check": "运行时（加载时）：类找不到、类型不对、无合适构造器都进 FailureHandler，默认抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+    318,
+    "loadFactoriesResource"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+    181,
+    "load"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+    482,
+    "ArgumentResolver"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+    588,
+    "FailureHandler"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-12",
+  "name": "声明文件解析结果缓存：SpringFactoriesLoader.cache",
+  "what": "同一类加载器、同一位置的声明文件只读一次。",
+  "fixed": "按类加载器、再按资源位置两级 computeIfAbsent，没有才读文件；外层和内层都是软引用表。",
+  "slot": "无插口：调用方经 forResourceLocation 自动命中。",
+  "check": "无：文件内容变化不会让缓存失效。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+    93,
+    "cache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+    313,
+    "computeIfAbsent"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有失效通知和版本校验（源在类路径上，视为不变）；填充函数写死，不由使用者给。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-13",
+  "name": "编解码器接口表：Encoder / Decoder",
+  "what": "对象流和字节缓冲流互转，按元素类型和 MIME 类型挑能处理的实现。",
+  "fixed": "先用 canEncode/canDecode 问能否处理，再调 encode/decode；AbstractDecoder、AbstractEncoder 按支持的 MIME 列表判断；单值解码先把缓冲拼成一个再解。挑选循环在 spring-web 的读写器里。",
+  "slot": "实现接口或继承 AbstractEncoder、AbstractDataBufferDecoder、AbstractSingleValueEncoder 等，覆写 canXxx 限定类型；单值的 encodeValue、decode(buffer) 可不实现。",
+  "check": "编译器要求实现抽象方法；没实现的可选方法运行时抛 UnsupportedOperationException；内容错误约定抛 DecodingException，配置类问题抛 CodecException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/Decoder.java",
+    43,
+    "canDecode"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/Encoder.java",
+    41,
+    "canEncode"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/AbstractDecoder.java",
+    66,
+    "canDecode"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/AbstractDataBufferDecoder.java",
+    87,
+    "join"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/StringDecoder.java",
+    47,
+    "decodeInternal"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-14",
+  "name": "聚合缓冲上限：LimitedDataBufferList 与 maxInMemorySize",
+  "what": "要在内存里拼整段内容时，限制最多缓冲多少字节。",
+  "fixed": "往列表里加缓冲时累加字节数，超过上限抛 DataBufferLimitException；join 和按分隔符切分的解码器都经过这个列表。默认 256KB。",
+  "slot": "使用者调 setMaxInMemorySize 改上限（-1 不限）；自写解码器要经 DataBufferUtils.join(input, max) 或这个列表。",
+  "check": "运行时超限抛异常；自写解码器绕开则无人检查。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/LimitedDataBufferList.java",
+    71,
+    "updateCount"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/LimitedDataBufferList.java",
+    88,
+    "DataBufferLimitException"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/AbstractDataBufferDecoder.java",
+    60,
+    "setMaxInMemorySize"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/AbstractCharSequenceDecoder.java",
+    91,
+    "LimitedDataBufferList"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "只有一层、按单次聚合计数，没有层级记账，归还也只是整表清零。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-15",
+  "name": "字节缓冲的中立表示：DataBuffer 与 DataBufferFactory",
+  "what": "Netty、Jetty、JDK 的缓冲区 API 不同，编解码和读写只面对一种。",
+  "fixed": "核心代码只用 DataBuffer 的读写位置、split，和工厂的 allocateBuffer、wrap、join；每种服务器各有一套实现，包住原生缓冲。",
+  "slot": "实现 DataBufferFactory 和 DataBuffer；需要引用计数的实现 PooledDataBuffer。",
+  "check": "编译器要求实现接口；混用不同实现时 Netty 工厂的 join 用 Assert 抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferFactory.java",
+    38,
+    "allocateBuffer"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DataBuffer.java",
+    368,
+    "split"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/NettyDataBufferFactory.java",
+    100,
+    "isInstanceOf"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/JettyDataBufferFactory.java",
+    81,
+    "wrap"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-16",
+  "name": "缓冲区引用计数：PooledDataBuffer",
+  "what": "池化内存由多方传递使用，最后一个用完的人归还。",
+  "fixed": "retain 加一、release 减一，减到零归还；split 出来的部分怎么计数各实现不同：Netty 和 JettyDataBuffer 与原缓冲共用底层计数并加一，JettyVirtualDataBuffer 给新缓冲一个独立计数。DataBuffers 的静态 retain/release/touch 对非池化缓冲什么都不做，已释放的不再释放。",
+  "slot": "缓冲实现 PooledDataBuffer 或 CloseableDataBuffer；使用者只经 DataBufferUtils.retain/release/touch 操作。",
+  "check": "运行时：重复释放时底层抛 IllegalStateException（JettyVirtualDataBuffer 自己抛），DataBuffers.release 吞掉并记 debug；漏释放本区无检查，只提供 touch 供底层泄漏检测定位。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/PooledDataBuffer.java",
+    28,
+    "retain"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DataBuffers.java",
+    60,
+    "release"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/JettyDataBuffer.java",
+    45,
+    "release"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DataBuffers.java",
+    98,
+    "touch"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有“最后一个用完才释放”这一半：没有先建好再发布、先摘入口的步骤；持有者靠约定自己配对。",
+  "also": [],
+  "refine": "引用计数式的“等用完再释放”。"
+ },
+ {
+  "id": "Z11-17",
+  "name": "缓冲区每条出口都释放的约定：doOnDiscard、finally、releaseAndClear",
+  "what": "响应式流里出错、取消、被丢弃的缓冲区也要归还。",
+  "fixed": "产出或持有缓冲的一段代码在丢弃、异常、结束各出口调 release：管道挂 doOnDiscard，切分器 doFinally 清列表，解码器 finally 释放输入，编码失败释放刚分配的缓冲；工厂的 join 接手输入缓冲（DefaultDataBufferFactory 拷贝后逐个释放）。",
+  "slot": "写编解码器或缓冲操作的人照做：谁消费谁释放。",
+  "check": "无，仅约定：漏了就泄漏，编译期和运行期都不拦。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferUtils.java",
+    147,
+    "doOnDiscard"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/AbstractCharSequenceDecoder.java",
+    104,
+    "releaseAndClear"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/AbstractCharSequenceDecoder.java",
+    182,
+    "release"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/CharSequenceEncoder.java",
+    88,
+    "release"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/codec/AbstractSingleValueEncoder.java",
+    42,
+    "doOnDiscard"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DefaultDataBufferFactory.java",
+    111,
+    "release"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "没有框架持有的归还清单，每个操作点手写释放；不保证按相反顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-18",
+  "name": "阻塞流与响应式流对接的背压：OutputStreamPublisher、SubscriberInputStream、DataBufferUtils 读写",
+  "what": "阻塞式的读写和按需索取的流之间对接时，不让生产方跑得比消费方快。",
+  "fixed": "写侧：没有需求量就挂起写线程，request 时唤醒；读侧：预取固定个数，消费到四分之三再续订；文件通道只在有需求时读下一块；写通道一次只要一个。",
+  "slot": "使用者给写 OutputStream 的回调和执行器，或给 Publisher 和预取数。",
+  "check": "运行时：取消后再写抛 IOException，并发读抛 ConcurrentModificationException，队列溢出记为错误。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/OutputStreamPublisher.java",
+    166,
+    "checkDemandAndAwaitIfNeeded"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/OutputStreamPublisher.java",
+    97,
+    "handle"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/SubscriberInputStream.java",
+    318,
+    "request"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferUtils.java",
+    693,
+    "requestedFromDownstream"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "X13 的问题（快满了怎么让上游停）和停放流程对得上，但三个变体都不是：S27 要高低两条水位线，这里按下游给的需求计数停和放（只有读侧的按批续订近似留了缓冲带）；没有供实现者填的流控插口。",
+  "also": [],
+  "refine": "按需索取式背压：消费方给额度，额度用完生产方停。"
+ },
+ {
+  "id": "Z11-19",
+  "name": "启动步骤度量：ApplicationStartup / StartupStep",
+  "what": "记录启动各阶段的耗时和层次，采集方式可换。",
+  "fixed": "主流程在固定点 start(名字)、打 tag、end()；默认实现什么都不做；JFR 实现维护父子编号并提交事件。",
+  "slot": "实现 ApplicationStartup 并在刷新前设给上下文。",
+  "check": "无，仅约定：漏调 end() 不会报错（JFR 实现里父编号会错位，推断）。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/metrics/ApplicationStartup.java",
+    32,
+    "start"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/metrics/StartupStep.java",
+    73,
+    "end"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/metrics/jfr/FlightRecorderApplicationStartup.java",
+    42,
+    "start"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    576,
+    "spring.context.refresh"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "主流程固定点调外部代码、结果不影响流程，这点和 X12 对得上；但 S20 要多个订阅者按次序通知，这里只有一个可替换的接收者，没有登记表。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": "单接收者的埋点接口：默认空实现，整体替换。"
+ },
+ {
+  "id": "Z11-20",
+  "name": "序列化接口：Serializer / Deserializer",
+  "what": "对象和字节流互转的做法可换。",
+  "fixed": "SerializingConverter、DeserializingConverter 和 SerializationDelegate 只经接口调用，失败统一包成 SerializationFailedException。",
+  "slot": "实现 Serializer/Deserializer 传给转换器或委托；默认用 JDK 序列化，可设类加载器和 ObjectInputFilter。",
+  "check": "编译器要求实现方法；运行时默认序列化器拒绝非 Serializable 对象，转换器把异常包装后抛出。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/serializer/Serializer.java",
+    34,
+    "serialize"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/serializer/Deserializer.java",
+    34,
+    "deserialize"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/serializer/support/SerializingConverter.java",
+    49,
+    "serializeToByteArray"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/serializer/support/SerializationDelegate.java",
+    49,
+    "SerializationDelegate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "框架只自带 JDK 序列化一种实现；由构造器注入，没有按规则挑选。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-21",
+  "name": "toString 排版策略：ToStringCreator、ToStringStyler、ValueStyler",
+  "what": "各类的 toString 输出格式统一且可换。",
+  "fixed": "ToStringCreator 固定 styleStart、逐字段加分隔符和 styleField、styleEnd 的顺序。",
+  "slot": "实现 ToStringStyler 或 ValueStyler 传给 ToStringCreator；框架带 DefaultValueStyler 和 SimpleValueStyler。",
+  "check": "编译器要求实现接口方法。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/style/ToStringCreator.java",
+    65,
+    "styleStart"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/style/ToStringStyler.java",
+    40,
+    "styleField"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/style/SimpleValueStyler.java",
+    34,
+    "DefaultValueStyler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "没有注册表和选择规则，由调用方直接传实例；接口没有可选方法与默认行为的划分。",
+  "also": [],
+  "refine": ""
+ }
+]

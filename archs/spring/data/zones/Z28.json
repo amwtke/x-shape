@@ -1,0 +1,976 @@
+[
+ {
+  "id": "Z28-01",
+  "name": "DispatcherServlet 列表型策略收集与默认兜底（initHandlerMappings 等 + DispatcherServlet.properties）",
+  "what": "分发器用到的各类策略（映射、适配、异常、视图等）不写死在代码里，启动时从容器里收集，没有就用内置默认。",
+  "fixed": "onRefresh 调 initStrategies 按固定顺序逐类初始化；映射、适配、异常、视图四类按类型收集全部 bean 再按 Order 排序；一个都没有时读 DispatcherServlet.properties 里的默认类名并实例化。",
+  "slot": "在容器里声明对应接口的 bean；detectAll* 开关可改成只认固定名字的那一个。",
+  "check": "启动时：默认策略类找不到或加载失败抛 BeanInitializationException；一个都没声明时静默用默认，声明了任意一个就整类不用默认。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    430,
+    "initStrategies"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    501,
+    "beansOfTypeIncludingAncestors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    521,
+    "getDefaultStrategies"
+   ],
+   [
+    "spring-webmvc/src/main/resources/org/springframework/web/servlet/DispatcherServlet.properties",
+    7,
+    "HandlerMapping"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "部件是以容器 bean 的形式声明，收集靠 BeanFactory 查类型，级别只是 Order；部件之间没有按级别执行的初始化，框架只是排好清单。",
+  "also": [],
+  "refine": "清单是「声明了就整类替换默认」，不是在默认上追加。"
+ },
+ {
+  "id": "Z28-02",
+  "name": "HandlerMapping 认领链（DispatcherServlet.getHandler）",
+  "what": "请求来了不知道归哪个处理器，按顺序挨个问各个映射器。",
+  "fixed": "按 Order 遍历，getHandler 返回非 null 即认领；全部返回 null 走 noHandlerFound 抛 NoHandlerFoundException。预检请求由 DefaultPreFlightRequestHandler 按同样的算法走一遍。",
+  "slot": "实现 HandlerMapping（通常继承 AbstractHandlerMapping）并注册为 bean，用 order 定先后。",
+  "check": "运行时：无人认领抛 NoHandlerFoundException；两个映射器都能认领时靠前的胜出，不提示。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    1145,
+    "HandlerMapping mapping"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    942,
+    "noHandlerFound"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerMapping.java",
+    176,
+    "getHandler"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/DefaultPreFlightRequestHandler.java",
+    130,
+    "HandlerMapping mapping"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-03",
+  "name": "AbstractHandlerMapping 固定取处理器模板（版本校验、默认处理器、拦截器装配）",
+  "what": "所有映射器共用同一套前后手续，子类只回答「这个请求对应哪个处理器」。",
+  "fixed": "final 的 getHandler 依次：解析 API 版本、getHandlerInternal、默认处理器、抛版本错误、按名取 bean、拼拦截器链、按需做 CORS 装配（另记一条）。",
+  "slot": "子类实现 getHandlerInternal；另可配默认处理器、ApiVersionStrategy、PathPatternParser。",
+  "check": "编译器：抽象方法必须实现，getHandler 不能覆盖；运行时：版本错误抛异常。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    531,
+    "getHandler"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    616,
+    "getHandlerInternal"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    542,
+    "versionHolder.getError"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，不是登记进来的，也没有共享上下文对象；必填钩子只有 getHandlerInternal，拼链和 CORS 装配等几步可由子类覆盖；失败处理只是异常上抛。",
+  "also": [],
+  "refine": "「固定模板 + 一个必填钩子」是否要单列，现有变体没有正好对应的。"
+ },
+ {
+  "id": "Z28-04",
+  "name": "CORS 装配（合并全局与处理器级配置，插到拦截链首；预检单独处理）",
+  "what": "跨域规则可以全局配、也可以跟着处理器声明，统一在进业务之前检查。",
+  "fixed": "取处理器级与全局配置并 combine、校验凭证与私网组合；普通请求把 CorsInterceptor 插到链首，预检请求换成只做校验的处理器；DefaultPreFlightRequestHandler 供分发器之外处理预检。",
+  "slot": "处理器实现 CorsConfigurationSource 或经 CorsRegistry/setCorsConfigurations 配置；CorsProcessor 可换；子类可覆盖 getCorsConfiguration。",
+  "check": "启动时或运行时：allowCredentials 与通配来源等矛盾组合抛异常；运行时：不合规的跨域请求被 CorsProcessor 拒绝。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    570,
+    "combine"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    744,
+    "CorsInterceptor"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    779,
+    "processRequest"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    721,
+    "getCorsConfiguration"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/DefaultPreFlightRequestHandler.java",
+    135,
+    "handlePreFlight"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "检查者固定只有一个，不是多个钩子表决；重点在两级配置合并和保证排在链首。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-05",
+  "name": "HandlerAdapter 适配（supports / handle）",
+  "what": "处理器可以是任意类型，分发器只认一种调用方式和一种返回物 ModelAndView。",
+  "fixed": "按 Order 遍历适配器，第一个 supports 返回 true 的调用 handle；都不支持抛 ServletException。",
+  "slot": "实现 HandlerAdapter 并注册为 bean。",
+  "check": "运行时：没有适配器时抛 ServletException，消息指明要配置支持它的 HandlerAdapter。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    1177,
+    "supports"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    952,
+    "handle"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerAdapter.java",
+    51,
+    "supports"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/SimpleServletHandlerAdapter.java",
+    48,
+    "Servlet"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-06",
+  "name": "DispatcherServlet.doDispatch 请求处理固定流程（含上传解析清理与异步早退）",
+  "what": "一次请求要经过的步骤和顺序由分发器定死。",
+  "fixed": "checkMultipart、找处理器、preHandle、适配器执行、默认视图名、postHandle、处理结果或异常、渲染、afterCompletion；异步开始后早退；finally 里清理上传的临时资源。",
+  "slot": "各步由策略接口和拦截器填：MultipartResolver、HandlerMapping、HandlerAdapter、RequestToViewNameTranslator 等。",
+  "check": "运行时：异常统一进 processDispatchResult 或 triggerAfterCompletion；缺映射、适配器、视图时抛异常。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    924,
+    "doDispatch"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    936,
+    "checkMultipart"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    969,
+    "processDispatchResult"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    989,
+    "cleanupMultipart"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/RequestToViewNameTranslator.java",
+    29,
+    "getViewName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，不是登记进来的，子类只能覆盖其中几步；步骤间用局部变量传话而不是共享上下文。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-07",
+  "name": "HandlerInterceptor 拦截链（HandlerExecutionChain + MappedInterceptor）",
+  "what": "给一组处理器加公共的前后处理，不改处理器。",
+  "fixed": "preHandle 正序，返回 false 即中止；postHandle 倒序；afterCompletion 只对 preHandle 已返回 true 的按倒序调用，单个抛异常只记日志；异步开始时调 afterConcurrentHandlingStarted。",
+  "slot": "实现 HandlerInterceptor，经 InterceptorRegistry 或 MappedInterceptor bean 登记，可按路径、HTTP 方法和 order 限定。",
+  "check": "运行时：类型既非 HandlerInterceptor 也非 WebRequestInterceptor 抛 IllegalArgumentException；顺序或路径写错无人拦。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerExecutionChain.java",
+    134,
+    "preHandle"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerExecutionChain.java",
+    161,
+    "interceptorIndex"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HandlerInterceptor.java",
+    91,
+    "preHandle"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/MappedInterceptor.java",
+    213,
+    "matches"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+    510,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": "钩子带配对的收尾：只有进门成功的钩子才收到收尾回调，且按倒序。"
+ },
+ {
+  "id": "Z28-08",
+  "name": "请求级上下文的绑定与归还（FrameworkServlet.processRequest、DispatcherServlet.doService、RequestContextUtils）",
+  "what": "处理过程中任何地方都能取到当前请求的 Locale、请求属性、分发器上下文和 flash 属性，请求结束后原样恢复。",
+  "fixed": "进入时保存旧的 LocaleContext/RequestAttributes 并绑定新的，finally 里还原并调 requestCompleted；doService 把上下文和策略放进请求属性，include 请求结束后按快照还原属性。",
+  "slot": "子类覆盖 buildLocaleContext、buildRequestAttributes；读的一方走 RequestContextHolder 或 RequestContextUtils。",
+  "check": "运行时：部分读取方在缺属性时抛 IllegalStateException（如没有 FlashMapManager、没有 LocaleResolver）；其余返回 null。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    987,
+    "initContextHolders"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    1002,
+    "resetContextHolders"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    1018,
+    "buildLocaleContext"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    836,
+    "WEB_APPLICATION_CONTEXT_ATTRIBUTE"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestContextUtils.java",
+    218,
+    "No FlashMapManager"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "绑定的资源是固定几样，不是边拿边登记的释放清单；还原动作写死在 finally 里。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-09",
+  "name": "HandlerExceptionResolver 异常认领链",
+  "what": "处理器抛出的异常由一串解析器决定变成什么响应。",
+  "fixed": "先清响应缓冲和内容头，再按顺序问每个解析器，第一个返回非 null 的胜出；都返回 null 则原样抛出。AbstractHandlerExceptionResolver 固定 shouldApplyTo、prepareResponse、doResolveException、记日志的顺序。",
+  "slot": "实现 HandlerExceptionResolver 或继承抽象基类（实现 doResolveException），注册为 bean 或经 configureHandlerExceptionResolvers 加入；可按处理器集合限定范围。",
+  "check": "运行时：无人认领时原异常抛给容器；配置了处理器范围但匹配不上时静默跳过。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    1215,
+    "resolver : this.handlerExceptionResolvers"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    1244,
+    "throw ex"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerExceptionResolver.java",
+    291,
+    "doResolveException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/HandlerExceptionResolverComposite.java",
+    67,
+    "resolveException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/SimpleMappingExceptionResolver.java",
+    168,
+    "doResolveException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-10",
+  "name": "ViewResolver 视图认领链与 View 渲染",
+  "what": "处理器只给逻辑视图名，由解析器链找到真正的视图来渲染。",
+  "fixed": "按顺序调 resolveViewName，第一个非 null 胜出；都没有抛 ServletException；拿到后设状态码并调 View.render。",
+  "slot": "实现 ViewResolver 与 View。",
+  "check": "运行时：解析不出视图抛 ServletException，带视图名和 servlet 名。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    1337,
+    "resolveViewName"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    1268,
+    "Could not resolve view"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/ViewResolver.java",
+    44,
+    "resolveViewName"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/View.java",
+    84,
+    "render"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-11",
+  "name": "处理器登记匹配表（AbstractHandlerMethodMapping / AbstractUrlHandlerMapping）",
+  "what": "按请求里的路径等条件，查表找到处理器或处理方法。",
+  "fixed": "启动时扫描 bean，把映射键与处理器登记进表；请求时先查直接路径，再逐个匹配模式，取最优；两个同样优先则报歧义。",
+  "slot": "子类实现 isHandler、getMappingForMethod、getMatchingMapping、getMappingComparator；URL 版实现 determineUrlsForHandler 或直接配 urlMap；命名策略可换。",
+  "check": "启动时：同一键登记两个处理器抛 IllegalStateException；运行时：两个匹配比较结果相同抛 Ambiguous handler methods。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    316,
+    "register"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    631,
+    "Ambiguous mapping"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    498,
+    "getMappingForMethod"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractUrlHandlerMapping.java",
+    152,
+    "IllegalStateException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractDetectingUrlHandlerMapping.java",
+    88,
+    "determineUrlsForHandler"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/BeanNameUrlHandlerMapping.java",
+    45,
+    "startsWith"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": "键是模式时需要「最具体者胜」和「打平即报错」两条规则。"
+ },
+ {
+  "id": "Z28-12",
+  "name": "MappingRegistry 运行中增删映射（读写锁）",
+  "what": "服务运行时注册或注销映射，查找方不能看到半成品。",
+  "fixed": "查找持读锁，register/unregister 持写锁，一次改完主表和几张索引。",
+  "slot": "调用公开的 registerMapping、unregisterMapping。",
+  "check": "无，仅约定：读内部表前要先拿读锁；启动后改 PathPatternParser 有断言拦。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    363,
+    "acquireReadLock"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    590,
+    "writeLock"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    169,
+    "registerMapping"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    181,
+    "unregisterMapping"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "部分",
+  "gap": "只靠读写锁实现「改时不让人读、等在读的读完」，没有显式的关闸状态和进不来时的处理，也没有给别人填的维护动作。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-13",
+  "name": "按固定 bean 名取单一策略（initLocaleResolver 等，代表为 LocaleResolver）",
+  "what": "语言解析这类决策全局只能有一套：有几种现成实现，由容器里叫约定名字的那个 bean 决定。",
+  "fixed": "按固定 bean 名取一个，取不到用 DispatcherServlet.properties 的默认（默认值必须恰好一个）；MultipartResolver 取不到则为空。语言解析器放进请求属性，取语言、渲染、改语言都只经这个接口。",
+  "slot": "实现对应接口（如 LocaleResolver/LocaleContextResolver），以约定 bean 名注册；Cookie、会话两种现成实现还可换默认语言和时区的取值函数。",
+  "check": "启动时：默认值不是恰好一个抛 BeanInitializationException；运行时：AcceptHeader/Fixed 实现被要求改语言时抛 UnsupportedOperationException；Cookie 实现读到非法值默认抛 IllegalStateException（错误分发中或关掉 rejectInvalidCookies 时忽略）；bean 名写错静默用默认。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    472,
+    "LOCALE_RESOLVER_BEAN_NAME"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    738,
+    "strategies.size() != 1"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/i18n/AcceptHeaderLocaleResolver.java",
+    119,
+    "UnsupportedOperationException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/i18n/CookieLocaleResolver.java",
+    300,
+    "IllegalStateException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    1064,
+    "resolveLocaleContext"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/LocaleResolver.java",
+    42,
+    "LocaleResolver"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/i18n/LocaleChangeInterceptor.java",
+    112,
+    "setLocale"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只在容器刷新时选定一次，运行中不能单独换一家。",
+  "also": [],
+  "refine": "接口里有可选能力（能不能改语言）时，不支持的实现用异常表达。"
+ },
+ {
+  "id": "Z28-14",
+  "name": "FrameworkServlet 应用上下文生命周期（initServletBean / onRefresh / destroy）",
+  "what": "Servlet 启动时建好自己的应用上下文并装配策略，销毁时只关自己建的。",
+  "fixed": "找到注入的或按属性名查到的或新建上下文；设父上下文、跑初始化器、refresh；刷新事件或启动时触发 onRefresh；最后才把上下文发布到 ServletContext。",
+  "slot": "子类覆盖 onRefresh、initFrameworkServlet、postProcessWebApplicationContext；配 ApplicationContextInitializer、contextClass。",
+  "check": "启动时：contextClass 类型不对、初始化器泛型不匹配抛 ApplicationContextException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    515,
+    "initWebApplicationContext"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    588,
+    "setAttribute"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    833,
+    "onRefresh"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    847,
+    "close"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+    745,
+    "initialize"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "下线时的摘入口和等在途请求用完由 Servlet 容器做，框架只管建好再发布和关闭；运行中重新刷新时策略字段逐个改写，不是一次性替换。",
+  "also": [
+   "X02/S14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-15",
+  "name": "HttpServletBean 把 init-param 绑定为属性并查必填项",
+  "what": "Servlet 的配置参数不用手工读取和校验。",
+  "fixed": "final 的 init：收集 init-param、核对必填名单、经 BeanWrapper 设到自身属性（忽略未知项）、再调 initServletBean。",
+  "slot": "子类写 setter，用 addRequiredProperty 声明必填项，可覆盖 initBeanWrapper 注册类型转换。",
+  "check": "启动时：缺必填项抛 ServletException，类型转换失败抛 BeansException；写错的参数名被忽略。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HttpServletBean.java",
+    142,
+    "ServletConfigPropertyValues"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HttpServletBean.java",
+    149,
+    "setPropertyValues"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HttpServletBean.java",
+    90,
+    "addRequiredProperty"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/HttpServletBean.java",
+    225,
+    "ServletException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "只声明了必填名单，类型和范围靠 setter 与转换器，没有声明默认值和取值范围的字段表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-16",
+  "name": "AbstractDispatcherServletInitializer 免 web.xml 的启动装配",
+  "what": "用一个类代替 web.xml 声明分发器、映射和过滤器。",
+  "fixed": "onStartup 先建根上下文，再依次建子上下文、建 DispatcherServlet、设初始化器、addServlet、映射、过滤器、customizeRegistration。",
+  "slot": "继承后实现 createServletApplicationContext、getServletMappings（或注解版的两个配置类方法）。",
+  "check": "编译器：抽象方法；启动时：Assert 和重名注册失败抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractDispatcherServletInitializer.java",
+    68,
+    "registerDispatcherServlet"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractDispatcherServletInitializer.java",
+    81,
+    "Failed to register servlet"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractDispatcherServletInitializer.java",
+    145,
+    "getServletMappings"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractAnnotationConfigDispatcherServletInitializer.java",
+    85,
+    "getServletConfigClasses"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，没有步骤清单和共享上下文；它作为 WebApplicationInitializer 被容器扫描发现的一半在 spring-web。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-17",
+  "name": "WebMvcConfigurer 配置回调汇总（WebMvcConfigurationSupport + Delegating + 各 Registry/Configurer）",
+  "what": "多个模块各自往 MVC 配置里添东西，框架汇总后建出一套 bean。",
+  "fixed": "DelegatingWebMvcConfiguration 收集全部 WebMvcConfigurer；Support 在建各个 @Bean 时先建登记器、调钩子、再据此构造对象；configure* 非空则替换默认，extend* 在默认之后追加。",
+  "slot": "声明实现 WebMvcConfigurer 的 bean，只覆盖需要的默认方法；往传入的 Registry/Configurer 里登记。",
+  "check": "启动时：两个配置都给 Validator 或 MessageCodesResolver 抛 IllegalStateException；登记器里缺所需 bean、版本配置缺解析器时抛异常。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/DelegatingWebMvcConfiguration.java",
+    41,
+    "setConfigurers"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurerComposite.java",
+    193,
+    "No unique Validator"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurationSupport.java",
+    301,
+    "addInterceptors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurer.java",
+    97,
+    "addInterceptors"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurationSupport.java",
+    980,
+    "isEmpty"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01",
+   "X12/S20"
+  ],
+  "refine": "回调汇总里有两种合并规则：可累加的和只许一家给的。"
+ },
+ {
+  "id": "Z28-18",
+  "name": "ResourceResolver 解析链（含版本、编码、WebJars、路径解析与对外 URL 反向解析）",
+  "what": "静态资源从请求路径到实际文件、以及从内部路径到对外 URL，可层层加功能。",
+  "fixed": "链按列表顺序从尾到头构造；每个解析器拿到 chain，自己决定是否、何时往下传；末端返回 null。resolveResource 和 resolveUrlPath 两个方向同一条链。",
+  "slot": "实现 ResourceResolver 或继承 AbstractResourceResolver，经 resourceChain().addResolver 登记；链里没有 PathResourceResolver 时框架补在末尾。",
+  "check": "编译器管接口；顺序无，仅约定（放在 PathResourceResolver 之后的永远调不到，这是从代码推断的）。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceResolverChain.java",
+    61,
+    "resolveResource"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceResolver.java",
+    39,
+    "resolveResource"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/EncodedResourceResolver.java",
+    127,
+    "chain.resolveResource"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/ResourceChainRegistration.java",
+    108,
+    "PathResourceResolver"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceUrlProvider.java",
+    248,
+    "DefaultResourceResolverChain"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-19",
+  "name": "ResourceTransformer 改写链",
+  "what": "资源找到后、写出前改内容，例如把 CSS 里的链接换成带版本号的地址。",
+  "fixed": "同样按列表串成链，每个改写器拿到下一段链，可先往下传再改结果。",
+  "slot": "实现 ResourceTransformer（可继承 ResourceTransformerSupport 解析内部链接），经 addTransformer 登记；有版本解析器时框架自动插入 CssLinkResourceTransformer。",
+  "check": "编译器管接口；改写顺序和要不要往下传无，仅约定。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceTransformerChain.java",
+    77,
+    "transform"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceTransformer.java",
+    32,
+    "transform"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CssLinkResourceTransformer.java",
+    46,
+    "transformerChain.transform"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/ResourceChainRegistration.java",
+    119,
+    "CssLinkResourceTransformer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-20",
+  "name": "VersionStrategy 资源版本策略（按路径模式选）",
+  "what": "同一套版本化流程，版本号放哪儿、怎么算可换。",
+  "fixed": "VersionResourceResolver 按最匹配的路径模式选策略：提取版本、去掉版本找原资源、算实际版本，相等才返回；反向时把版本加进 URL。",
+  "slot": "实现 VersionStrategy/VersionPathStrategy，用 addVersionStrategy 登记到路径模式。",
+  "check": "运行时：版本不符返回 null（即 404）；同一模式重复登记后者静默覆盖。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/VersionResourceResolver.java",
+    143,
+    "put"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/VersionResourceResolver.java",
+    178,
+    "equals"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/VersionStrategy.java",
+    26,
+    "getResourceVersion"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ContentVersionStrategy.java",
+    34,
+    "md5DigestAsHex"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S40"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-21",
+  "name": "资源解析与改写结果缓存（CachingResourceResolver / CachingResourceTransformer）",
+  "what": "解析和改写有开销，结果按键缓存。",
+  "fixed": "放在链首：命中直接返回，未命中调后面的链，非 null 结果写回缓存。",
+  "slot": "传入 Cache 或 CacheManager 加名字。",
+  "check": "启动时：缓存名找不到抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceResolver.java",
+    100,
+    "cache.get"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceResolver.java",
+    111,
+    "cache.put"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceTransformer.java",
+    67,
+    "transformerChain.transform"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/ResourceChainRegistration.java",
+    61,
+    "CachingResourceResolver"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有同键只填一次，不记「没有」，也没有任何失效途径（要靠重启或外部清缓存）。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-22",
+  "name": "处理器的 HTTP 缓存头与条件请求（WebContentGenerator，条件请求以 ResourceHttpRequestHandler 为例）",
+  "what": "浏览器手里留着副本，每次带版本标记来问，没变就不重传。",
+  "fixed": "handleRequest 固定顺序：取资源、查方法与会话、写缓存头、用 ETag/最后修改时间 checkNotModified、没变直接返回，否则写内容（含 Range）。",
+  "slot": "WebContentGenerator 是静态资源处理器、AbstractController、WebContentInterceptor、处理器方法适配器（后三个在别的分区）的共同基类：设 cacheControl（优先于 cacheSeconds）、varyByRequestHeaders、supportedMethods、requireSession；资源处理器另有 etagGenerator、useLastModified，资源实现 HttpResource 可带自己的响应头。",
+  "check": "运行时：方法不支持、要求会话而没有时抛异常；缓存时长配错无人拦。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHttpRequestHandler.java",
+    533,
+    "checkNotModified"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHttpRequestHandler.java",
+    531,
+    "getEtagGenerator"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/WebContentGenerator.java",
+    269,
+    "prepareResponse"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/HttpResource.java",
+    25,
+    "getResponseHeaders"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "缓存在客户端，框架不持有缓存表；这里只做服务端的版本比对和缓存指令，丢弃重取由浏览器做。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-23",
+  "name": "静态资源路径安全校验（ResourceHandlerUtils / PathResourceResolver）",
+  "what": "防止用路径穿越读到资源目录以外的文件。",
+  "fixed": "位置在启动时校验；请求路径先归一化，拒绝 WEB-INF、META-INF、URL、../ 及其编码形式；解析出的资源必须在当前位置或允许位置之下。",
+  "slot": "子类可覆盖 processPath、isInvalidPath、checkResource；allowedLocations 可配。",
+  "check": "启动时：位置不以斜杠结尾或指向整个 classpath 抛异常；运行时：可疑路径记警告并按找不到处理。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHandlerUtils.java",
+    157,
+    "shouldIgnoreInputPath"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHandlerUtils.java",
+    75,
+    "endsWith"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/PathResourceResolver.java",
+    185,
+    "checkResource"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHttpRequestHandler.java",
+    580,
+    "shouldIgnoreInputPath"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "17 个构形回答的问题里没有「边界输入怎样净化」这一个；虽有固定检查和可覆盖的方法，问题对不上，按分界规则记 OUT。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-24",
+  "name": "FlashMap 跨重定向一次性传值（AbstractFlashMapManager）",
+  "what": "重定向前存的属性，在下一个匹配的请求里取到一次后删除。",
+  "fixed": "保存时记目标路径与参数、起过期时间；下个请求进来时清过期项、挑最匹配的一个、从存储里删掉；读改写在会话锁内。",
+  "slot": "子类实现 retrieveFlashMaps、updateFlashMaps（默认存会话），可给互斥对象。",
+  "check": "编译器管抽象方法；过期或目标不匹配时静默取不到。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractFlashMapManager.java",
+    91,
+    "retrieveAndUpdate"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractFlashMapManager.java",
+    199,
+    "startExpirationPeriod"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractFlashMapManager.java",
+    235,
+    "retrieveFlashMaps"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    840,
+    "retrieveAndUpdate"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题对不上：传的是给下一个请求看的数据，不是延后要做的事（X11），过期只在下次读取时顺手清、没有要发现超时处置的事（X16），也不是可重取的缓存（X17）。最接近 X11/S19，固定取一次和可换存储像，但问题不同，按分界规则记 OUT。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-25",
+  "name": "RequestDataValueProcessor 输出 URL 与表单值的改写钩子",
+  "what": "渲染链接、表单和重定向前，让一个外部模块（如 CSRF 防护）改值或加隐藏字段。",
+  "fixed": "按固定 bean 名 requestDataValueProcessor 取一个，视图标签和重定向在固定点调用。",
+  "slot": "实现接口并以约定名注册。",
+  "check": "无：不注册就什么都不做，名字写错也不报错。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestContext.java",
+    226,
+    "REQUEST_DATA_VALUE_PROCESSOR_BEAN_NAME"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestDataValueProcessor.java",
+    38,
+    "processAction"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestContextUtils.java",
+    53,
+    "requestDataValueProcessor"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体差在：S20 的回调不能改结果，S22 只给裁决，S41 要套同一接口；这里只能登记一个，返回值直接替换原值。多数调用点在视图和标签分区。",
+  "also": [],
+  "refine": "「固定点上改写数值的单一钩子」。"
+ }
+]

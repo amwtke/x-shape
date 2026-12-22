@@ -1,0 +1,1050 @@
+[
+ {
+  "id": "Z22-01",
+  "name": "HTTP 消息读写器按 canRead/canWrite 认领（HttpMessageReader/HttpMessageWriter）",
+  "what": "请求体、响应体的类型和媒体类型组合很多，事先没有单一钥匙，由一串读写器按顺序认领。",
+  "fixed": "调用方拿有序列表挨个问 canRead/canWrite，第一个认领的负责读写；都不认领就报错（本分区内的例子：multipart 写各部分时抛 CodecException）。",
+  "slot": "实现 HttpMessageReader/HttpMessageWriter，或给出 Decoder/Encoder 由 DecoderHttpMessageReader、EncoderHttpMessageWriter 适配。",
+  "check": "编译器查方法签名；运行时没人认领时抛异常（multipart：No suitable writer found）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartHttpMessageWriter.java",
+    270,
+    "canWrite"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartHttpMessageWriter.java",
+    274,
+    "No suitable writer"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/HttpMessageReader.java",
+    65,
+    "canRead"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/HttpMessageWriter.java",
+    65,
+    "canWrite"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/DecoderHttpMessageReader.java",
+    86,
+    "canDecode"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01",
+   "X04/S07"
+  ],
+  "refine": "认领条件是「类型+媒体类型」两个维度的认领链。"
+ },
+ {
+  "id": "Z22-02",
+  "name": "编解码器登记表与认领顺序装配（CodecConfigurer/BaseCodecConfigurer）",
+  "what": "自定义和内置的读写器要排成一张确定顺序的清单，客户端和服务端各一套。",
+  "fixed": "getReaders/getWriters 固定按「自定义专类型、内置专类型、自定义通用、内置通用、兜底字符串」拼接；register 时用能否处理 Object 自动分组；clone 复制出独立配置。默认实现类由 CodecConfigurer.properties 指定。",
+  "slot": "customCodecs().register(codec)：可传 Reader/Writer/Decoder/Encoder；registerDefaults(false) 关掉内置。",
+  "check": "运行时：传入别的类型抛 IllegalArgumentException；找不到默认实现抛 IllegalStateException。顺序是否合适无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+    84,
+    "getReaders"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+    143,
+    "register"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+    176,
+    "Unexpected codec type"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/CodecConfigurerFactory.java",
+    56,
+    "create"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "这里只是认领链的「排队」这一半（分段拼接顺序固定在框架里），认领本身在 Z22-01；使用者不能指定任意位置，只能落进专类型或通用两段。",
+  "also": [],
+  "refine": "分段固定顺序的认领链：使用者登记时只决定落在哪一段。"
+ },
+ {
+  "id": "Z22-03",
+  "name": "内置编解码器按类路径探测与具名槽位替换（BaseDefaultCodecs/DefaultCodecs）",
+  "what": "同一种格式有多个库可用（Jackson 3、Jackson 2、Gson、kotlinx），要默认选一个并允许整体换掉。",
+  "fixed": "静态探测类路径上的库，按固定优先级建默认编解码器；每种格式一个具名槽位，设了槽位就重建列表；客户端和服务端子类通过 extendObjectReaders/Writers 追加 SSE。",
+  "slot": "defaultCodecs().jacksonJsonDecoder(...) 等槽位方法传入自己的 Decoder/Encoder。",
+  "check": "编译器只查是 Decoder/Encoder；类型放错槽位在强转处运行时报错（protobuf、jaxb2），其余无人查；缺库时 getter 抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    119,
+    "JACKSON_PRESENT"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    264,
+    "jacksonJsonDecoder"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    652,
+    "JACKSON_PRESENT"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/CodecConfigurer.java",
+    110,
+    "jacksonJsonDecoder"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/ClientDefaultCodecsImpl.java",
+    42,
+    "extendObjectReaders"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "有「多套实现、同一时刻一套生效、配置指定」，但选择发生在装配期，不是运行中切换，也没有按名字登记的总表，每种格式一个字段。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "缺省值来自类路径探测、可按槽位覆盖的策略。"
+ },
+ {
+  "id": "Z22-04",
+  "name": "公共设置与定制回调下发到每个编解码器（initCodec/configureDefaultCodec/DefaultCodecConfig）",
+  "what": "内存上限、是否打印请求明细这类设置要一处设定、所有编解码器一致，并允许使用者对每个内置实例再加工。",
+  "fixed": "每个内置编解码器创建时过一遍 initCodec：下发 maxInMemorySize、日志开关，再调 codecConsumer，并递归到内层编解码器；自定义编解码器只有用 registerWithDefaultConfig 登记的才参与。默认不记录请求明细。",
+  "slot": "defaultCodecs().configureDefaultCodec(consumer)；customCodecs().registerWithDefaultConfig(codec, consumer)。",
+  "check": "无：新增的编解码器类型如果没在 initCodec 的 instanceof 列表里补一段，设置会静默不生效。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    518,
+    "initCodec"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    609,
+    "codecConsumer"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    850,
+    "applyDefaultConfig"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/CodecConfigurer.java",
+    330,
+    "configureDefaultCodec"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/LoggingCodecSupport.java",
+    26,
+    "enableLoggingRequestDetails"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "有固定调用点和登记的回调，但回调可以改对象，不是纯通知；内置设置靠 instanceof 清单下发，不是订阅。",
+  "also": [
+   "X03/S30"
+  ],
+  "refine": "「对象建好后统一加工」的钩子。"
+ },
+ {
+  "id": "Z22-05",
+  "name": "编解码器的可选 HTTP 能力接口（HttpMessageEncoder/HttpMessageDecoder）",
+  "what": "有些编解码器能分条流式输出、能从服务端请求里取提示信息，别的不能。",
+  "fixed": "写出时查 instanceof HttpMessageEncoder：媒体类型在流式清单里就逐条冲刷；服务端读写时向它要 hints 并合并后传给编解码。",
+  "slot": "在 Encoder/Decoder 之外再实现 getStreamingMediaTypes、getEncodeHints、getDecodeHints。",
+  "check": "编译器查签名；不实现时按默认（不冲刷、空 hints），无人提示。例：Kotlin 字符串编码器自带 streamingMediaTypes 但没实现该接口，写出器不会为它逐条冲刷。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+    170,
+    "HttpMessageEncoder"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+    130,
+    "isStreamingMediaType"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/DecoderHttpMessageReader.java",
+    154,
+    "HttpMessageDecoder"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/HttpMessageEncoder.java",
+    34,
+    "getStreamingMediaTypes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/HttpMessageDecoder.java",
+    37,
+    "getDecodeHints"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": "用子接口表达可选能力，框架用 instanceof 探测。"
+ },
+ {
+  "id": "Z22-06",
+  "name": "按类型和媒体类型登记专用 ObjectMapper（JacksonCodecSupport.registerMappersForType）",
+  "what": "同一个编解码器对某些类型要用另一套序列化配置。",
+  "fixed": "selectMapper 按目标类型找登记项，再按媒体类型匹配；类型登记过但媒体类型都不匹配返回 null，canEncode/canDecode 因此为否；没登记过用默认 mapper。",
+  "slot": "registerMappersForType(clazz, map -> map.put(mimeType, mapper))；Jackson 2 版是 registerObjectMappersForType。",
+  "check": "编译器查 mapper 类型；运行时查不到专用 mapper 时不认领，直接调 decode 抛 IllegalStateException。父子类型重叠时按登记先后，无人提示。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/JacksonCodecSupport.java",
+    138,
+    "registerMappersForType"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/JacksonCodecSupport.java",
+    245,
+    "selectMapper"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/JacksonCodecSupport.java",
+    258,
+    "return null"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/AbstractJacksonDecoder.java",
+    96,
+    "selectMapper"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/json/Jackson2CodecSupport.java",
+    129,
+    "registerObjectMappersForType"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-07",
+  "name": "按目标类型缓存序列化元数据（KotlinSerializationSupport.serializer/JaxbContextContainer/protobuf newBuilder）",
+  "what": "反射查序列化器、建 JAXBContext 很贵，每个类型只想做一次。",
+  "fixed": "编解码时按类型查缓存，没有就由框架自己创建后放入；对外只用 canSerialize/createMarshaller。",
+  "slot": "新格式的编解码器照此持有一张按类型的表；Kotlin 系子类继承 KotlinSerializationSupport 即得。",
+  "check": "无，仅约定。查不到序列化器时不缓存空结果，下次重查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/KotlinSerializationSupport.java",
+    158,
+    "typeSerializerCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/KotlinSerializationSupport.java",
+    166,
+    "put"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/xml/JaxbContextContainer.java",
+    41,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/protobuf/ProtobufDecoder.java",
+    186,
+    "methodCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "有未命中填充，但除 JAXB 外是先查后放、不保证只填一次，没有负缓存；键是类型，源头不变所以不需要失效。",
+  "also": [],
+  "refine": "键为类型、永不失效的元数据缓存。"
+ },
+ {
+  "id": "Z22-08",
+  "name": "解码缓冲与大小上限（maxInMemorySize/maxParts/maxDiskUsagePerPart 与 DataBufferLimitException）",
+  "what": "对端发来的数据大小不可控，任何要先攒后解的地方必须有上限。",
+  "fixed": "各解码器在攒数据处自己记字节数（整体 join、逐 JSON 对象、逐 SSE 事件、逐 XML 节点、multipart 头和部分数），超限抛 DataBufferLimitException；默认值多为 256KB。",
+  "slot": "解码器提供 setMaxInMemorySize 等；公共值经 Z22-04 下发。新解码器要自己计数并抛同一异常。",
+  "check": "运行时超限抛 DataBufferLimitException；新解码器忘了设上限无人检查（仅约定）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/JacksonTokenizer.java",
+    186,
+    "maxInMemorySize"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/ServerSentEventHttpMessageReader.java",
+    256,
+    "getMaxInMemorySize"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+    447,
+    "maxHeadersSize"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/DefaultPartHttpMessageReader.java",
+    216,
+    "maxParts"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    533,
+    "setMaxInMemorySize"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "是单请求单层的额度，超了就拒；没有层级，没有归还记账，每个解码器各自实现计数。",
+  "also": [
+   "X13/NEW"
+  ],
+  "refine": "「单次处理的缓冲上限」：不分层、不归还，只限一次解析能占多少。"
+ },
+ {
+  "id": "Z22-09",
+  "name": "multipart 分帧状态机（MultipartParser.State）",
+  "what": "把任意切块的字节流按边界切成头、体两类记号，边界可能跨块。",
+  "fixed": "状态对象 PREAMBLE→HEADERS→BODY→HEADERS…→DISPOSED；changeState 用 CAS 换状态、释放旧状态的缓冲、把剩余字节交给新状态；下游有需求才向上游要一块。",
+  "slot": "每个状态实现 onNext/onComplete/dispose。框架内部接口，不对使用者开放。",
+  "check": "编译器查状态接口；运行时缺边界、缺头结束符抛 DecodingException；走错状态无图可查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+    133,
+    "changeState"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+    290,
+    "interface State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+    331,
+    "HeadersState"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+    409,
+    "BodyState"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+    184,
+    "requestOutstanding"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "转移写在各状态类的代码里，没有声明成图，也没有「图上没有的走法被拒绝」这一步；只有内部实现。",
+  "also": [
+   "X13/NEW"
+  ],
+  "refine": "状态即对象、进出时管资源的协议解析状态机。"
+ },
+ {
+  "id": "Z22-10",
+  "name": "multipart 部分生成状态机（PartGenerator.State）",
+  "what": "把记号流拼成一个部分对象；建文件和写盘是异步的，期间不能再收数据。",
+  "fixed": "INITIAL→FORM-FIELD 或 IN-MEMORY→CREATE-FILE→WRITE-FILE⇄IDLE-FILE；写盘状态 canRequest 返回 false 暂停上游；换状态时 dispose 旧状态（释放缓冲、关通道、删文件）。",
+  "slot": "状态实现 body/onComplete/canRequest/dispose。内部接口。",
+  "check": "编译器查状态接口；不该来的记号抛 IllegalStateException，超磁盘上限抛 DataBufferLimitException；CAS 失败只记警告。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+    149,
+    "changeState"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+    213,
+    "interface State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+    704,
+    "canRequest"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "转移散在状态类代码里，没有声明的图；超线转盘的处置单列 Z22-25。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": "状态即对象、写盘期间用 canRequest 停收的状态机。"
+ },
+ {
+  "id": "Z22-11",
+  "name": "响应式缓冲区「交出去或释放」约定（doOnDiscard/DataBufferUtils.release）",
+  "what": "池化缓冲区在取消、过滤、出错时没人接手会泄漏。",
+  "fixed": "凡是产生或转手 DataBuffer 的流水线都挂 doOnDiscard 释放，消费完手动 release；multipart 聚合被丢弃时删除已落盘的部分。",
+  "slot": "新写的编解码器、解析状态照做。",
+  "check": "无，仅约定（泄漏检测靠底层缓冲库，不在本分区）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+    125,
+    "doOnDiscard"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartHttpMessageReader.java",
+    108,
+    "doOnDiscard"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+    92,
+    "doOnDiscard"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/JdkClientHttpResponse.java",
+    67,
+    "doOnDiscard"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "没有登记归还动作的作用域对象，也不按相反顺序归还；每处自己挂回调。",
+  "also": [],
+  "refine": "按流水线挂「丢弃即归还」的资源约定。"
+ },
+ {
+  "id": "Z22-12",
+  "name": "按输出端能力走零拷贝或直写，不行就退回编码（ZeroCopyHttpOutputMessage/StreamingHttpOutputMessage）",
+  "what": "有的底层客户端或服务器能直接发文件、直接回调写流，有的不能。",
+  "fixed": "写之前查 instanceof：支持就把文件路径或 Body 回调交过去，不支持走通用的编码或字节拷贝。",
+  "slot": "请求/响应实现类额外实现能力接口即可。",
+  "check": "编译器查接口方法；没实现就静默走通用路径。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/ResourceHttpMessageWriter.java",
+    191,
+    "ZeroCopyHttpOutputMessage"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/ResourceHttpMessageWriter.java",
+    122,
+    "encoder.encode"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpRequest.java",
+    106,
+    "writeWith"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/AbstractBufferingClientHttpRequest.java",
+    70,
+    "StreamingHttpOutputMessage"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/AbstractStreamingClientHttpRequest.java",
+    62,
+    "setBody"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-13",
+  "name": "阻塞式客户端库适配与替换（ClientHttpRequestFactory/ClientHttpRequest/ClientHttpResponse）",
+  "what": "同一套上层客户端要能跑在 JDK、HttpURLConnection、HttpComponents、Jetty、Reactor Netty 上。",
+  "fixed": "上层只调 createRequest→写头和体→execute→读响应→close（close 负责排空和释放连接）。",
+  "slot": "实现工厂以及请求、响应两个类（通常继承 AbstractStreamingClientHttpRequest），配到客户端上。",
+  "check": "编译器查接口方法；超时参数在设置时用 Assert 校验；close 是否排空无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/ClientHttpRequestFactory.java",
+    32,
+    "createRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/support/HttpAccessor.java",
+    141,
+    "createRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequestFactory.java",
+    104,
+    "createRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/SimpleClientHttpRequestFactory.java",
+    119,
+    "createRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/support/HttpAccessor.java",
+    69,
+    "setRequestFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "每个客户端实例由配置选定一个工厂，可用 setter 换；没有统一登记的清单，默认选哪个在别的分区。",
+  "also": [
+   "X01/S01",
+   "X04/S07"
+  ],
+  "refine": "按客户端实例装配的传输层适配器。"
+ },
+ {
+  "id": "Z22-14",
+  "name": "响应式客户端连接器适配（ClientHttpConnector）",
+  "what": "WebClient 一侧同样要换底层库，但连接由库发起，写请求要在回调里做。",
+  "fixed": "connect(method, uri, requestCallback)：连接器造请求对象交给回调写，回调完成后发送，返回响应 Mono。",
+  "slot": "实现 ClientHttpConnector 及响应式请求、响应类（继承 AbstractClientHttpRequest/Response）。",
+  "check": "编译器查签名；回调没写完或没提交时的行为无人统一检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ClientHttpConnector.java",
+    37,
+    "connect"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/JdkClientHttpConnector.java",
+    124,
+    "requestCallback"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/JettyClientHttpConnector.java",
+    115,
+    "requestCallback"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/HttpComponentsClientHttpConnector.java",
+    102,
+    "requestCallback"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpConnector.java",
+    157,
+    "requestCallback"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "同 Z22-13：按实例装配，没有登记清单；与阻塞式相比流程倒过来（框架回调写请求），所以单列。",
+  "also": [
+   "X01/S01",
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-15",
+  "name": "阻塞请求只能执行一次的模板（client.AbstractClientHttpRequest）",
+  "what": "请求头、请求体在发出后再改是错误用法。",
+  "fixed": "getBody/execute 是 final：先断言未执行，执行后请求头变只读；流式子类里 getBody 与 setBody 二选一；缓冲子类补 Content-Length。",
+  "slot": "子类实现 getBodyInternal、executeInternal。",
+  "check": "运行时 Assert.state 抛 IllegalStateException；改只读头抛异常。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+    68,
+    "assertNotExecuted"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+    79,
+    "already executed"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+    95,
+    "executeInternal"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/AbstractStreamingClientHttpRequest.java",
+    49,
+    "Invoke either getBody or setBody"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "「对象只能按一次性顺序使用」的运行期断言契约。"
+ },
+ {
+  "id": "Z22-16",
+  "name": "响应式请求的提交点与提交前动作（reactive.AbstractClientHttpRequest.doCommit/beforeCommit）",
+  "what": "头和 Cookie 在真正发送前都还能改，各处想在发出前最后补一刀。",
+  "fixed": "NEW→COMMITTING→COMMITTED，只提交一次；先按登记顺序跑 beforeCommit 动作，再 applyHeaders/Cookies/Attributes 并置只读，最后写体。",
+  "slot": "beforeCommit(action) 登记；子类实现 applyHeaders、applyCookies、applyAttributes。",
+  "check": "运行时：CAS 保证只提交一次，重复提交静默返回空；提交后改头改 Cookie 因只读而抛异常。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpRequest.java",
+    136,
+    "doCommit"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpRequest.java",
+    137,
+    "compareAndSet"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpRequest.java",
+    112,
+    "beforeCommit"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpRequest.java",
+    166,
+    "applyHeaders"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X08/P02",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-17",
+  "name": "响应体只能消费一次、取消后要排掉（AbstractClientHttpResponse.SingleSubscriberPublisher）",
+  "what": "网络响应体读过就没了，重复订阅或取消后再读要明确报错，没读的要排掉以归还连接。",
+  "fixed": "基类把 body 包一层，第二次订阅直接 onError；Reactor 实现用状态位记录已订阅或已释放，取消且未订阅时自己排空。",
+  "slot": "继承 AbstractClientHttpResponse 即得；不继承的实现要自己做。",
+  "check": "运行时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpResponse.java",
+    51,
+    "SingleSubscriberPublisher"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpResponse.java",
+    105,
+    "only be consumed once"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpResponse.java",
+    152,
+    "releaseAfterCancel"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpConnector.java",
+    168,
+    "releaseAfterCancel"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "只在继承基类的实现上有检查，Reactor 实现另写一套且规则不同；没有统一声明。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-18",
+  "name": "客户端拦截链（ClientHttpRequestInterceptor/ClientHttpRequestExecution）",
+  "what": "认证、日志、改写请求响应要包在每次调用外面。",
+  "fixed": "拦截器按顺序 andThen 串成一条，末端用真正的工厂建请求发送；每层决定是否调 execution.execute；有拦截器时请求体先缓冲。",
+  "slot": "实现 intercept(request, body, execution)，加到拦截器列表（按 @Order 排序）。",
+  "check": "编译器查签名；运行时拒绝 null 元素；不调 execution 即短路，无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/InterceptingClientHttpRequest.java",
+    68,
+    "andThen"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/InterceptingClientHttpRequest.java",
+    87,
+    "execute"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/ClientHttpRequestInterceptor.java",
+    50,
+    "intercept"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/support/InterceptingHttpAccessor.java",
+    62,
+    "sort"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/support/BasicAuthenticationInterceptor.java",
+    69,
+    "execution.execute"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-19",
+  "name": "请求工厂与请求响应的同接口套层（AbstractClientHttpRequestFactoryWrapper/ClientHttpRequestDecorator/HttpRequestWrapper）",
+  "what": "想在不改底层实现的前提下加缓冲、拦截或改写个别方法。",
+  "fixed": "包装类持有同接口的下一层，默认全部转发；工厂包装的 createRequest 是 final，把下层工厂交给子类。",
+  "slot": "继承包装类，只覆盖关心的方法。",
+  "check": "编译器查签名；层的顺序由构造时嵌套决定，无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequestFactoryWrapper.java",
+    42,
+    "createRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/BufferingClientHttpRequestFactory.java",
+    63,
+    "BufferingClientHttpRequestWrapper"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ClientHttpRequestDecorator.java",
+    95,
+    "delegate"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ClientHttpResponseDecorator.java",
+    64,
+    "delegate"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/support/HttpRequestWrapper.java",
+    60,
+    "request"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "层序没有统一的定义处（只有 HttpAccessor 里缓冲在内、拦截在外这一处固定）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-20",
+  "name": "请求创建时的初始化回调（ClientHttpRequestInitializer）",
+  "what": "不需要包住整个调用，只想给每个新请求补头、属性。",
+  "fixed": "createRequest 之后按 @Order 顺序对每个请求调 initialize。",
+  "slot": "实现 initialize(request)，加到列表。",
+  "check": "编译器查签名，其余无。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/support/HttpAccessor.java",
+    150,
+    "initialize"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/support/HttpAccessor.java",
+    95,
+    "sort"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/ClientHttpRequestInitializer.java",
+    32,
+    "initialize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调会改请求对象，不是纯通知；也没有否决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-21",
+  "name": "客户端底层资源的启停与所有权（ReactorResourceFactory/JettyResourceFactory/JdkHttpClientResourceFactory）",
+  "what": "事件循环、连接池、线程池要随应用上下文启停，多个客户端共享。",
+  "fixed": "启动时缺什么建什么并记下是自己建的，停止时只关自己建的（全局资源整体释放，带静默期和超时）；Reactor 客户端阶段排在资源工厂之后，停时丢掉 HttpClient、重启时重建。",
+  "slot": "Reactor 这一路里，外部传入的连接池、事件循环由外部负责关闭；新资源工厂实现 SmartLifecycle 或 InitializingBean/DisposableBean 接入。",
+  "check": "运行时：全局资源与显式资源同时配置时 Assert 报错；取不到资源抛 IllegalStateException；所有权规则无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+    251,
+    "start"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+    292,
+    "manageConnectionProvider"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpConnector.java",
+    219,
+    "stop"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/JettyResourceFactory.java",
+    132,
+    "destroy"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/JdkHttpClientResourceFactory.java",
+    80,
+    "destroy"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/JettyClientHttpRequestFactory.java",
+    122,
+    "defaultClient"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有建好再用、停时释放和阶段顺序，但没有「先摘牌、等使用者用完」，排空交给底层库的静默期；Jetty、JDK 两个资源工厂不记所有权，传入的也会被停掉。",
+  "also": [
+   "X05/S09",
+   "X02/S14"
+  ],
+  "refine": "共享基础资源的「谁建谁关」。"
+ },
+ {
+  "id": "Z22-22",
+  "name": "阻塞桥接 JDK 客户端的读超时处置（JdkClientHttpRequest.TimeoutHandler）",
+  "what": "JDK HttpClient 要同时限住等响应和读响应体的总时间，并区分超时与普通取消。",
+  "fixed": "发出时启动定时；到点置超时标志、取消 future 或关掉响应体；流关闭时撤销定时；取消异常按标志转成 HttpTimeoutException。",
+  "slot": "使用者只设 readTimeout。",
+  "check": "运行时超时抛 HttpTimeoutException；参数为负在设置时报错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+    276,
+    "completeOnTimeout"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+    280,
+    "cancel"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+    309,
+    "HttpTimeoutException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequestFactory.java",
+    88,
+    "setReadTimeout"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "期限和计时归框架，但处置写死，没有实现者可填的回调；只有 JDK 这一路，别的客户端库自己计时。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-23",
+  "name": "写流回调与响应式流之间的背压桥（OutputStreamPublisher/SubscriberInputStream）",
+  "what": "阻塞式 InputStream/OutputStream 要接到按需求量推送的流上。",
+  "fixed": "写方向：需求为 0 时挂起写线程，request 后唤醒；读方向：先要 prefetch 个，消费到四分之三再补要，队列空则挂起读线程，关闭时取消订阅并丢弃剩余。",
+  "slot": "传入 OutputStreamHandler、ByteMapper，或 mapper 与丢弃回调。",
+  "check": "运行时：第二个线程等待或并发读抛异常；取消后写抛 IOException；队列溢出记为错误。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/OutputStreamPublisher.java",
+    164,
+    "checkDemandAndAwaitIfNeeded"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/OutputStreamPublisher.java",
+    93,
+    "OutputStreamHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/SubscriberInputStream.java",
+    339,
+    "limit"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/ReactorClientHttpResponse.java",
+    76,
+    "SubscriberInputStream"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/ReactorClientHttpRequest.java",
+    127,
+    "OutputStreamPublisher"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S27",
+  "fit": "部分",
+  "gap": "是按条数的需求量控制：读方向有「消费到阈值再补」，没有高低两条积压水位；写方向纯按需求放行。",
+  "also": [
+   "X13/NEW"
+  ],
+  "refine": "按需求额度放行（拉模式）的背压。"
+ },
+ {
+  "id": "Z22-24",
+  "name": "客户端请求观测约定（ClientRequestObservationConvention/ClientHttpObservationDocumentation）",
+  "what": "指标和链路的名字、标签要有默认值，又能整体替换或局部改。",
+  "fixed": "默认约定固定名称和六个低基数、一个高基数标签，各由一个 protected 方法生成；Context 带请求、响应、uriTemplate 并负责往请求头写传播信息。",
+  "slot": "实现 ClientRequestObservationConvention，或继承默认约定覆盖单个方法，在客户端构建器上设置（调用点在别的分区）。",
+  "check": "编译器查签名；supportsContext 按类型过滤；标签基数高低无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/client/observation/DefaultClientRequestObservationConvention.java",
+    95,
+    "getLowCardinalityKeyValues"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/observation/ClientRequestObservationConvention.java",
+    18,
+    "interface ClientRequestObservationConvention"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/observation/ClientHttpObservationDocumentation.java",
+    34,
+    "getDefaultConvention"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/observation/DefaultClientRequestObservationConvention.java",
+    100,
+    "uri"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "默认一套、配置可换、同一时刻一套生效；但没有登记清单，本分区只有定义和默认实现。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-25",
+  "name": "multipart 部分超过内存线转存磁盘（PartGenerator.switchToFile 与 DefaultParts.Content）",
+  "what": "上传的部分大小事先不知道，全放内存会撑爆，直接拒绝又不能收大文件。",
+  "fixed": "文件部分先在内存记字节数；越过 maxInMemorySize 时查磁盘上限，建临时文件把已收缓冲写进去，之后边收边写；完成后给出同一个 Part 接口（内存版或文件版），出错或取消时关通道、删文件。表单字段不转盘，超内存线直接报错。",
+  "slot": "使用者配 maxInMemorySize、maxDiskUsagePerPart、存放目录；读内容用 Part.content/transferTo/delete，不用管在哪。",
+  "check": "运行时超磁盘上限抛 DataBufferLimitException；经 getMultipartData() 读取的，请求结束时框架代删临时文件；自己直接读部分流的要自己调 delete，无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+    359,
+    "switchToFile"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+    373,
+    "maxDiskUsagePerPart"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+    578,
+    "DefaultParts.part"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/DefaultParts.java",
+    229,
+    "interface Content"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/DefaultPartHttpMessageReader.java",
+    104,
+    "setMaxDiskUsagePerPart"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体只有记账拒绝（S26）、停上游（S27）、取最严（S25），没有「越线后换一个存放处继续收」；扩展点只有阈值和目录，转盘这一步本身换不了。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": "内存线换磁盘、磁盘线拒绝的两级上限。"
+ },
+ {
+  "id": "Z22-26",
+  "name": "暂存目录取用前校验、被删则重建（FileStorage/TempFileStorage）",
+  "what": "系统清理程序可能删掉临时目录，缓存着的路径就失效了。",
+  "fixed": "解析器每次建部分时向 FileStorage 要 directory()；临时目录实现缓存创建结果，取用前查是否还在，不在就重建并换掉缓存。",
+  "slot": "FileStorage 两种实现：固定路径（setFileStorageDirectory）和自动临时目录（默认）。包内接口。",
+  "check": "固定路径在设置时不存在就创建，之后被删不会重建，建临时文件时才报错；临时目录实现自动重建。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/FileStorage.java",
+    94,
+    "createNewDirectoryIfDeleted"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/FileStorage.java",
+    95,
+    "exists"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/FileStorage.java",
+    36,
+    "directory"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/FileStorage.java",
+    59,
+    "PathFileStorage"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+    470,
+    "fileStorageDirectory"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "用前校验再决定重取，和 S40 一致；但比的是「目录还在不在」，不是版本号或期限，只有一个键，也不保证并发时只重建一次。",
+  "also": [],
+  "refine": "以「资源是否还存在」为有效性判据的用时校验。"
+ }
+]

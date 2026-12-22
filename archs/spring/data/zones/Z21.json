@@ -1,0 +1,725 @@
+[
+ {
+  "id": "Z21-01",
+  "name": "HttpMessageConverter：按 Java 类型和媒体类型认领的转换器链",
+  "what": "请求体/响应体与 Java 对象互转有很多格式和库，调用方只认一个接口，每次从有序清单里挑第一个认领的。",
+  "fixed": "调用方按清单顺序依次问 canRead/canWrite(类型, 媒体类型)，第一个答 true 的负责 read/write；Smart/Generic 子接口带更细的类型信息，用默认方法兼容老签名。本分区里 multipart 写部件时就走这个循环，找不到抛 HttpMessageNotWritableException；请求/响应体的同样循环在客户端和 MVC 分区。",
+  "slot": "实现 HttpMessageConverter（或 SmartHttpMessageConverter），用 addCustomConverter 或直接放进清单。",
+  "check": "运行时：无人认领时由调用方报错（multipart 写部件抛 HttpMessageNotWritableException）；顺序放错不报错，前面的静默认领。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartHttpMessageConverter.java",
+    474,
+    "partConverters"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartHttpMessageConverter.java",
+    528,
+    "HttpMessageNotWritableException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/HttpMessageConverter.java",
+    28,
+    "HttpMessageConverter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/SmartHttpMessageConverter.java",
+    47,
+    "canRead"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/StringHttpMessageConverter.java",
+    77,
+    "supports"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01",
+   "X04/S07"
+  ],
+  "refine": "认领钥匙是「类型+媒体类型」两维的认领链；接口换代时用默认方法把新旧签名接起来（Generic→Smart 三代并存，调用方要 instanceof 分支）"
+ },
+ {
+  "id": "Z21-02",
+  "name": "AbstractHttpMessageConverter 读写模板及各格式族子模板",
+  "what": "补默认响应头、流式输出、刷新、异常翻译这些共性只写一次，子类只写「这个类型认不认」和「怎么读写」。",
+  "fixed": "canRead/canWrite = supports(类型) 且媒体类型匹配；write 为 final：addDefaultHeaders（Content-Type、charset、Content-Length）→ 流式消息则包成 Body 回调、否则直接 writeInternal 并 flush。XML/JSON/Kotlin/Jackson 子模板再套一层，把第三方异常翻成 HttpMessageNotReadable/NotWritableException。",
+  "slot": "子类覆盖 supports、readInternal、writeInternal，可选 getDefaultContentType、getContentLength、customizeReader/Writer、customizeMarshaller 等。",
+  "check": "编译器：抽象方法必须实现，write/read 为 final 改不了步骤；setSupportedMediaTypes 传空列表启动时 Assert 拦下。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+    193,
+    "write"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+    197,
+    "addDefaultHeaders"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+    309,
+    "supports"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractSmartHttpMessageConverter.java",
+    75,
+    "write"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractXmlHttpMessageConverter.java",
+    67,
+    "HttpMessageNotReadableException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+    89,
+    "notEmpty"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 write() 里，不是登记进来的；只往前走，子类只填其中几步。",
+  "also": [],
+  "refine": "固定模板里附带统一的异常翻译层（第三方异常→框架的两种读/写异常）"
+ },
+ {
+  "id": "Z21-03",
+  "name": "Jackson 转换器按「目标类型 + 媒体类型」登记专用 mapper",
+  "what": "同一个转换器里，个别类型在个别媒体类型下要用另一套序列化配置。",
+  "fixed": "选 mapper：没有登记或没给媒体类型用默认 mapper；按登记顺序找第一个可赋值的类型，再找包含该媒体类型的项；类型登记过但媒体类型都不匹配则返回 null，canRead/canWrite 随之为 false，不回退默认。该类型对外宣称的媒体类型也从登记表推出。",
+  "slot": "registerMappersForType(clazz, map -> map.put(mediaType, mapper))；Jackson 2 版是 registerObjectMappersForType。",
+  "check": "运行时：查不到时 canRead/canWrite 返回 false，读写途中仍查不到由 Assert.state 抛错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    198,
+    "registerMappersForType"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    287,
+    "selectMapper"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    299,
+    "return null"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/AbstractJackson2HttpMessageConverter.java",
+    161,
+    "registerObjectMappersForType"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": "两级钥匙（先类型后媒体类型），命中第一级后不再回退默认"
+ },
+ {
+  "id": "Z21-04",
+  "name": "读写提示 hints（JsonView、FilterProvider、KType）",
+  "what": "单次调用要改序列化行为（只输出某个视图、套过滤器），而转换器是共享单例，参数得随调用带进去。",
+  "fixed": "SmartHttpMessageConverter.read/write 带一个 Map 提示，键是类名字符串；转换器只取自己认识的键。提示由 MVC 的 Request/ResponseBodyAdvice 或客户端填（别的分区）。旧做法是把值或输入流包一层 MappingJacksonValue / MappingJacksonInputMessage，新转换器见到直接拒绝。",
+  "slot": "调用方往 Map 里放约定的键；自定义转换器读自己的键。",
+  "check": "无：键拼错或转换器不认识就静默忽略；只有把旧包装对象交给 Jackson 3 转换器时运行时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    79,
+    "JSON_VIEW_HINT"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    405,
+    "jsonView"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/SmartHttpMessageConverter.java",
+    64,
+    "hints"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractKotlinSerializationHttpMessageConverter.java",
+    163,
+    "KType"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    272,
+    "use hints instead"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/AbstractJackson2HttpMessageConverter.java",
+    452,
+    "MappingJacksonValue"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是随调用传递的无类型参数袋：不是插件、不是表、没有回调点；回答的问题（单次调用的附加参数怎样穿过固定接口）不在 17 个构形里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-05",
+  "name": "HttpMessageConverters 构建器：按类路径探测缺省转换器、按格式槽位覆盖、按固定顺序装配清单",
+  "what": "客户端和服务端要一份顺序正确、与类路径上的库匹配的转换器清单，使用者只替换或追加自己关心的。",
+  "fixed": "build()：registerDefaults 时按每种格式固定的库优先级探测补空槽位（如 Jackson 3 > Jackson 2 > Gson > JSON-B）；清单顺序固定为自定义→基础→资源→multipart→各格式；最后依次跑清单级和逐个的配置回调。服务端与客户端的缺省项略有不同。",
+  "slot": "withJsonConverter 等按槽位替换，addCustomConverter 插到最前，configureMessageConverters / configureMessageConvertersList 改装配结果。",
+  "check": "启动时：withXxxConverter 检查转换器支持该槽位的标准媒体类型，否则 IllegalArgumentException；清单回调里改乱顺序无人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/DefaultHttpMessageConverters.java",
+    285,
+    "detectMessageConverters"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/DefaultHttpMessageConverters.java",
+    305,
+    "JACKSON_PRESENT"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/DefaultHttpMessageConverters.java",
+    215,
+    "IllegalArgumentException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/HttpMessageConverters.java",
+    128,
+    "withJsonConverter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/DefaultHttpMessageConverters.java",
+    647,
+    "getCoreConverters"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "缺省候选和优先级写死在构建器里，不是各实现登记的；装配时定一次，运行中不能换。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": "「槽位」式策略：每种格式一个槽，类路径探测给缺省，显式设置优先"
+ },
+ {
+  "id": "Z21-06",
+  "name": "ProblemDetail：错误响应的统一表示（RFC 9457）及其序列化约定",
+  "what": "各处的错误要用同一个结构返回，扩展字段不能因为换序列化库而变样。",
+  "fixed": "固定字段 type/title/status/detail/instance 加 properties 扩展表；Jackson 转换器构造时挂 mixin，把扩展项摊平到顶层并省略空值；写 ProblemDetail 时优先宣称 application/problem+json 或 +xml；ResponseEntity.of 用它自带的状态码。",
+  "slot": "setProperty 加扩展字段或继承 ProblemDetail 加属性；其它序列化库要自己处理扩展项。",
+  "check": "无，仅约定：用户自带 JsonMapper 实例时不会自动挂 mixin，扩展项会嵌在 properties 里，无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/ProblemDetail.java",
+    43,
+    "ProblemDetail"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/ProblemDetail.java",
+    200,
+    "setProperty"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/JacksonJsonHttpMessageConverter.java",
+    73,
+    "ProblemDetailJacksonMixin"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    235,
+    "getMediaTypesForProblemDetail"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/ProblemDetailJacksonMixin.java",
+    42,
+    "getProperties"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/ResponseEntity.java",
+    283,
+    "ProblemDetail"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "本分区只有统一表示和输出端约定；把各种异常翻成它的「翻译器」（ErrorResponse、异常处理器）在 web/MVC 分区。",
+  "also": [
+   "X04/S29"
+  ],
+  "refine": "对外输出方向的中立表示：固定字段 + 开放扩展表"
+ },
+ {
+  "id": "Z21-07",
+  "name": "中立的 HTTP 消息表示：HttpMessage 一族与包住原生头容器的 HttpHeaders",
+  "what": "Servlet、Netty、Jetty、HttpComponents 等的请求、响应和头结构各不相同，上层代码只写一遍。",
+  "fixed": "上层只面对 HttpInputMessage/HttpOutputMessage/HttpRequest（响应式另一组）和 HttpHeaders；HttpHeaders 委托给一个 MultiValueMap，原生容器由适配器实现它，读写直接穿透不复制。只读场景换 ReadOnlyHttpHeaders，写即抛错。",
+  "slot": "为新的 HTTP 库写 MultiValueMap 适配器和消息接口实现，用 new HttpHeaders(adapter) 接入。",
+  "check": "编译器查接口方法；「适配器的键必须大小写不敏感」仅写在注释里，无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/HttpHeaders.java",
+    454,
+    "MultiValueMap"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/support/Netty4HeadersAdapter.java",
+    31,
+    "implements MultiValueMap"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/HttpInputMessage.java",
+    21,
+    "HttpInputMessage"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/HttpHeaders.java",
+    451,
+    "case-insensitive"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/ReadOnlyHttpHeaders.java",
+    86,
+    "UnsupportedOperationException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "适配器直接当后备存储（视图式抹平），不做翻译复制"
+ },
+ {
+  "id": "Z21-08",
+  "name": "输出消息的可选能力接口：StreamingHttpOutputMessage 与 ZeroCopyHttpOutputMessage",
+  "what": "有的底层能延后用回调写请求体、能零拷贝发文件，有的不能；写的一方要能用上又不依赖具体实现。",
+  "fixed": "写之前用 instanceof 探测：是流式消息就交给它一个 Body 回调，由底层决定何时调用；支持零拷贝且资源是文件就直传路径；否则退回普通的 OutputStream / writeWith(Publisher)。",
+  "slot": "底层消息实现额外实现这两个子接口即声明能力；实现者提供 setBody 或 writeWith(Path, position, count)。",
+  "check": "编译器查方法签名；没声明能力的自动走回退路径，不报错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+    199,
+    "StreamingHttpOutputMessage"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+    221,
+    "writeInternal"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/StreamingHttpOutputMessage.java",
+    35,
+    "setBody"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/ZeroCopyHttpOutputMessage.java",
+    45,
+    "writeWith"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/ResourceHttpMessageWriter.java",
+    191,
+    "ZeroCopyHttpOutputMessage"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-09",
+  "name": "canWriteRepeatedly：请求体可否重复写的能力声明",
+  "what": "重定向、认证重试时请求体可能要再发一遍，一次性的流不能重发，得让传输层事先知道。",
+  "fixed": "接口默认 false；模板把它接到 Body.repeatable()；multipart 要求所有部件各自的转换器都答 true 才算可重复；HTTP 客户端实现读 repeatable() 决定（别的分区）。",
+  "slot": "转换器覆盖 canWriteRepeatedly；旧方法 supportsRepeatableWrites 已弃用并桥接到它。",
+  "check": "无：默认保守为 false；错报 true 而内容是一次性流时，重发才会出错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/HttpMessageConverter.java",
+    62,
+    "canWriteRepeatedly"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+    216,
+    "canWriteRepeatedly"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartHttpMessageConverter.java",
+    449,
+    "checkPartsRepeatable"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/ResourceHttpMessageConverter.java",
+    134,
+    "InputStreamResource"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/StreamingHttpOutputMessage.java",
+    80,
+    "repeatable"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只有单方声明和保守缺省（multipart 内部做「全部都行才行」的合取），没有双方能力求交。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-10",
+  "name": "ReactiveHttpOutputMessage.beforeCommit：提交前动作",
+  "what": "响应头和 cookie 一旦发出就改不了，晚到的修改（如保存会话）要登记到提交前统一做。",
+  "fixed": "接口约定：beforeCommit 登记动作，第一次 writeWith/setComplete 触发提交时先依次执行再发送，之后 isCommitted 为真。固定流程的实现在 server/reactive/AbstractServerHttpResponse 与 client/reactive/AbstractClientHttpRequest（别的分区）。",
+  "slot": "过滤器、会话管理等调用 beforeCommit(() -> Mono) 登记。",
+  "check": "运行时：提交后响应头变为只读，再改抛异常（在实现分区）；提交之后再登记无人提示。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/ReactiveHttpOutputMessage.java",
+    42,
+    "beforeCommit"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/ReactiveHttpOutputMessage.java",
+    47,
+    "isCommitted"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+    147,
+    "commitActions"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+    60,
+    "commitActions"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-11",
+  "name": "Jackson ObjectMapper 的装配：模块发现、mixin、特性开关、处理器实例化与后置定制",
+  "what": "mapper 要带上类路径上可用的模块和框架缺省特性，同时让使用者覆盖任意一项。",
+  "fixed": "Jackson 2 的 Jackson2ObjectMapperBuilder.configure 固定顺序：按 ServiceLoader 或固定清单找模块→用户模块按 typeId 覆盖→缺省特性与用户特性→mixin→HandlerInstantiator（有 ApplicationContext 时从容器建）→postConfigurer。Jackson 3 转换器只用 findModules 发现一次并缓存。",
+  "slot": "模块 jar 在 META-INF/services 里声明自己；使用者调 modules（关掉自动发现，只用给定的）/modulesToInstall（保留知名模块再追加）、features、mixIn、serializers、postConfigurer，或提供 HandlerInstantiator。",
+  "check": "启动时：不认识的特性开关类型、取不到处理类型的序列化器抛 IllegalArgumentException；同一 typeId 的模块后者静默覆盖。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.java",
+    687,
+    "configure"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.java",
+    692,
+    "findModules"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.java",
+    768,
+    "configurer"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractJacksonHttpMessageConverter.java",
+    159,
+    "findModules"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/support/JacksonHandlerInstantiator.java",
+    62,
+    "createBean"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "模块自声明和收集由 Jackson 的 ServiceLoader 完成，没有按级别初始化；Jackson 2 缺省走框架写死的知名模块清单而非自声明。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-12",
+  "name": "MultipartParser / PartGenerator 的状态对象",
+  "what": "multipart 报文按缓冲区分块到达，解析和落盘要跨块记住「现在在哪一段」。",
+  "fixed": "当前状态是一个 State 对象，数据交给它处理；换状态统一走 changeState（先 dispose 旧状态、把剩余数据交给新状态）。解析器：前导→头→正文→头…→废弃；生成器：初始→表单字段/内存→文件。出错统一 handleException 并清理。",
+  "slot": "框架内部封闭，新增状态只能改这两个类。",
+  "check": "运行时：报文结束时停在前导/头/正文状态即抛 HttpMessageConversionException；没有转移图，非法转移无人查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+    95,
+    "changeState"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+    213,
+    "State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+    269,
+    "HeadersState"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+    157,
+    "State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+    319,
+    "fileState"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "转移写在各状态的代码里，没有声明出来的图，也没有别人填写的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-13",
+  "name": "multipart 解析的资源上限（内存、磁盘、部件数、头长度）",
+  "what": "上传内容来自不可信方，内存、磁盘和部件数都要有上限。",
+  "fixed": "解析和生成过程中累加计数，超过 maxHeadersSize / maxInMemorySize / maxDiskUsagePerPart / maxParts 立即抛异常；文件部件超内存上限先转存磁盘。",
+  "slot": "通过转换器的 setMaxXxx 配置上限。",
+  "check": "运行时：超限抛 HttpMessageConversionException，并删除已生成的部件。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+    131,
+    "maxParts"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+    312,
+    "maxDiskUsagePerPart"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+    378,
+    "maxHeadersSize"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartHttpMessageConverter.java",
+    308,
+    "setMaxParts"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "只有单层、单请求内的计数和拒绝，没有层级记账，也不归还；上限写在固定字段里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-14",
+  "name": "multipart 解析产物的释放：缓冲区与临时文件",
+  "what": "解析中途失败时，已占的 DataBuffer 和已落盘的临时文件要全部收回。",
+  "fixed": "每个状态实现 dispose 归还自己持有的缓冲；出错时 deleteParts 先处置当前状态、再对已收集的每个 Part 调 delete。解析成功后部件归调用方，由调用方删除（别的分区）。",
+  "slot": "状态实现 dispose；Part 实现覆盖 delete（默认空）。",
+  "check": "无：漏归还只能靠缓冲区泄漏检测发现，成功路径忘了 delete 无人查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+    103,
+    "deleteParts"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+    108,
+    "delete"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/Part.java",
+    59,
+    "delete"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+    99,
+    "dispose"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只在失败路径统一归还，不按相反顺序；成功路径的归还不由框架保证。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-15",
+  "name": "JAXBContext 按类型缓存（computeIfAbsent 单次创建）",
+  "what": "JAXBContext 创建很贵，同一类型只想建一次。",
+  "fixed": "按类查 ConcurrentHashMap，computeIfAbsent 保证同一键只创建一次、其他线程等结果；创建失败抛错且不记。Marshaller/Unmarshaller 每次新建并过 customize 钩子。",
+  "slot": "无填充扩展点：填充固定为 JAXBContext.newInstance；子类只能定制建出来的 Marshaller/Unmarshaller。",
+  "check": "运行时：创建失败抛 HttpMessageConversionException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractJaxb2HttpMessageConverter.java",
+    101,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractJaxb2HttpMessageConverter.java",
+    103,
+    "newInstance"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "转换器私有的 Map，没有失效，填充函数写死、没有给别人填的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-16",
+  "name": "ResponseCookie.Parser：可替换的 Set-Cookie 解析器",
+  "what": "不同的解析实现对 Set-Cookie 的宽严不同，响应式客户端要能换。",
+  "fixed": "客户端连接器收到响应时调 parser.parse 得到 ResponseCookie 列表；缺省 JdkResponseCookieParser（连接器与缺省实现在别的分区）。",
+  "slot": "实现 Parser.parse(String)，用连接器的 setCookieParser 设置。",
+  "check": "运行时：解析出的值再过 ResponseCookie 的 RFC 6265 校验，不合法抛异常。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/ResponseCookie.java",
+    323,
+    "Parser"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/JdkClientHttpConnector.java",
+    137,
+    "cookieParser"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/client/reactive/JdkResponseCookieParser.java",
+    22,
+    "ResponseCookie.Parser"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "框架只带一个实现，没有候选登记，按连接器实例设置一个。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-17",
+  "name": "XML 解析默认禁用 DTD 和外部实体",
+  "what": "请求体里的 XML 来自外部，DTD 和外部实体会带来 XXE 和实体膨胀攻击。",
+  "fixed": "读外部传入的 XML 时默认关掉：StAX 走 StaxUtils.createDefensiveInputFactory，DOM/SAX 设 disallow-doctype-decl 并关外部实体、装空 EntityResolver；要放开得显式调 setSupportDtd / setProcessExternalEntities。本分区的 Source、JAXB、Jackson XML 转换器照守，编解码器和 OXM 分区同样照守。只读应用自己配置文件的解析器不在此列，DefaultDocumentLoader 的注释写明了理由：能改配置文件的人本来就有完全的写权限。",
+  "slot": "新写的 XML 读取代码自己调用 StaxUtils 或照抄这几项设置。",
+  "check": "无，仅约定：各处各写一遍；setFeature 失败被静默忽略；自带 XmlMapper/XmlFactory 实例时不套用。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/util/xml/StaxUtils.java",
+    66,
+    "SUPPORT_DTD"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/xml/SourceHttpMessageConverter.java",
+    199,
+    "disallow-doctype-decl"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/xml/Jaxb2RootElementHttpMessageConverter.java",
+    181,
+    "disallow-doctype-decl"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/xml/JacksonXmlHttpMessageConverter.java",
+    89,
+    "createDefensiveInputFactory"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.java",
+    929,
+    "createDefensiveInputFactory"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/xml/DefaultDocumentLoader.java",
+    82,
+    "leverage XXE"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是一条安全缺省约定：没有别人接进来的实现、没有表、没有固定流程上的回调点，也不靠声明或断言检查调用场合（所以不是 X14 上下文契约）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-18",
+  "name": "转换器的「先查后放」元数据缓存（KSerializer、protobuf newBuilder）",
+  "what": "按类型反射查序列化器或 builder 方法有开销，查到后记下来。",
+  "fixed": "先 get，没有就当场查找再 put；并发时可能重复查、结果等价；查不到或出错不记，下次重查。Kotlin 按 Type 或 KType 分两张表，查不到视为该转换器不支持；protobuf 是静态表。",
+  "slot": "无扩展点：查找逻辑写在各转换器里。",
+  "check": "运行时：protobuf 找不到 newBuilder 抛 HttpMessageConversionException；Kotlin 查不到时 canRead/canWrite 为 false。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractKotlinSerializationHttpMessageConverter.java",
+    164,
+    "kTypeSerializerCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/AbstractKotlinSerializationHttpMessageConverter.java",
+    172,
+    "put"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/protobuf/ProtobufHttpMessageConverter.java",
+    243,
+    "methodCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/converter/protobuf/ProtobufHttpMessageConverter.java",
+    246,
+    "put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "不保证同一键只填一次；没有失效；不是框架统一管的缓存，没有给别人填的填充函数。",
+  "also": [],
+  "refine": ""
+ }
+]

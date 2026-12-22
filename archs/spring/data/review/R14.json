@@ -1,0 +1,232 @@
+{
+ "shape": "X10",
+ "verdicts": [
+  {
+   "id": "Z04-02",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractApplicationContext.java:1171 用 CAS 保证只关一次，之后固定发事件、停组件、销毁单例、关工厂（1180-1203），子类可覆盖 destroyBeans、onClose。全程没有使用计数，active 到最后才置 false（1220 行）。",
+   "gap": "只有下线顺序；使用者没有「尝试进入」，已经拿到 bean 引用的人没人等。"
+  },
+  {
+   "id": "Z04-12",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "DefaultLifecycleProcessor.java 的 stopForRestart 记下实际停掉的名单再停，restartAfterStop 只起名单里的；CracResourceAdapter.beforeCheckpoint/afterRestore 就是停、做检查点、再起。扩展点是 SmartLifecycle 的 stop(callback)、isPauseable（SmartLifecycle.java:125）。",
+   "gap": "容器层没有关闸拒新，拒不拒由各组件自己决定；停到一半出错时没有 finally 保证再开。"
+  },
+  {
+   "id": "Z06-04",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "贴合",
+   "why": "ExecutorConfigurationSupport.java:296 建池后才挂代理；495-507 收到关闭事件先停收新任务，353-369 关池后 awaitTermination（391-408）；子类填 initializeExecutor（308）、cancelRemainingTask（381）。关池后提交由线程池拒绝。注意默认 awaitTerminationMillis 为 0，即默认不等。ForkJoinPoolFactoryBean.destroy 另写了一份更短的同样流程。"
+  },
+  {
+   "id": "Z06-05",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "SimpleAsyncTaskExecutor.java:406-436 写死了 CAS 置 closed、打断、限时 wait、再打断；关闭后 execute 在 316-317 拒绝。可覆盖的 doExecute（364）只管怎么起线程。",
+   "gap": "只有下线一半；排空步骤写在一个类里，没有给别人填的停机动作。两项配置都不开时不记线程、不等任何任务。"
+  },
+  {
+   "id": "Z06-06",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "贴合",
+   "why": "ExecutorLifecycleDelegate.java:106-119 进门处关闸阻塞并计数，122-133 归零时回调，73-83 关闸，49-53 开闸。它是独立部件，ThreadPoolTaskExecutor:284、ThreadPoolTaskScheduler:219、SimpleAsyncTaskScheduler:189 三处接入。进不来的处理固定为阻塞等待；漏接钩子无人检查。"
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "MBeanExporter.java:431-443 等单例全建完才登记，失败把已登记的撤掉；450-454 销毁时撤监听器和 MBean。注销只是逐个 doUnregister，不等进行中的调用。",
+   "gap": "有「建完再露面、下线撤入口」，没有排空。"
+  },
+  {
+   "id": "Z11-16",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "PooledDataBuffer.java:28-44 只定义 retain/release；DataBuffers.java:60-72 归还时已释放的跳过、IllegalStateException 吞掉记 debug。漏还没有检查。",
+   "gap": "只有「最后一个用完才释放」这一半；没有发布和摘入口，配对靠约定。"
+  },
+  {
+   "id": "Z15-18",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "RdbmsOperation.java:326-341 查必填项、compileInternal、最后才置 compiled；编译后 declareParameter/setParameters 抛异常；AbstractJdbcInsert 与 AbstractJdbcCall 各写一遍并加锁。没有任何下线步骤。",
+   "gap": "只有「建好才可用、用起来不许改」这一半；RdbmsOperation.compile 不加锁。"
+  },
+  {
+   "id": "Z17-04",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractEntityManagerFactoryBean.java:400-417 把建工厂提交给 bootstrapExecutor 后先造代理对外，真正取用处在 Future.get 上等；421 强制在启动结束前等齐；683 起 destroy 只 close。",
+   "gap": "先露面后建好，靠 Future 挡使用者；下线没有摘入口和排空。"
+  },
+  {
+   "id": "Z18-01",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractJmsListeningContainer.java:211-248 固定先清 running/active、停连接、再 doShutdown、finally 放连接，子类必须填 doInitialize/doShutdown。但模板自己不等在途处理；188-198 在 doInitialize 之前就置 active。",
+   "gap": "等在途用完没有写进模板，留给子类的 doShutdown（只有 DMLC 做了计数排空，记在 Z18-03）；发布也不是最后一步。"
+  },
+  {
+   "id": "Z18-03",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "DefaultMessageListenerContainer.java:727-770 在条件变量上等 activeInvokerCount 归零，超时打断、再超时放弃；802 起记回调，1505-1516 归零时回调。停机中到的消息在 AbstractMessageListenerContainer.java:712-718 被拒。",
+   "gap": "关闸、计数、排空、再 start 都有，但写死在这一个类里，别人只能给一个停机回调；超时放弃后照样往下清理。"
+  },
+  {
+   "id": "Z18-23",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "JmsListenerEndpointRegistry.java:120-140 查重、造好并初始化后才 put；stop(callback) 用 AggregatingCallback 等所有容器回调；destroy 逐个销毁、失败只记日志。createListenerContainer 可覆盖。",
+   "gap": "没有单个容器的摘除下线，取到容器引用的人不经过「尝试进入」；排空由各容器自己做。"
+  },
+  {
+   "id": "Z19-01",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "MessageHeaderAccessor.java 的 MutableMessageHeaders.setImmutable 补完 id、时间戳后翻开关，getRawHeaders 在冻结后 Assert 抛错；MessageHeaders 的 put/putAll 一律抛异常。",
+   "gap": "只有「填好再冻结」这一半；没有可见入口、下线和排空。"
+  },
+  {
+   "id": "Z19-33",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ReactorNettyTcpClient.java 的 shutdownAsync 置 stopping 后依次关通道、事件循环、连接池、调度器（onErrorComplete 串起来），connectAsync 见 stopping 直接失败。整段写死在一个类里。",
+   "gap": "不等在途收发；没有给别人填的位置。"
+  },
+  {
+   "id": "Z22-21",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ReactorResourceFactory.java:251-276 缺什么建什么并记 manage 标志，281-313 只释放自己建的；JettyResourceFactory.java:132-148 与 JdkHttpClientResourceFactory.java:80-83 不分来源一律停。",
+   "gap": "没有摘入口和等使用者用完；三个工厂的所有权规则不一致。"
+  },
+  {
+   "id": "Z25-12",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "StandardServletAsyncWebRequest.java:208-231 是可失败的尝试进入（拿不到返回 -1，315-322 抛异常），onError/onComplete（177-199）持同一把锁改状态，等在写的做完才关闸。这是关闸排空而不是对象建好再发布，故从 S15 改到 S16。",
+   "gap": "永久关闭、不再开闸；用互斥锁兼作计数；没有给别人填的位置。"
+  },
+  {
+   "id": "Z25-14",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ContextLoader.java:262 在 refresh 成功后才 setAttribute，281 失败时把异常放到同一属性；closeWebApplicationContext 先 close 再在 finally 里 removeAttribute。",
+   "gap": "下线顺序是先拆后摘牌，且不等在途请求。"
+  },
+  {
+   "id": "Z26-08",
+   "verdict": "merge",
+   "into": "Z28-12",
+   "why": "WebFlux 的 MappingRegistry（AbstractHandlerMethodMapping.java:452-563）和 MVC 的（532-678）是同一段流程：查找持读锁，register/unregister 持写锁改几张表。按 MVC/WebFlux 流程相同的规则合并。"
+  },
+  {
+   "id": "Z28-12",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "webmvc AbstractHandlerMethodMapping.java:363-370 读锁包住整个查找，589-622、655-678 写锁里改表；写锁天然挡新读、等旧读。WebFlux 同样流程（原 Z26-08）。",
+   "gap": "只靠一把读写锁：进不来只能阻塞，没有关闸状态、时限和进入失败处理；改动只有框架固定的增删，没有别人填的维护动作。"
+  },
+  {
+   "id": "Z28-14",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "FrameworkServlet.java 的 initWebApplicationContext 建好、刷新、onRefresh 之后才 setAttribute（588 行）；destroy 只在上下文不是注入的时候 close，也不移除该属性。子类可覆盖 onRefresh。",
+   "gap": "摘入口和等在途请求交给 Servlet 容器，框架只管建好再发布和关闭。"
+  },
+  {
+   "id": "Z30-20",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "DefaultContextCache.java:239-268 按测试类登记/注销使用者，没人用时按 PauseMode 暂停，取用时 restartContextIfNecessary 先父后子 restart。对象不销毁也不改。",
+   "gap": "现有两个变体是生死和「关闸改完再开」，这里是按使用登记挂起与恢复。持有引用的人没有进不来的检查；参与者靠 Z04-12 的生命周期接口；只用于测试缓存。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "awaitTermination|awaitQuiescence|CountDownLatch（src/main 去注释行与 import）：28 行。看了 ExecutorConfigurationSupport、ForkJoinPoolFactoryBean（账本已归 Z06-04）、DisposableBeanAdapter（账本 Z01-17）、DefaultLifecycleProcessor（Z04-11/12）、ScheduledAnnotationReactiveSupport（Z06-11）",
+  "ReentrantReadWriteLock|StampedLock：2 行，就是两个 MappingRegistry，已在单元内",
+  "drain*/inFlight/activeCount/stopping/shutdownRequested 等：48 行。ConcurrentLruCache（Z12-08，缓存自己的排空缓冲）、DMLC、ReactorNettyTcpClient、ExecutorLifecycleDelegate 均已有条目",
+  "acceptMessages/already closed/shutting down 等：19 行，未见新机制",
+  "retain/release/refCount：28 行。ResourceHolderSupport 属 Z15-06，缓冲类属 Z11-16",
+  "implements (Smart)Lifecycle：24 个类。抽看 AbstractBrokerMessageHandler（Z20-04 已描述 start/running）、SubProtocolWebSocketHandler（停时先退订再关会话，单类一次性写法）、ConnectionManagerSupport（Z20-28）、GenericMessageEndpointManager（ext:SmartLifecycle）、SchedulerFactoryBean（Quartz shutdown(waitForJobs)，ext）",
+  "void shutdown()/destroy()/close()：138 行；volatile/AtomicBoolean 的 closed|compiled|active|stopping 标志：约 17 个类；freeze/isFrozen：ProxyConfig、freezeConfiguration、JmsResourceHolder 只是单个开关",
+  "热替换抽看 HotSwappableTargetSource、AbstractRefreshableTargetSource（只换引用、旧对象不下线，已在 Z09-09/Z09-21）。结论：没有要补的"
+ ],
+ "refinements": [
+  {
+   "variant": "S15",
+   "name": "只有发布半边：填好后冻结",
+   "rule": "有没有任何撤掉入口或释放的步骤？没有，只是建好/冻结之后才给人用",
+   "ids": [
+    "Z15-18",
+    "Z19-01"
+   ]
+  },
+  {
+   "variant": "S15",
+   "name": "上线与下线成对",
+   "rule": "同一个部件里既有建好才露面，又有固定顺序的下线？",
+   "ids": [
+    "Z06-04",
+    "Z08-02",
+    "Z18-01",
+    "Z25-14",
+    "Z28-14"
+   ]
+  },
+  {
+   "variant": "S15",
+   "name": "只有下线半边：停收、等完、释放",
+   "rule": "固定流程只管怎么停和放，不管什么时候露面？",
+   "ids": [
+    "Z04-02",
+    "Z06-05",
+    "Z11-16",
+    "Z19-33"
+   ]
+  },
+  {
+   "variant": "S16",
+   "name": "读写锁瞬时关闸",
+   "rule": "关闸是否只是拿写锁，进不来的人只能阻塞、没有单独的闸状态？",
+   "ids": [
+    "Z28-12",
+    "Z26-08"
+   ]
+  },
+  {
+   "variant": "S16",
+   "name": "闸加在途计数加停好回调",
+   "rule": "是否有独立的闸状态和在途计数，归零时回调？",
+   "ids": [
+    "Z06-06",
+    "Z18-03"
+   ]
+  }
+ ]
+}

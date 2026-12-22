@@ -1,0 +1,527 @@
+[
+ {
+  "id": "Z13-01",
+  "name": "运行时提示登记器 RuntimeHintsRegistrar",
+  "what": "原生镜像要预先知道反射、资源、代理等需求；各模块和应用各写一个登记器，AOT 处理时统一收集执行。",
+  "fixed": "AOT 处理器先从 META-INF/spring/aot.factories 装载全部登记器，再加上 bean 上 @ImportRuntimeHints 指名的类（按类去重），然后挨个调 registerHints，写进同一个 RuntimeHints（固定流程在别的分区：RuntimeHintsBeanFactoryInitializationAotProcessor）。",
+  "slot": "实现 registerHints(hints, classLoader)，在 aot.factories 里写一行，或在配置类上标 @ImportRuntimeHints。",
+  "check": "编译器：方法签名。启动时（构建期 AOT 处理）：类不能实例化则装载/instantiateClass 抛异常。漏登记提示无人拦，要到原生镜像运行时才出错；可用插桩代理测试提前查（见本区提示断言）。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/RuntimeHintsRegistrar.java",
+    26,
+    "RuntimeHintsRegistrar"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/RuntimeHintsBeanFactoryInitializationAotProcessor.java",
+    50,
+    "load"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/RuntimeHintsBeanFactoryInitializationAotProcessor.java",
+    106,
+    "registerHints"
+   ],
+   [
+    "spring-core/src/main/resources/META-INF/spring/aot.factories",
+    1,
+    "RuntimeHintsRegistrar"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/support/SpringPropertiesRuntimeHints.java",
+    19,
+    "RuntimeHintsRegistrar"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "没有级别和先后（只按装载顺序）；清单一部分是各模块 aot.factories 里手写的列表，不全是部件就地声明后扫描收集。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "自注册里「无级别、各家只往同一个收集器里添东西、顺序无关」可单列"
+ },
+ {
+  "id": "Z13-02",
+  "name": "运行时提示登记簿 RuntimeHints 与原生配置写出",
+  "what": "把来自各处的反射、资源、代理、JNI 需求汇成一份与输出格式无关的登记簿，最后翻译成 GraalVM 的 reachability-metadata.json。",
+  "fixed": "登记只经各分类的 register 方法；同一类型的反射提示按 TypeReference 合并到一个 Builder（computeIfAbsent），提示可带「到达某类型才生效」的条件；NativeConfigurationWriter.write 只在有提示时写一个固定文件名，内容排序后由 RuntimeHintsWriter 生成。",
+  "slot": "使用者调 reflection()/resources()/proxies()/jni() 登记；写出目的地由 NativeConfigurationWriter.writeTo 的子类决定（自带 FileNativeConfigurationWriter）。",
+  "check": "编译器：Builder 类型。运行时：非类路径资源传给 registerResource 抛 IllegalArgumentException。提示指向不存在的类型、漏登记，登记时无人拦；ConditionalHint.conditionMatches 在各模块 src/main 里没有调用方，条件只是原样写进 JSON。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/RuntimeHints.java",
+    23,
+    "RuntimeHints"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/ReflectionHints.java",
+    88,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/ConditionalHint.java",
+    37,
+    "conditionMatches"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/nativex/NativeConfigurationWriter.java",
+    28,
+    "write"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/nativex/NativeConfigurationWriter.java",
+    56,
+    "writeTo"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/nativex/FileNativeConfigurationWriter.java",
+    27,
+    "NativeConfigurationWriter"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是一个累加合并的声明容器加一个导出器：没有「按键选一家」，也不是多种外部格式翻成一种内部表示（方向相反，且只有一种输出格式）；行由代码调用累加，不是静态表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-03",
+  "name": "@Reflective 注解指名处理器 ReflectiveProcessor",
+  "what": "在类、构造器、字段、方法上就地标注「这里要反射」，由注解指名的处理器决定登记哪些提示。",
+  "fixed": "ReflectiveRuntimeHintsRegistrar 扫类型及其接口的构造器/字段/方法，凡带 @Reflective（含元注解）的，取出指名的处理器类（按类缓存实例，多个则依次全跑），调 registerReflectionHints。",
+  "slot": "实现 ReflectiveProcessor，用 @Reflective(Xxx.class) 或带它的组合注解指过去；默认 SimpleReflectiveProcessor，可继承覆盖按元素类型分的钩子。",
+  "check": "编译器：value() 类型限定为 ReflectiveProcessor 子类。启动时（AOT 处理）：没有可用无参构造器抛 IllegalStateException(\"Failed to instantiate ...\")。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/ReflectiveRuntimeHintsRegistrar.java",
+    45,
+    "registerRuntimeHints"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/ReflectiveRuntimeHintsRegistrar.java",
+    113,
+    "instantiateClass"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/ReflectiveProcessor.java",
+    23,
+    "ReflectiveProcessor"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/Reflective.java",
+    47,
+    "SimpleReflectiveProcessor"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/SimpleReflectiveProcessor.java",
+    24,
+    "ReflectiveProcessor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "没有集中的注册表：钥匙到处理器的对应写在每个注解上；一个元素指名多个时全部执行而不是选一家；都没匹配不存在报错一说。",
+  "also": [],
+  "refine": "注解直接写明处理者类（声明处即路由）可作为注册匹配表的细分"
+ },
+ {
+  "id": "Z13-04",
+  "name": "@RegisterReflection 处理模板 RegisterReflectionReflectiveProcessor",
+  "what": "让组合注解复用「解析出目标类和成员类别→逐个登记」的流程，只改其中一步。",
+  "fixed": "registerReflectionHints(hints, element) 是 final：取合并注解→parse 得 ReflectionRegistration（没写类则用被标注的类）→逐个目标登记。",
+  "slot": "子类覆盖 parse 或 registerReflectionHints(hints, target, categories)；自带 RegisterReflectionForBindingProcessor 改成按数据绑定递归登记。",
+  "check": "编译器：入口 final。启动时（AOT 处理）：元素没有该注解抛异常；非类元素又没指定类抛 IllegalStateException；classNames 加载失败只打 warn 忽略。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/RegisterReflectionReflectiveProcessor.java",
+    39,
+    "registerReflectionHints"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/RegisterReflectionReflectiveProcessor.java",
+    46,
+    "parse"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/RegisterReflectionForBindingProcessor.java",
+    23,
+    "RegisterReflectionReflectiveProcessor"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/annotation/RegisterReflectionForBinding.java",
+    68,
+    "RegisterReflectionForBindingProcessor"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板方法加钩子：步骤写死在一个方法里，不是登记进来的；无撤销和统一失败处理。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-05",
+  "name": "生成文件仓库 GeneratedFiles 与冲突规则",
+  "what": "AOT 产出的源码、资源、类文件交给统一接口落地（磁盘或内存），同一路径默认不许写两次。",
+  "fixed": "所有 addXxxFile 默认方法归到 handleFile(kind, path, handler)；默认走 FileHandler.create，已存在就抛错，要覆盖须显式 override；源码类名要过包名与标识符校验。",
+  "slot": "实现 handleFile（给出是否存在、现有内容、copy）；自带 FileSystemGeneratedFiles、InMemoryGeneratedFiles。",
+  "check": "运行时：create 遇到已存在抛 IllegalStateException(\"%s already exists\")；默认包、非法类名抛 IllegalArgumentException；文件系统实现拒绝跳出根目录的路径。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedFiles.java",
+    172,
+    "handleFile"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedFiles.java",
+    265,
+    "create"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedFiles.java",
+    278,
+    "override"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/FileSystemGeneratedFiles.java",
+    77,
+    "handleFile"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/InMemoryGeneratedFiles.java",
+    28,
+    "GeneratedFiles"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "接口表里「唯一必填方法 + 一族默认便捷方法 + 把存在性判断交给框架类 FileHandler」"
+ },
+ {
+  "id": "Z13-06",
+  "name": "值代码生成委托链 ValueCodeGenerator.Delegate",
+  "what": "把运行时对象值变成能重建它的 Java 代码；每种类型一个委托，可由别处追加。",
+  "fixed": "generateCode：null 直接给 \"null\"；否则按委托列表顺序问，第一个返回非 null 的算数；都不认抛 UnsupportedTypeValueCodeGenerationException，并统一包成 ValueCodeGenerationException。",
+  "slot": "实现 Delegate（不认识返回 null），经 with/add 排进列表，或写进 aot.factories 的 ValueCodeGenerator$Delegate（自定义的排在内置之前，由 spring-beans 装配）；集合类可继承 CollectionDelegate/MapDelegate。",
+  "check": "编译器：方法签名。运行时（AOT 处理）：无人认领抛带值和类型的异常；委托生成的代码是否正确要到编译生成源码时才知道。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/ValueCodeGenerator.java",
+    101,
+    "delegate"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/ValueCodeGenerator.java",
+    107,
+    "UnsupportedTypeValueCodeGenerationException"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/ValueCodeGenerator.java",
+    129,
+    "Delegate"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/ValueCodeGeneratorDelegates.java",
+    57,
+    "INSTANCES"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/aot/DefaultBeanRegistrationCodeFragments.java",
+    160,
+    "load"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/GroupsMetadataValueDelegate.java",
+    29,
+    "Delegate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-07",
+  "name": "生成方法引用与实参供给 MethodReference.ArgumentCodeGenerator",
+  "what": "生成代码里要调用另一段生成的方法时，按参数类型向调用方要实参代码，并自动处理静态/实例、同类/跨类写法。",
+  "fixed": "DefaultMethodReference.toInvokeCodeBlock 决定前缀，再按方法每个参数类型问 ArgumentCodeGenerator；and() 串起来时前者给不出才问后者；任一参数给不出就失败。",
+  "slot": "调用方用 of/from/and 组合出实参供给器。",
+  "check": "运行时（AOT 处理）：参数无人供给抛 IllegalArgumentException，指明第几个参数和类型；静态引用没有声明类 Assert.state 失败。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/DefaultMethodReference.java",
+    93,
+    "generateCode"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/DefaultMethodReference.java",
+    95,
+    "IllegalArgumentException"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/MethodReference.java",
+    59,
+    "ArgumentCodeGenerator"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/MethodReference.java",
+    119,
+    "and"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "认领链只在调用方用 and() 临时拼出来，各环节是 lambda，没有登记处；主要是「按类型要参数」的小接口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-08",
+  "name": "生成类与方法的登记簿 GeneratedClasses / GeneratedMethods",
+  "what": "许多处理器各自往生成代码里添类和方法，要重名安全、同一特性共用一个类，最后一次写出。",
+  "fixed": "按（特性前缀、特性名、目标类）get-or-add，或总是新建；类名和方法名由计数器去重；处理期间只记下类型/方法的构造回调，writeGeneratedContent 时按类名排序统一生成 JavaFile 写入 GeneratedFiles。",
+  "slot": "传 Consumer<TypeSpec.Builder> / Consumer<MethodSpec.Builder>；经 GenerationContext.withName 得到带前缀的子上下文。",
+  "check": "运行时：同一 owner 给出的类型定义不一致 assertSameType 失败；reserveMethodNames 占不到名字、回调改了方法名都 Assert.state 失败。写出之后再添加无人拦。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedClasses.java",
+    74,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedClasses.java",
+    75,
+    "assertSameType"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedClasses.java",
+    183,
+    "writeTo"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedMethods.java",
+    97,
+    "add"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/NameGenerator.java",
+    171,
+    "sequenceGenerator"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/DefaultGenerationContext.java",
+    136,
+    "writeGeneratedContent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ContextAotProcessor.java",
+    98,
+    "writeGeneratedContent"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现时机靠调用方手动调 writeGeneratedContent，框架不保证只调一次，也不拦写出后的新增。",
+  "also": [],
+  "refine": "边界兑现里「先登记构造回调、末尾统一生成，登记时按键复用」"
+ },
+ {
+  "id": "Z13-09",
+  "name": "生成资源的登记与内容冲突 GeneratedResources",
+  "what": "多个处理器可能写同一个资源文件，要么只许写一次，要么内容相同才放行。",
+  "fixed": "按路径或（扩展名、特性、目标类）取得 GeneratedResource；内容先留在内存，Content.create 只许设一次，createOrValidate 逐字节比对；末尾按路径排序写出，没内容的跳过。",
+  "slot": "拿到资源后用 handle(content -> ...) 填内容，自选 create 或 createOrValidate。",
+  "check": "运行时：重复 create 抛 IllegalStateException；createOrValidate 内容不同抛 IllegalArgumentException；路径不规范在 getOrAdd 处抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedResources.java",
+    63,
+    "getOrAdd"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedResource.java",
+    202,
+    "set"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedResource.java",
+    208,
+    "createOrValidate"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/GeneratedResources.java",
+    170,
+    "writeTo"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/generate/DefaultGenerationContext.java",
+    138,
+    "writeTo"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现时机靠调用方手动调用；重点其实是多写者的冲突裁决，S19 没有覆盖这一点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-10",
+  "name": "插桩方法表 InstrumentedMethod（运行时提示代理）",
+  "what": "测试时查出「代码做了反射/取资源/建代理，但提示里没登记」：改写字节码记录调用，再逐条比对。",
+  "fixed": "枚举每行写：被拦的 JDK 类与方法、提示类别、由一次调用生成「应满足的提示谓词」的函数；代理按这张表决定改写哪些调用点，改到 InstrumentedBridgeMethods 的同名方法上记录；断言时逐条用该行的谓词检查 RuntimeHints。",
+  "slot": "加一个要监视的 JDK 方法 = 加一行枚举，再手写一个按「类名小写+方法名」命名的桥方法；用户经 premain 参数指定插桩包。",
+  "check": "编译器：枚举构造参数齐全。桥方法名对不上无编译期检查，运行到改写后的调用点才 NoSuchMethodError。代理参数格式错抛 IllegalArgumentException。运行时提示代理 RuntimeHintsAgent 自 7.0 起弃用待删。",
+  "anchors": [
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/InstrumentedMethod.java",
+    45,
+    "CLASS_FORNAME"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/InstrumentedMethod.java",
+    358,
+    "matcher"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/InvocationsRecorderClassVisitor.java",
+    68,
+    "values"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/InvocationsRecorderClassVisitor.java",
+    83,
+    "INSTRUMENTED_CLASS"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/InstrumentedBridgeMethods.java",
+    47,
+    "classforName"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/RuntimeHintsAgent.java",
+    43,
+    "premain"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "表只派生出「改写哪些调用」和「怎么比对」；桥方法仍是另一份手写清单，靠命名约定保持一致。",
+  "also": [
+   "X03/S24",
+   "X12/S41"
+  ],
+  "refine": "单一事实源下「表派生部分产物、其余靠命名约定对齐」"
+ },
+ {
+  "id": "Z13-11",
+  "name": "调用记录发布与断言 RecordedInvocationsPublisher",
+  "what": "插桩记录到的调用要交给当前正在录制的测试，并能用断言对照提示。",
+  "fixed": "桥方法 publish 给所有已登记监听者（按登记顺序）；RuntimeHintsRecorder.record 要求代理已加载，登记监听→跑动作→finally 摘除，返回可 assertThat 的结果；断言先跑配置的登记器填 RuntimeHints，再列出不匹配的调用。",
+  "slot": "实现 RecordedInvocationsListener 经 addListener 订阅；断言里用 withRegistrar / withSpringFactoriesRegistrars 带入登记器；测试标 @EnabledIfRuntimeHintsAgent。",
+  "check": "运行时：代理没加载，record 的 Assert.state 失败（带标注的测试则被跳过）；缺提示时 match 抛断言错误并附调用栈。监听者忘了摘除无人拦。",
+  "anchors": [
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/RecordedInvocationsPublisher.java",
+    50,
+    "publish"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/RecordedInvocationsPublisher.java",
+    35,
+    "addListener"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/agent/RecordedInvocationsListener.java",
+    15,
+    "RecordedInvocationsListener"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/test/agent/RuntimeHintsRecorder.java",
+    44,
+    "isLoaded"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/test/agent/RuntimeHintsRecorder.java",
+    51,
+    "removeListener"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/test/agent/RuntimeHintsInvocationsAssert.java",
+    65,
+    "match"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09",
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-12",
+  "name": "内存编译测试 TestCompiler",
+  "what": "测试里把生成的源码和资源当场编译、装进临时类加载器跑一段检查，跑完还原环境。",
+  "fixed": "compile(consumer) 写死顺序：有源码才调 javac（内存文件管理器、挂注解处理器和编译选项）→有错误抛 CompilationException→建 DynamicClassLoader→换线程上下文类加载器→回调拿 Compiled→finally 换回原加载器。TestCompiler 本身不可变，with 系列返回新对象。",
+  "slot": "回调 Consumer<Compiled> 写检查；with(UnaryOperator<TestCompiler>) 接整包定制（自带 CompilerFiles、TestGenerationContext）；withProcessors、withCompilerOptions、forCompiler 换处理器、选项、编译器。",
+  "check": "编译器：参数类型。运行时：编译错误抛 CompilationException（附诊断和文件内容；警告只有开 failOnWarning 才算失败）；回调里访问非公开成员抛 IllegalAccessError，框架改写消息提示加 @CompileWithForkedClassLoader；getInstance 匹配到零个或多个类 Assert.state 失败。",
+  "anchors": [
+   [
+    "spring-core-test/src/main/java/org/springframework/core/test/tools/TestCompiler.java",
+    273,
+    "compile"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/core/test/tools/TestCompiler.java",
+    285,
+    "previousClassLoader"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/core/test/tools/TestCompiler.java",
+    305,
+    "CompilationException"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/core/test/tools/TestCompiler.java",
+    92,
+    "with"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/aot/test/generate/CompilerFiles.java",
+    44,
+    "apply"
+   ],
+   [
+    "spring-core-test/src/main/java/org/springframework/core/test/tools/TestCompiler.java",
+    302,
+    "setProcessors"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板方法：步骤写死在一个方法里，不是登记进来的，别人只能填回调、处理器和输入；要还原的只有上下文类加载器一样，没有按拿到顺序登记归还动作（不算 S09）。",
+  "also": [],
+  "refine": ""
+ }
+]

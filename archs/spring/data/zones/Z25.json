@@ -1,0 +1,1496 @@
+[
+ {
+  "id": "Z25-01",
+  "name": "请求级销毁回调（AbstractRequestAttributes.requestCompleted）",
+  "what": "请求作用域里拿到的资源，要在请求结束时归还。",
+  "fixed": "按名字登记回调（移除属性时一并撤销登记）；请求结束时先执行全部回调并清空，再回写会话属性，最后标记请求不再活跃。",
+  "slot": "作用域或 Bean 工厂调 registerDestructionCallback 登记 Runnable；Listener、Filter、FrameworkServlet 在结束处调 requestCompleted。",
+  "check": "运行时：请求结束后再读写请求属性抛 IllegalStateException；回调抛异常无人隔离，后面的回调不再执行。Faces 实现只打警告、不支持回调。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java",
+    35,
+    "requestCompleted"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java",
+    54,
+    "registerRequestDestructionCallback"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/RequestContextListener.java",
+    70,
+    "requestCompleted"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "按登记顺序执行而不是相反顺序；单个回调失败不隔离。",
+  "also": [],
+  "refine": "归还顺序与失败隔离两个维度"
+ },
+ {
+  "id": "Z25-02",
+  "name": "会话级销毁回调（DestructionCallbackBindingListener）",
+  "what": "会话作用域对象在会话失效或属性解绑时销毁。",
+  "fixed": "把回调包成 HttpSessionBindingListener，以固定前缀加名字存进会话；容器解绑该属性时执行回调；移除属性时先移除这个监听对象。",
+  "slot": "登记 Runnable；触发时机由 Servlet 容器的 valueUnbound 决定。",
+  "check": "无：回调能否在会话序列化、迁移后仍执行没有检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+    304,
+    "registerSessionDestructionCallback"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/DestructionCallbackBindingListener.java",
+    43,
+    "valueUnbound"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+    307,
+    "DestructionCallbackBindingListener"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "每个对象各挂一个解绑监听，归还顺序由容器决定，没有「按相反顺序」。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-03",
+  "name": "应用作用域销毁与 ServletContext 属性清理（ServletContextScope、ContextCleanupListener）",
+  "what": "应用停止时销毁挂在 ServletContext 上的对象。",
+  "fixed": "作用域对象自己记一张回调表，destroy 时全部执行；它本身作为属性放进 ServletContext；监听器关停时扫描 org.springframework. 前缀的属性，对 DisposableBean 调 destroy。",
+  "slot": "登记销毁回调；或把实现 DisposableBean 的对象放到该前缀的属性名下。",
+  "check": "运行时：属性清理时单个 destroy 失败只记警告；作用域内回调抛错不隔离。命名前缀无，仅约定。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/ServletContextScope.java",
+    94,
+    "destroy"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/ServletContextScope.java",
+    82,
+    "registerDestructionCallback"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextCleanupListener.java",
+    57,
+    "DisposableBean"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/WebApplicationContextUtils.java",
+    178,
+    "setAttribute"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "顺序按登记顺序和属性枚举顺序，不是相反顺序。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-04",
+  "name": "Web 作用域取或建（AbstractRequestAttributesScope：request、session、application）",
+  "what": "让 Bean 的生命周期绑定到请求、会话或整个应用。",
+  "fixed": "先按名字查属性，没有就调 ObjectFactory 造一个放进去，再读一次取实际存下的对象；会话作用域外面套会话互斥锁。registerWebApplicationScopes 把三种作用域和 request、response、session 的按需依赖登记进工厂。",
+  "slot": "子类只实现 getScope；使用者用 @RequestScope、@SessionScope、@ApplicationScope 声明。Scope 接口在核心容器分区。",
+  "check": "运行时：线程上没有请求时 currentRequestAttributes 抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributesScope.java",
+    31,
+    "get"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributesScope.java",
+    82,
+    "getScope"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/SessionScope.java",
+    46,
+    "synchronized"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/WebApplicationContextUtils.java",
+    172,
+    "registerScope"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只有会话作用域保证同一个键只造一次；请求作用域不加锁，应用作用域先查后放有竞态；没有「记一条没有」。会话锁是 WebUtils.getSessionMutex，需要 HttpSessionMutexListener 才是独立对象。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-05",
+  "name": "请求上下文线程绑定（RequestContextHolder、RequestAttributes）",
+  "what": "不传参数也能在当前线程拿到请求、会话属性。",
+  "fixed": "进入请求时绑定到 ThreadLocal（可选子线程继承），结束时复位；取不到时尝试 JSF，否则抛错。",
+  "slot": "RequestAttributes 的实现（Servlet、Faces、快照）；由监听器、过滤器、FrameworkServlet 绑定和复位。",
+  "check": "运行时：currentRequestAttributes 取不到就抛 IllegalStateException，错误信息说明该挂哪个监听器或过滤器。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/RequestContextHolder.java",
+    112,
+    "currentRequestAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/RequestContextHolder.java",
+    71,
+    "setRequestAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/RequestContextListener.java",
+    50,
+    "setRequestAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/RequestAttributes.java",
+    22,
+    "RequestAttributes"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "前提没有写成声明，只在取用时断言。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-06",
+  "name": "读过的会话属性在请求结束时回写（updateAccessedSessionAttributes）",
+  "what": "会话里的可变对象被原地改了，让容器知道要持久化或复制。",
+  "fixed": "读会话属性时记下引用；请求结束时若会话里仍是同一个对象且类型不是不可变的，就再 setAttribute 一次。",
+  "slot": "子类覆盖 isImmutableSessionAttribute 改判定。",
+  "check": "运行时：请求结束后想新建会话抛 IllegalStateException；会话已失效则静默忽略。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java",
+    37,
+    "updateAccessedSessionAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+    145,
+    "sessionAttributesToUpdate"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+    258,
+    "updateAccessedSessionAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+    293,
+    "isImmutableSessionAttribute"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "登记的不是别人给的动作，只有框架自己的回写一种；使用者只能改判定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-07",
+  "name": "条件请求判定（WebRequest.checkNotModified）",
+  "what": "客户端已有的副本还有效时不重新生成响应。",
+  "fixed": "按 If-Match、If-Unmodified-Since、If-None-Match、If-Modified-Since 的固定次序判定，写状态码和 ETag、Last-Modified 头。",
+  "slot": "处理方法给出 etag 和（或）最后修改时间，返回 true 时直接结束处理。",
+  "check": "无，仅约定：返回 true 后仍写响应体没人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java",
+    184,
+    "checkNotModified"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java",
+    196,
+    "validateIfMatch"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/WebRequest.java",
+    220,
+    "checkNotModified"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "缓存在客户端，框架只比版本；扩展点只是传入版本值，没有填充函数。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-08",
+  "name": "异步请求处理与结果状态（WebAsyncManager）",
+  "what": "处理方法先返回，结果在别的线程产生后再派发回容器继续处理。",
+  "fixed": "CAS 从 NOT_STARTED 到 ASYNC_PROCESSING，startAsync，挂超时、错误、完成回调；第一个结果 CAS 到 RESULT_SET 并 dispatch，之后的结果丢弃；取走后 clear 回到起点。",
+  "slot": "交 Callable、WebAsyncTask（超时、执行器）或 DeferredResult；AsyncWebRequest 是容器侧接口。",
+  "check": "运行时：重复启动抛 IllegalStateException；容器或过滤器没开 async 支持时 startAsync 断言失败；迟到结果记日志忽略。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+    298,
+    "compareAndSet"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+    483,
+    "compareAndSet"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+    506,
+    "dispatch"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+    387,
+    "startDeferredResultProcessing"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncTask.java",
+    27,
+    "WebAsyncTask"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-09",
+  "name": "一次性结果交付（DeferredResult）",
+  "what": "应用在任意线程给出结果，框架最多收到一次，不管结果和接收方谁先到。",
+  "fixed": "setResult 与 setResultHandler 在同一把锁下交接：先到结果就存着，先到处理器就留着；过期或已设置返回 false。",
+  "slot": "应用调 setResult、setErrorResult，挂 onTimeout、onError、onCompletion；框架挂 DeferredResultHandler。",
+  "check": "运行时：第二次 setResult 返回 false，不抛错，调用方不看返回值无人拦。请求先过期时处理器一次也收不到，所以是最多一次。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+    227,
+    "setResultInternal"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+    186,
+    "setResultHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+    281,
+    "DeferredResultHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+    456,
+    "setResultHandler"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-10",
+  "name": "异步请求超时与出错处置（timeout、error 处理链）",
+  "what": "异步请求迟迟不结束或连接出错时给出固定收场。",
+  "fixed": "容器计时到点触发；Callable 先取消任务，依次问拦截器，第一个给出结果的生效；链尾固定放默认拦截器产出 AsyncRequestTimeoutException（503）；最终经同一个 CAS，与正常完成只认一个。",
+  "slot": "WebAsyncTask.onTimeout、DeferredResult 的超时值与 onTimeout，或拦截器的 handleTimeout。",
+  "check": "运行时：拦截器抛出的异常直接当结果；返回值只认 RESULT_NONE、RESPONSE_HANDLED 或替代结果（Deferred 版是布尔值）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+    321,
+    "addTimeoutHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/CallableInterceptorChain.java",
+    80,
+    "triggerAfterTimeout"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/CallableProcessingInterceptor.java",
+    114,
+    "handleTimeout"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/TimeoutCallableProcessingInterceptor.java",
+    32,
+    "handleTimeout"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+    173,
+    "timeoutHandlers"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "计时者是宿主容器、框架只负责处置，可单列"
+ },
+ {
+  "id": "Z25-11",
+  "name": "异步处理拦截器链（Callable、DeferredResult ProcessingInterceptor）",
+  "what": "在异步处理的固定时刻插手。",
+  "fixed": "beforeConcurrentHandling、preProcess 正序；postProcess、afterCompletion 倒序（postProcess 只对 preProcess 成功的那些）；链里固定先放任务自带回调，末尾放超时默认。",
+  "slot": "向 WebAsyncManager 按键 register 拦截器。",
+  "check": "运行时：pre、post 抛错变成结果；afterCompletion 抛错只记日志。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/CallableInterceptorChain.java",
+    52,
+    "applyPreProcess"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/CallableInterceptorChain.java",
+    61,
+    "preProcessIndex"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+    186,
+    "registerCallableInterceptor"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/CallableProcessingInterceptor.java",
+    37,
+    "CallableProcessingInterceptor"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResultInterceptorChain.java",
+    69,
+    "handleTimeout"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "只有超时、出错两个点带裁决，而且是第一个表态者胜；其余是成对通知。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-12",
+  "name": "异步响应可用性守卫（LifecycleHttpServletResponse）",
+  "what": "异步请求结束或出错之后，别的线程不能再往响应里写。",
+  "fixed": "每次写之前按状态尝试取锁，ERROR、COMPLETED 时拒绝；onComplete、onError 持同一把锁改状态，因此会等正在进行的写结束。",
+  "slot": "无使用者扩展点：框架包装 response、输出流、writer；应用照常写。",
+  "check": "运行时：抛 AsyncRequestNotUsableException；PrintWriter 路径静默丢弃。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+    208,
+    "tryObtainLock"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+    315,
+    "obtainLockOrRaiseException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+    190,
+    "onComplete"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有下线一侧（关入口、等在用的写完），没有上线发布；没有给别人填的位置。",
+  "also": [
+   "X14/S31",
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-13",
+  "name": "与 Servlet 无关的请求拦截器（WebRequestInterceptor、AsyncWebRequestInterceptor）",
+  "what": "写一次拦截器，可套到请求处理上。",
+  "fixed": "preHandle、postHandle、afterCompletion 三个点；异步开始时改调 afterConcurrentHandlingStarted。调用流程在 webmvc 的 WebRequestHandlerInterceptorAdapter。",
+  "slot": "实现接口并注册到处理器映射。",
+  "check": "编译器：方法签名；preHandle 无返回值，只能抛异常中止。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/WebRequestInterceptor.java",
+    48,
+    "preHandle"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/AsyncWebRequestInterceptor.java",
+    36,
+    "afterConcurrentHandlingStarted"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/WebRequestHandlerInterceptorAdapter.java",
+    46,
+    "preHandle"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "本身只通知、不裁决；固定流程在别的分区。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-14",
+  "name": "根上下文启动与关闭（ContextLoader、ContextLoaderListener）",
+  "what": "随 Web 应用启停建立、发布、关闭根上下文。",
+  "fixed": "查重，建实例，设父，定制后 refresh，成功才放进 ServletContext 并按类加载器登记；失败把异常放在同一属性上，查找方读到就重抛；关闭时 close 后移除。",
+  "slot": "传入现成上下文，或靠 context-param 配置；覆盖 loadParentContext、createWebApplicationContext。",
+  "check": "启动时：已有根上下文抛 IllegalStateException；查找时类型不对抛错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    231,
+    "initWebApplicationContext"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    262,
+    "setAttribute"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    281,
+    "setAttribute"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    491,
+    "closeWebApplicationContext"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoaderListener.java",
+    113,
+    "initWebApplicationContext"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/WebApplicationContextUtils.java",
+    104,
+    "runtimeException"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "上线符合先建好后露面；下线先 close 再摘属性，没有先摘牌、等用完。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "失败结果也发布给查找方"
+ },
+ {
+  "id": "Z25-15",
+  "name": "上下文实现类的选择（determineContextClass、ContextLoader.properties）",
+  "what": "决定用哪个上下文实现。",
+  "fixed": "先看 contextClass 参数，没有就读类路径上的默认属性文件；实例化前检查是 ConfigurableWebApplicationContext。",
+  "slot": "context-param contextClass 指定类名。",
+  "check": "启动时：类找不到或类型不对抛 ApplicationContextException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    315,
+    "determineContextClass"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    332,
+    "DEFAULT_STRATEGIES_PATH"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    300,
+    "isAssignableFrom"
+   ],
+   [
+    "spring-web/src/main/resources/org/springframework/web/context/ContextLoader.properties",
+    5,
+    "XmlWebApplicationContext"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时定一次，运行中不能换；没有登记多个实现的表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-16",
+  "name": "刷新前的上下文初始化器装配（ContextLoader.customizeContext）",
+  "what": "refresh 之前让外部代码改上下文。",
+  "fixed": "读全局和本应用两个参数里的类名，查接口与泛型类型，实例化后和编程设置的合在一起按顺序排序，逐个 initialize。",
+  "slot": "实现 ApplicationContextInitializer（接口在应用上下文分区），用参数或 setContextInitializers 接入。",
+  "check": "启动时：类不存在、没实现接口、泛型类型与上下文不符都抛 ApplicationContextException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    400,
+    "customizeContext"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    407,
+    "isInstance"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    417,
+    "sort"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+    419,
+    "initialize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调拿到的是可改的上下文本身，不只是通知，也没有裁决返回值。",
+  "also": [
+   "X02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-17",
+  "name": "ServletContext、ServletConfig 感知注入（ServletContextAwareProcessor）",
+  "what": "让 Bean 拿到 Servlet 环境对象。",
+  "fixed": "后置处理器在初始化前对实现接口的 Bean 回调；同时让自动装配忽略这两个接口的依赖。",
+  "slot": "Bean 实现 ServletContextAware 或 ServletConfigAware。",
+  "check": "无：没有 ServletContext 时静默不回调。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/ServletContextAwareProcessor.java",
+    91,
+    "postProcessBeforeInitialization"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ServletContextAware.java",
+    34,
+    "setServletContext"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/AbstractRefreshableWebApplicationContext.java",
+    140,
+    "ServletContextAwareProcessor"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "是创建 Bean 时按接口类型回调单个对象，不是一方宣布、多方订阅。",
+  "also": [
+   "X02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-18",
+  "name": "占位属性源先占优先级、后填内容（StandardServletEnvironment）",
+  "what": "环境建立时 Servlet 对象还没有，但优先级要先定。",
+  "fixed": "先按固定次序放 StubPropertySource；拿到 ServletContext、ServletConfig 后仅当仍是占位时原位替换。",
+  "slot": "实现 ConfigurableWebEnvironment.initPropertySources；子类覆盖 customizePropertySources。",
+  "check": "无：一直没被替换时占位源静默返回空。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/StandardServletEnvironment.java",
+    99,
+    "StubPropertySource"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/StandardServletEnvironment.java",
+    109,
+    "initServletPropertySources"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/WebApplicationContextUtils.java",
+    285,
+    "StubPropertySource"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/ConfigurableWebEnvironment.java",
+    36,
+    "initPropertySources"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "依赖没到时先放占位、到了替换一次；没有「稍后重试」，扩展点很窄。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-19",
+  "name": "容器自建对象按约定名或类型委托给 Spring Bean（HttpRequestHandlerServlet、JSF 代理、MultipartFilter）",
+  "what": "Servlet、JSF 自己实例化的对象，把活交给上下文里的 Bean。",
+  "fixed": "取根上下文，按约定名（servlet 名、固定 bean 名）或类型取 Bean，再转调。",
+  "slot": "定义同名或同类型的 Bean；代理类可覆盖取名、取工厂的方法。",
+  "check": "启动时或运行时：Bean 不存在或类型不对由 getBean 抛错；MultipartFilter 找不到则用默认解析器。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/context/support/HttpRequestHandlerServlet.java",
+    43,
+    "getBean"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/jsf/DelegatingNavigationHandlerProxy.java",
+    121,
+    "getBean"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/jsf/DelegatingPhaseListenerMulticaster.java",
+    84,
+    "beansOfTypeIncludingAncestors"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/support/MultipartFilter.java",
+    150,
+    "getBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "每个代理只绑一个名字或一类 Bean，没有按请求查表；JSF 阶段监听是全部广播。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-20",
+  "name": "JSF 导航处理器套层（DecoratingNavigationHandler）",
+  "what": "在原有导航处理器外面包一层自己的逻辑。",
+  "fixed": "handleNavigation 是 final 入口，带着原始处理器进抽象方法；callNextHandlerInChain 依次交给下一层装饰器、被装饰者或原始处理器。",
+  "slot": "子类实现带 originalNavigationHandler 的 handleNavigation，在 faces-config 里排层。",
+  "check": "无，仅约定：不调 callNextHandlerInChain 链就断了。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+    63,
+    "handleNavigation"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+    87,
+    "abstract"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+    119,
+    "callNextHandlerInChain"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-21",
+  "name": "处理器方法参数解析链（HandlerMethodArgumentResolver）",
+  "what": "每个参数由某一个解析器提供值。",
+  "fixed": "按登记顺序问 supportsParameter，第一个认领的负责 resolveArgument；一个都不认领则调用方抛错。",
+  "slot": "实现两个方法并加进 Composite；内置按注解和类型各一个。",
+  "check": "运行时：首次调用该方法时无人认领抛 IllegalStateException（No suitable resolver）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodArgumentResolverComposite.java",
+    122,
+    "supportsParameter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodArgumentResolver.java",
+    32,
+    "supportsParameter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/InvocableHandlerMethod.java",
+    210,
+    "No suitable resolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领结果按键缓存的认领链"
+ },
+ {
+  "id": "Z25-22",
+  "name": "按参数缓存解析结论（argumentResolverCache、namedValueInfoCache）",
+  "what": "每个方法参数只做一次认领和注解解析。",
+  "fixed": "以 MethodParameter 为键查表，没有就计算后放入；认领不到的不缓存。",
+  "slot": "无单独扩展点：填充函数就是认领链和 createNamedValueInfo。",
+  "check": "无：addResolver 之后旧缓存不失效，只有 clear 清表。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodArgumentResolverComposite.java",
+    33,
+    "argumentResolverCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodArgumentResolverComposite.java",
+    124,
+    "put"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractNamedValueMethodArgumentResolver.java",
+    70,
+    "namedValueInfoCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractNamedValueMethodArgumentResolver.java",
+    149,
+    "put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "并发时可能重复计算（无单次填充）；不记「没有」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-23",
+  "name": "返回值处理链（HandlerMethodReturnValueHandler）",
+  "what": "按返回类型决定怎样处理返回值。",
+  "fixed": "按顺序取第一个 supportsReturnType 的处理器；若返回值被判为异步值，只在异步处理器里选。",
+  "slot": "实现接口并加入 Composite；异步类型实现 AsyncHandlerMethodReturnValueHandler。",
+  "check": "运行时：无人认领抛 IllegalArgumentException（Unknown return value type）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodReturnValueHandlerComposite.java",
+    75,
+    "supportsReturnType"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodReturnValueHandlerComposite.java",
+    72,
+    "AsyncHandlerMethodReturnValueHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodReturnValueHandlerComposite.java",
+    64,
+    "Unknown return value type"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodReturnValueHandler.java",
+    30,
+    "supportsReturnType"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-24",
+  "name": "处理器方法调用流程（InvocableHandlerMethod）",
+  "what": "从请求到方法调用的固定步骤。",
+  "fixed": "逐个解析参数，需要时校验参数，反射调用（含 Kotlin、挂起函数），需要时校验返回值；按名字持有的 Bean 调用前才取实例。",
+  "slot": "设置解析链、DataBinderFactory、MethodValidator、参数名发现器；子类覆盖 doInvoke。",
+  "check": "运行时：参数不匹配、目标类型不符时抛带参数清单的 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/InvocableHandlerMethod.java",
+    160,
+    "invokeForRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/InvocableHandlerMethod.java",
+    163,
+    "getMethodArgumentValues"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/InvocableHandlerMethod.java",
+    173,
+    "doInvoke"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/HandlerMethod.java",
+    346,
+    "createWithResolvedBean"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-25",
+  "name": "命名值参数解析模板（AbstractNamedValueMethodArgumentResolver）",
+  "what": "请求参数、头、Cookie 等按名取值的参数共用一套规则。",
+  "fixed": "读声明得名字、必填、默认值，解析占位符和表达式，取值，缺失时用默认值或报缺失，类型转换，转换后再判空，最后回调。",
+  "slot": "子类实现 createNamedValueInfo、resolveName，可覆盖 handleMissingValue、handleResolvedValue；使用者用注解属性声明。",
+  "check": "运行时：缺必填值、类型不匹配抛专门异常；参数名拿不到时提示加 -parameters。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractNamedValueMethodArgumentResolver.java",
+    92,
+    "resolveArgument"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractNamedValueMethodArgumentResolver.java",
+    160,
+    "createNamedValueInfo"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractNamedValueMethodArgumentResolver.java",
+    205,
+    "resolveName"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/RequestHeaderMethodArgumentResolver.java",
+    66,
+    "resolveName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死，子类只覆盖取值和缺失处理。",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": "参数注解作为字段表的一行"
+ },
+ {
+  "id": "Z25-26",
+  "name": "模型对象构造与绑定模板（ModelAttributeMethodProcessor）",
+  "what": "把请求数据绑定到一个对象参数。",
+  "fixed": "从模型取或新建，构造，绑定（可按名关闭），校验，按后面是否跟 Errors 决定抛错，结果放回模型。",
+  "slot": "子类覆盖 createAttribute、constructAttribute、bindRequestParameters、validateIfApplicable、isBindExceptionRequired。",
+  "check": "运行时：绑定或校验错误抛 MethodArgumentNotValidException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelAttributeMethodProcessor.java",
+    98,
+    "resolveArgument"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelAttributeMethodProcessor.java",
+    203,
+    "createAttribute"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelAttributeMethodProcessor.java",
+    224,
+    "bindRequestParameters"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelAttributeMethodProcessor.java",
+    266,
+    "isBindExceptionRequired"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-27",
+  "name": "绑定错误交接约定（紧跟的 Errors 参数）",
+  "what": "校验失败时是抛异常还是交给方法自己处理。",
+  "fixed": "参数后紧跟 Errors 类型则把错误放进它、不抛；否则抛。ErrorsMethodArgumentResolver 只取模型里最后一个 BindingResult。",
+  "slot": "方法签名里在模型对象、请求体参数后紧跟声明 BindingResult。",
+  "check": "运行时：位置不对时抛 IllegalStateException，提示必须紧跟。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelAttributeMethodProcessor.java",
+    269,
+    "hasBindingResult"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ErrorsMethodArgumentResolver.java",
+    51,
+    "BindingResult"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidator.java",
+    88,
+    "BindingResult"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是用参数位置表达「我自己处理错误」的签名约定；不是选实现、不是调用场合前提，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-28",
+  "name": "@InitBinder 定制数据绑定器（InitBinderDataBinderFactory）",
+  "what": "创建 DataBinder 时让控制器补充配置。",
+  "fixed": "工厂建好绑定器后，对每个适用（名字为空或匹配对象名）的方法解析参数并调用。",
+  "slot": "写 @InitBinder 方法（控制器或控制器通知里）。",
+  "check": "运行时：方法返回了值抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/InitBinderDataBinderFactory.java",
+    55,
+    "initBinder"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/InitBinderDataBinderFactory.java",
+    57,
+    "isBinderMethodApplicable"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/InitBinderDataBinderFactory.java",
+    61,
+    "must not return a value"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调会改传入的绑定器，不只是知情；没有裁决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-29",
+  "name": "@ModelAttribute 方法按依赖就绪排序执行（ModelFactory）",
+  "what": "模型填充方法之间有先后依赖。",
+  "fixed": "每轮挑一个所需模型属性都已在的方法执行，挑不到就取第一个；属性已存在则跳过。",
+  "slot": "写 @ModelAttribute 方法，用带 @ModelAttribute 的参数表达依赖。",
+  "check": "无：依赖永远不满足时照样执行，由参数解析自行处理。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+    120,
+    "modelMethods"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+    154,
+    "checkDependencies"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+    293,
+    "checkDependencies"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "只在一次请求内排序，依赖不齐时不等待而是硬执行。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-30",
+  "name": "控制器会话属性的取入与写回（SessionAttributesHandler、ModelFactory）",
+  "what": "跨多个请求保留模型对象。",
+  "fixed": "调用前从会话取出并并入模型；调用后按声明的名字或类型写回；SessionStatus 标记完成则改为清除。",
+  "slot": "类上 @SessionAttributes 声明；SessionAttributeStore 决定存在哪。",
+  "check": "运行时：参数要的会话属性不存在抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+    98,
+    "retrieveAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+    191,
+    "cleanupAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/SessionAttributesHandler.java",
+    73,
+    "SessionAttributes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/SessionAttributesHandler.java",
+    116,
+    "storeAttributes"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "固定边界上只有写回或清除一种动作；完成只是一个标志。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-31",
+  "name": "校验结果按参数来源分发（HandlerMethodValidationException.Visitor）",
+  "what": "调用方按错误来自哪类参数分别处理。",
+  "fixed": "逐个结果按固定次序查参数注解，调对应方法，剩下的走 other。",
+  "slot": "实现 Visitor；两个谓词决定哪些算模型对象、请求参数。",
+  "check": "编译器：抽象方法必须实现。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+    114,
+    "visitResults"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+    176,
+    "interface"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+    127,
+    "modelAttributePredicate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "一张方法表、按数据种类分派，不是多家实现里选一家。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-32",
+  "name": "控制器通知发现与适用判断（ControllerAdviceBean、HandlerTypePredicate）",
+  "what": "在一个类里声明作用于许多控制器的异常处理、绑定、模型方法。",
+  "fixed": "扫描工厂里所有带 @ControllerAdvice 的 Bean，按 order 排序；用时按包、类型、注解判断是否适用，实例惰性取。",
+  "slot": "写类加 @ControllerAdvice，可限定范围。使用方在 webmvc、webflux、websocket。",
+  "check": "启动时：Bean 不存在时构造断言失败；选择条件写错只是静默不匹配。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/ControllerAdviceBean.java",
+    237,
+    "findAnnotatedBeans"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/ControllerAdviceBean.java",
+    245,
+    "ControllerAdvice"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/ControllerAdviceBean.java",
+    253,
+    "sort"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/HandlerTypePredicate.java",
+    64,
+    "test"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-33",
+  "name": "异常到处理方法的匹配（ExceptionHandlerMethodResolver）",
+  "what": "按抛出的异常类型和要求的媒体类型找处理方法。",
+  "fixed": "启动时扫描类建表；查找时取可赋值的项，按异常继承深度再按媒体类型具体度排序取第一个；没有就顺着 cause 再找。",
+  "slot": "写 @ExceptionHandler 方法声明异常类型和 produces；ProblemDetailExceptionHandler 是自带兜底实现。",
+  "check": "启动时：同一键两个方法、没声明任何异常类型、媒体类型非法都抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+    82,
+    "ExceptionHandlerMethodResolver"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+    136,
+    "Ambiguous"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+    222,
+    "isAssignableFrom"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+    228,
+    "ExceptionMappingComparator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "按类型继承距离做最近匹配"
+ },
+ {
+  "id": "Z25-34",
+  "name": "异常匹配结果缓存（含「没有」）",
+  "what": "同一异常类型不重复排序查找。",
+  "fixed": "有界 LRU，未命中时调 getMappedMethod；查不到用哨兵值缓存。",
+  "slot": "无单独扩展点：填充函数固定为匹配逻辑。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+    73,
+    "lookupCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+    74,
+    "getMappedMethod"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+    233,
+    "NO_MATCHING_EXCEPTION_HANDLER"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "ConcurrentLruCache 未命中时不保证同一键只算一次；没有别人可填的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-35",
+  "name": "由方法实参反向生成 URI（UriComponentsContributor）",
+  "what": "按控制器方法签名拼链接。",
+  "fixed": "按顺序看各贡献者，第一个认领参数的写入 URI；先被普通参数解析器认领则该参数不进 URI。",
+  "slot": "实现 UriComponentsContributor，和解析器放同一个列表。",
+  "check": "无：无人认领时静默忽略。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/CompositeUriComponentsContributor.java",
+    99,
+    "supportsParameter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/support/UriComponentsContributor.java",
+    29,
+    "supportsParameter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/RequestParamMethodArgumentResolver.java",
+    213,
+    "contributeMethodArgument"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "都不认领时没有统一错误。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-36",
+  "name": "上传请求解析策略（MultipartResolver、MultipartRequest）",
+  "what": "把 multipart 请求变成可按名取文件的请求。",
+  "fixed": "isMultipart 为真才 resolveMultipart 包装请求；可延迟到首次访问才解析；超限异常按消息关键字归一成 MaxUploadSizeExceededException。",
+  "slot": "实现 MultipartResolver，按约定 bean 名注册；自带 StandardServletMultipartResolver。",
+  "check": "运行时：解析失败抛 MultipartException；要文件参数但请求不是 multipart 抛错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/MultipartResolver.java",
+    80,
+    "isMultipart"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/support/StandardServletMultipartResolver.java",
+    101,
+    "StandardMultipartHttpServletRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/support/MultipartFilter.java",
+    104,
+    "resolveMultipart"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/support/StandardMultipartHttpServletRequest.java",
+    114,
+    "MaxUploadSizeExceededException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "有接口和固定调用流程，但只自带一家实现，同时只用一个，没有选择规则。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-37",
+  "name": "上传临时文件的归还（cleanupMultipart）",
+  "what": "请求结束后删除上传产生的临时数据。",
+  "fixed": "解析后在 finally 里清理；异步请求推迟到最后一次派发；延迟解析且从未解析过则跳过。",
+  "slot": "解析器实现 cleanupMultipart；调用方是 MultipartFilter 和 DispatcherServlet。",
+  "check": "运行时：删除失败只记警告。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/support/MultipartFilter.java",
+    118,
+    "cleanupMultipart"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/MultipartResolver.java",
+    106,
+    "cleanupMultipart"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/multipart/support/StandardServletMultipartResolver.java",
+    107,
+    "isResolved"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+    989,
+    "cleanupMultipart"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有一种资源、一对固定动作，不是边拿边登记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-38",
+  "name": "路径模式的具体度比较（PathPattern.SPECIFICITY_COMPARATOR）",
+  "what": "多个模式都匹配时选最具体的。",
+  "fixed": "通配全部的排最后；再按得分（变量 1、通配 100）和归一化长度；仍平局比字符串。",
+  "slot": "使用方（处理器映射、请求条件、资源查找）用它排序；各元素节点给出得分和长度。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/PathPattern.java",
+    86,
+    "SPECIFICITY_COMPARATOR"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/PathPattern.java",
+    91,
+    "getScore"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/PathElement.java",
+    87,
+    "getScore"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractUrlHandlerMapping.java",
+    296,
+    "SPECIFICITY_COMPARATOR"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "只是匹配表的并列裁决规则，登记与查表在别的分区。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-39",
+  "name": "路径模式解析成元素链匹配（InternalPathPatternParser、PathElement）",
+  "what": "模式串编译一次，反复匹配并提取变量。",
+  "fixed": "解析器按语法选节点类型串成链；匹配时节点逐个匹配自己那段并调下一个。",
+  "slot": "节点类是包内封闭集合，外部不能加。",
+  "check": "启动时：语法错误抛带位置的 PatternParseException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/InternalPathPatternParser.java",
+    314,
+    "createPathElement"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/PathElement.java",
+    60,
+    "matches"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/PathPattern.java",
+    200,
+    "matches"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/LiteralPathElement.java",
+    37,
+    "matches"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是一个匹配算法的内部节点集合：不对外扩展，不是按键选实现，也不是包一层改入参出参。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-40",
+  "name": "正则回溯次数上限（MaxAttemptsCharSequence）",
+  "what": "防止构造的路径让正则匹配耗尽 CPU。",
+  "fixed": "把被匹配串包一层，每次 charAt 计数，子串共享计数器，超过上限抛错。",
+  "slot": "节点做正则匹配时必须用它包输入。",
+  "check": "运行时：超限抛 IllegalStateException；忘了包没有检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/MaxAttemptsCharSequence.java",
+    43,
+    "MAX_ATTEMPTS"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/RegexPathElement.java",
+    120,
+    "MaxAttemptsCharSequence"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/pattern/CaptureVariablePathElement.java",
+    72,
+    "MaxAttemptsCharSequence"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "只有一层配额、不归还。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-41",
+  "name": "请求查找路径预解析并缓存到请求属性（ServletRequestPathUtils、UrlPathHelper）",
+  "what": "映射前只解析一次路径，各处复用。",
+  "fixed": "入口处解析并写属性，下游只读；读不到就断言失败；两种表示二选一。",
+  "slot": "过滤器或 DispatcherServlet 调 parseAndCache 或 resolveAndCacheLookupPath。",
+  "check": "运行时：没预解析就取抛异常，消息指明缺哪个属性。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/util/ServletRequestPathUtils.java",
+    58,
+    "parseAndCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/ServletRequestPathUtils.java",
+    70,
+    "Assert.notNull"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/ServletRequestPathUtils.java",
+    137,
+    "IllegalArgumentException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/UrlPathHelper.java",
+    182,
+    "resolveAndCacheLookupPath"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "前提只在读取时断言，没有声明和静态检查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-42",
+  "name": "会话互斥锁约定（WebUtils.getSessionMutex、HttpSessionMutexListener）",
+  "what": "同一会话的并发请求要排队时，大家锁同一个对象。",
+  "fixed": "取锁一律经 getSessionMutex：会话里有约定属性名下的对象就用它，没有就用会话对象本身；监听器在会话建立时放入独立锁对象、销毁时移除。会话作用域取放对象时在这把锁里做。",
+  "slot": "配 HttpSessionMutexListener 换成独立且可序列化的锁对象；需要按会话串行的代码自己 synchronized 这个返回值。",
+  "check": "无，仅约定：不取这把锁直接改会话没人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/util/WebUtils.java",
+    424,
+    "getSessionMutex"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/HttpSessionMutexListener.java",
+    38,
+    "SESSION_MUTEX_ATTRIBUTE"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/SessionScope.java",
+    45,
+    "getSessionMutex"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+    249,
+    "getSessionMutex"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/AbstractController.java",
+    159,
+    "getSessionMutex"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "按会话串行化的共享锁约定，17 个构形里没有管并发互斥的一类。",
+  "also": [],
+  "refine": ""
+ }
+]

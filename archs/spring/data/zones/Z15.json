@@ -1,0 +1,1155 @@
+[
+ {
+  "id": "Z15-01",
+  "name": "JDBC 执行模板 JdbcTemplate.execute 与回调接口",
+  "what": "取连接、建语句、执行、处理告警、翻译异常、归还资源这套样板只写一遍，调用方只写中间那一步。",
+  "fixed": "execute 的四个重载固定顺序：DataSourceUtils 取连接→建语句→applyStatementSettings→回调→handleWarnings；SQLException 先归还资源再翻译；finally 关语句、还连接（返回 Stream 时改由 onClose 归还）。",
+  "slot": "传 ConnectionCallback、StatementCallback、PreparedStatementCreator+Callback、CallableStatementCreator+Callback、BatchPreparedStatementSetter 等回调；另实现 SqlProvider 可让异常带上 SQL。",
+  "check": "编译器查回调签名；运行时 SQLException 统一翻译成 DataAccessException；流式结果不关 Stream 就泄漏，无人检查（仅约定）。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    348,
+    "execute"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    657,
+    "createPreparedStatement"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    401,
+    "doInStatement"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/PreparedStatementCallback.java",
+    67,
+    "doInPreparedStatement"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "资源种类和归还动作写死在 try/finally 里（语句、连接、结果集），不是边拿边登记。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "作用域资源可细分出“资源固定、一个模板方法里借还”的写法"
+ },
+ {
+  "id": "Z15-02",
+  "name": "语句参数资源的事后清理 ParameterDisposer / cleanup",
+  "what": "LOB、数组、XML 等参数值占着临时资源，语句执行完要释放。",
+  "fixed": "模板在语句执行后（成功或失败）用 instanceof 查 ParameterDisposer，再由 StatementCreatorUtils.cleanupParameters 逐个值调 cleanup。",
+  "slot": "参数值实现 SqlValue 或 DisposableSqlTypeValue；自写的 Setter/Creator 实现 ParameterDisposer。",
+  "check": "无，仅约定：不实现接口就不会被清理，框架不提示。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    667,
+    "cleanupParameters"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/StatementCreatorUtils.java",
+    507,
+    "cleanup"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/ParameterDisposer.java",
+    24,
+    "ParameterDisposer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作靠参数对象实现接口被发现，不是拿资源时登记；不保证按相反顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-03",
+  "name": "参数值绑定扩展 SqlTypeValue / SqlValue（StatementCreatorUtils）",
+  "what": "数据库特有类型怎样放进 PreparedStatement。",
+  "fixed": "setValue 按固定顺序判断：值是 SqlTypeValue 就让它自己设，是 SqlValue 同理，否则按 SQL 类型走内置转换。",
+  "slot": "实现 SqlTypeValue、SqlValue（或继承 AbstractSqlTypeValue），直接当参数值传入。",
+  "check": "编译器查接口方法；类型不配时由驱动在运行时抛 SQLException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/StatementCreatorUtils.java",
+    322,
+    "setTypeValue"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/StatementCreatorUtils.java",
+    324,
+    "SqlValue"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/SqlTypeValue.java",
+    56,
+    "setTypeValue"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/support/SqlBinaryValue.java",
+    44,
+    "SqlTypeValue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-04",
+  "name": "结果处理接口 RowMapper / ResultSetExtractor / RowCallbackHandler",
+  "what": "查询结果怎样变成对象。",
+  "fixed": "模板执行查询后交给 ResultSetExtractor；RowMapper 版由 RowMapperResultSetExtractor 固定逐行循环；SQLException 由模板接住，结果集由模板关。",
+  "slot": "调用时传实现；框架自带单列、Map、Bean、数据类、属性等多种 RowMapper；MappingSqlQuery 子类填 mapRow。",
+  "check": "编译器查签名；单列映射遇到列数不对时运行时抛 IncorrectResultSetColumnCountException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/RowMapperResultSetExtractor.java",
+    99,
+    "mapRow"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/RowMapper.java",
+    53,
+    "mapRow"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/SingleColumnRowMapper.java",
+    112,
+    "IncorrectResultSetColumnCountException"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/MappingSqlQueryWithParameters.java",
+    93,
+    "RowMapperImpl"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "实现不登记，也没有按规则选择，由调用方每次直接传入。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-05",
+  "name": "列到属性的自动映射 BeanPropertyRowMapper（模板加钩子）",
+  "what": "按列名与属性名（含下划线写法）自动填对象。",
+  "fixed": "mapRow 固定：建 BeanWrapper→initBeanWrapper→constructMappedInstance→逐列匹配取值赋值→按需检查所有属性都填了。",
+  "slot": "子类覆盖 initBeanWrapper、constructMappedInstance、getColumnValue、underscoreName；DataClassRowMapper 覆盖构造那一步。",
+  "check": "运行时：checkFullyPopulated 打开时缺属性抛 InvalidDataAccessApiUsageException；默认不查。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/BeanPropertyRowMapper.java",
+    326,
+    "mapRow"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/BeanPropertyRowMapper.java",
+    329,
+    "constructMappedInstance"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/DataClassRowMapper.java",
+    112,
+    "constructMappedInstance"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 mapRow 里，不是登记进来的；子类只覆盖其中几步。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-06",
+  "name": "事务绑定连接的取与还 DataSourceUtils / ConnectionHolder",
+  "what": "同一事务里反复取连接要拿到同一个，事务结束才真正关。",
+  "fixed": "doGetConnection 先查线程上绑定的 ConnectionHolder；没有就新取，事务同步开着时登记 ConnectionSynchronization 并绑定；releaseConnection 只减引用计数或按 SmartDataSource 决定是否关；事务挂起、完成时由同步回调解绑和归还。",
+  "slot": "SmartDataSource.shouldClose 决定是否真关（SingleConnectionDataSource）；ConnectionHandle 供 JPA 方言延后给连接。",
+  "check": "无，仅约定：直接调 dataSource.getConnection 或 con.close 绕过它，框架不拦；取不到抛 CannotGetJdbcConnectionException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    92,
+    "doGetConnection"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    122,
+    "ConnectionSynchronization"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    420,
+    "shouldClose"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/SingleConnectionDataSource.java",
+    211,
+    "shouldClose"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管连接一种资源；归还时机靠事务同步和引用计数，先后由 getOrder 按套层深度定，不是按登记反序；配对归还无人检查。",
+  "also": [
+   "X10"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-07",
+  "name": "事务剩余时限下发到每条语句 DataSourceUtils.applyTimeout",
+  "what": "事务设了超时，里面每条 SQL 只能用剩下的时间。",
+  "fixed": "建语句后调 applyTimeout：连接持有者有时限就用剩余秒数设 queryTimeout，否则用模板自己的 queryTimeout。模板、递增器、事务感知代理都走它。",
+  "slot": "自己建 Statement 的代码调 applyTransactionTimeout；时限值来自事务定义，计时与中断由驱动做。",
+  "check": "期限已过时取剩余时间即抛事务超时异常（在事务模块）；忘了调这个方法则无人拦。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    356,
+    "getTimeToLiveInSeconds"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    348,
+    "applyTimeout"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    1437,
+    "applyTimeout"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/TransactionAwareDataSourceProxy.java",
+    265,
+    "applyTransactionTimeout"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "只把期限交给驱动，框架自己不计时，到期也没有实现者给的处置回调。",
+  "also": [],
+  "refine": "请求期限可细分出“外层总期限逐步扣减、下发给内层操作”"
+ },
+ {
+  "id": "Z15-08",
+  "name": "Connection 同接口代理 ConnectionProxy（拦 close、注入设置）",
+  "what": "交给别人用的连接不许被它关掉，取出的语句要带上统一设置。",
+  "fixed": "动态代理实现 ConnectionProxy：拦下 close 等少数方法，其余原样转给目标；getTargetConnection 可层层解包。",
+  "slot": "JdbcTemplate.createConnectionProxy、SingleConnectionDataSource.getCloseSuppressingConnectionProxy 可覆盖；TransactionAware 与 Lazy 数据源各给一种代理。",
+  "check": "无，仅约定；需要原生连接时用 getTargetConnection 或 unwrap。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    385,
+    "CloseSuppressingInvocationHandler"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/ConnectionProxy.java",
+    32,
+    "getTargetConnection"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    456,
+    "ConnectionProxy"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/SingleConnectionDataSource.java",
+    337,
+    "getCloseSuppressingConnectionProxy"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-09",
+  "name": "DataSource 套层 DelegatingDataSource",
+  "what": "给任意数据源加账号切换、隔离级别、分片键、事务感知等行为，使用者看到的还是 DataSource。",
+  "fixed": "基类把全部方法转给 targetDataSource，启动时要求目标非空；套层深度决定连接同步的次序；DSTM 会自动剥掉事务感知层。",
+  "slot": "继承并覆盖 getConnection/doGetConnection：UserCredentials、IsolationLevel、ShardingKey（填 ShardingKeyProvider）、TransactionAware、Lazy。",
+  "check": "启动时：缺 targetDataSource 抛 IllegalArgumentException；层的先后靠装配者，仅约定。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DelegatingDataSource.java",
+    89,
+    "getConnection"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DelegatingDataSource.java",
+    82,
+    "targetDataSource"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/IsolationLevelDataSourceAdapter.java",
+    126,
+    "doGetConnection"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/ShardingKeyDataSourceAdapter.java",
+    121,
+    "getShardingKey"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    477,
+    "DelegatingDataSource"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-10",
+  "name": "延后取连接 LazyConnectionDataSourceProxy",
+  "what": "开了事务但一句 SQL 没发时，不占物理连接。",
+  "fixed": "先交出代理；setAutoCommit、隔离级别、只读等只记在处理器里，commit/rollback 忽略；第一次需要真连接时取出并按记录补设，设置失败就关掉。",
+  "slot": "包住任意 DataSource；可另配 readOnlyDataSource 让只读事务走另一个库。",
+  "check": "运行时：关闭后再用抛 SQLException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.java",
+    451,
+    "commit"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.java",
+    533,
+    "getTargetConnection"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.java",
+    603,
+    "readOnlyDataSource"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现点是“第一次真要用连接”，只此一个对象内记账，不是公共登记处加统一边界。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-11",
+  "name": "SQL 异常翻译链 SQLExceptionTranslator",
+  "what": "厂商各异的 SQLException 变成统一的 DataAccessException 体系。",
+  "fixed": "translate 固定三问：自定义翻译器→本类 doTranslate→fallback；返回 null 表示不认；都不认时模板抛 UncategorizedSQLException。链：ErrorCode→Subclass→SQLState。",
+  "slot": "实现接口或继承 AbstractFallbackSQLExceptionTranslator，用 setCustomTranslator/setFallbackTranslator 或 setExceptionTranslator 接入；JdbcAccessor 按类路径是否有 sql-error-codes.xml 选默认。",
+  "check": "编译器查 doTranslate；运行时返回 null 即交下一个，最后兜底。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/AbstractFallbackSQLExceptionTranslator.java",
+    91,
+    "doTranslate"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/AbstractFallbackSQLExceptionTranslator.java",
+    100,
+    "fallback"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLExceptionSubclassTranslator.java",
+    60,
+    "SQLStateSQLExceptionTranslator"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    1540,
+    "UncategorizedSQLException"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcTransactionManager.java",
+    168,
+    "translate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-12",
+  "name": "按数据库分行的错误码表 sql-error-codes.xml / SQLErrorCodes",
+  "what": "各库错误码含义不同，写成数据。",
+  "fixed": "先加载内置表再加载类路径根下同名覆盖文件（同一个 Bean 工厂，同名定义覆盖）；先按 Bean 名等于产品名取行，没有再按行里的 databaseProductNames 通配匹配；查错误码按固定类别顺序二分；自定义翻译项优先。",
+  "slot": "根目录放 sql-error-codes.xml 覆盖或加库；行里填各类错误码、useSqlStateForTranslation、customTranslations。",
+  "check": "加载失败只记 warn、表变空；库名对不上得到空行，落到 fallback；自定义异常类构造器不合适只记 warn。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/resources/org/springframework/jdbc/support/sql-error-codes.xml",
+    69,
+    "H2"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+    116,
+    "SQL_ERROR_CODE_OVERRIDE_PATH"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodeSQLExceptionTranslator.java",
+    231,
+    "getBadSqlGrammarCodes"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodeSQLExceptionTranslator.java",
+    222,
+    "createCustomException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "行是“某个库的整套码表”，类别和判断顺序写死在代码里；每个库都有一行，不只是记例外。",
+  "also": [
+   "X03/S23",
+   "X04/S07"
+  ],
+  "refine": "例外表可细分出“按厂商一行的差异码表，内置加用户覆盖”"
+ },
+ {
+  "id": "Z15-13",
+  "name": "按库名登记的自定义翻译器 CustomSQLExceptionTranslatorRegistry",
+  "what": "给某种数据库整体挂一个自定义翻译器，不改 XML。",
+  "fixed": "全局单例表；SQLErrorCodesFactory 取到码表后按产品名查表，查到就写进码表并覆盖原值。",
+  "slot": "配 CustomSQLExceptionTranslatorRegistrar 的 translators（库名→实现），或直接 registerTranslator。",
+  "check": "无：库名写错静默不生效；重复登记后者覆盖，只记 debug；某数据源的码表已缓存后再登记，不重新套用（仅约定要早登记）。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/CustomSQLExceptionTranslatorRegistry.java",
+    64,
+    "translatorMap"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+    294,
+    "findTranslatorForDatabase"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/CustomSQLExceptionTranslatorRegistrar.java",
+    42,
+    "registerTranslator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-14",
+  "name": "按 DataSource 缓存错误码表 SQLErrorCodesFactory",
+  "what": "查产品名要连库，每个数据源只查一次。",
+  "fixed": "先查 dataSourceCache，没有就加锁再查，仍没有则读元数据取产品名、登记；unregisterDatabase 移除。取名失败返回 null 且不缓存。",
+  "slot": "可直接 registerDatabase/unregisterDatabase；填充方式固定。",
+  "check": "无；取名失败只记 warn。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+    220,
+    "dataSourceCache"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+    231,
+    "registerDatabase"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+    275,
+    "unregisterDatabase"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充逻辑写死，不是实现者给的函数；只靠手工移除。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-15",
+  "name": "命名参数 SQL 解析结果缓存 NamedParameterJdbcTemplate",
+  "what": "同一句命名参数 SQL 只解析一次。",
+  "fixed": "getParsedSql 走 ConcurrentLruCache，未命中调 NamedParameterUtils::parseSqlStatement；容量满了淘汰；复制构造的模板共享缓存。",
+  "slot": "setCacheLimit 改容量，子类可覆盖 getParsedSql。",
+  "check": "无；解析错误在首次使用时抛 InvalidDataAccessApiUsageException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/NamedParameterJdbcTemplate.java",
+    100,
+    "ConcurrentLruCache"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/NamedParameterJdbcTemplate.java",
+    479,
+    "parsedSqlCache"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/NamedParameterUtils.java",
+    72,
+    "parseSqlStatement"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "键就是 SQL 原文、值永不过时，没有失效问题；填充函数是框架自己的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-16",
+  "name": "命名参数来源接口 SqlParameterSource",
+  "what": "命名参数的值可以来自 Map、Bean、记录类、字段。",
+  "fixed": "模板只用 hasValue/getValue/getSqlType 取值，改写成 ? 占位并组装 PreparedStatementCreator；缺值即报错。",
+  "slot": "实现接口（hasValue、getValue 必填，getSqlType 等有默认）或用自带实现。",
+  "check": "运行时：缺参数、或命名参数与 ? 混用，抛 InvalidDataAccessApiUsageException。取值时抛 IllegalArgumentException 才算缺参数；实现返回 null 会当成 NULL 绑定，不报错。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/NamedParameterJdbcTemplate.java",
+    411,
+    "buildValueArray"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/SqlParameterSource.java",
+    48,
+    "hasValue"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/SqlParameterSource.java",
+    65,
+    "getSqlType"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/MapSqlParameterSource.java",
+    37,
+    "MapSqlParameterSource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-17",
+  "name": "语句与存储过程的参数声明表 SqlParameter",
+  "what": "把每个参数的名字、类型、进出方向、结果怎么取写成一张声明清单。",
+  "fixed": "工厂和模板按清单绑定入参、拼调用串、按清单顺序取出参与结果集；声明与数据库元数据不一致时以声明为准合并。",
+  "slot": "声明 SqlParameter、SqlOutParameter、SqlInOutParameter、SqlReturnResultSet、SqlReturnUpdateCount；特殊出参填 SqlReturnType。",
+  "check": "运行时：参数个数或名字不符抛 InvalidDataAccessApiUsageException；出参匿名时断言失败。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    1306,
+    "SqlParameter"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    1311,
+    "getTypeValue"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+    275,
+    "declareParameter"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/metadata/CallMetaDataContext.java",
+    301,
+    "reconcileParameters"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "只声明类型和方向，不声明范围、必填、默认值；校验限于个数和名字。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-18",
+  "name": "编译一次、之后复用的操作对象 RdbmsOperation / AbstractJdbcInsert / AbstractJdbcCall",
+  "what": "配置一次生成语句工厂，之后多线程反复执行，期间配置不许再变。",
+  "fixed": "compile：查必填项→初始化模板→compileInternal→onCompileInternal→置 compiled；执行前 checkCompiled 自动编译；编译后改配置被拒。",
+  "slot": "子类实现 compileInternal/onCompileInternal，或直接配置 SimpleJdbcInsert/Call、各 SqlQuery/SqlUpdate/StoredProcedure。",
+  "check": "运行时：缺 sql/表名/过程名抛 InvalidDataAccessApiUsageException；编译后 declareParameter 等抛异常，但部分 setter（如 setSql）不查。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+    326,
+    "compile"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+    277,
+    "compiled"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/SqlOperation.java",
+    47,
+    "compileInternal"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/AbstractJdbcInsert.java",
+    331,
+    "checkIfConfigurationModificationIsAllowed"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/AbstractJdbcCall.java",
+    283,
+    "compile"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有“建好才可用”这一半，没有下线和排空；RdbmsOperation.compile 不加锁，另两个加锁。",
+  "also": [
+   "X14",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-19",
+  "name": "按数据库产品选元数据提供者 TableMetaDataProvider / CallMetaDataProvider",
+  "what": "各库的标识符大小写、目录模式、生成键、游标支持不同。",
+  "fixed": "工厂借连接读产品名→选实现→initializeWithMetaData→按需读列/过程参数元数据；上下文只通过接口取差异。",
+  "slot": "实现接口或继承 Generic 实现，覆盖命名与能力方法；但选择写死在工厂里。",
+  "check": "运行时：元数据读取失败抛 DataAccessResourceFailureException；不支持的库退回 Generic 并记日志。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/metadata/CallMetaDataProviderFactory.java",
+    112,
+    "OracleCallMetaDataProvider"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/metadata/TableMetaDataProviderFactory.java",
+    51,
+    "PostgresTableMetaDataProvider"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/metadata/CallMetaDataProvider.java",
+    27,
+    "CallMetaDataProvider"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/metadata/TableMetaDataProviderFactory.java",
+    42,
+    "extractDatabaseMetaData"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "按产品名匹配，但表是工厂里的 switch/if，外部不能登记新实现。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-20",
+  "name": "驱动能力探测与回退（生成键、批量）",
+  "what": "驱动不支持某功能时换一条路，而不是让调用方判断。",
+  "fixed": "生成键：支持 getGeneratedKeys 就用；否则若提供者声明可模拟，用它给的查询语句；否则报错。批量：supportsBatchUpdates 为假时逐条执行。",
+  "slot": "元数据提供者回答 isGetGeneratedKeysSupported/Simulated、getSimpleQueryForGetGeneratedKey。",
+  "check": "运行时：两者都不支持抛 InvalidDataAccessResourceUsageException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/AbstractJdbcInsert.java",
+    446,
+    "isGetGeneratedKeysSupported"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/AbstractJdbcInsert.java",
+    457,
+    "isGetGeneratedKeysSimulated"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+    1591,
+    "supportsBatchUpdates"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/metadata/TableMetaDataProvider.java",
+    111,
+    "isGetGeneratedKeysSimulated"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只问一方（驱动/提供者）支不支持，没有双方求交集；能力项写死在各使用处。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-21",
+  "name": "主键递增器 DataFieldMaxValueIncrementer",
+  "what": "用序列或序列表取下一个主键，屏蔽各库写法。",
+  "fixed": "抽象基类提供三种返回类型和补零，只留 getNextKey；序列基类固定取连接→查询→归还，序列表基类固定插入、取值、清理。",
+  "slot": "继承后只给 getSequenceQuery 或 getIncrementStatement/getIdentityStatement；使用者配置所用实现。",
+  "check": "启动时缺 dataSource/incrementerName/columnName 抛 IllegalArgumentException；运行时失败抛 DataAccessResourceFailureException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/incrementer/AbstractSequenceMaxValueIncrementer.java",
+    60,
+    "getSequenceQuery"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/incrementer/DataFieldMaxValueIncrementer.java",
+    35,
+    "nextLongValue"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/incrementer/OracleSequenceMaxValueIncrementer.java",
+    39,
+    "getSequenceQuery"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/incrementer/AbstractDataFieldMaxValueIncrementer.java",
+    150,
+    "getNextKey"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "框架自己不按接口调用它们，也没有登记与选择，装哪个由使用者决定。",
+  "also": [
+   "X04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-22",
+  "name": "主键号段预取（cacheSize）",
+  "what": "一次向库里要一段号，内存里逐个发，减少访问。",
+  "fixed": "synchronized 的 getNextKey：段用完才访问库推进 cacheSize，否则直接发下一个；MySQL 默认另开连接单独提交。",
+  "slot": "配置 cacheSize、useNewConnection。",
+  "check": "无；进程退出时未发完的号直接丢弃。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/incrementer/AbstractIdentityColumnMaxValueIncrementer.java",
+    77,
+    "getCacheSize"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/incrementer/MySQLMaxValueIncrementer.java",
+    107,
+    "maxId"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/incrementer/MySQLMaxValueIncrementer.java",
+    122,
+    "getConnection"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "取回的号用一次就作废，不是可失效的缓存（X17）；也没有超额拒绝或背压（X13）。是批量领号再分发。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-23",
+  "name": "攒批执行 BatchSqlUpdate",
+  "what": "多次 update 先排队，攒够一批一起发。",
+  "fixed": "update 校验参数后入队，到 batchSize 自动 flush；flush 调 batchUpdate 并记录受影响行数、清队列。",
+  "slot": "设 batchSize；收尾由调用方调 flush。",
+  "check": "无：忘了 flush 队里的数据不会执行，框架不提示。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/BatchSqlUpdate.java",
+    158,
+    "flush"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/BatchSqlUpdate.java",
+    168,
+    "flush"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/object/BatchSqlUpdate.java",
+    231,
+    "reset"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "没有框架保证的安全点，只有容量触发和手工 flush。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-24",
+  "name": "内嵌数据库配置器 EmbeddedDatabaseConfigurer",
+  "what": "HSQL、H2、Derby 的连接参数和关闭方式不同。",
+  "fixed": "工厂先让配置器 configureConnectionProperties，关闭时调它的 shutdown；按枚举取内置配置器，缺省 HSQL。",
+  "slot": "实现接口经 setDatabaseConfigurer 接入，或 customizeConfigurer 套一层 EmbeddedDatabaseConfigurerDelegate 改内置的。",
+  "check": "启动时：驱动不在类路径抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseConfigurers.java",
+    36,
+    "H2EmbeddedDatabaseConfigurer"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+    179,
+    "configureConnectionProperties"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseConfigurer.java",
+    33,
+    "shutdown"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseConfigurerDelegate.java",
+    15,
+    "EmbeddedDatabaseConfigurerDelegate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "枚举到实现是写死的 switch；自定义实现绕过表直接注入。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-25",
+  "name": "内嵌数据库起停 EmbeddedDatabaseFactory",
+  "what": "建库、灌脚本、用完关掉；灌失败不能留半个库。",
+  "fixed": "配置连接→造 DataSource→跑 populator，失败就 shutdown 再抛；销毁时先跑 cleaner 再 shutdown。",
+  "slot": "填 DataSourceFactory、配置器、DatabasePopulator 和 databaseCleaner；EmbeddedDatabaseBuilder 或 XML 装配。",
+  "check": "启动时异常上抛并已关库。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+    170,
+    "initDatabase"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+    200,
+    "shutdownDatabase"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactoryBean.java",
+    77,
+    "cleaner"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/DataSourceFactory.java",
+    30,
+    "getConnectionProperties"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S08",
+  "fit": "部分",
+  "gap": "只有建库一步带撤销，步骤写死在方法里，没有步骤表。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-26",
+  "name": "脚本初始化 DatabasePopulator / DataSourceInitializer",
+  "what": "启动时建表灌数、销毁时清理。",
+  "fixed": "DatabasePopulatorUtils 取连接→populate→需要时提交→归还，非脚本异常包成 UncategorizedScriptException；Initializer 在启动/销毁时各调一次；脚本先去注释行、找不到分隔符就退回按换行切，再逐句执行，按 continueOnError/ignoreFailedDrops 决定是否继续。",
+  "slot": "实现 populate(Connection)，或用 ResourceDatabasePopulator、CompositeDatabasePopulator；XML 的 script 元素分 INIT/DESTROY。",
+  "check": "启动时：脚本语句失败抛 ScriptStatementFailedException（带语句号与资源）；块注释没有结束符抛 ScriptParseException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/DatabasePopulatorUtils.java",
+    43,
+    "populate"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/DatabasePopulator.java",
+    41,
+    "populate"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/ScriptUtils.java",
+    282,
+    "ScriptStatementFailedException"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/DataSourceInitializer.java",
+    93,
+    "databaseCleaner"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/config/DatabasePopulatorConfigUtils.java",
+    50,
+    "INIT"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "没有按钥匙选择，装哪个就跑哪个（组合则全跑）。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-27",
+  "name": "按键路由数据源 AbstractRoutingDataSource",
+  "what": "每次取连接按当前上下文选一个目标库。",
+  "fixed": "启动时把 key→值解析成 DataSource 表；getConnection 调 determineCurrentLookupKey 查表，查不到按 lenientFallback 走默认，否则抛异常。",
+  "slot": "实现 determineCurrentLookupKey，配 targetDataSources/defaultTargetDataSource；IsolationLevelDataSourceRouter 是自带实例。",
+  "check": "启动时缺 targetDataSources 或值类型不对抛 IllegalArgumentException；运行时无匹配抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/lookup/AbstractRoutingDataSource.java",
+    241,
+    "determineCurrentLookupKey"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/lookup/AbstractRoutingDataSource.java",
+    243,
+    "lenientFallback"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/lookup/IsolationLevelDataSourceRouter.java",
+    126,
+    "determineCurrentLookupKey"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-28",
+  "name": "按名字找数据源 DataSourceLookup",
+  "what": "配置里只写名字，运行环境决定名字怎么变成对象。",
+  "fixed": "路由初始化时对字符串值调 getDataSource。",
+  "slot": "实现接口：JNDI（默认）、BeanFactory、Map、Single。",
+  "check": "启动时：找不到抛 DataSourceLookupFailureException。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/lookup/AbstractRoutingDataSource.java",
+    165,
+    "getDataSource"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/lookup/DataSourceLookup.java",
+    30,
+    "getDataSource"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/lookup/MapDataSourceLookup.java",
+    98,
+    "DataSourceLookupFailureException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-29",
+  "name": "等数据库起来 DatabaseStartupValidator",
+  "what": "依赖库的 Bean 要等库能连上才初始化。",
+  "fixed": "afterPropertiesSet 在期限内每隔 interval 秒试一次，超时抛异常。",
+  "slot": "依赖方用 depends-on 指向它；配 timeout、interval。",
+  "check": "启动时：超时抛 CannotGetJdbcConnectionException；没写 depends-on 无人拦。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/DatabaseStartupValidator.java",
+    108,
+    "deadLine"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/DatabaseStartupValidator.java",
+    118,
+    "isValid"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/DatabaseStartupValidator.java",
+    156,
+    "started"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "原地阻塞轮询，不是依赖没好就让框架稍后再叫；只有这一个现成部件。",
+  "also": [
+   "X07",
+   "X16"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-30",
+  "name": "LOB / XML 存取的数据库差异层 LobHandler / SqlXmlHandler（已弃用）",
+  "what": "各驱动读写大对象和 XML 的办法不同。",
+  "fixed": "业务只调 handler 的读方法和 LobCreator 的写方法；LobCreator 用完 close 释放临时 LOB；流式读取的提取器固定要求恰好一行再调 streamData。",
+  "slot": "实现接口或继承 AbstractLobHandler；DefaultLobHandler 用开关换写法，Jdbc4SqlXmlHandler 用 SQLXML。",
+  "check": "编译器查接口方法；忘记 close LobCreator 仅约定。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/lob/LobHandler.java",
+    197,
+    "getLobCreator"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/lob/DefaultLobHandler.java",
+    75,
+    "DefaultLobHandler"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/xml/Jdbc4SqlXmlHandler.java",
+    44,
+    "SqlXmlHandler"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/support/AbstractLobCreatingPreparedStatementCallback.java",
+    78,
+    "setValues"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "没有登记和选择，由使用者注入一个；整套已标弃用。",
+  "also": [
+   "X04",
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-31",
+  "name": "连接设置改动与还原 prepareConnectionForTransaction / resetConnectionAfterTransaction",
+  "what": "连接要还回池里，事务改过的隔离级别和只读标记得改回去。",
+  "fixed": "prepare 改设置并返回原隔离级别；调用方记下；事务结束时用 reset 按记下的值还原，还原失败只记日志。",
+  "slot": "事务管理器和 JPA 方言成对调用这两个静态方法。",
+  "check": "无，仅约定：漏掉 reset 会把脏设置带回连接池。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    184,
+    "prepareConnectionForTransaction"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+    250,
+    "resetConnectionAfterTransaction"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java",
+    379,
+    "resetConnectionAfterTransaction"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S08",
+  "fit": "部分",
+  "gap": "只有一对“改/还原”，没有步骤表和失败点倒序撤销；要调用方自己保管原值。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-32",
+  "name": "借连接读元数据的模板 JdbcUtils.extractDatabaseMetaData",
+  "what": "要问数据库“你是谁、支持什么”时，取连接、归还、异常包装只写一遍。",
+  "fixed": "取连接→getMetaData（事务中的连接失败就归还后另取新连接重试）→回调→异常统一包成 MetaDataAccessException→finally 归还。",
+  "slot": "传 DatabaseMetaDataCallback；两个元数据提供者工厂、错误码工厂取产品名、Quartz 的 JobStore 都经它。",
+  "check": "编译器查回调签名；运行时失败抛受查的 MetaDataAccessException，调用方必须处理。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+    320,
+    "getConnection"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+    343,
+    "processMetaData"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+    328,
+    "releaseConnection"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/DatabaseMetaDataCallback.java",
+    38,
+    "processMetaData"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+    229,
+    "getDatabaseProductName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只借一种资源，归还写死在 finally 里，不是边拿边登记。",
+  "also": [],
+  "refine": ""
+ }
+]

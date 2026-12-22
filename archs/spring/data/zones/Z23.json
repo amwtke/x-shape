@@ -1,0 +1,1127 @@
+[
+ {
+  "id": "Z23-01",
+  "name": "过滤器模板：同一次分派只执行一次（OncePerRequestFilter）",
+  "what": "过滤器在转发、异步、错误分派里可能被重复调用；基类保证只做一次，并让子类声明要跳过哪些分派。",
+  "fixed": "doFilter 依次判断：非 HTTP 请求报错；该跳过的分派或 shouldNotFilter 直接放行；请求属性上已有「已过滤」记号则放行（嵌套错误分派另走钩子）；否则打记号、调 doFilterInternal、finally 去记号。",
+  "slot": "继承后实现 doFilterInternal，按需覆盖 shouldNotFilter、shouldNotFilterAsyncDispatch、shouldNotFilterErrorDispatch、doFilterNestedErrorDispatch。框架自带编码、表单、方法改写、转发头、ETag、CORS 等多个实现。",
+  "check": "编译器：doFilterInternal 是抽象方法。运行时：非 HTTP 请求抛 ServletException。子类忘了调 filterChain.doFilter 没人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+    103,
+    "setAttribute"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+    88,
+    "skipDispatch"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+    217,
+    "doFilterInternal"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CorsFilter.java",
+    42,
+    "OncePerRequestFilter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "链和层的先后由 Servlet 容器定，本类不定顺序；它给「套一层」加的是防重入记号和按分派类型跳过的开关。",
+  "also": [],
+  "refine": "可细分出「带防重入与分派类型开关的套层基类」。"
+ },
+ {
+  "id": "Z23-02",
+  "name": "过滤器初始化参数绑定成 bean 属性（GenericFilterBean）",
+  "what": "让 web.xml 里的 init-param 直接落到过滤器的 setter 上，缺必填项在启动时报错。",
+  "fixed": "init 是 final：收集全部 init-param，核对必填名单，用 BeanWrapper 按名写进属性（带类型转换），再调 initFilterBean。",
+  "slot": "子类提供 setter，用 addRequiredProperty 登记必填名，覆盖 initFilterBean、initBeanWrapper。",
+  "check": "启动时：缺必填项或属性写不进去抛 ServletException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/GenericFilterBean.java",
+    194,
+    "init"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/GenericFilterBean.java",
+    200,
+    "requiredProperties"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/GenericFilterBean.java",
+    180,
+    "addRequiredProperty"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/GenericFilterBean.java",
+    338,
+    "ServletException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "表里只有必填名单；类型靠 setter 签名，范围和默认值不在表里。与 Spring MVC 的 HttpServletBean 同一写法，供第二步合并。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-03",
+  "name": "容器过滤器代理到 Spring bean（DelegatingFilterProxy）",
+  "what": "Servlet 容器里注册的是代理，真正干活的过滤器是应用上下文里的 bean。",
+  "fixed": "按 targetBeanName（默认等于过滤器名）找到上下文，加锁只取一次 bean，之后每次把 doFilter 转给它；按开关决定是否代管 init/destroy。",
+  "slot": "声明一个实现 Filter 的 bean，名字与代理一致；可覆盖 findWebApplicationContext、initDelegate。",
+  "check": "启动或首个请求时：找不到上下文抛 IllegalStateException；bean 不存在或类型不对由 getBean 抛错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/DelegatingFilterProxy.java",
+    236,
+    "doFilter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/DelegatingFilterProxy.java",
+    251,
+    "initDelegate"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/DelegatingFilterProxy.java",
+    324,
+    "getBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙只有一个且在部署配置里写死，不是按请求查表；更像一个固定接入点。",
+  "also": [
+   "X12/S41",
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-04",
+  "name": "组合过滤器的虚拟链（CompositeFilter）",
+  "what": "把一串 Filter 当成一个 Filter 用。",
+  "fixed": "每次请求新建 VirtualFilterChain，按列表下标依次调用，走完再接回原链；init 按序、destroy 按反序，某个 destroy 失败也继续其余的并合并异常。",
+  "slot": "setFilters 给出有序列表；每个过滤器自己决定调不调 chain.doFilter。",
+  "check": "无，仅约定（不调下游就静默截断）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+    63,
+    "VirtualFilterChain"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+    125,
+    "nextFilter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+    37,
+    "setFilters"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+    79,
+    "filters"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S08"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-05",
+  "name": "响应式过滤器链（WebFilter / DefaultWebFilterChain）",
+  "what": "在 WebHandler 前后做跨切面处理，且能改请求、响应或不往下传。",
+  "fixed": "启动时从后往前把过滤器串成不可变链，每个节点持有一个过滤器和下一节点；走到头才调目标 WebHandler；链对象可被所有请求复用。",
+  "slot": "实现 WebFilter.filter(exchange, chain)；Kotlin 继承 CoWebFilter。顺序由传入列表决定（装配器按 bean 的顺序收集）。",
+  "check": "编译器管方法签名；不订阅 chain.filter 就静默截断，无人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/handler/DefaultWebFilterChain.java",
+    64,
+    "DefaultWebFilterChain"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/handler/DefaultWebFilterChain.java",
+    95,
+    "invokeFilter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/WebFilter.java",
+    30,
+    "filter"
+   ],
+   [
+    "spring-web/src/main/kotlin/org/springframework/web/server/CoWebFilter.kt",
+    29,
+    "CoWebFilter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-06",
+  "name": "请求日志过滤器模板（AbstractRequestLoggingFilter）",
+  "what": "请求前后各记一条，记哪些内容由开关控制。",
+  "fixed": "首次分派时按需缓存请求体，shouldLog 为真则先调 beforeRequest，放行，finally 里在异步未开始时调 afterRequest；拼消息的方法固定。",
+  "slot": "子类实现 beforeRequest、afterRequest，可覆盖 shouldLog；自带 Commons 日志和 ServletContext 日志两个实现。",
+  "check": "编译器：两个抽象方法必须实现。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+    301,
+    "beforeRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+    308,
+    "afterRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+    453,
+    "beforeRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CommonsRequestLoggingFilter.java",
+    24,
+    "AbstractRequestLoggingFilter"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里（前钩子、放行、后钩子），不是登记进来的；不撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-07",
+  "name": "按路径模式处理尾斜杠的规则表（UrlHandlerFilter）",
+  "what": "对匹配模式且带尾斜杠的 URL 做重定向或改写后继续。",
+  "fixed": "按登记次序查「处理方式→路径模式」表，第一条 supports 且匹配的执行，否则原样放行；Servlet 和响应式各一份，流程相同。",
+  "slot": "用 builder 逐行登记模式，选 redirect 或 wrapRequest/mutateRequest，可加 intercept 回调；处理器接口是私有的。",
+  "check": "编译器：连写时链式类型逼着每组模式选一种处理方式；分开调用 trailingSlashHandler 又没选动作时，这组模式静默丢掉；模式语法错在解析时抛异常。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/UrlHandlerFilter.java",
+    75,
+    "handlers"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/UrlHandlerFilter.java",
+    209,
+    "addHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/reactive/UrlHandlerFilter.java",
+    69,
+    "handlers"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/UrlHandlerFilter.java",
+    150,
+    "redirect"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "条件只有「路径模式且带尾斜杠」，动作只有两种；构建后不可改。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-08",
+  "name": "异常处理认领链（WebExceptionHandler）",
+  "what": "处理链路里冒出的异常挨个交给处理器，处理掉为止。",
+  "fixed": "ExceptionHandlingWebHandler 按序用 onErrorResume 串起处理器，前一个返回 error 才轮到下一个；都不认的由 HttpWebHandlerAdapter 兜底：客户端断开只记日志，未提交则置 500，已提交则原样抛出。ResponseStatusException 携带状态码和响应头，由自带处理器写回。",
+  "slot": "实现 WebExceptionHandler（Kotlin 用 CoWebExceptionHandler）声明为 bean；或抛 ResponseStatusException 子类；覆盖 determineStatus。",
+  "check": "运行时：没人认领走兜底 500；响应已提交时改不了状态，记错误日志。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/handler/ExceptionHandlingWebHandler.java",
+    73,
+    "onErrorResume"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/WebExceptionHandler.java",
+    26,
+    "handle"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/handler/ResponseStatusExceptionHandler.java",
+    56,
+    "Mono.error"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/HttpWebHandlerAdapter.java",
+    365,
+    "INTERNAL_SERVER_ERROR"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-09",
+  "name": "处理链装配器（WebHttpHandlerBuilder）",
+  "what": "从应用上下文里收集过滤器、异常处理器、装饰器和几个固定名字的组件，组装成一个 HttpHandler。",
+  "fixed": "按类型有序收集 WebFilter、WebExceptionHandler、HttpHandlerDecoratorFactory，按固定 bean 名取会话管理器、编解码配置、区域解析器、转发头处理器；固定套层次序：过滤→异常处理→适配→装饰。",
+  "slot": "声明对应类型或名字的 bean，或用 builder 方法手工加。",
+  "check": "启动时：缺名为 webHandler 的 bean 抛错；可选项缺了静默用默认值。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+    170,
+    "orderedStream"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+    189,
+    "WEB_SESSION_MANAGER_BEAN_NAME"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+    418,
+    "ExceptionHandlingWebHandler"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-10",
+  "name": "HttpHandler 外层装饰（HttpHandlerDecoratorFactory）",
+  "what": "在整条处理链最外面再套一层。",
+  "fixed": "装配器按 bean 次序把装饰函数组合成一个，构建完适配器后套上去。",
+  "slot": "实现 HttpHandlerDecoratorFactory（HttpHandler→HttpHandler）声明为 bean，或调 httpHandlerDecorator。",
+  "check": "编译器管签名；其余无。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+    275,
+    "andThen"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+    447,
+    "httpHandlerDecorator"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/HttpHandlerDecoratorFactory.java",
+    16,
+    "HttpHandlerDecoratorFactory"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-11",
+  "name": "各服务器适配成统一的请求/响应（HttpHandler 适配层）",
+  "what": "Servlet、Tomcat、Jetty、Reactor Netty 的请求响应各翻译成同一套接口，上层只认 HttpHandler。阻塞式的 Servlet 包装（http.server）是同一做法的另一份。",
+  "fixed": "每个服务器一个入口适配器：包出 ServerHttpRequest/Response，HEAD 套装饰器，调 HttpHandler，把完成或失败交回服务器；请求和响应基类固定惰性解析和提交流程。",
+  "slot": "新增服务器：写入口适配器，继承 AbstractServerHttpRequest（initCookies、initSslInfo、getNativeRequest）和 AbstractServerHttpResponse 或其监听版（applyStatusCode/Headers/Cookies、writeWithInternal）。",
+  "check": "编译器：基类抽象方法必须实现。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/HttpHandler.java",
+    40,
+    "handle"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ReactorHttpHandlerAdapter.java",
+    54,
+    "httpHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/JettyCoreHttpHandlerAdapter.java",
+    44,
+    "httpHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpRequest.java",
+    191,
+    "initCookies"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-12",
+  "name": "按上下文路径分派 HttpHandler（ContextPathCompositeHandler）",
+  "what": "一个服务器上按路径前缀挂多个应用。",
+  "fixed": "启动时校验前缀格式；请求按登记次序找第一个前缀匹配的处理器，改写 contextPath 后交给它，找不到回 404。",
+  "slot": "传入「前缀→HttpHandler」映射。",
+  "check": "启动时：空前缀、不以 / 开头或以 / 结尾抛错。运行时：无匹配回 404。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ContextPathCompositeHandler.java",
+    58,
+    "startsWith"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ContextPathCompositeHandler.java",
+    48,
+    "startsWith"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ContextPathCompositeHandler.java",
+    33,
+    "handlerMap"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-13",
+  "name": "请求、响应、交换对象的同接口装饰（*Decorator 与 mutate）",
+  "what": "过滤器要改请求或响应，但对象是只读的，于是包一层。",
+  "fixed": "装饰基类把全部方法原样转给被包对象；改请求用 mutate() 的 builder 产出新对象；取原生对象时沿装饰链一层层剥。",
+  "slot": "继承 ServerHttpRequestDecorator、ServerHttpResponseDecorator、ServerWebExchangeDecorator、DelegatingServerHttpResponse 覆盖关心的方法，或用 mutate()。",
+  "check": "运行时：剥不到原生对象抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServerHttpResponseDecorator.java",
+    93,
+    "writeWith"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/HttpHeadResponseDecorator.java",
+    37,
+    "writeWith"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServerHttpRequestDecorator.java",
+    127,
+    "getNativeRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/DefaultServerWebExchangeBuilder.java",
+    68,
+    "MutativeDecorator"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-14",
+  "name": "响应提交前动作（beforeCommit / doCommit）",
+  "what": "有些事要等响应头快发出去时才做（存会话、停观测），先记下来。",
+  "fixed": "beforeCommit 只把动作加进列表；第一次写或 setComplete 时按登记次序串行执行，全部成功后才写状态码、响应头、Cookie，再写正文；动作失败则记为 COMMIT_ACTION_FAILED，清掉内容头，允许重新提交。",
+  "slot": "任何持有响应的代码调 beforeCommit 登记一个返回 Mono 的动作。",
+  "check": "无，仅约定：提交后再登记的动作不会执行，也不报错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+    222,
+    "commitActions"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+    146,
+    "beforeCommit"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+    77,
+    "beforeCommit"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-15",
+  "name": "响应提交状态：提交后状态码和头不可改",
+  "what": "防止响应头发出以后还被改，也防止重复提交。",
+  "fixed": "状态 NEW→COMMITTING→COMMITTED，动作失败走 COMMIT_ACTION_FAILED 并可再进 COMMITTING；用 CAS 保证只有一个提交者；提交后 setStatusCode 返回 false、头只读、加 Cookie 抛异常；多元素正文经 ChannelSendOperator 等到首个信号不是错误才提交。",
+  "slot": "服务器适配类实现 applyStatusCode、applyHeaders、applyCookies、writeWithInternal、writeAndFlushWithInternal；监听版只实现 createBodyFlushProcessor，且正文只能写一次。",
+  "check": "运行时：CAS 失败的提交返回空；提交后加 Cookie、二次写正文抛 IllegalStateException；setStatusCode 返回 false。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+    220,
+    "compareAndSet"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+    47,
+    "State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+    268,
+    "applyStatusCode"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ChannelSendOperator.java",
+    186,
+    "writeFunction"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "转移手写在 doCommit 的 CAS 里，没有声明成图；部分非法操作只返回 false 而不拒绝。",
+  "also": [
+   "X06/S11",
+   "X05/P01"
+  ],
+  "refine": "「提交点之后只读」可作为状态机的一个固定小形态。"
+ },
+ {
+  "id": "Z23-16",
+  "name": "监听式读转发布者的状态机（AbstractListenerReadPublisher）",
+  "what": "把服务器「有数据了」的回调接成带需求量的 Publisher，下游没要就不读。",
+  "fixed": "状态 UNSUBSCRIBED→SUBSCRIBING→NO_DEMAND↔DEMAND↔READING→COMPLETED；每个状态只覆盖它允许的信号，默认实现对 subscribe/request 抛异常；读循环以 demand 为上限，读不动调 readingPaused；完成和错误在读的途中到达时先挂起再处理。",
+  "slot": "子类实现 checkOnDataAvailable、read、readingPaused、discardData，并把容器回调转到 onDataAvailable/onAllDataRead/onError。本区实现是 Servlet 请求体，另一实现在 WebFlux 的 WebSocket 会话。",
+  "check": "编译器：抽象方法必须实现。运行时：非法状态下的调用抛 IllegalStateException，二次订阅被拒。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerReadPublisher.java",
+    297,
+    "State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerReadPublisher.java",
+    384,
+    "changeState"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerReadPublisher.java",
+    151,
+    "read"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServletServerHttpRequest.java",
+    325,
+    "AbstractListenerReadPublisher"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "转移写在枚举常量的方法覆盖里，不是声明出来的图；填写者只给 I/O 原语，不能加状态或转移；有些越界信号是静默忽略。",
+  "also": [
+   "X13",
+   "X04/S07"
+  ],
+  "refine": "可细分出「枚举承载状态、按状态分派信号」的并发状态机。"
+ },
+ {
+  "id": "Z23-17",
+  "name": "监听式写处理器状态机（AbstractListenerWriteProcessor）",
+  "what": "把「可以写了」的回调接成 Subscriber，上一块写完才要下一块。",
+  "fixed": "状态 UNSUBSCRIBED→REQUESTED→RECEIVED→WRITING→COMPLETED；一次只 request(1)；写不完回到 RECEIVED 等下次可写；完成、错误、取消时丢弃在手数据，结果经 WriteResultPublisher 只发一次。",
+  "slot": "子类实现 isDataEmpty、isWritePossible、write、discardData，可选 writingComplete、writingFailed。",
+  "check": "编译器：抽象方法必须实现。运行时：没要就来的 onNext 丢弃并报 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteProcessor.java",
+    329,
+    "State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteProcessor.java",
+    390,
+    "request"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteProcessor.java",
+    238,
+    "write"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServletServerHttpResponse.java",
+    346,
+    "AbstractListenerWriteProcessor"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "同读端：转移是手写的方法覆盖；实现者只填 I/O 原语。",
+  "also": [
+   "X13"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-18",
+  "name": "分段冲刷处理器状态机（AbstractListenerWriteFlushProcessor）",
+  "what": "正文是「多段数据」时，每段写完冲刷一次，冲完才要下一段。",
+  "fixed": "状态 UNSUBSCRIBED→REQUESTED→RECEIVED→FLUSHING→COMPLETED；每段新建一个写处理器，写完调 flush，还有待冲刷的就等可写再收尾。",
+  "slot": "子类实现 createWriteProcessor、isWritePossible、flush、isFlushPending。",
+  "check": "编译器：抽象方法必须实现。运行时：非法信号抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteFlushProcessor.java",
+    246,
+    "State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteFlushProcessor.java",
+    279,
+    "createWriteProcessor"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteFlushProcessor.java",
+    189,
+    "flush"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServletServerHttpResponse.java",
+    313,
+    "AbstractListenerWriteFlushProcessor"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "同上。",
+  "also": [
+   "X13"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-19",
+  "name": "异步请求只收尾一次（ServletHttpHandlerAdapter）",
+  "what": "处理完成、处理失败、容器超时、容器错误可能同时到，asyncContext.complete 只能做一次。",
+  "fixed": "收尾路径都经 runIfAsyncNotComplete：容器仍在异步且 CAS 抢到标志才执行；超时或错误时先取消订阅再 complete；写失败且已提交时 dispatch 回容器线程抛出。",
+  "slot": "createRequest、createResponse 可覆盖；请求和响应各交出一个 AsyncListener 接收超时、错误、完成。",
+  "check": "运行时：CAS 保证一次；IllegalStateException 被吞掉。新增收尾路径不走该方法没人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+    220,
+    "compareAndSet"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+    323,
+    "runIfAsyncNotComplete"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+    183,
+    "addListener"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "保证的是「对容器只回执一次」，回调方是框架自己，没有留给业务的完成回调；超时默认关掉（setTimeout(-1)）。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-20",
+  "name": "阻塞式异步请求控制（ServerHttpAsyncRequestControl）",
+  "what": "让处理方法返回后响应仍开着，之后由别处写完再关。长轮询、SockJS 用。",
+  "fixed": "start 幂等且完成后禁止再开；complete 仅在已开且未完成时生效；容器 onComplete 置完成标志。",
+  "slot": "从 ServerHttpRequest.getAsyncRequestControl 取得，调用 start/complete；唯一实现是 Servlet 版，使用方是 spring-websocket 的 SockJS 会话。",
+  "check": "运行时：过滤器或 Servlet 没开 async-supported 时构造即抛错；完成后 start 抛 IllegalStateException。忘了 complete 只能等容器超时。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+    77,
+    "isCompleted"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+    49,
+    "isAsyncSupported"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/ServerHttpAsyncRequestControl.java",
+    39,
+    "complete"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "只有开和关两个动作，调用方拿不到完成回调，只能查标志。",
+  "also": [
+   "X08/P02",
+   "X14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-21",
+  "name": "按请求取 CORS 配置（CorsConfigurationSource）",
+  "what": "哪个请求套哪份跨域配置。",
+  "fixed": "过滤器每次请求先向配置源要配置；自带实现按登记次序匹配路径模式，第一条命中的生效，没有就返回空。Servlet 和响应式各一份。",
+  "slot": "实现 getCorsConfiguration，或向 UrlBasedCorsConfigurationSource 逐行 registerCorsConfiguration。处理器映射、SockJS 也实现或使用它（在别的分区）。",
+  "check": "启动时：路径模式语法错由解析器抛异常；顺序写错（宽模式在前）无人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/UrlBasedCorsConfigurationSource.java",
+    230,
+    "corsConfigurations"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/CorsConfigurationSource.java",
+    24,
+    "getCorsConfiguration"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CorsFilter.java",
+    75,
+    "getCorsConfiguration"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/reactive/UrlBasedCorsConfigurationSource.java",
+    73,
+    "corsConfigurations"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "是按序首中的「模式→配置」表，但动作只是返回数据；运行中替换是先清空再逐条放，不是整体原子替换。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-22",
+  "name": "CORS 裁决（CorsProcessor + CorsConfiguration）",
+  "what": "按选中的配置决定放行、拒绝，并写响应头。",
+  "fixed": "无配置放行；加 Vary；非跨域或已有允许头则放行；依次校验来源、方法、请求头，任一不过回 403；全过写 CORS 头；预检请求到此为止不进下游。",
+  "slot": "填 CorsConfiguration 的白名单字段；要换裁决就实现 CorsProcessor 或覆盖 checkOrigin/checkMethods/checkHeaders。",
+  "check": "运行时：不在白名单回 403。allowCredentials 或 allowPrivateNetwork 为真且 allowedOrigins 含 * 时抛 IllegalArgumentException：checkOrigin 每次遇到 * 都先校验；MVC 和 WebFlux 的 AbstractHandlerMapping 在请求时合并配置后校验；两边 AbstractHandlerMethodMapping 在登记映射时校验处理方法上的配置；XML 的 CorsBeanDefinitionParser 在解析时校验。直接给 CorsFilter 或 UrlBasedCorsConfigurationSource 的配置登记时不校验，要到请求时才抛。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/DefaultCorsProcessor.java",
+    120,
+    "checkOrigin"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/CorsProcessor.java",
+    38,
+    "processRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/CorsFilter.java",
+    76,
+    "processRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/CorsConfiguration.java",
+    539,
+    "validateAllowCredentials"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/CorsConfiguration.java",
+    669,
+    "validateAllowCredentials"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+    609,
+    "validateAllowCredentials"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "只有一个裁决者，不是一串检查者叠加；检查项写死三步，规则以配置字段给出。",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-23",
+  "name": "预检请求处理器接入点（PreFlightRequestHandler）",
+  "what": "让预检请求跳过整条过滤链（含鉴权），直接按路由的 CORS 配置回应。",
+  "fixed": "过滤器判断是预检就调处理器并返回，否则放行。",
+  "slot": "实现 handlePreFlight；框架在 MVC 和 WebFlux 各有实现（别的分区）。",
+  "check": "编译器管签名；处理器抛的受检异常包成 ServletException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/PreFlightRequestFilter.java",
+    51,
+    "handlePreFlight"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/PreFlightRequestHandler.java",
+    27,
+    "handlePreFlight"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/cors/reactive/PreFlightRequestWebFilter.java",
+    44,
+    "handlePreFlight"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只注入一个处理器，没有登记多家和选择规则。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-24",
+  "name": "会话按需取、提交前落盘（DefaultWebSessionManager）",
+  "what": "用到会话才取或建，响应提交前自动保存或作废，业务不用手动存。",
+  "fixed": "解析会话号→逐个向存储取→没有就新建；同时登记 beforeCommit：未启动或已过期则让解析器作废客户端会话号，否则必要时下发新号并 save。",
+  "slot": "实现 WebSessionManager 整体替换（按固定 bean 名接入），或换里面的解析器和存储。",
+  "check": "启动时：set 方法拒绝 null。业务改了会话属性无需动作。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+    75,
+    "retrieveSession"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+    112,
+    "save"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/WebSessionManager.java",
+    31,
+    "getSession"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-25",
+  "name": "会话号传递方式（WebSessionIdResolver）",
+  "what": "会话号放 Cookie 还是请求头。",
+  "fixed": "会话管理器只通过解析、下发、作废三个方法操作会话号。",
+  "slot": "实现三个方法后 setSessionIdResolver；自带 Cookie（默认）和 Header 两种。",
+  "check": "编译器：三个方法必须实现。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/WebSessionIdResolver.java",
+    28,
+    "resolveSessionIds"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+    33,
+    "CookieWebSessionIdResolver"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/HeaderWebSessionIdResolver.java",
+    22,
+    "WebSessionIdResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-26",
+  "name": "会话存储（WebSessionStore）",
+  "what": "会话存在哪里可替换。",
+  "fixed": "管理器只通过建、取、删、续访问时间四个方法访问存储，保存由会话对象自己的 save 完成。",
+  "slot": "实现 WebSessionStore 后 setSessionStore；本框架只带内存实现。",
+  "check": "编译器：四个方法必须实现。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/WebSessionStore.java",
+    39,
+    "retrieveSession"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+    90,
+    "retrieveSession"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    36,
+    "WebSessionStore"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-27",
+  "name": "会话状态 NEW / STARTED / EXPIRED（InMemoryWebSession）",
+  "what": "新建会话在没写东西前不落库，作废后不得复活。",
+  "fixed": "start 或写入属性后由 NEW 进 STARTED；invalidate 或超时进 EXPIRED 并清属性、移出表；save 放入后再查状态，已作废则移除并报错。",
+  "slot": "WebSession 接口给出 start、save、invalidate、changeSessionId、isExpired；换存储的人要自己保证同样的语义。",
+  "check": "运行时：对已作废会话 save 得到 IllegalStateException。其它语义仅约定。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    387,
+    "State"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    273,
+    "EXPIRED"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/WebSession.java",
+    121,
+    "invalidate"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "转移手写在几个方法里，没有图；固定流程在唯一实现内部，接口只约定语义。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-28",
+  "name": "会话空闲过期与清扫（ExpiredSessionChecker）",
+  "what": "长时间没访问的会话要收回。",
+  "fixed": "取会话时刷新最后访问时间，超过 maxIdleTime 视为过期并移除；创建和读取时顺带检查，距上次满一分钟就全表清扫，tryLock 保证只有一个清扫者。",
+  "slot": "setDefaultMaxIdleTime、会话级 setMaxIdleTime、setClock；可手动调 removeExpiredSessions。",
+  "check": "无：框架自动处置。没有流量就不清扫。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    359,
+    "removeExpiredSessions"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    339,
+    "maxIdleTime"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    229,
+    "setMaxIdleTime"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17"
+  ],
+  "refine": "没有定时器、靠流量顺带清扫的租约。"
+ },
+ {
+  "id": "Z23-29",
+  "name": "会话总数上限（InMemoryWebSessionStore.maxSessions）",
+  "what": "防止会话把内存吃光。",
+  "fixed": "保存时达到上限先清过期，仍满且本会话不在表里就拒绝。",
+  "slot": "setMaxSessions。",
+  "check": "运行时：抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    253,
+    "checkMaxSessionsLimit"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    286,
+    "IllegalStateException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+    60,
+    "setMaxSessions"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "只有一层计数，不分层级，归还靠移除会话；检查与放入不是原子的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-30",
+  "name": "区域解析策略（LocaleContextResolver）",
+  "what": "请求用哪种语言和时区。",
+  "fixed": "交换对象的 getLocaleContext 统一委托给配置的解析器。",
+  "slot": "实现 resolveLocaleContext、setLocaleContext，声明为固定名字的 bean；自带按 Accept-Language 和固定值两种。",
+  "check": "编译器管签名；两个自带实现的 setLocaleContext 运行时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/DefaultServerWebExchange.java",
+    262,
+    "resolveLocaleContext"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/i18n/LocaleContextResolver.java",
+    38,
+    "resolveLocaleContext"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/i18n/FixedLocaleContextResolver.java",
+    28,
+    "LocaleContextResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-31",
+  "name": "服务端请求观测与命名约定（ServerRequestObservationConvention）",
+  "what": "给每个请求开一条观测，指标名和标签怎么取可换。",
+  "fixed": "过滤器或适配器建上下文、开始观测，跨异步分派和提交时机保证只停一次；标签键名集中在 ObservationDocumentation 枚举，取值由约定对象提供。Servlet 与响应式流程相同。",
+  "slot": "实现 ServerRequestObservationConvention 或覆盖默认实现的取值方法；自带默认和 OpenTelemetry 两套。",
+  "check": "编译器管接口；键名与取值是否对齐本框架运行时不查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/ServerHttpObservationFilter.java",
+    139,
+    "observationConvention"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/HttpWebHandlerAdapter.java",
+    404,
+    "compareAndSet"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/observation/ServerRequestObservationConvention.java",
+    17,
+    "ServerRequestObservationConvention"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/server/observation/OpenTelemetryServerRequestObservationConvention.java",
+    31,
+    "ServerRequestObservationConvention"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S30"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-32",
+  "name": "代理转发头抹平（ForwardedHeaderFilter / ForwardedHeaderTransformer）",
+  "what": "经过代理后协议、主机、端口、客户端地址失真；把 Forwarded 或 X-Forwarded-* 两种写法还原成请求本身的属性。",
+  "fixed": "有转发头才处理：按构造参数选一种写法解析，覆盖请求的 URI、前缀和地址，再把这些头从请求里去掉；removeOnly 只删不用；解析失败回 400。Servlet 与响应式各一份。",
+  "slot": "注册过滤器，或声明固定名字的 forwardedHeaderTransformer bean；用构造参数指定用哪种头。解析本身在 web.util.ForwardedHeaderUtils（别的分区）。",
+  "check": "运行时：解析抛异常回 400。忘了注册或选错写法无人拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/ForwardedHeaderFilter.java",
+    194,
+    "ForwardedHeaderExtractingRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/ForwardedHeaderFilter.java",
+    205,
+    "SC_BAD_REQUEST"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/ForwardedHeaderTransformer.java",
+    175,
+    "removeForwardedHeaders"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/HttpWebHandlerAdapter.java",
+    285,
+    "forwardedHeaderTransformer"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只有写死的两种头写法，没有给新写法留扩展点。",
+  "also": [],
+  "refine": ""
+ }
+]

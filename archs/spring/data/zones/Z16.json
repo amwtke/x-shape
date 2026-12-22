@@ -1,0 +1,813 @@
+[
+ {
+  "id": "Z16-01",
+  "name": "事务管理器接口与模板（PlatformTransactionManager / AbstractPlatformTransactionManager，响应式对应 AbstractReactiveTransactionManager）",
+  "what": "JDBC、JTA 等各种事务后端用同一套接口接进来；传播行为、挂起恢复、提交回滚的判断只写一遍。",
+  "fixed": "getTransaction、commit、rollback 是 final：按传播行为决定新建、加入、挂起还是建保存点；提交时按固定顺序触发同步回调、调 doCommit，最后清理。挂起、保存点、只回滚标记另见各条。",
+  "slot": "实现者继承抽象类：doGetTransaction、doBegin、doCommit、doRollback 必填；isExistingTransaction、prepareForCommit、doCleanupAfterCompletion 等可不填，有默认行为。",
+  "check": "编译器拦漏写的抽象方法；声明 isExistingTransaction 为真却没覆盖 doSetRollbackOnly 时运行时抛 IllegalTransactionStateException；重复提交在运行时被 isCompleted 拒绝。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    362,
+    "getTransaction"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    755,
+    "processCommit"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    1148,
+    "doBegin"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/AbstractReactiveTransactionManager.java",
+    105,
+    "getReactiveTransaction"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/jta/JtaTransactionManager.java",
+    834,
+    "doBegin"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "接口表之上带模板方法：框架持有整段流程，可选方法的默认实现分成「安静返回」和「明确报不支持」两类。"
+ },
+ {
+  "id": "Z16-02",
+  "name": "按限定名查找并缓存事务管理器（TransactionAspectSupport.determineTransactionManager）",
+  "what": "一个应用有多个事务管理器时，决定这个方法用哪一个。",
+  "fixed": "固定优先级：方法属性的限定名 → 类上的限定符 → 配置的 bean 名 → 直接设的管理器 → 按类型取唯一的 bean；查到的按键缓存。",
+  "slot": "把管理器注册成带限定名的 bean，在 @Transactional 里写名字；或实现 TransactionManagementConfigurer 指定默认的那个。",
+  "check": "首次调用时找不到或不唯一抛 NoSuchBeanDefinitionException 一类异常；类上的限定符找不到则静默往下走；多于一个 Configurer 启动时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+    478,
+    "determineTransactionManager"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+    537,
+    "qualifiedBeanOfType"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/TransactionManagementConfigurer.java",
+    82,
+    "annotationDrivenTransactionManager"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/AbstractTransactionManagementConfiguration.java",
+    64,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-03",
+  "name": "事务挂起与恢复（suspend / resume / SuspendedResourcesHolder）",
+  "what": "内层要另开事务或不用事务时，把外层事务的资源和上下文先收起来，内层结束后原样放回。",
+  "fixed": "挂起：先挂同步回调，再 doSuspend 资源，再清掉名字、只读、隔离级别等；内层完成清理时（或开启失败时）按保存的内容恢复；挂资源失败时把回调装回去。",
+  "slot": "事务管理器覆盖 doSuspend / doResume；同步回调覆盖 suspend / resume。",
+  "check": "没覆盖而用到时运行时抛 TransactionSuspensionNotSupportedException；恢复得对不对没人检查。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    603,
+    "suspend"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    649,
+    "resume"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    1164,
+    "doSuspend"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    1057,
+    "resume"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/AbstractReactiveTransactionManager.java",
+    293,
+    "suspend"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/jta/JtaTransactionManager.java",
+    969,
+    "suspend"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "收起和放回是一对固定动作，不是边拿边登记的归还清单；放回发生在内层清理时。",
+  "also": [
+   "X05/S08"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-04",
+  "name": "保存点与嵌套事务（SavepointManager / AbstractTransactionStatus）",
+  "what": "在一个事务里做局部回退：内层失败只退到进入内层时的位置。",
+  "fixed": "NESTED 时建保存点并记在状态对象里；内层提交就释放，回滚就退到保存点再释放；建和退时通知同步回调。",
+  "slot": "事务对象实现 SavepointManager 的三个方法；管理器打开 nestedTransactionAllowed。也可以用 TransactionStatus 手工建、退保存点。",
+  "check": "运行时抛 NestedTransactionNotSupportedException（没打开开关或事务对象不支持）；没有持有保存点就退或释放抛 TransactionUsageException。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractTransactionStatus.java",
+    131,
+    "createAndHoldSavepoint"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractTransactionStatus.java",
+    143,
+    "rollbackToHeldSavepoint"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/SavepointManager.java",
+    42,
+    "createSavepoint"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/DefaultTransactionStatus.java",
+    178,
+    "SavepointManager"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    466,
+    "createAndHoldSavepoint"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S08",
+  "fit": "部分",
+  "gap": "只有一个回退记号，撤销由数据库做，没有逐步的步骤和撤销动作表。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-05",
+  "name": "只回滚标记与最终裁决（rollback-only / UnexpectedRollbackException）",
+  "what": "多段代码加入同一个事务时，任何一段失败都要让整个事务不能提交。",
+  "fixed": "参与者失败只在事务上做记号；发起者提交时先查本地和全局记号，有就改走回滚，并向调用者抛 UnexpectedRollbackException。",
+  "slot": "调 setRollbackOnly；管理器实现 doSetRollbackOnly，事务对象实现 SmartTransactionObject.isRollbackOnly；开关 globalRollbackOnParticipationFailure、failEarlyOnGlobalRollbackOnly 调整谁说了算。",
+  "check": "运行时：记号在提交时统一检查；管理器没实现 doSetRollbackOnly 时抛 IllegalTransactionStateException。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    738,
+    "isGlobalRollbackOnly"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    894,
+    "doSetRollbackOnly"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    792,
+    "UnexpectedRollbackException"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/SmartTransactionObject.java",
+    32,
+    "isRollbackOnly"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/DefaultTransactionStatus.java",
+    166,
+    "isRollbackOnly"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S10",
+  "fit": "部分",
+  "gap": "没有逐方询问，也没有各自的执行和取消：参与者只能事先记一票否决，真正的原子性靠底层事务。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-06",
+  "name": "事务边界模板（TransactionAspectSupport / TransactionTemplate / TransactionalOperator / AspectJ 切面）",
+  "what": "业务代码不自己写开事务、提交、回滚；进来时开，出去时不管成败都收尾。",
+  "fixed": "取事务 → 调业务回调 → 正常返回则提交，抛异常按回滚规则回滚或提交 → 恢复上一层线程上下文；响应式版本用 usingWhen，取消时回滚。",
+  "slot": "声明式：给方法标 @Transactional 或配 XML，由代理拦截器或 AspectJ 切面套上；编程式：传 TransactionCallback 给 TransactionOperations.execute / TransactionalOperator.execute。 套法由 @EnableTransactionManagement(mode) 或 XML 的 mode 选：PROXY 走代理拦截器，ASPECTJ 走编译织入的切面。",
+  "check": "启动时缺事务管理器或属性来源抛 IllegalStateException（afterPropertiesSet）；代理模式下类内部自调用不经过拦截器，没有任何检查（推断自代理方式）。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+    322,
+    "invokeWithinTransaction"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+    686,
+    "completeTransactionAfterThrowing"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+    822,
+    "InvocationCallback"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionTemplate.java",
+    116,
+    "execute"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionCallback.java",
+    45,
+    "doInTransaction"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/TransactionalOperatorImpl.java",
+    66,
+    "usingWhen"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionInterceptor.java",
+    112,
+    "invoke"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/TransactionManagementConfigurationSelector.java",
+    40,
+    "ASPECTJ"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管一样资源（当前事务），没有「边拿边登记、按相反顺序归还」的清单；收尾动作要在提交和回滚之间选。",
+  "also": [
+   "X12/S41",
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-07",
+  "name": "声明式事务属性表（TransactionAttributeSource / @Transactional）",
+  "what": "每个方法用什么传播、隔离、超时、只读、管理器，写成声明数据，由拦截器照着执行。",
+  "fixed": "按方法查属性：具体方法 → 声明类 → 接口方法 → 接口，先找到的算数；结果按 Method+类缓存（取属性时连「没有」一起记，切点用的 hasTransactionAttribute 不记「没有」）；占位符在取出时解析。切点用同一张表决定要不要代理。",
+  "slot": "在方法或类上写 @Transactional；或在 XML、Properties、方法名映射里写一行；也可以自己实现 TransactionAttributeSource。",
+  "check": "编译器查注解字段类型；timeout 与 timeoutString 同时给、timeoutString 不是整数、属性串里有不认识的词时抛异常（解析时）；MethodMap 里找不到方法名抛异常；漏标的方法静默地没有事务。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java",
+    150,
+    "computeTransactionAttribute"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAttributeSource.java",
+    66,
+    "getTransactionAttribute"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/Transactional.java",
+    119,
+    "Transactional"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/NameMatchTransactionAttributeSource.java",
+    88,
+    "addTransactionalMethod"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/SpringTransactionAnnotationParser.java",
+    69,
+    "isTrue"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAttributeSourcePointcut.java",
+    45,
+    "hasTransactionAttribute"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "行是散在各处的注解（也可集中写在 XML），不是一张总表；行里只描述事务，没有权限和参数规格；没写的方法不报错。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-08",
+  "name": "事务属性解析结果缓存（AbstractFallbackTransactionAttributeSource）",
+  "what": "每次调用都要知道方法的事务属性，解析一次后记住，没有事务属性也记住。",
+  "fixed": "按方法+目标类查缓存；没有就调 computeTransactionAttribute，结果或「空」占位写回；hasTransactionAttribute 路径不记空结果。",
+  "slot": "子类实现两个 findTransactionAttribute（按类、按方法）；可覆盖 getCacheKey。",
+  "check": "编译器拦漏写的抽象方法；缓存从不失效，仅约定属性运行中不变。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java",
+    106,
+    "attributeCache"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java",
+    125,
+    "NULL_TRANSACTION_ATTRIBUTE"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java",
+    199,
+    "findTransactionAttribute"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/AnnotationTransactionAttributeSource.java",
+    167,
+    "findTransactionAttribute"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "同一个键可能被并发解析多次；源不会变，没有失效规则。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-09",
+  "name": "多种事务注解翻成一种属性（TransactionAnnotationParser）",
+  "what": "Spring、JTA、EJB 三套事务注解写法不同，统一翻成 TransactionAttribute，后面只认这一种。",
+  "fixed": "AnnotationTransactionAttributeSource 按固定顺序问各解析器，第一个返回非空的算数，再补上默认回滚规则。",
+  "slot": "实现 TransactionAnnotationParser（isCandidateClass + parseTransactionAnnotation），经构造器交进去；内置三个按类路径是否存在装上。",
+  "check": "编译器查接口；一个解析器都不给时启动时 Assert 报错；两套注解同时标时按顺序静默取第一个。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/AnnotationTransactionAttributeSource.java",
+    187,
+    "annotationParsers"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/TransactionAnnotationParser.java",
+    59,
+    "parseTransactionAnnotation"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/JtaTransactionAnnotationParser.java",
+    56,
+    "RuleBasedTransactionAttribute"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/Ejb3TransactionAnnotationParser.java",
+    47,
+    "Ejb3TransactionAttribute"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-10",
+  "name": "回滚规则（RuleBasedTransactionAttribute / RollbackRuleAttribute）",
+  "what": "默认只有运行时异常和 Error 回滚；个别异常类型要例外时，按类型登记「回滚」或「照样提交」。",
+  "fixed": "抛异常后调 rollbackOn：在所有规则里取继承层数最近的那条；一条都不匹配就走默认判断。",
+  "slot": "rollbackFor / noRollbackFor（类或类名），XML 的 rollback-for，属性串的 +/- 前缀；全局默认可用 @EnableTransactionManagement(rollbackOn) 改。",
+  "check": "按类给时非 Throwable 抛 IllegalArgumentException；按名字给时只做子串匹配，写错或写得太宽都没人拦。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/RuleBasedTransactionAttribute.java",
+    112,
+    "rollbackOn"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/RollbackRuleAttribute.java",
+    166,
+    "contains"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/DefaultTransactionAttribute.java",
+    169,
+    "rollbackOn"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+    694,
+    "rollbackOn"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/AbstractTransactionManagementConfiguration.java",
+    78,
+    "addDefaultRollbackRule"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S23"
+  ],
+  "refine": "例外表的钥匙是类型层级时，需要写明多条命中按「最近的祖先」裁决。"
+ },
+ {
+  "id": "Z16-11",
+  "name": "事务同步回调（TransactionSynchronization / TransactionSynchronizationManager，含响应式版与 JTA 适配）",
+  "what": "要等到提交前后或事务结束才能做的事，先登记，由事务管理器在固定时点统一做。",
+  "fixed": "登记进当前事务的集合，命令式按 Ordered 排序，响应式按 Ordered 接口或 @Order 注解排序；依次触发 beforeCommit → beforeCompletion → 提交 → afterCommit → afterCompletion；挂起时调 suspend、恢复时调 resume；beforeCompletion 和 afterCompletion 的异常只记日志。外层是外来 JTA 事务时改挂到 JTA 上。",
+  "slot": "实现 TransactionSynchronization（方法全有默认实现；响应式版各方法返回 Mono，接口本身不带顺序），调 registerSynchronization。",
+  "check": "运行时：同步未激活时登记抛 IllegalStateException；beforeCommit 抛异常导致回滚，afterCommit 抛异常会传给调用者但事务已提交。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationManager.java",
+    322,
+    "registerSynchronization"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    1003,
+    "triggerAfterCompletion"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronization.java",
+    154,
+    "afterCommit"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationUtils.java",
+    185,
+    "invokeAfterCompletion"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/TransactionSynchronization.java",
+    105,
+    "afterCommit"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/jta/SpringJtaSynchronizationAdapter.java",
+    101,
+    "beforeCompletion"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/TransactionSynchronizationManager.java",
+    229,
+    "AnnotationAwareOrderComparator"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/TransactionSynchronizationUtils.java",
+    107,
+    "onErrorContinue"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20",
+   "X06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-12",
+  "name": "事务绑定的事件监听（@TransactionalEventListener / TransactionalApplicationListener）",
+  "what": "事件监听者要等事务提交（或回滚、结束）后才处理，不用自己写同步回调。",
+  "fixed": "收到事件时若有实际事务就包成同步回调登记，到声明的阶段才处理，处理前后调 SynchronizationCallback；没有事务则按 fallbackExecution 决定立即执行（不调这个回调）还是丢弃。",
+  "slot": "方法上标 @TransactionalEventListener(phase=…)，由事件监听工厂生成适配器；或实现 TransactionalApplicationListener。响应式事务用 TransactionalEventPublisher 发事件。",
+  "check": "启动时：与 @Transactional 同标且传播不是 REQUIRES_NEW / NOT_SUPPORTED 时抛 IllegalStateException（仅注解配置装的受限工厂）；没有事务时默认跳过，只打 debug 日志。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/event/TransactionalApplicationListenerSynchronization.java",
+    64,
+    "register"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/event/TransactionalApplicationListenerSynchronization.java",
+    106,
+    "AFTER_COMMIT"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/event/TransactionalEventListener.java",
+    67,
+    "phase"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/event/TransactionalEventListenerFactory.java",
+    45,
+    "TransactionalApplicationListenerMethodAdapter"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/RestrictedTransactionalEventListenerFactory.java",
+    41,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-13",
+  "name": "事务内资源绑定与归还（bindResource / ResourceHolderSynchronization / TransactionContext）",
+  "what": "同一事务里拿到的连接、会话等按键挂在线程或 Reactor 上下文上复用，事务结束时统一解绑释放。",
+  "fixed": "按键绑定，重复绑定报错；挂起时解绑、恢复时绑回；完成时解绑并按固定时机释放。",
+  "slot": "资源方继承 ResourceHolderSupport 存资源，继承 ResourceHolderSynchronization（或 ReactiveResourceSynchronization）覆盖 releaseResource、cleanupResource 等。",
+  "check": "运行时：重复绑定或解绑不存在的键抛 IllegalStateException；忘了登记同步回调则资源留在线程上，没人拦。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationManager.java",
+    159,
+    "bindResource"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSynchronization.java",
+    81,
+    "afterCompletion"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSynchronization.java",
+    161,
+    "releaseResource"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/ReactiveResourceSynchronization.java",
+    165,
+    "releaseResource"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/reactive/TransactionContextHolder.java",
+    46,
+    "createContext"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作靠各资源方登记同步回调，绑定本身不带归还动作；归还顺序按 Ordered 而不是获取的反序。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-14",
+  "name": "事务期限（ResourceHolderSupport 的 deadline）",
+  "what": "事务超时后不让它继续用资源做事。",
+  "fixed": "开事务时记下截止时刻；之后每次取剩余时间时比较，过期就标记 rollback-only 并抛 TransactionTimedOutException。",
+  "slot": "事务定义里给 timeout 或管理器给 defaultTimeout；资源方调 setTimeoutInSeconds 记下，执行语句前取 getTimeToLiveInSeconds。JTA 路线直接交给 UserTransaction。",
+  "check": "非法超时值在运行时抛 InvalidTimeoutException；资源方不取剩余时间就永远发现不了超时。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSupport.java",
+    90,
+    "setTimeoutInMillis"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSupport.java",
+    140,
+    "checkTransactionTimeout"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    585,
+    "determineTimeout"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/jta/JtaTransactionManager.java",
+    935,
+    "setTransactionTimeout"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "框架不起定时器，只在下次用资源时检查；没有到期处置回调；一直不碰资源的事务不会被发现。",
+  "also": [],
+  "refine": "期限可分「到点主动处置」和「用到时才检查」两种。"
+ },
+ {
+  "id": "Z16-15",
+  "name": "事务执行监听器（TransactionExecutionListener）",
+  "what": "让监控、审计知道每个事务何时开始、提交、回滚及失败原因。",
+  "fixed": "模板在开始、提交、回滚前后固定位置遍历监听器。",
+  "slot": "实现接口（六个方法都有默认空实现），用 setTransactionExecutionListeners / addListener 装到 ConfigurableTransactionManager 上。",
+  "check": "编译器查签名；监听器抛异常没有隔离，会直接打断事务流程。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    519,
+    "beforeBegin"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    781,
+    "beforeCommit"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/TransactionExecutionListener.java",
+    58,
+    "afterCommit"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/ConfigurableTransactionManager.java",
+    39,
+    "addListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "本意只通知，但异常不捕获，实际能打断主流程；响应式 NESTED 分支不调开始回调。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-16",
+  "name": "持久层异常翻译（PersistenceExceptionTranslator → DataAccessException）",
+  "what": "各持久化框架的异常翻成同一套异常层次（分瞬时、非瞬时、可恢复），业务不依赖具体厂商。",
+  "fixed": "翻译器认得的异常返回 DataAccessException 子类，不认得返回 null；链按顺序问，第一个非空的算数。",
+  "slot": "实现 PersistenceExceptionTranslator 并注册成 bean，首次用到时按顺序收集成链。",
+  "check": "编译器限定返回类型是 DataAccessException；归到瞬时还是非瞬时没人检查；没有任何翻译器认得时原样抛出。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/dao/support/ChainedPersistenceExceptionTranslator.java",
+    49,
+    "delegates"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/dao/support/PersistenceExceptionTranslator.java",
+    45,
+    "translateExceptionIfPossible"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/dao/DataAccessException.java",
+    30,
+    "DataAccessException"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/dao/support/PersistenceExceptionTranslationInterceptor.java",
+    161,
+    "addDelegate"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-17",
+  "name": "持久层异常翻译切面（PersistenceExceptionTranslationInterceptor / PostProcessor）",
+  "what": "给 @Repository bean 套一层，让翻译发生在调用边界上，DAO 代码里不用写 try/catch。",
+  "fixed": "后处理器给带指定注解的 bean 加增强；调用抛 RuntimeException 时，方法签名声明了该异常就原样抛，否则交给翻译器。",
+  "slot": "在类上标 @Repository（注解类型可换）；翻译器可直接设置，否则从容器收集。",
+  "check": "启动时：BeanFactory 不是 ListableBeanFactory 抛 IllegalArgumentException；漏标注解的类静默不翻译。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/dao/support/PersistenceExceptionTranslationInterceptor.java",
+    122,
+    "invoke"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/dao/support/PersistenceExceptionTranslationInterceptor.java",
+    128,
+    "declaresException"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/dao/annotation/PersistenceExceptionTranslationPostProcessor.java",
+    65,
+    "setRepositoryAnnotationType"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/dao/annotation/PersistenceExceptionTranslationAdvisor.java",
+    48,
+    "AnnotationMatchingPointcut"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有一层固定的套层，层序不在本区定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-18",
+  "name": "事务上下文前提检查（传播 MANDATORY / NEVER 与各处断言）",
+  "what": "声明或断言「必须在事务里 / 必须不在事务里」，违反时当场报错而不是悄悄写坏数据。",
+  "fixed": "进入事务边界时按声明检查当前有没有事务；登记同步回调、取当前状态等调用在没有上下文时抛异常；可选地校验加入者的隔离级别和只读是否兼容。",
+  "slot": "在方法上写 propagation=MANDATORY 或 NEVER；打开 validateExistingTransaction。",
+  "check": "运行时抛 IllegalTransactionStateException / NoTransactionException / IllegalStateException；编译期不查。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    382,
+    "PROPAGATION_MANDATORY"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    419,
+    "PROPAGATION_NEVER"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+    488,
+    "isValidateExistingTransaction"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+    155,
+    "NoTransactionException"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationManager.java",
+    328,
+    "IllegalStateException"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/annotation/Propagation.java",
+    45,
+    "MANDATORY"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "只有「有没有事务」能声明，其余是框架内部零散断言；只在运行期、经过代理时才检查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-19",
+  "name": "JCA 消息端点的事务投递（AbstractMessageEndpointFactory / TransactionFactory）",
+  "what": "资源适配器推来的每条消息自动包在一个 XA 事务里处理。",
+  "fixed": "beforeDelivery 开事务、登记 XAResource、换类加载器；调监听者；异常标记 rollback-only；afterDelivery 提交或回滚；release 时把未完的事务回滚。",
+  "slot": "给监听者对象（GenericMessageEndpointFactory 生成代理套上去）；事务后端实现 TransactionFactory 或直接给 JTA TransactionManager。",
+  "check": "启动或运行时：事务管理器类型不对抛 IllegalArgumentException；需要 XAResource 而没给抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-tx/src/main/java/org/springframework/jca/endpoint/AbstractMessageEndpointFactory.java",
+    218,
+    "beforeDelivery"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/jca/endpoint/AbstractMessageEndpointFactory.java",
+    269,
+    "afterDelivery"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/jca/endpoint/GenericMessageEndpointFactory.java",
+    99,
+    "invoke"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/jta/TransactionFactory.java",
+    40,
+    "createTransaction"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有一层固定的套层，没有多层叠放和顺序约定。",
+  "also": [
+   "X05/S09",
+   "X01/S01"
+  ],
+  "refine": ""
+ }
+]

@@ -1,0 +1,257 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z01-08",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "AbstractBeanFactory.java:2009 起的列表子类在每个写方法后调 resetBeanPostProcessorCache(1038)，1013 行下次用时重分组；改源必然经过它。",
+   "gap": "只有容器自己这一份派生缓存，没有别人登记依赖和失效回调的位置（与 Z04-14、Z07-02 同尺度）。"
+  },
+  {
+   "id": "Z01-11",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "贴合",
+   "why": "DefaultListableBeanFactory.java:1318 起固定次序作废合并定义、单例、primary 记录，1422 行逐个调已登记的 MergedBeanDefinitionPostProcessor.resetBeanDefinition，再递归子定义；改定义只能经 register/removeBeanDefinition。"
+  },
+  {
+   "id": "Z01-12",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "DefaultListableBeanFactory.java:607-617 故意不用 computeIfAbsent（注释：类型匹配会建 bean，持锁会死锁）；1475 行按新单例类型删键，其他入口整表清。",
+   "gap": "没有按依赖登记和回调；仅配置冻结后启用。"
+  },
+  {
+   "id": "Z02-11",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "AutowiredAnnotationBeanPostProcessor.java:516-535 取出后用 needsRefresh 比目标类，不符则锁内重建；285 行在 resetBeanDefinition 时删（那一半就是 Z01-11 的回调）。",
+   "gap": "比的是缓存项记的类是否仍是当前类，没有源头递增的版本号；建法写死，无别人填的填充函数。"
+  },
+  {
+   "id": "Z02-12",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "AutowiredAnnotationBeanPostProcessor.java:725-733 直接用缓存实参，抛 BeansException 才置 cached=false 重解析；909 行快捷描述符按名取。",
+   "gap": "不在用前比版本，是用坏了才丢；缓存的是解析线索。"
+  },
+  {
+   "id": "Z04-14",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "AbstractApplicationEventMulticaster.java:103-160 各增删监听者方法都 retrieverCache.clear()；195 行 putIfAbsent 占位，后来者见占位未填好就自己算、不等。",
+   "gap": "只有广播器自己这一张缓存，没有依赖登记和失效回调的扩展位置；清的是整表。"
+  },
+  {
+   "id": "Z04-22",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "贴合",
+   "why": "ReloadableResourceBundleMessageSource.java:425-470 过了 cacheMillis 才进刷新，每个文件一把锁复查；486 行起比文件时间戳，没变只续期。loadProperties 可覆盖。比对是限频的，最多旧 cacheMillis。"
+  },
+  {
+   "id": "Z05-12",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "CacheAspectSupport.java:631-700 按 beforeInvocation 分两次清，异步返回值成功后才清。",
+   "gap": "谁改谁在方法上标，改源没有强制的统一入口；没有缓存持有者登记依赖，漏标无人发现。"
+  },
+  {
+   "id": "Z07-16",
+   "verdict": "drop",
+   "why": "BindingAwareModelMap.java:34 起只是 put 时顺手删同名的旧 BindingResult，是一处 if 维持的键值一致性；BindingResult 不是为下次复用而留的缓存，也没有填充或登记。"
+  },
+  {
+   "id": "Z08-15",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "贴合",
+   "why": "AbstractRefreshableTargetSource.java:65 过了间隔问 requiresRefresh，RefreshableScriptTargetSource 转给 ScriptFactory.requiresScriptedObjectRefresh，ResourceScriptSource.java:99 起比 lastModified；synchronized getTarget 内只重建一次。"
+  },
+  {
+   "id": "Z09-21",
+   "verdict": "merge",
+   "into": "Z08-15",
+   "why": "同一段固定流程：AbstractRefreshableTargetSource.java:65 的 getTarget，Z08-15 是给出“比时间戳”判定的子类；另一子类 BeanFactoryRefreshableTargetSource 只按间隔重取。"
+  },
+  {
+   "id": "Z09-06",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "贴合",
+   "why": "AdvisedSupport.java:532 adviceChanged 清链缓存，改 Advisor 的方法先查 isFrozen(318)；ProxyCreatorSupport.java:118 逐个通知经 addListener 登记的 AdvisedSupportListener。下次调用重建。"
+  },
+  {
+   "id": "Z11-08",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "DefaultResourceLoader.java:129 按值类型给表，138 行 clearResourceCaches 整体丢；填充由拿表的人自己写。",
+   "gap": "没有按依赖登记和回调，也没有框架调的填充函数，只有整表清。"
+  },
+  {
+   "id": "Z11-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "PathMatchingResourcePatternResolver.java 扫描时先查 rootDirCache/jarEntriesCache，392 行 clearCache 整清，AbstractApplicationContext.java:1042 在刷新完调。与 Z12-07、Z10-06 同结构，改归 S38。",
+   "gap": "扫描先查后放不单飞；填法写死；清空是固定生命周期节点，不跟源变化。"
+  },
+  {
+   "id": "Z14-09",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "PropertyOrFieldReference.java:219 用前查访问器是否还在列表里，出错就丢；MethodReference.java:276 isSuitable 核对类型。OptimalPropertyAccessor(ReflectivePropertyAccessor.java:607) 未覆写 equals 且不在列表里，静态读码可知 219 行对它恒假。",
+   "gap": "没有版本号，现场核对类型或用坏了才丢；不单飞。"
+  },
+  {
+   "id": "Z14-12",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "SpelExpression.java:125-133 直接用编译结果，抛错且 MIXED 时置空、计数清零再解释；468 起按次数编译，501 失败超限不再试。这是“派生缓存用坏了才丢”，与 Z02-12、Z14-09 同判，不另立 NEW。",
+   "gap": "没有版本号和用前比对，靠执行失败发现过期；填充按热度触发而非首次未命中。"
+  },
+  {
+   "id": "Z18-28",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "DefaultMessageListenerContainer.java:1209 恢复时调 CachingDestinationResolver.removeFromCache；JndiDestinationResolver.java:147 只删，下次再查。",
+   "gap": "源在消息服务器上，作废靠出错恢复触发而非改源方通知；没有依赖登记。"
+  },
+  {
+   "id": "Z20-08",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "DefaultSubscriptionRegistry.java:259 computeIfAbsent 单次现算，订阅/退订经注册表入口用 computeIfPresent 克隆后修补；超 cacheLimit 先进先出淘汰。",
+   "gap": "写时就地修补而不是只作废；只有自己这一张表，无登记依赖的位置。"
+  },
+  {
+   "id": "Z22-26",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "FileStorage.java:94-99 用前查目录是否还在，不在就换掉缓存的 Mono。",
+   "gap": "比的是存在性而非版本号；单键；并发时可能建两次目录。"
+  },
+  {
+   "id": "Z25-07",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ServletWebRequest.java:184-213 按 RFC 9110 固定次序比 ETag/修改时间，版本值由调用方传入。",
+   "gap": "缓存在客户端，框架只做比对；没有填充函数，返回 true 后是否停止处理靠调用方自觉。"
+  },
+  {
+   "id": "Z28-22",
+   "verdict": "merge",
+   "into": "Z25-07",
+   "why": "ResourceHttpRequestHandler.java:533 调的就是 ServletWebRequest.checkNotModified，是它的一个调用点，外加缓存头设置。"
+  },
+  {
+   "id": "Z30-19",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "AbstractDirtiesContextTestExecutionListener.java:59 标记作废，DefaultContextCache.java:309 起按层级级联移除并关闭，下次再加载。",
+   "gap": "改源方靠注解自己声明；缓存不登记依赖，漏标无人发现。"
+  }
+ ],
+ "added": [
+  {
+   "name": "属性编辑器的按类型查找缓存随登记失效（PropertyEditorRegistrySupport.customEditorCache）",
+   "what": "按父类或接口匹配到的编辑器记下来，免得每次遍历可赋值关系。",
+   "fixed": "查直接登记表，没有再查派生缓存，仍没有就遍历匹配后写缓存；registerCustomEditor 按类型登记时把整张派生缓存置空。",
+   "slot": "使用者经 registerCustomEditor 登记 PropertyEditor（改源的唯一入口）。",
+   "check": "无；改源必须经该方法是类内约定。",
+   "anchors": [
+    [
+     "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+     322,
+     "customEditorCache"
+    ],
+    [
+     "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+     439,
+     "customEditorCache"
+    ],
+    [
+     "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+     452,
+     "customEditorCache"
+    ]
+   ],
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "gap": "只有自己这一张表、整表置空，没有别人登记失效回调的位置；普通 HashMap，不考虑并发。"
+  }
+ ],
+ "searches": [
+  "各模块 src/main：clearCache|resetCache|invalidate[A-Z(]|evict[A-Z(]|removeFromCache 116 行/50 文件；stale|needsRefresh|isModified|lastModified|modCount|generation|checkNotModified 629 行/158 文件",
+  "reset*Cache(|*Changed(){|onChange|invalidateCache( 的方法定义 5 处（AdvisedSupport、ProxyCreatorSupport、ProxyFactoryBean、AbstractBeanFactory、GenericConversionService），均已被 Z09-06、Z01-08、Z07-02 覆盖",
+  "版本号字段 (AtomicLong|long|int) *version|generation|modCount：只命中 ASM 和 Mock 类；另看了 DefaultMessageListenerContainer.java:1386 的 currentRecoveryMarker——比代号是为了多个消费任务只恢复一次连接，不是缓存校验，未补",
+  "回源码新增 PropertyEditorRegistrySupport.customEditorCache 1 条；WebFlux 的 ServerWebExchange.checkNotModified 与 Z25-07 同判定流程，未另立"
+ ],
+ "refinements": [
+  {
+   "variant": "S39",
+   "name": "改源方法里直接清自己的派生表",
+   "rule": "失效是否只清改源对象自己手里的那张表，而不经任何登记的回调？",
+   "ids": [
+    "Z01-08",
+    "Z04-14",
+    "Z07-02"
+   ]
+  },
+  {
+   "variant": "S39",
+   "name": "登记回调、逐个通知",
+   "rule": "缓存持有者能否另行登记，让改源入口挨个回调它作废？",
+   "ids": [
+    "Z01-11",
+    "Z09-06"
+   ]
+  },
+  {
+   "variant": "S39",
+   "name": "定点作废或就地修补",
+   "rule": "改源时是否只处理受影响的键（删掉或改写），而不是整表清？",
+   "ids": [
+    "Z01-12",
+    "Z20-08",
+    "Z18-28"
+   ]
+  },
+  {
+   "variant": "S40",
+   "name": "用前比版本或时间戳",
+   "rule": "使用前能否从源头读到版本/修改时间来比？",
+   "ids": [
+    "Z04-22",
+    "Z08-15",
+    "Z25-07"
+   ]
+  },
+  {
+   "variant": "S40",
+   "name": "先用，用坏了才丢",
+   "rule": "过期是否靠使用时出错（或现场类型核对失败）才发现，然后走慢路重取？",
+   "ids": [
+    "Z02-12",
+    "Z14-09",
+    "Z14-12"
+   ]
+  }
+ ]
+}

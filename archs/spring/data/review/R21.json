@@ -1,0 +1,138 @@
+{
+ "shape": "X16",
+ "verdicts": [
+  {
+   "id": "Z04-11",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "DefaultLifecycleProcessor.java 约 666 行 latch.await 限时等本阶段全部回调，到点只打 info 日志就往下走：到点主动处置，但处置写死。",
+   "gap": "期限是整个阶段一个；到点没有实现者的处置回调，只记日志往下走。"
+  },
+  {
+   "id": "Z15-07",
+   "verdict": "merge",
+   "into": "Z16-14",
+   "why": "DataSourceUtils.java:348-362 的 applyTimeout 只是调 holder.getTimeToLiveInSeconds()，即 ResourceHolderSupport 的 deadline；过期判定和抛错都在那边（跨模块的取用端）。"
+  },
+  {
+   "id": "Z16-14",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "ResourceHolderSupport.java:90 起记 deadline，getTimeToLiveInMillis 里比较，过期才 setRollbackOnly 并抛错；没有定时器，是用到时才检查（JTA 路线交给 UserTransaction）。",
+   "gap": "框架不计时，只在下次取剩余时间时发现；没有处置回调，期限同时下发给语句的 queryTimeout。"
+  },
+  {
+   "id": "Z20-09",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "SimpleBrokerMessageHandler.java 的 HeartbeatTask.run 周期遍历会话比 lastReadTime，过期直接 handleDisconnect：到点主动处置，处置写死。",
+   "gap": "过期处置不是业务给的回调；对方发任何消息都算续约。"
+  },
+  {
+   "id": "Z20-10",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "DefaultStompSession.java:483-493 协商间隔后登记 onWrite/onReadInactivity，读期限乘 3；中继在 StompBrokerRelayMessageHandler.java:1010 一带同样做；WebSocketStompClient.java:412 起自带定时器周期比较。",
+   "gap": "到期做什么写在各调用方里（报错、关连接），使用者插不进处置回调。"
+  },
+  {
+   "id": "Z20-11",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "贴合",
+   "why": "DefaultStompSession.java 的 initReceiptHandling 排定时任务；handleInternal 在 synchronized 里只认第一个结果，再调丢失回调（addReceiptLostTask 登记）并撤定时、摘登记。"
+  },
+  {
+   "id": "Z20-15",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "SubProtocolWebSocketHandler.java:490 起 checkSessions，唯一调用点在 afterConnectionEstablished（:325），超期未处理过消息就关：没有定时器，靠新连接顺带查。",
+   "gap": "没有定时器，没有新连接就不检查；处置写死为关会话。"
+  },
+  {
+   "id": "Z20-18",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "UserRegistryMessageHandler.java:105 周期任务广播后调 purgeExpiredRegistries；MultiServerUserRegistry.java:169 按过期时间删：主动清扫，对方靠再次广播续期。",
+   "gap": "过期处置写死为删快照，没有业务回调。"
+  },
+  {
+   "id": "Z20-33",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "TransportHandlingSockJsService.java:413-430 定时遍历，getTimeSinceLastActive 超过 disconnectDelay 就摘掉并关闭；AbstractSockJsSession 另排心跳发送任务。",
+   "gap": "过期处置写死为关会话，只能配两个时间。"
+  },
+  {
+   "id": "Z22-22",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "http/client/JdkClientHttpRequest.java:276 completeOnTimeout 到点置标志、取消 future 或关响应体，流关闭时撤销：主动处置，全写在内部类里。",
+   "gap": "处置写死，使用者只能设 readTimeout；只覆盖 JDK HttpClient 这一路。"
+  },
+  {
+   "id": "Z23-28",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "InMemoryWebSessionStore.java 的 ExpiredSessionChecker.checkIfNecessary 在建、取会话时顺带扫，retrieveSession 再查一次；过期只做 remove 加 invalidate，没有处置回调。和其它处置写死的心跳条目同样记部分。",
+   "gap": "过期处置写死，没有业务回调；没有定时器，没流量就不清扫。"
+  },
+  {
+   "id": "Z25-10",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "贴合",
+   "why": "WebAsyncManager.java:321 起 addTimeoutHandler 调拦截器链，CallableInterceptorChain.java:80 起先取消任务、第一个非 RESULT_NONE 生效，链尾默认拦截器给 AsyncRequestTimeoutException；容器计时（StandardServletAsyncWebRequest.java:173），结果经同一入口只认一次。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "orTimeout|completeOnTimeout|.timeout(|await(TimeUnit)|awaitTermination|heartbeat|keepAlive|isExpired|deadline|idleTimeout|expir|TimeoutException|schedule(..timeout)|timeToLive|maxAge 等：去注释行后 576 行、按文件过了一遍清单",
+  "停机限时等待（ExecutorConfigurationSupport.awaitTerminationIfNecessary、SimpleAsyncTaskExecutor 的 taskTerminationTimeout）是 Z06-04、Z06-05（X10）停机流程里的一步，未单列",
+  "AbstractFlashMapManager 的过期清理（Z28-24）是数据有效期、下次请求时删，没有对方报到，未收",
+  "JMS receiveTimeout、客户端库 readTimeout、cookie/CORS maxAge 只是传值；@Timed（Z30-30）、重试总时限（Z05-18、Z06-13）、回复通道与 MockMvc 限时等待（Z19-12、Z18-16、Z31-16）已在别的构形的 also 里",
+  "按新版第 6 条在 416 个 none: 文件的去注释正文里搜 timeout|deadline|heartbeat|keepalive|expir|idle|ttl|maxAge|lease|lastAccess|TimeUnit|schedule|currentTimeMillis|nanoTime：命中 18 个文件 98 行，逐个打开看命中处正文：是异常类、超时和 TTL 的值对象与转发、HTTP 缓存头、SockJS 心跳帧常量、计时统计，没有自己发现超时的流程"
+ ],
+ "refinements": [
+  {
+   "variant": "S36",
+   "name": "到点主动处置",
+   "rule": "有定时器或限时等待，没人再来碰它也会到点处置吗？",
+   "ids": [
+    "Z04-11",
+    "Z20-11",
+    "Z22-22",
+    "Z25-10"
+   ]
+  },
+  {
+   "variant": "S36",
+   "name": "用到时或顺带才检查",
+   "rule": "期限只是记下来，要等下一次相关操作进来才发现过期吗？",
+   "ids": [
+    "Z16-14",
+    "Z20-15"
+   ]
+  },
+  {
+   "variant": "S37",
+   "name": "定时巡检",
+   "rule": "框架自己按周期扫，和有没有流量无关吗？",
+   "ids": [
+    "Z20-09",
+    "Z20-10",
+    "Z20-18",
+    "Z20-33"
+   ]
+  }
+ ]
+}

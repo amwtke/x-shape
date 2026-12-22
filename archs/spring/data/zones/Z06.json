@@ -1,0 +1,836 @@
+[
+ {
+  "id": "Z06-01",
+  "name": "任务执行接口 TaskExecutor / AsyncTaskExecutor 及各家适配",
+  "what": "提交异步任务只认一套接口，背后可以是线程池、虚拟线程、当前线程、JDK Executor、Jakarta 托管执行器或 Quartz 线程池。",
+  "fixed": "execute 是唯一必须实现的方法；submit、submitCompletable 由接口默认实现包成 FutureTask 后走 execute；线程池类实现把 JDK 的 RejectedExecutionException 翻成 TaskRejectedException。",
+  "slot": "实现 TaskExecutor 或 AsyncTaskExecutor；现成的 JDK Executor 交给 TaskExecutorAdapter 或 ConcurrentTaskExecutor；可声明 prefersShortLivedTasks。",
+  "check": "编译器：不实现 execute 编不过。运行时：池拒收抛 TaskRejectedException；ExecutorServiceAdapter 上调 shutdown 抛 IllegalStateException。「拒收要抛 TaskRejectedException」无强制，仅约定。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/task/TaskExecutor.java",
+    39,
+    "execute"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/AsyncTaskExecutor.java",
+    79,
+    "submit"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/support/TaskExecutorAdapter.java",
+    82,
+    "TaskRejectedException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+    377,
+    "TaskRejectedException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07",
+   "X11/S18"
+  ],
+  "refine": "接口表里「只有一个必填、其余默认方法全部由它推出」可以单列。"
+ },
+ {
+  "id": "Z06-02",
+  "name": "任务装饰 TaskDecorator：提交时套一层",
+  "what": "让使用者在任务真正执行的前后做事（传递线程上下文、打点），不用改执行器。",
+  "fixed": "各执行器在交给线程之前调一次 decorate，运行的是返回值；ThreadPoolTaskExecutor 另记「装饰后→原任务」以便停机时取消原 Future；多个装饰器由 CompositeTaskDecorator 按列表顺序层层套。",
+  "slot": "实现 decorate(Runnable)，用 setTaskDecorator 装到执行器或调度器上。",
+  "check": "编译器查签名。返回的 Runnable 是否调用了原任务无检查，仅约定。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/task/TaskDecorator.java",
+    40,
+    "decorate"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+    276,
+    "decorate"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/support/CompositeTaskDecorator.java",
+    38,
+    "decorate"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/support/ContextPropagatingTaskDecorator.java",
+    51,
+    "wrap"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-03",
+  "name": "任务异常处理：ErrorHandler 包住每个定时任务",
+  "what": "定时任务抛异常不能悄悄丢失，重复任务还不能因为一次异常就停掉后续调度。",
+  "fixed": "TaskUtils 把任务包进 DelegatingErrorHandlingRunnable（已包过就不再包）；没指定处理器时，重复任务记日志后吞掉，一次性任务记日志后继续抛。",
+  "slot": "实现 ErrorHandler，用调度器的 setErrorHandler 装上。",
+  "check": "编译器查签名；漏填时用默认处理器兜底。绕过 TaskScheduler 直接用 JDK 执行器时不生效，无检查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/support/TaskUtils.java",
+    52,
+    "decorateTaskWithErrorHandler"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/support/TaskUtils.java",
+    69,
+    "LOG_AND_SUPPRESS_ERROR_HANDLER"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/support/DelegatingErrorHandlingRunnable.java",
+    49,
+    "handleError"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/DelegatingErrorHandlingCallable.java",
+    45,
+    "handleError"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "有固定流程和扩展点；缺规则：套层要求先后顺序只在一处定，这里错误处理层和 TaskDecorator 的内外次序由各调度器自己写；重复任务的处理器不许再抛也没有写明。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "套层里「只管异常去向、默认值按任务是否重复来定」的一类。"
+ },
+ {
+  "id": "Z06-04",
+  "name": "执行器的建立与停机模板 ExecutorConfigurationSupport",
+  "what": "让线程池随容器一起建好、一起关掉，关的时候按配置决定要不要等任务做完。",
+  "fixed": "初始化：定线程名和工厂→子类 initializeExecutor 建池→挂生命周期代理。停机：收到 ContextClosedEvent 先停收新任务（要求等任务做完或关闭后仍收任务时推迟；ThreadPoolTaskExecutor 默认不在这时停收，要设 strictEarlyShutdown=true）；destroy 时 shutdown 或 shutdownNow 并逐个 cancelRemainingTask，再限时 awaitTermination，超时只记警告。",
+  "slot": "子类实现 initializeExecutor，可覆盖 cancelRemainingTask、initiateEarlyShutdown；使用者配拒绝策略、等待时长、是否等任务做完。",
+  "check": "编译器：initializeExecutor 是 abstract。运行时：关池后提交被拒绝策略拦下；等待超时只打警告，不抛错。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+    308,
+    "initializeExecutor"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+    353,
+    "shutdown"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+    496,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ScheduledExecutorFactoryBean.java",
+    137,
+    "initializeExecutor"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+    404,
+    "cancelRemainingTask"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "两段停机：容器关闭事件时先摘入口，销毁 Bean 时才排空并释放；中间留给别的 Bean 收尾。"
+ },
+ {
+  "id": "Z06-05",
+  "name": "SimpleAsyncTaskExecutor 关闭时排空在途线程",
+  "what": "每任务一线程、没有池的执行器，关闭时也能等在途任务或打断它们。",
+  "fixed": "close：CAS 置 closed 拒收新任务→按配置立即打断→限时等活动线程集合清空→打断剩下的；晚启动的线程进场前查 cancelled，直接取消。",
+  "slot": "使用者配 taskTerminationTimeout、cancelRemainingTasksOnClose；子类可改 doExecute 换执行载体。",
+  "check": "运行时：关闭后提交抛 TaskRejectedException；被取消的任务抛 CancellationException。两项都不配时不登记线程，关闭不等任何任务。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    406,
+    "close"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    317,
+    "TaskRejectedException"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    495,
+    "checkCancelled"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    364,
+    "doExecute"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "流程和规则都有，但排空步骤写死在 close 里，扩展点只有换线程载体的 doExecute，没有给实现者填的停机回调。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-06",
+  "name": "执行器暂停与恢复闸 ExecutorLifecycleDelegate",
+  "what": "容器 stop（如检查点）时线程池暂停开新任务、等在跑的做完，start 后继续，池不销毁。",
+  "fixed": "stop 置 paused；工作线程在 beforeExecute 里阻塞等待；afterExecute 计数减到 0 时回调「停好了」；start 唤醒；markShutdown 让阻塞的线程放行。",
+  "slot": "线程池子类在 beforeExecute、afterExecute 里调用代理；ExecutorConfigurationSupport 和 SimpleAsyncTaskScheduler 已接好。",
+  "check": "无：自定义 createExecutor 漏接钩子就不暂停，也不计数，仅约定（写在 Javadoc）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+    106,
+    "beforeExecute"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+    73,
+    "stop"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+    469,
+    "beforeExecute"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/SimpleAsyncTaskScheduler.java",
+    189,
+    "beforeExecute"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "闸门设在「开始执行」处而不是「提交」处：关闸时照样收任务，只是不开跑。"
+ },
+ {
+  "id": "Z06-07",
+  "name": "执行器并发上限（接 ConcurrencyThrottleSupport）",
+  "what": "限制同时在跑的任务数，超了让提交方等，或直接拒绝。",
+  "fixed": "提交时 beforeAccess 占名额，任务结束（在工作线程里）或启动失败时 afterAccess 归还；满了默认阻塞，配置成拒绝则抛 TaskRejectedException。计数与等待在 spring-core 的 util/ConcurrencyThrottleSupport（别的分区）。",
+  "slot": "使用者设 concurrencyLimit、rejectTasksWhenLimitReached、concurrencyAccessTimeout。",
+  "check": "运行时：超限阻塞或抛 TaskRejectedException；不设上限就不限。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    323,
+    "beforeAccess"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    513,
+    "afterAccess"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    462,
+    "TaskRejectedException"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/task/SyncTaskExecutor.java",
+    115,
+    "TaskRejectedException"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S27",
+  "fit": "部分",
+  "gap": "只有一条线（并发数上限），没有高低两个水位；还可配成超限直接拒绝，更像单层记账（S26）。",
+  "also": [
+   "X13/S26"
+  ],
+  "refine": "单一上限的信号量式限流：阻塞和拒绝二选一，跨线程配对归还。"
+ },
+ {
+  "id": "Z06-08",
+  "name": "调度器接口 TaskScheduler 及各实现",
+  "what": "定时执行只认一套接口，背后可换线程池调度器、虚拟线程调度器、JDK 或 Jakarta 托管调度器、空实现、按限定名分发器。",
+  "fixed": "接口固定六种排期方式（触发器、单次、固定频率、固定间隔，后两种带或不带起始时刻）和取时钟；排期结果一律是 ScheduledFuture；拒收翻成 TaskRejectedException。",
+  "slot": "实现 TaskScheduler，或把现成的 ScheduledExecutorService 交给 ConcurrentTaskScheduler。",
+  "check": "编译器查接口方法。运行时抛 TaskRejectedException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/TaskScheduler.java",
+    67,
+    "schedule"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskScheduler.java",
+    342,
+    "schedule"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/SimpleAsyncTaskScheduler.java",
+    259,
+    "schedule"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/support/NoOpTaskScheduler.java",
+    32,
+    "schedule"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-09",
+  "name": "触发器与自我重排 Trigger / ReschedulingRunnable",
+  "what": "「下次什么时候跑」可插拔，cron、固定周期或自定义规则共用一个调度循环。",
+  "fixed": "问 Trigger 下次时刻→延迟排期→执行（带异常处理）→记录计划、实际、完成时刻到 TriggerContext→没取消就再问；返回 null 即结束。",
+  "slot": "实现 Trigger.nextExecution(TriggerContext)；框架自带 CronTrigger、PeriodicTrigger。",
+  "check": "编译器查签名。启动时：非法 cron 串在构造 CronTrigger 时抛 IllegalArgumentException。运行时：返回过去的时刻会立即执行，无检查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ReschedulingRunnable.java",
+    63,
+    "schedule"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/concurrent/ReschedulingRunnable.java",
+    65,
+    "nextExecution"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/Trigger.java",
+    47,
+    "nextExecution"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/support/CronTrigger.java",
+    105,
+    "nextExecution"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/support/PeriodicTrigger.java",
+    215,
+    "nextExecution"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "只有一个方法、每个任务自带一份实现、框架反复回调直到返回空的「下一步生成器」。"
+ },
+ {
+  "id": "Z06-10",
+  "name": "按限定名挑调度器 TaskSchedulerRouter",
+  "what": "不同定时任务可以跑在不同调度器上；没指定时按固定顺序找默认的。",
+  "fixed": "从任务取 qualifier（支持占位符）→有则按限定名找 TaskScheduler 或 ScheduledExecutorService；无则唯一的 TaskScheduler→名为 taskScheduler 的→ScheduledExecutorService→自建单线程。",
+  "slot": "任务实现 SchedulingAwareRunnable.getQualifier（@Scheduled 的 scheduler 属性即此）；容器里放对应名字的调度器 Bean。",
+  "check": "运行时：限定名两种类型都找不到抛 NoSuchBeanDefinitionException；默认调度器不唯一且无同名只记 info 日志，退回本地单线程。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/config/TaskSchedulerRouter.java",
+    124,
+    "determineTargetScheduler"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/config/TaskSchedulerRouter.java",
+    152,
+    "determineDefaultScheduler"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/SchedulingAwareRunnable.java",
+    50,
+    "getQualifier"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/support/ScheduledMethodRunnable.java",
+    100,
+    "getQualifier"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-11",
+  "name": "@Scheduled 就地声明定时任务（ScheduledAnnotationBeanPostProcessor）",
+  "what": "在方法上标注就成为定时任务，不写总清单；Bean 销毁时任务跟着取消。",
+  "fixed": "Bean 初始化后扫描带注解的方法→做成 Runnable（响应式返回值做成订阅型）→按 cron、fixedDelay、fixedRate、initialDelay 建任务交给登记器→按 Bean 记账；销毁或关闭时取消任务和订阅。",
+  "slot": "@EnableScheduling 打开；在无参方法上写 @Scheduled（可重复）；子类可覆盖 createRunnable。",
+  "check": "启动时：有参数、属性组合不对、表达式非法抛 IllegalStateException；响应式返回类型不支持延迟订阅也报错。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessor.java",
+    269,
+    "postProcessAfterInitialization"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessor.java",
+    395,
+    "Exactly one"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessor.java",
+    575,
+    "postProcessBeforeDestruction"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/Scheduled.java",
+    73,
+    "Scheduled"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/ScheduledAnnotationReactiveSupport.java",
+    109,
+    "createSubscriptionRunnable"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09",
+   "X03/S28"
+  ],
+  "refine": "自注册之外还按宿主对象记账，宿主销毁时自动撤销登记。"
+ },
+ {
+  "id": "Z06-12",
+  "name": "定时任务登记器 ScheduledTaskRegistrar 与 SchedulingConfigurer",
+  "what": "任务可以在调度器还没定下来时先登记，等容器就绪统一排期，销毁时统一取消。",
+  "fixed": "收集五类任务清单→各 SchedulingConfigurer 按序补充或换调度器→afterPropertiesSet（XML 版为 afterSingletonsInstantiated）统一排期→记下 ScheduledTask→destroy 逐个取消；每个 Task 顺带记录最近一次执行结果。",
+  "slot": "实现 SchedulingConfigurer.configureTasks，调 addCronTask 等或 setScheduler；实现 ScheduledTaskHolder 可暴露任务清单。",
+  "check": "启动时：Runnable 为空、cron 非法抛异常。cron 写 \"-\" 表示停用。同一任务重复登记不拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/config/ScheduledTaskRegistrar.java",
+    425,
+    "scheduleTasks"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/config/ScheduledTaskRegistrar.java",
+    497,
+    "unresolvedTasks"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/SchedulingConfigurer.java",
+    37,
+    "configureTasks"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessor.java",
+    251,
+    "configureTasks"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/config/ContextLifecycleScheduledTaskRegistrar.java",
+    26,
+    "scheduleTasks"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "有固定流程和扩展点；缺规则：何时还能登记任务没有写明也没人查，排期之后再 addCronTask 只进清单、不会执行；重复调 scheduleTasks 不拦，不保证恰好一次。",
+  "also": [
+   "X02/S14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-13",
+  "name": "重试循环 RetryTemplate",
+  "what": "失败后要不要再试、隔多久、试到什么时候为止，由框架持有循环，业务只给「做一次」。",
+  "fixed": "执行一次→失败则记异常→循环：策略判定可重试→查总超时（含即将睡眠的时间）→问 BackOff 间隔→睡眠→重试；成功返回，耗尽、超时、被中断各抛带全部异常的 RetryException。",
+  "slot": "传 Retryable（或 invoke 传 Supplier、Runnable）；配 RetryPolicy、RetryListener；RetryTask 把任务包成可重试的 Callable 或 Runnable。",
+  "check": "编译器：execute 抛受检异常 RetryException，必须处理。运行时：超时只在两次尝试之间检查，不打断正在跑的一次。「操作可重复执行」无检查，仅约定。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java",
+    115,
+    "execute"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java",
+    138,
+    "shouldRetry"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/Retryable.java",
+    30,
+    "execute"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java",
+    189,
+    "retryException"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/support/RetryTask.java",
+    93,
+    "execute"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "S13 是先做后查冲突、撞车重做；这里是按异常分类重试瞬时故障，带退避、最大次数和总超时，手段不升级，也不属于 S12。缺规则：X07 要求「做一次」的代码可以重做，core/retry 里没有写明，也没人查。",
+  "also": [
+   "X16/S36",
+   "X12/S20"
+  ],
+  "refine": "X07 下可加「瞬时故障按策略重试」：可重试判定、间隔算法、总期限三样分开可换。"
+ },
+ {
+  "id": "Z06-14",
+  "name": "重试判定 RetryPolicy 与 Builder",
+  "what": "哪些异常值得重试、最长多久、间隔用哪种算法，做成一个可换的对象。",
+  "fixed": "RetryTemplate 只通过 shouldRetry、getTimeout、getBackOff 三个方法问；Builder 按 includes、excludes、predicate 组合出 DefaultRetryPolicy。",
+  "slot": "实现 RetryPolicy（只有 shouldRetry 必填）或用 builder()、withMaxRetries()。",
+  "check": "启动时（构造时）：负数参数被 Assert 拒绝；同时给 backOff 和 maxRetries/delay 等抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryPolicy.java",
+    45,
+    "shouldRetry"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryPolicy.java",
+    468,
+    "build"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/DefaultRetryPolicy.java",
+    56,
+    "shouldRetry"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java",
+    134,
+    "getBackOff"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X07/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-15",
+  "name": "退避算法 BackOff / BackOffExecution",
+  "what": "重试或重连的间隔怎么增长、什么时候放弃，独立成接口，重试模板和其它模块共用。",
+  "fixed": "每轮操作先 start() 得到一个有状态的执行对象，反复 nextBackOff() 取毫秒数，返回 STOP(-1) 表示放弃。",
+  "slot": "实现 BackOff.start()；自带 FixedBackOff、ExponentialBackOff（带抖动和上限）。",
+  "check": "编译器查签名；multiplier<1、jitter<0 由 setter 拒绝。调用方是否识别 STOP 无检查。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/util/backoff/BackOff.java",
+    43,
+    "start"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/util/backoff/BackOffExecution.java",
+    32,
+    "nextBackOff"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/util/backoff/FixedBackOff.java",
+    101,
+    "start"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/util/backoff/ExponentialBackOff.java",
+    251,
+    "start"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java",
+    142,
+    "nextBackOff"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X07/NEW"
+  ],
+  "refine": "接口表之上的「配置对象无状态、每次使用另开一个有状态游标」写法。"
+ },
+ {
+  "id": "Z06-16",
+  "name": "重试监听 RetryListener / CompositeRetryListener",
+  "what": "让外部知道重试过程中的每个节点，用于日志、指标。",
+  "fixed": "RetryTemplate 在尝试后、重试前、成功、失败、耗尽、中断、超时几个固定点回调；返回值为 void，不改变结果；Composite 按登记顺序逐个通知。",
+  "slot": "实现需要的 default 方法，setRetryListener 装上；多个用 CompositeRetryListener。",
+  "check": "编译器查签名。监听者抛异常不隔离，会打断重试流程，无检查。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryListener.java",
+    64,
+    "beforeRetry"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java",
+    161,
+    "beforeRetry"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/retry/support/CompositeRetryListener.java",
+    71,
+    "beforeRetry"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-17",
+  "name": "@Async 方法调用改为提交给执行器",
+  "what": "调用带注解的方法立刻返回，方法体在执行器线程里跑。",
+  "fixed": "拦下调用→按限定名或默认挑执行器→把原调用包成 Callable→按返回类型 submitCompletable、submit 或只提交→异常按返回类型回传 Future 或交 AsyncUncaughtExceptionHandler。挑执行器、提交、异常分流在 spring-aop 的 AsyncExecutionAspectSupport（别的分区），本区是注解切点、拦截器取限定名和 AspectJ 版环绕。",
+  "slot": "方法或类上标 @Async(\"限定名\")；子类实现 getExecutorQualifier；AspectJ 版子类给 asyncMethod 切点。",
+  "check": "编译期：AspectJ 版 declare error 拦非 void/Future 返回。运行时：代理版返回类型不对抛 IllegalArgumentException；自调用不经代理、静默同步。",
+  "anchors": [
+   [
+    "spring-aspects/src/main/java/org/springframework/scheduling/aspectj/AbstractAsyncExecutionAspect.aj",
+    65,
+    "around"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AnnotationAsyncExecutionInterceptor.java",
+    72,
+    "getExecutorQualifier"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+    267,
+    "doSubmit"
+   ],
+   [
+    "spring-aspects/src/main/java/org/springframework/scheduling/aspectj/AnnotationAsyncExecutionAspect.aj",
+    79,
+    "declare error"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AsyncAnnotationAdvisor.java",
+    148,
+    "buildAdvice"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S18",
+   "X14/S31",
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-18",
+  "name": "@EnableAsync 装配：代理或 AspectJ 二选一，AsyncConfigurer 供默认执行器",
+  "what": "决定用哪套织入实现，并给使用者一个填默认执行器和未捕获异常处理器的位置。",
+  "fixed": "按 mode 选导入的配置类→配置类收集唯一的 AsyncConfigurer（惰性取值）→configure 到后处理器或切面；XML 的 annotation-driven 做同样的事。",
+  "slot": "实现 AsyncConfigurer 的两个 default 方法；@EnableAsync 的 mode、annotation、proxyTargetClass、order。",
+  "check": "启动时：多于一个 AsyncConfigurer 在取值时抛 IllegalStateException；XML 重复声明报解析错误。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AsyncConfigurationSelector.java",
+    34,
+    "selectImports"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AbstractAsyncConfiguration.java",
+    67,
+    "Only one AsyncConfigurer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AsyncConfigurer.java",
+    40,
+    "getAsyncExecutor"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/ProxyAsyncConfiguration.java",
+    38,
+    "configure"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/config/AnnotationDrivenBeanDefinitionParser.java",
+    50,
+    "aspectj"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "实现和执行器都在启动时由配置定死，运行中不能换；代理与 AspectJ 两套也不是登记进来的，写死在 switch 里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-19",
+  "name": "Quartz 组件的配置期线程局部传递",
+  "what": "Quartz 自己按类名反射实例化线程池、JobStore、类加载器，容器里的对象没法注入，只能经线程局部变量递进去。",
+  "fixed": "建调度器前把 ResourceLoader、Executor、两个 DataSource 放进 ThreadLocal→Quartz 初始化各组件时读取→finally 里全部移除。",
+  "slot": "Quartz SPI 实现（LocalTaskExecutorThreadPool、LocalDataSourceJobStore、ResourceLoaderClassLoadHelper）在 initialize 里调静态 getConfigTimeXxx。",
+  "check": "启动时：读不到时抛 SchedulerConfigException（ClassLoadHelper 改用默认 ResourceLoader）。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerFactoryBean.java",
+    580,
+    "configTimeTaskExecutorHolder"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerFactoryBean.java",
+    618,
+    "remove"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/LocalTaskExecutorThreadPool.java",
+    50,
+    "getConfigTimeTaskExecutor"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/LocalDataSourceJobStore.java",
+    88,
+    "getConfigTimeDataSource"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "可放的东西是写死的四样，逐个 if 设置和移除，不是边拿边登记归还动作，也不按逆序。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": "给反射实例化的第三方组件递依赖的「限时线程局部」。"
+ },
+ {
+  "id": "Z06-20",
+  "name": "Quartz 作业实例化与数据注入（JobFactory / QuartzJobBean）",
+  "what": "让 Quartz 能跑 Spring 里的对象：普通 Runnable、要自动装配的类、任意 bean 方法。",
+  "fixed": "newJob：createJobInstance→adaptJob（Job 原样、Runnable 包成 DelegatingJob、其它拒绝），异常统一包成 SchedulerException；Spring 版自动装配后把 SchedulerContext、JobDataMap 灌进属性；QuartzJobBean 执行前灌属性再调 executeInternal。",
+  "slot": "子类覆盖 createJobInstance、adaptJob；写 QuartzJobBean.executeInternal；或用 MethodInvokingJobDetailFactoryBean 指目标方法（concurrent=false 时换成禁止并发的作业类）。",
+  "check": "运行时：类型不对或实例化失败抛 SchedulerException，到触发时才发现；缺少对应 setter 默认忽略。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/AdaptableJobFactory.java",
+    30,
+    "newJob"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/AdaptableJobFactory.java",
+    62,
+    "adaptJob"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SpringBeanJobFactory.java",
+    73,
+    "createJobInstance"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/QuartzJobBean.java",
+    73,
+    "executeInternal"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/MethodInvokingJobDetailFactoryBean.java",
+    158,
+    "StatefulMethodInvokingJob"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 newJob 里、子类只覆盖其中两步，不是登记进来的；没有撤销。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-21",
+  "name": "Quartz 作业与触发器的启动期登记 SchedulerAccessor",
+  "what": "把配置里声明的作业、日历、触发器同步进（可能持久化、集群共享的）调度器，重启多次结果一致。",
+  "fixed": "可选开事务→处理 XML 文件→addJob→addCalendar→逐个触发器：不存在则登记，已存在按 overwriteExistingJobs 跳过或 reschedule；集群抢先登记的异常忽略；失败回滚；另注册三类监听器。",
+  "slot": "给 jobDetails、triggers、calendars 等属性；子类实现 getScheduler（SchedulerFactoryBean、SchedulerAccessorBean）；触发器工厂经 JobDataMap 的 jobDetail 项把作业带过来。",
+  "check": "启动时抛 SchedulerException，SchedulerFactoryBean 随即关掉调度器。不开 overwrite 时改了配置不生效，不提示。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+    187,
+    "registerJobsAndTriggers"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+    283,
+    "return false"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+    354,
+    "getScheduler"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessorBean.java",
+    84,
+    "registerJobsAndTriggers"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/CronTriggerFactoryBean.java",
+    235,
+    "jobDetail"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S35",
+  "fit": "部分",
+  "gap": "只增和改，配置里删掉的作业不会从库里清掉；只在启动时跑一次；覆盖与否由开关决定。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": "只增改不删的单向对账。"
+ }
+]

@@ -1,0 +1,92 @@
+{
+ "shape": "X07",
+ "verdicts": [
+  {
+   "id": "Z05-18",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractRetryInterceptor.java:96-139 命令式返回值交 core 的 RetryTemplate，循环、次数、总超时归框架；:167-207 响应式返回值另用 Reactor retryWhen，是第二套实现。扩展点是 @Retryable、MethodRetryPredicate、getRetrySpec。",
+   "gap": "新变体“瞬时故障退避重试”：按异常分类重做同一调用，不比对冲突凭据（非 S13），不换手段（非 S12）。“可重复执行”无处写明也无人查；两条路径的抖动、超时语义不同。"
+  },
+  {
+   "id": "Z06-13",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "RetryTemplate.java:115-195 固定循环、预判睡眠是否超总时限、中断与耗尽各抛 RetryException；业务只给 Retryable，间隔由 RetryPolicy/BackOff 给。规则由 RetryPolicy.Builder 的断言和受检异常落实，与 Z05-18、Z19-32 按同一尺度判贴合。",
+   "gap": "新变体“瞬时故障退避重试”（同 Z05-18）。幂等要求在 core/retry 里没有写明，只能算隐含约定；超时只在两次尝试之间检查。"
+  },
+  {
+   "id": "Z08-11",
+   "verdict": "keep",
+   "variant": "S12",
+   "fit": "部分",
+   "why": "MBeanClientInterceptor.java:343-347 先直接调，连接异常才走 handleConnectFailure（:363-374）：prepare() 重连后再调一次。第二级多做了重建连接，算两级阶梯。",
+   "gap": "只有两级，写死在代码里，只有一个开关和一个可覆盖方法；无次数、时限、终局动作，重做是否安全无人查。接近“一次性的 if”的门槛。"
+  },
+  {
+   "id": "Z18-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "DefaultMessageListenerContainer.java:1145-1188 的主体是按 BackOff 反复做同一件事（刷新连接并试建消费者），拿到 STOP 就 stop()；:1355-1400 连续失败也按 BackOff 等，recoveryMarker 保证只有一人恢复。clearResources 是清理、stop 是终局，不是逐级换手段。",
+   "gap": "新变体“瞬时故障退避重试”（长期连接恢复型）：不比对冲突凭据、不换手段。循环是 JMS 自己写的，只复用 util.backoff 接口，不经 RetryTemplate；SimpleMessageListenerContainer.onException 只刷新一次。"
+  },
+  {
+   "id": "Z19-32",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ReactorNettyTcpClient.java:209-228 用 Reactor retryWhen/repeatWhen 持循环，每次问 ReconnectStrategy 要间隔，null 即停；与 core RetryTemplate、BackOff 无关，是独立实现。",
+   "gap": "新变体“瞬时故障退避重试”（长期连接恢复型）。自带的 FixedIntervalReconnectStrategy 永不返回 null，没有次数和总时限上限。"
+  },
+  {
+   "id": "Z20-34",
+   "verdict": "keep",
+   "variant": "S12",
+   "fit": "部分",
+   "why": "SockJsClient.java:295-321 按传输顺序串成链，DefaultTransportRequest.java:208-232 失败或超时用 compareAndSet 只认一次再走下一个。但超时仅在配了 connectTimeoutScheduler 时才有，且循环只到倒数第二个，最后一级没有超时。",
+   "gap": "缺阶梯的时限规则：超时可选（默认没有）、末级一定没有，没有总预算；每级只试一次；轻重顺序由使用者传入的列表决定，框架不保证。"
+  },
+  {
+   "id": "Z30-17",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "DefaultCacheAwareContextLoaderDelegate.java:141-147 加载前比对失败次数，:168 失败记账；DefaultContextCache.java:406-411 只有 reset() 清零。没有循环，重试由下一个测试类发起。",
+   "gap": "只管“还能不能再试”：框架不持循环、无间隔、无升级；与“瞬时故障退避重试”不是一种写法。ContextCache 默认方法不计数。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "[Rr]etry|[Rr]etries|[Rr]etrying（去注释行和 import）：332 行 36 文件，core/retry 与 resilience 之外逐行看过；new RetryTemplate 只有 AbstractRetryInterceptor 一处",
+  "BackOff|backoff|retryWhen|repeatWhen：78 行 13 文件；使用方只有 RetryTemplate、DefaultMessageListenerContainer、ReactorNettyTcpClient、AbstractRetryInterceptor（Reactor），WebClientExtensions.awaitEntityWithRetry 只是转发",
+  "Thread.sleep|parkNanos|await(..TimeUnit)|Mono.delay：9 行 7 文件；其余是关停等待",
+  "reconnect|fallback[A-Z]|[Aa]ttempt：292 行 81 文件，按文件清单抽看；SingleConnectionFactory.reconnectOnException 只重置连接不重做操作；DatabaseStartupValidator 自写等待循环，已由 Z15-29（X02/S14）记录",
+  "once more|try again|retry once：抽看 JdbcUtils.extractDatabaseMetaData:323-337（事务连接取元数据失败换新连接再取一次），写死的单次 if，没有可填的位置，不补",
+  "OnConnectFailure|isConnectFailure：只有 MBeanClientInterceptor（Z08-11）和 STOMP 客户端",
+  "结论：没有一套共用底层。(1) core RetryTemplate+BackOff：@Retryable 命令式路径；(2) Reactor retryWhen：@Retryable 响应式路径、STOMP 重连；(3) JMS 容器自写循环，只复用 BackOff；(4) STOMP 另有自己的 ReconnectStrategy；(5) JMX、JdbcUtils 写死重试一次",
+  "变体归类：应单立“瞬时故障退避重试”。注意 S13 规格卡第 1 节把“对方暂时不可用，稍等再发同一请求”列在 S13 下，但其固定流程要求记凭据、查冲突、循环体无外部副作用，这些实例一条都不满足；建议主持人定稿时改掉那一行或扩写 S13"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "瞬时故障退避重试·单次调用型",
+   "rule": "有没有调用者在等这次操作的结果？有：次数或时限耗尽后把异常交回调用者",
+   "ids": [
+    "Z06-13",
+    "Z05-18"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "瞬时故障退避重试·长期连接恢复型",
+   "rule": "没有调用者等结果，目标是让长期连接恢复可用：按间隔一直试，间隔策略返回停止时放弃或停组件",
+   "ids": [
+    "Z18-08",
+    "Z19-32"
+   ]
+  }
+ ]
+}

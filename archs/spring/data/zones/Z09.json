@@ -1,0 +1,732 @@
+[
+ {
+  "id": "Z09-01",
+  "name": "方法拦截器链（MethodInterceptor + ReflectiveMethodInvocation）",
+  "what": "一次代理方法调用穿过一串拦截器，最后落到目标方法。",
+  "fixed": "proceed() 按下标逐个取拦截器。带运行时匹配器的先判实参，不匹配就跳过。走完调用目标方法。",
+  "slot": "实现 MethodInterceptor.invoke，自己决定是否调 proceed()。通过 Advice 或 Advisor 挂进链。跟踪、限流、通知适配都是实现。",
+  "check": "编译器查方法签名。漏调 proceed() 没人拦，仅约定。跨线程重放要用 invocableClone，仅约定。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java",
+    144,
+    "proceed"
+   ],
+   [
+    "spring-aop/src/main/java/org/aopalliance/intercept/MethodInterceptor.java",
+    46,
+    "invoke"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java",
+    152,
+    "InterceptorAndDynamicMethodMatcher"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java",
+    178,
+    "invokeJoinpoint"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "链由框架整串持有，层拿到的是调用对象而不是下一层的同接口实例；没有层数上限，也没有下层能力合并和逆序拆除。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-02",
+  "name": "通知适配器登记表（AdvisorAdapterRegistry）",
+  "what": "把前置、返回后、异常等不同形状的通知统一成 MethodInterceptor。",
+  "fixed": "getInterceptors：本身是 MethodInterceptor 就直接收；再问每个适配器 supportsAdvice，支持的都转成拦截器。一个也没有就抛 UnknownAdviceTypeException。",
+  "slot": "实现 AdvisorAdapter（supportsAdvice、getInterceptor），调 registerAdvisorAdapter，或声明成 bean 由 AdvisorAdapterRegistrationManager 登记进全局表。",
+  "check": "运行时：建链或 wrap 时抛 UnknownAdviceTypeException。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/adapter/DefaultAdvisorAdapterRegistry.java",
+    70,
+    "getInterceptors"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/adapter/DefaultAdvisorAdapterRegistry.java",
+    88,
+    "registerAdvisorAdapter"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/adapter/AdvisorAdapter.java",
+    26,
+    "AdvisorAdapter"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/adapter/AdvisorAdapterRegistrationManager.java",
+    48,
+    "registerAdvisorAdapter"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-03",
+  "name": "异常通知处理方法表（ThrowsAdviceInterceptor）",
+  "what": "一个通知对象按异常类型写多个 afterThrowing 方法，抛异常时选最贴近的那个。",
+  "fixed": "构造时扫出 afterThrowing 方法，按异常类型建表。调用时捕获异常，沿父类链查表，调用处理方法后继续抛。",
+  "slot": "使用者实现 ThrowsAdvice 标记接口，写命名与参数符合约定的方法。",
+  "check": "启动时（构造拦截器时）：参数个数或类型不对、同一异常类型重复、一个处理方法都没有，均抛异常。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/adapter/ThrowsAdviceInterceptor.java",
+    57,
+    "exceptionHandlerMap"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/adapter/ThrowsAdviceInterceptor.java",
+    71,
+    "AFTER_THROWING"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/adapter/ThrowsAdviceInterceptor.java",
+    141,
+    "getExceptionHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-04",
+  "name": "切点两段匹配与链装配（Pointcut / Advisor / AdvisorChainFactory）",
+  "what": "决定哪些 Advisor 作用到某个类的某个方法。",
+  "fixed": "先过 ClassFilter，再做 MethodMatcher 静态匹配；isRuntime 为真的包成带匹配器的项，调用时再看实参。",
+  "slot": "实现 Pointcut 的 ClassFilter 与 MethodMatcher，配成 PointcutAdvisor。按名字、正则、注解、控制流、AspectJ 表达式都是实现。链工厂 AdvisorChainFactory 可换。",
+  "check": "编译器查接口。静态匹配器被调三参版本时抛异常。表达式语法错在运行时首次匹配时报。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/DefaultAdvisorChainFactory.java",
+    47,
+    "getInterceptorsAndDynamicInterceptionAdvice"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/DefaultAdvisorChainFactory.java",
+    75,
+    "isRuntime"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/Pointcut.java",
+    34,
+    "getMethodMatcher"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/MethodMatcher.java",
+    72,
+    "isRuntime"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-05",
+  "name": "切点组合（ComposablePointcut / ClassFilters / MethodMatchers）",
+  "what": "把多个切点、类过滤器、方法匹配器按并、交、取反拼成一个。",
+  "fixed": "组合结果仍实现原接口；方法匹配与各自的类过滤器绑在一起判；感知引介的匹配器要保留引介信息。",
+  "slot": "传入任意 ClassFilter、MethodMatcher、Pointcut 实现。",
+  "check": "编译器查类型。组合语义错没人拦。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/support/ComposablePointcut.java",
+    149,
+    "union"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/support/MethodMatchers.java",
+    43,
+    "union"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/support/MethodMatchers.java",
+    140,
+    "UnionMethodMatcher"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「多个判定条件怎么合成一个」。同接口组合，但没有下一层可传，不是 S41；也不是挑一个认领的 S04。17 个构形没有谓词组合这一问。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-06",
+  "name": "代理配置改动与链缓存失效（AdvisedSupport.adviceChanged）",
+  "what": "每个方法的拦截链缓存起来；配置一改就作废。",
+  "fixed": "改 Advisor 走 AdvisedSupport 的方法，先查 frozen 再调 adviceChanged 清缓存；addInterface 也清缓存但不查 frozen；下次调用重新建链。ProxyCreatorSupport 同时通知已登记的监听者。",
+  "slot": "使用者经 Advised 接口增删 Advisor；实现 AdvisedSupportListener 接收失效通知（ProxyFactoryBean 覆盖 adviceChanged 丢掉单例）。",
+  "check": "运行时：frozen 后改 Advisor 抛 AopConfigException。新增改动入口忘调 adviceChanged 没人拦；removeInterface、setTargetSource 本身不调。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+    532,
+    "adviceChanged"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+    107,
+    "methodCache"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+    318,
+    "isFrozen"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupportListener.java",
+    28,
+    "adviceChanged"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/ProxyCreatorSupport.java",
+    118,
+    "adviceChanged"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-07",
+  "name": "代理实现选择（AopProxyFactory / AopProxy）",
+  "what": "同一份配置可以用 JDK 动态代理或 CGLIB 子类实现。",
+  "fixed": "创建时按 optimize、proxyTargetClass、有无用户接口选一种；两种代理走同一套取目标、取链、执行流程。",
+  "slot": "实现 AopProxyFactory 换掉选择规则；用 ProxyConfig 开关影响选择。",
+  "check": "启动时：目标类和接口都没有则抛 AopConfigException；final 方法拦不到只记日志。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/DefaultAopProxyFactory.java",
+    49,
+    "createAopProxy"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/DefaultAopProxyFactory.java",
+    58,
+    "JdkDynamicAopProxy"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AopProxyFactory.java",
+    42,
+    "createAopProxy"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AopProxy.java",
+    21,
+    "AopProxy"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "按配置条件在创建时二选一，没有策略登记表，运行中不能切换，也没有切换时的交接。",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-08",
+  "name": "自动代理创建模板（AbstractAutoProxyCreator）",
+  "what": "bean 创建时按规则自动套代理，含循环依赖时的提前引用。",
+  "fixed": "固定顺序：跳过基础设施类 → shouldSkip → 查该 bean 适用的通知 → 选目标源 → 建代理；同一 bean 只处理一次。",
+  "slot": "子类实现 getAdvicesAndAdvisorsForBean，覆盖 shouldSkip、customizeProxyFactory 等；按 bean 名、全部 Advisor、基础设施角色、AspectJ 各有子类。bean 定义属性可指定暴露接口。",
+  "check": "编译器查抽象方法。其余仅约定。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/AbstractAutoProxyCreator.java",
+    310,
+    "wrapIfNecessary"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/AbstractAutoProxyCreator.java",
+    600,
+    "getAdvicesAndAdvisorsForBean"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/AbstractAutoProxyCreator.java",
+    317,
+    "shouldSkip"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/BeanNameAutoProxyCreator.java",
+    83,
+    "getAdvicesAndAdvisorsForBean"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，子类只覆盖其中几步，步骤不是登记进来的，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-09",
+  "name": "目标源（TargetSource）",
+  "what": "代理每次调用时向目标源要目标对象，从而支持单例、原型、池化、线程绑定、懒建、热替换和作用域代理。",
+  "fixed": "调用时 getTarget，用完在 finally 里 releaseTarget；isStatic 为真时可缓存目标。",
+  "slot": "实现 TargetSource。自带多种实现；池化再留 createPool，热替换提供 swap，作用域代理改名原 bean 后用按次取 bean 的目标源。",
+  "check": "编译器查接口。isStatic 返回值与实际不符没人拦。原型类目标源引用单例 bean 时启动时抛异常。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/TargetSource.java",
+    55,
+    "getTarget"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/TargetSource.java",
+    64,
+    "releaseTarget"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java",
+    233,
+    "releaseTarget"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/target/HotSwappableTargetSource.java",
+    71,
+    "swap"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/target/AbstractPoolingTargetSource.java",
+    85,
+    "createPool"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": "取用和归还成对、由调用方框架保证的接口表"
+ },
+ {
+  "id": "Z09-10",
+  "name": "自定义目标源认领链（TargetSourceCreator）",
+  "what": "自动代理时决定某个 bean 用什么目标源。",
+  "fixed": "按顺序问每个 TargetSourceCreator，第一个返回非空的胜出；都不认领就用单例目标源。",
+  "slot": "实现 TargetSourceCreator，经 setCustomTargetSourceCreators 设入；懒初始化、按 bean 名前缀选池化或线程绑定是自带实现。",
+  "check": "启动时：要求 BeanFactory 类型不符时记日志并不认领。顺序错没人拦。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/AbstractAutoProxyCreator.java",
+    385,
+    "getCustomTargetSource"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/TargetSourceCreator.java",
+    33,
+    "getTargetSource"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/target/QuickTargetSourceCreator.java",
+    48,
+    "createBeanFactoryBasedTargetSource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-11",
+  "name": "切面与 Advisor 的自动发现（BeanFactoryAspectJAdvisorsBuilder / BeanFactoryAdvisorRetrievalHelper）",
+  "what": "声明为 bean 的 Advisor 或 @Aspect 类自动被收集，不用另外登记。",
+  "fixed": "按类型扫全部 bean 名，缓存名单；跳过正在创建的；@Aspect 经 AspectJAdvisorFactory 逐方法转成 Advisor。",
+  "slot": "声明 Advisor bean，或写 @Aspect 类和通知注解；子类覆盖 isEligibleBean 过滤；AspectJAdvisorFactory 可换。",
+  "check": "启动时：非单例切面模型配单例 bean 抛异常；percflow 等不支持的模型在校验时拒绝。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/annotation/BeanFactoryAspectJAdvisorsBuilder.java",
+    76,
+    "buildAspectJAdvisors"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/annotation/BeanFactoryAspectJAdvisorsBuilder.java",
+    97,
+    "isAspect"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/BeanFactoryAdvisorRetrievalHelper.java",
+    55,
+    "findAdvisorBeans"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/BeanFactoryAdvisorRetrievalHelper.java",
+    109,
+    "isEligibleBean"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "不是在声明处生成记录、由框架收集段，而是运行时扫容器里全部 bean 名；名单首次扫描后缓存，之后新增看不到。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-12",
+  "name": "引介（IntroductionAdvisor / IntroductionInterceptor）",
+  "what": "给现有对象在代理上追加接口，实现放在别处。",
+  "fixed": "引介只按类过滤；代理加上这些接口；调引介接口的方法由拦截器转给委托对象，其余 proceed。",
+  "slot": "实现 IntroductionInterceptor 或用委托实现，配 IntroductionAdvisor；@DeclareParents 生成 DeclareParentsAdvisor。",
+  "check": "启动时：接口不是接口类型或通知没实现所声明接口时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/support/DelegatingIntroductionInterceptor.java",
+    93,
+    "invoke"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/support/DelegatingIntroductionInterceptor.java",
+    94,
+    "isMethodOnIntroducedInterface"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/IntroductionAdvisor.java",
+    21,
+    "IntroductionAdvisor"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+    384,
+    "validateIntroductionAdvisor"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「怎样给已有对象加一组接口」。S41 是包同一个接口，这里是扩出新接口；S29 讲已有契约的可选能力与版本扩展，也对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-13",
+  "name": "切面实例化模型（AspectInstanceFactory / perClause）",
+  "what": "切面实例按单例、每代理目标等模型创建，且懒建一次。",
+  "fixed": "通知执行时向工厂要切面实例；perthis、pertarget 在切点首次匹配后才实例化；单例切面在创建锁内只建一次。",
+  "slot": "实现 AspectInstanceFactory / MetadataAwareAspectInstanceFactory；单例、原型、从 BeanFactory 取、懒单例装饰是自带实现；切面注解的 perClause 选模型。",
+  "check": "启动时：per 模型的切面 bean 是单例时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectInstanceFactory.java",
+    30,
+    "getAspectInstance"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/annotation/LazySingletonAspectInstanceFactoryDecorator.java",
+    40,
+    "getAspectInstance"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/annotation/InstantiationModelAwarePointcutAdvisorImpl.java",
+    252,
+    "PerTargetInstantiationModelPointcut"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S17"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-14",
+  "name": "通知方法的参数绑定约定（AbstractAspectJAdvice）",
+  "what": "把连接点、返回值、异常和切点绑定的变量传给使用者写的通知方法。",
+  "fixed": "构造后一次算好每个形参的来源；调用时按表填实参并反射调用。",
+  "slot": "使用者写通知方法：首参可为 JoinPoint 类，returning、throwing、argNames 指名；参数名发现器可换。",
+  "check": "启动时：绑定不全或名字对不上抛异常；ProceedingJoinPoint 只许环绕通知用。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/AbstractAspectJAdvice.java",
+    363,
+    "calculateArgumentBindings"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/AbstractAspectJAdvice.java",
+    545,
+    "argBinding"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/AbstractAspectJAdvice.java",
+    612,
+    "invokeAdviceMethodWithGivenArgs"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「用户方法的形参怎么按名字和类型喂值」。不涉及调用环境限制，不是 S31；没有接口表或插件选择。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-15",
+  "name": "通知的先后顺序规则（Ordered / AspectJPrecedenceComparator）",
+  "what": "多个来源的通知按固定规则排出链上顺序。",
+  "fixed": "先按 order 值；同一切面内按通知种类和声明序定先后；进出两个方向依偏序排序。",
+  "slot": "实现 Ordered 或标 @Order；AspectJ 通知由 AspectJPrecedenceInformation 提供切面名和声明序。",
+  "check": "无，仅约定：order 相同的不同切面顺序不确定。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/autoproxy/AspectJPrecedenceComparator.java",
+    71,
+    "compare"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/support/AbstractPointcutAdvisor.java",
+    38,
+    "getOrder"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/autoproxy/AspectJAwareAdvisorAutoProxyCreator.java",
+    68,
+    "sort"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只回答「各方贡献的层怎么排序」。只是 S41 固定流程第 1 步的一部分，单独看既无套层流程也无裁决栈。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-16",
+  "name": "切点匹配结果缓存（ShadowMatchUtils）",
+  "what": "AspectJ 表达式匹配贵，按表达式与方法缓存结果。",
+  "fixed": "先查表，没有则加锁再查，仍没有才计算并放入；单例全部建完后清空。",
+  "slot": "无使用者扩展点；键由切点表达式和方法组成。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java",
+    456,
+    "getShadowMatch"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/ShadowMatchUtils.java",
+    23,
+    "shadowMatchCache"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/autoproxy/AspectJAwareAdvisorAutoProxyCreator.java",
+    105,
+    "clearCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "固定流程对得上；没有留给别人填的填充函数，只有一个调用者。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-17",
+  "name": "给 bean 追加一个固定 Advisor 的后处理模板（AbstractAdvisingBeanPostProcessor）",
+  "what": "异步、校验、异常翻译等功能共用：匹配的 bean 加上自己的 Advisor。",
+  "fixed": "初始化后：已是代理且未冻结就按位置插入 Advisor；否则判 isEligible，建 ProxyFactory，加 Advisor，定制后出代理。",
+  "slot": "子类提供 advisor，覆盖 isEligible、prepareProxyFactory、customizeProxyFactory；子类在别的分区。",
+  "check": "无，仅约定：子类没设 advisor 时静默不处理。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AbstractAdvisingBeanPostProcessor.java",
+    84,
+    "isEligible"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AbstractAdvisingBeanPostProcessor.java",
+    103,
+    "prepareProxyFactory"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AbstractAdvisingBeanPostProcessor.java",
+    62,
+    "customizeProxyFactory"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，子类只覆盖几步，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-18",
+  "name": "唯一自动代理创建器的要求合并（AopConfigUtils）",
+  "what": "多个功能都要自动代理，容器里只能有一个创建器，取能力最高的。",
+  "fixed": "固定 bean 名；已登记且优先级更低才把类换成更高的，只升不降；proxyTargetClass、exposeProxy 一旦置真保持。",
+  "slot": "各 @Enable 注解和 XML 解析器调对应的 register / force 方法提要求。",
+  "check": "启动时：类不在优先级表里抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/config/AopConfigUtils.java",
+    108,
+    "registerOrEscalateApcAsRequired"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/config/AopConfigUtils.java",
+    49,
+    "APC_PRIORITY_LIST"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/config/AopConfigUtils.java",
+    86,
+    "registerOrEscalateApcAsRequired"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S25",
+  "fit": "部分",
+  "gap": "档位写死在静态表里，业务不能登记新档；要求只增不撤，不随提出者退出而放松。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-19",
+  "name": "调用上下文暴露（AopContext / ExposeInvocationInterceptor）",
+  "what": "让链里或目标里的代码拿到当前代理、当前调用。",
+  "fixed": "进入时写线程变量并记旧值，退出时恢复。",
+  "slot": "打开 exposeProxy，或把 ExposeInvocationInterceptor.ADVISOR 放到链首；之后调静态方法读取。",
+  "check": "运行时：不在调用内或没打开时抛 IllegalStateException。换线程同样抛。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AopContext.java",
+    56,
+    "currentProxy"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java",
+    182,
+    "setCurrentProxy"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/ExposeInvocationInterceptor.java",
+    60,
+    "currentInvocation"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/ExposeInvocationInterceptor.java",
+    43,
+    "ADVISOR"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "只能在运行时发现用错环境，没有事先声明和静态检查。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-20",
+  "name": "异步方法执行支撑（AsyncExecutionAspectSupport）",
+  "what": "被拦方法提交到执行器，按返回类型交还结果。",
+  "fixed": "按限定名选执行器并按方法缓存；按返回类型提交；异常要么进 future，要么交未捕获处理器。",
+  "slot": "子类实现 getExecutorQualifier；提供默认执行器和 AsyncUncaughtExceptionHandler。",
+  "check": "运行时：返回类型不是 void 也不是 future 时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+    157,
+    "determineAsyncExecutor"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+    192,
+    "getExecutorQualifier"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+    267,
+    "doSubmit"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncUncaughtExceptionHandler.java",
+    32,
+    "handleUncaughtException"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "用 future 带回结果，void 方法没有完成回调只有异常处理器；没有取消和「恰好完成一次」的约束。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-21",
+  "name": "可刷新目标源（AbstractRefreshableTargetSource）",
+  "what": "目标对象按间隔检查并重新创建，代理不变。",
+  "fixed": "getTarget 时：过了检查间隔且 requiresRefresh，或还没有目标，就 refresh 换成 freshTarget 的结果。",
+  "slot": "子类实现 freshTarget，可覆盖 requiresRefresh；BeanFactory 版本是自带实现。",
+  "check": "编译器查抽象方法。其余无。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/target/dynamic/AbstractRefreshableTargetSource.java",
+    65,
+    "getTarget"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/target/dynamic/AbstractRefreshableTargetSource.java",
+    66,
+    "requiresRefresh"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/target/dynamic/BeanFactoryRefreshableTargetSource.java",
+    54,
+    "freshTarget"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "不记版本号，默认只按时间间隔到期；requiresRefresh 缺省恒为真。",
+  "also": [],
+  "refine": ""
+ }
+]

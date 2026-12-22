@@ -1,0 +1,615 @@
+[
+ {
+  "id": "Z31-01",
+  "name": "请求期望的匹配顺序策略（RequestExpectationManager）",
+  "what": "模拟的远端收到请求时，该拿哪一条期望来对：按声明顺序，还是不论顺序。",
+  "fixed": "validateRequest 在锁内执行：首个请求到来时调 afterExpectationsDeclared，再调 matchRequest 选出期望并记下请求，最后由期望生成响应；重复次数未用完的期望放进 RequestExpectationGroup 里继续认领。",
+  "slot": "SimpleRequestExpectationManager（按序）和 UnorderedRequestExpectationManager（无序）；ignoreExpectOrder 选一个，build(manager) 可传自定义实现。",
+  "check": "编译器查接口；运行时：没有期望能对上抛 AssertionError；发过请求后再加期望被 Assert.state 拒绝。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+    74,
+    "validateRequest"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+    81,
+    "matchRequest"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/SimpleRequestExpectationManager.java",
+    44,
+    "matchRequest"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/MockRestServiceServer.java",
+    210,
+    "UnorderedRequestExpectationManager"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+    212,
+    "findExpectation"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "算法在建服务端时定下，每个服务端实例一套，运行中不能换，也没有登记册。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": "按实例在装配时选定、之后不再换的策略"
+ },
+ {
+  "id": "Z31-02",
+  "name": "期望次数账本与事后核对（expect / verify）",
+  "what": "先声明“期望哪些请求、各几次”，调用过程中记账，测试末尾统一核对有没有漏掉或出过错的请求。",
+  "fixed": "每次匹配给期望的计数加一，超过上限当场报错；匹配失败的请求连同异常记入 requestFailures；verify 时先抛出记下的失败，再数未达下限的期望。verify(timeout) 在期限内反复核对。",
+  "slot": "用 ExpectedCount 给出上下限（once、times、between、never 等）；verify 由测试代码自己调用。",
+  "check": "运行时：计数超限、有失败请求或有未满足期望时抛 AssertionError；忘了调 verify 没人发现。ExpectedCount 构造时检查上下限。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+    84,
+    "requestFailures"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+    138,
+    "verifyInternal"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java",
+    98,
+    "incrementAndValidate"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/ExpectedCount.java",
+    120,
+    "between"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是测试替身的记账与验收：没有撤销、延后执行或额度分配；没有可接入的回调，verify 由使用者自己调，最接近 X11/S19 但没有框架掌握的安全点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-03",
+  "name": "请求匹配器链（RequestMatcher）",
+  "what": "一条期望由多个独立的检查组成，全部通过才算这个请求对得上。",
+  "fixed": "DefaultRequestExpectation.match 按登记顺序逐个调 matcher.match，任何一个抛 AssertionError 即整条不匹配。",
+  "slot": "expect(matcher).andExpect(matcher) 登记；自带 MockRestRequestMatchers 及 content、jsonPath、xpath 三组工厂，也可直接写 lambda。",
+  "check": "编译器查签名；运行时不匹配抛 AssertionError。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java",
+    74,
+    "RequestMatcher"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java",
+    60,
+    "andExpect"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/RequestMatcher.java",
+    30,
+    "match"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/match/MockRestRequestMatchers.java",
+    59,
+    "method"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": "同一个否决结果在外层又被当作“这条期望不认领”使用"
+ },
+ {
+  "id": "Z31-04",
+  "name": "应答生成器（ResponseCreator）",
+  "what": "匹配上的请求该回什么，由挂在期望上的生成器决定。",
+  "fixed": "期望匹配后，管理器调 expectation.createResponse(request)，转给登记的 ResponseCreator；没有登记则拒绝。",
+  "slot": "andRespond 传入；自带 DefaultResponseCreator（固定内容，MockRestResponseCreators 提供工厂）和 ExecutingResponseCreator（转发给真实请求工厂）。",
+  "check": "编译器查签名；运行时没调 andRespond 时 Assert.state 报错。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/ResponseCreator.java",
+    30,
+    "createResponse"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java",
+    88,
+    "responseCreator"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/response/ExecutingResponseCreator.java",
+    39,
+    "ResponseCreator"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/client/response/DefaultResponseCreator.java",
+    33,
+    "ResponseCreator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-05",
+  "name": "模拟请求构造流水线（RequestBuilder 与 RequestPostProcessor）",
+  "what": "每次 perform 的请求要叠加全局默认值、按构造器生成，再让第三方补充认证、会话等内容。",
+  "fixed": "perform 依次：与默认请求合并（只补本次没设的项）→ buildRequest → 按登记顺序调 RequestPostProcessor（父构造器的排在前面）→ 进入过滤器链。",
+  "slot": "with(postProcessor) 登记；自定义 RequestBuilder、SmartRequestBuilder 实现也能直接交给 perform（自带 HtmlUnitRequestBuilder、asyncDispatch）。",
+  "check": "编译器查签名；运行时缺 uri、无法合并的父类型会报错；后处理器返回什么不检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+    154,
+    "perform"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+    156,
+    "merge"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+    178,
+    "postProcessRequest"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/request/AbstractMockHttpServletRequestBuilder.java",
+    1052,
+    "postProcessRequest"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/request/RequestPostProcessor.java",
+    33,
+    "postProcessRequest"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调不是只接通知：它能改请求甚至换一个对象返回，但没有否决权，也不是套层。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "“每个回调接过对象、返回（可能换过的）对象”的顺序改写链"
+ },
+ {
+  "id": "Z31-06",
+  "name": "结果断言与结果处理回调（ResultMatcher / ResultHandler，含全局默认项）",
+  "what": "请求执行完后，对结果做任意检查和输出；有些要对每个请求都做。",
+  "fixed": "perform 在过滤器链返回后先跑全局 ResultHandler、再跑全局 ResultMatcher；之后调用方用 andExpect、andDo 逐个施加；andExpectAll 收集全部失败后一次抛出。结果对象由 TestDispatcherServlet 在各处理阶段写入。",
+  "slot": "alwaysExpect、alwaysDo 在构造 MockMvc 时登记；单次用 andExpect、andDo；自带 MockMvcResultMatchers、MockMvcResultHandlers 两套工厂。",
+  "check": "编译器查签名；运行时断言不过抛 AssertionError。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+    196,
+    "applyDefaultResultActions"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+    205,
+    "match"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/ResultMatcher.java",
+    47,
+    "match"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/AbstractMockMvcBuilder.java",
+    126,
+    "alwaysExpect"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/TestDispatcherServlet.java",
+    114,
+    "setHandler"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z31-07",
+  "name": "模拟过滤器链（MockFilterChain）",
+  "what": "不起容器也要让请求按真实次序穿过各个过滤器再到达 Servlet。",
+  "fixed": "构造时把 Servlet 包成最后一个 Filter 接在列表尾部；doFilter 每次取下一个并把自身传下去；一条链只能用一次，reset 后才能重用。MockMvc 每次 perform 新建一条。",
+  "slot": "实现 jakarta 的 Filter，经 addFilter/addFilters 登记；带 URL 模式或分派类型的由 MockMvcFilterDecorator 过滤后再转交。",
+  "check": "编译器查接口；运行时重复调用被 Assert.state 拒绝。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+    108,
+    "state"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+    116,
+    "doFilter"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+    81,
+    "ServletFilterProxy"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+    188,
+    "MockFilterChain"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/MockMvcFilterDecorator.java",
+    149,
+    "doFilter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-08",
+  "name": "MockMvc 装配固定步骤（AbstractMockMvcBuilder.build）",
+  "what": "独立控制器、路由函数、现成应用上下文三种测试对象，要装成同一种 MockMvc。",
+  "fixed": "build（final）依次：initWebAppContext → 各配置器 beforeMockMvcCreated → 初始化过滤器 → 版本插入器 → 建 TestDispatcherServlet、跑 DispatcherServletCustomizer、init → 写入默认请求和全局断言。",
+  "slot": "子类实现 initWebAppContext（DefaultMockMvcBuilder、StandaloneMockMvcBuilder、RouterFunctionMockMvcBuilder）；使用者用 builder 方法和 DispatcherServletCustomizer 填空。RestTestClient 和 WebTestClient 的 MockMvc 绑定复用它。",
+  "check": "编译器强制实现抽象方法；启动时过滤器或 Servlet 初始化失败抛异常。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/AbstractMockMvcBuilder.java",
+    167,
+    "build"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/AbstractMockMvcBuilder.java",
+    215,
+    "initWebAppContext"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/StandaloneMockMvcBuilder.java",
+    355,
+    "initWebAppContext"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvcBuilderSupport.java",
+    63,
+    "customize"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 build 里，不是登记进来的；步骤间不靠共享上下文传话，失败只抛异常。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-09",
+  "name": "无服务器的 WebTestClient 绑定（AbstractMockServerSpec）",
+  "what": "控制器、路由函数、应用上下文、WebHandler 都能当作被测服务端，客户端不用起端口。",
+  "fixed": "configureClient 依次：initHttpHandlerBuilder → 前插过滤器 → 补会话管理器 → 各配置器 beforeServerCreated → 交给客户端构造器；build 时用 HttpHandlerConnector 接上，没有处理器链时按类路径挑真实连接器。",
+  "slot": "子类实现 initHttpHandlerBuilder（四个实现）；使用者经 webFilter、webSessionManager、sslInfo 填。",
+  "check": "编译器强制实现抽象方法；启动时处理器链和连接器同时给出被拒绝。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/AbstractMockServerSpec.java",
+    82,
+    "configureClient"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/AbstractMockServerSpec.java",
+    100,
+    "initHttpHandlerBuilder"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/DefaultRouterFunctionSpec.java",
+    40,
+    "initHttpHandlerBuilder"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/DefaultWebTestClientBuilder.java",
+    274,
+    "HttpHandlerConnector"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "只有一个子类钩子，其余步骤写死在方法里；步骤不是登记进来的，没有失败处理。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-10",
+  "name": "打包配置的配置器（MockMvcConfigurer / MockServerConfigurer / WebTestClientConfigurer）",
+  "what": "第三方把一组测试设置打成一个对象，使用者一句 apply 接上。",
+  "fixed": "apply 时立即回调“已加入”；构造前按登记顺序再回调一次（MockMvc 版可返回一个默认的请求后处理器，WebFlux 版可改处理器链）。客户端侧的 WebTestClientConfigurer 只有 apply 时那一次。",
+  "slot": "实现接口后用 apply 登记；自带 SharedHttpSessionConfigurer、UserWebTestClientConfigurer。",
+  "check": "编译器查签名；两个回调都有空默认实现；用错场合运行时 Assert.state 报错（UserWebTestClientConfigurer）。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/AbstractMockMvcBuilder.java",
+    173,
+    "beforeMockMvcCreated"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/AbstractMockServerSpec.java",
+    91,
+    "beforeServerCreated"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/MockMvcConfigurer.java",
+    53,
+    "beforeMockMvcCreated"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/setup/SharedHttpSessionConfigurer.java",
+    34,
+    "MockMvcConfigurer"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/UserWebTestClientConfigurer.java",
+    51,
+    "WebTestClientConfigurer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调会改写构造器，不只是知情；没有返回裁决。",
+  "also": [],
+  "refine": "装配期两段回调：加入时改构造器、构建前再补一次"
+ },
+ {
+  "id": "Z31-11",
+  "name": "JSON 比较器（JsonComparator）",
+  "what": "JSON 比对可以用不同的第三方库，断言代码只认一个接口。",
+  "fixed": "assertIsMatch 调 compare 得 JsonComparison，不匹配抛 AssertionError；按 JsonCompareMode 取实现时按类路径固定先后挑库。",
+  "slot": "实现 compare 并传给 json(expected, comparator) 等方法；自带 JsonUnit 和 JSONassert 两个适配。",
+  "check": "编译器查签名；运行时两个库都不在抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/json/JsonComparator.java",
+    40,
+    "assertIsMatch"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/json/JsonComparator.java",
+    31,
+    "compare"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/json/JsonComparatorUtils.java",
+    46,
+    "JsonUnitJsonComparator"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/json/JsonComparatorUtils.java",
+    49,
+    "JsonAssertJsonComparator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z31-12",
+  "name": "JSON 类型转换委托（JsonConverterDelegate）",
+  "what": "断言里把 JSON 转成业务类型时，要沿用被测端的编解码配置，不管它是消息转换器还是响应式编解码器。",
+  "fixed": "AssertJ 的 JSON 断言需要转换类型时统一调 read（整段文本）或 map（已解析出的值）；没有委托就报错。",
+  "slot": "两个实现：DefaultJsonConverterDelegate（HttpMessageConverter）和 JsonEncoderDecoder 内的 CodecsJsonConverterDelegate（Encoder/Decoder）。",
+  "check": "编译器查接口；运行时缺委托抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+    122,
+    "read"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/json/JsonConverterDelegate.java",
+    28,
+    "read"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/json/DefaultJsonConverterDelegate.java",
+    34,
+    "JsonConverterDelegate"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/JsonEncoderDecoder.java",
+    118,
+    "JsonConverterDelegate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-13",
+  "name": "两套客户端共用的链式断言接口与带现场诊断的执行（Abstract*Assertions、assertWithDiagnostics）",
+  "what": "WebTestClient 和 RestTestClient 要有同样的断言写法，断言失败时要带出请求和响应现场。",
+  "fixed": "状态、响应头、Cookie 三组基类的断言把检查包进 assertWithDiagnostics：失败时打印一次完整交换记录再原样抛出；通过则返回 ResponseSpec 继续链式调用。JsonPath、XPath 两组基类没有走这层。",
+  "slot": "子类提供取值方法（如 getStatus）和 assertWithDiagnostics；新增断言方法要照这个写法包一层。",
+  "check": "编译器强制子类实现抽象方法；断言忘了包诊断没有任何检查，仅约定（AbstractJsonPathAssertions、AbstractXpathAssertions 就没包）。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/support/AbstractStatusAssertions.java",
+    57,
+    "assertWithDiagnostics"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/support/AbstractStatusAssertions.java",
+    65,
+    "assertWithDiagnostics"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/ExchangeResult.java",
+    218,
+    "assertWithDiagnostics"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/client/StatusAssertions.java",
+    34,
+    "assertWithDiagnostics"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "复用基类加一个“执行并补诊断”的约定：不选实现、不设否决点、不管重试或状态，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-14",
+  "name": "HtmlUnit 请求分流（DelegatingWebConnection 与 WebRequestMatcher）",
+  "what": "浏览器发出的请求里，一部分交给 MockMvc，其余走真实网络。",
+  "fixed": "按登记顺序问每个匹配器，第一个认领的连接负责；都不认领走默认连接。",
+  "slot": "实现 WebRequestMatcher，经 useMockMvc 登记；自带 HostRequestMatcher、UrlRegexRequestMatcher。",
+  "check": "编译器查签名；运行时空连接列表被拒绝；没有认领者静默走默认连接。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/htmlunit/DelegatingWebConnection.java",
+    67,
+    "matches"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/htmlunit/WebRequestMatcher.java",
+    26,
+    "matches"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/htmlunit/MockMvcWebConnectionBuilderSupport.java",
+    110,
+    "useMockMvc"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/htmlunit/HostRequestMatcher.java",
+    46,
+    "WebRequestMatcher"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-15",
+  "name": "客户端交换录制（WiretapConnector / WiretapInterceptor）",
+  "what": "断言要看实际发出和收到的内容，而请求体、响应体只流过一次。",
+  "fixed": "在真实连接器外套一层：请求写出和响应读取时旁路记下字节；按请求 ID 头存起来，exchange 之后凭 ID 取走一次并组成 ExchangeResult；响应体没人消费时取内容会补一次订阅。RestTestClient 用拦截器记请求体，做法相同。",
+  "slot": "被套的连接器可以是任何 ClientHttpConnector（真实网络、HttpHandlerConnector、MockMvcHttpConnector）；录制层本身由客户端固定装上，不开放登记。",
+  "check": "运行时：缺请求 ID 头或按 ID 找不到记录时 Assert.state 报错。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+    60,
+    "connect"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+    77,
+    "exchanges"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+    86,
+    "remove"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClient.java",
+    524,
+    "requestContentMap"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有这一层、装法写死在客户端里，不是可以叠多层、排顺序的机制。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z31-16",
+  "name": "MockMvc 异步结果的限时等待与二次分派（getAsyncResult / asyncDispatch）",
+  "what": "控制器异步返回时，测试要等结果产生并分派后，再执行第二次请求。",
+  "fixed": "TestDispatcherServlet 在请求处理后向 MockAsyncContext 登记分派回调去放开闩锁，并用拦截器记下异步结果；getAsyncResult 限时等闩锁（默认取请求的异步超时），超时或没有结果就抛异常；asyncDispatch 先等到结果，再以 ASYNC 分派类型复用原请求。",
+  "slot": "使用者调 asyncDispatch(mvcResult) 再 perform 一次，或由 MockMvcHttpConnector、MockMvcTester 代办；没有可替换的处置回调。",
+  "check": "运行时：超时、未异步或没设结果抛 IllegalStateException；忘了二次分派没人拦。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/TestDispatcherServlet.java",
+    80,
+    "addDispatchHandler"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/mock/web/MockAsyncContext.java",
+    95,
+    "dispatchHandlers"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/DefaultMvcResult.java",
+    127,
+    "awaitAsyncDispatch"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/request/MockMvcRequestBuilders.java",
+    260,
+    "asyncDispatch"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "对得上的是“交出去、做完回调一次、同步等结果”；回调只用来放开闩锁，使用者接不进处置办法，超时只抛异常。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": "给测试用的“提交并限时等待”"
+ }
+]

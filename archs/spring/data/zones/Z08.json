@@ -1,0 +1,758 @@
+[
+ {
+  "id": "Z08-01",
+  "name": "MBean 登记账本与重名处理 MBeanRegistrationSupport / RegistrationPolicy",
+  "what": "向 MBeanServer 登记时记下自己登过哪些名字，销毁时只撤自己登的；名字撞车时按策略处理。",
+  "fixed": "doRegister 在锁内调 registerMBean；撞名按 FAIL_ON_EXISTING/IGNORE_EXISTING/REPLACE_EXISTING 处理，忽略时不记账；成功才记入 registeredBeans 并回调 onRegister。unregisterBeans 取快照逐个 doUnregister，只撤账本里有的，单个撤销失败只记日志。",
+  "slot": "继承本类调用 doRegister/unregisterBeans（MBeanExporter、ConnectorServerFactoryBean）；用 setRegistrationPolicy 选策略；覆盖 onRegister/onUnregister。",
+  "check": "运行时：默认撞名抛 InstanceAlreadyExistsException；没设 server 时 Assert 失败。忘了在销毁时调 unregisterBeans 无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/support/MBeanRegistrationSupport.java",
+    118,
+    "doRegister"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/support/MBeanRegistrationSupport.java",
+    161,
+    "registeredBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/support/MBeanRegistrationSupport.java",
+    170,
+    "unregisterBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/support/ConnectorServerFactoryBean.java",
+    155,
+    "doRegister"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管一种资源；撤销按登记的正序而不是相反顺序；何时归还由子类决定（销毁或启动失败时），框架基类不自动触发。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": "S09 可细分出「只归还自己拿到的那些（账本式归还），撞名时拿没拿到决定记不记账」"
+ },
+ {
+  "id": "Z08-02",
+  "name": "MBean 导出的上线与下线流程 MBeanExporter",
+  "what": "把容器里的对象作为 MBean 暴露出去，关闭时撤回。",
+  "fixed": "单例全部建完（afterSingletonsInstantiated）后才登记 bean，再挂监听器；任一步抛运行时异常就把监听器和 MBean 全撤掉再抛；destroy 先撤监听器再撤 MBean。每个对象：定名→本身是 MBean 直接登记，否则适配或组装 ModelMBean→登记后才注入通知发布器；lazy-init 的 bean 只登记代理。",
+  "slot": "在 beans 表里列对象或 bean 名，或开自动发现；运行中经 MBeanExportOperations 单个登记、注销；实现 NotificationPublisherAware 拿发布器。",
+  "check": "启动时：登记失败抛 UnableToRegisterMBeanException，已登记的回滚后启动失败。运行中单个登记不带整体回滚。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    431,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    440,
+    "unregisterBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    450,
+    "destroy"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    497,
+    "registerManagedResource"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExportOperations.java",
+    50,
+    "unregisterManagedResource"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有「建好才露面、下线先撤入口」，没有排空：注销时不等正在进行的 JMX 调用结束。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-03",
+  "name": "导出事件监听 MBeanExporterListener",
+  "what": "别的代码想知道哪些 MBean 被登记、注销了。",
+  "fixed": "登记账本在真正登记成功后、真正注销成功后回调，MBeanExporter 按配置顺序挨个通知；返回值为 void，不能否决。",
+  "slot": "实现 mbeanRegistered/mbeanUnregistered，经 setListeners 挂上。",
+  "check": "编译器查方法签名；回调抛异常无隔离，会冒到登记方。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    1053,
+    "listeners"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    1054,
+    "mbeanRegistered"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporterListener.java",
+    18,
+    "MBeanExporterListener"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/support/MBeanRegistrationSupport.java",
+    215,
+    "onUnregister"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-04",
+  "name": "JMX 通知监听器的订阅与撤销 NotificationListenerHolder",
+  "what": "把 NotificationListener 挂到指定的 MBean 上，关闭时原样摘掉。",
+  "fixed": "解析出 ObjectName（没指定则用全部已登记的；写 bean 名的在登记时换成 ObjectName）→逐个 addNotificationListener 并记下→销毁时按记录逐个 remove，摘除失败只记日志。",
+  "slot": "配 NotificationListenerBean 给导出器，或单独声明 NotificationListenerRegistrar 订阅远程或本地 MBean。",
+  "check": "启动时：缺监听器或目标名抛 IllegalArgumentException，挂载失败抛 MBeanExportException 或 JmxException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    981,
+    "addNotificationListener"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    1002,
+    "removeNotificationListener"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/NotificationListenerRegistrar.java",
+    132,
+    "addNotificationListener"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/NotificationListenerRegistrar.java",
+    155,
+    "removeNotificationListener"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/NotificationListenerBean.java",
+    59,
+    "replaceObjectName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管一种资源（订阅）；撤销按正序；清单是配置里事先给定的，不是边做边拿的任意资源。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-05",
+  "name": "MBean 自动发现 MBeanExporter.autodetect",
+  "what": "不用手写清单，让符合条件的 bean 自己被收进导出表。",
+  "fixed": "遍历全部 bean 定义名和单例名，跳过排除项和抽象定义，按类型问回调要不要；已在表里的不重复收；lazy 的只记名字不实例化。",
+  "slot": "bean 自己实现 *MBean/MXBean 接口或 DynamicMBean，或标 @ManagedResource（组装器实现 AutodetectCapableMBeanInfoAssembler.includeBean）。",
+  "check": "运行时：没有 BeanFactory 抛 MBeanExportException；类加载不了默认跳过。漏标的 bean 静默不导出。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    559,
+    "autodetect"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    884,
+    "autodetect"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    896,
+    "include"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/AutodetectCapableMBeanInfoAssembler.java",
+    29,
+    "includeBean"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/MetadataMBeanInfoAssembler.java",
+    117,
+    "includeBean"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "有就地声明和集中收集，没有级别或依赖顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-06",
+  "name": "管理接口组装器 MBeanInfoAssembler",
+  "what": "普通对象要暴露哪些属性和操作，有多种判定办法（全部、按方法名、排除、按接口、按注解）。",
+  "fixed": "导出器持有唯一一个组装器，为每个非 MBean 对象调 getMBeanInfo(bean, beanKey)，结果装进 ModelMBean。",
+  "slot": "实现 MBeanInfoAssembler，经 setAssembler 换掉默认的 SimpleReflectiveMBeanInfoAssembler。",
+  "check": "编译器查签名；组装异常包成 MBeanExportException；配错方法名只是暴露得少，仅记 info 日志。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    156,
+    "assembler"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    863,
+    "getMBeanInfo"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/MBeanInfoAssembler.java",
+    32,
+    "getMBeanInfo"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/InterfaceBasedMBeanInfoAssembler.java",
+    51,
+    "InterfaceBasedMBeanInfoAssembler"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/MethodExclusionMBeanInfoAssembler.java",
+    47,
+    "MethodExclusionMBeanInfoAssembler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "实现不登记在册，靠 setter 注入一个实例，运行中不设计为切换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-07",
+  "name": "反射组装模板 AbstractReflectiveMBeanInfoAssembler",
+  "what": "各种组装器共用一套反射拼装过程，只回答「这个方法算不算」。",
+  "fixed": "getMBeanInfo：checkManagedBean→类名、描述、属性、构造器、操作、通知→填描述符；属性和操作遍历里跳过 Object 的方法，逐个问 includeReadAttribute/includeWriteAttribute/includeOperation。",
+  "slot": "子类实现三个 include 方法，可选覆盖描述、参数信息、populate*Descriptor。",
+  "check": "编译器强制实现抽象方法；checkManagedBean 不通过抛 IllegalArgumentException（如注解版拒绝 JDK 代理）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/AbstractMBeanInfoAssembler.java",
+    52,
+    "getMBeanInfo"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/AbstractReflectiveMBeanInfoAssembler.java",
+    295,
+    "includeReadAttribute"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/AbstractReflectiveMBeanInfoAssembler.java",
+    374,
+    "includeOperation"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/MethodNameBasedMBeanInfoAssembler.java",
+    96,
+    "includeOperation"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里、子类只覆盖其中几步，不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-08",
+  "name": "对象命名策略 ObjectNamingStrategy / SelfNaming",
+  "what": "每个 MBean 叫什么名字，可按 bean 键、身份哈希或注解来定。",
+  "fixed": "对象实现 SelfNaming 就用它自报的名字，否则交给导出器唯一的命名策略；运行中无 beanKey 登记时默认再追加 identity 键保证唯一。",
+  "slot": "实现 ObjectNamingStrategy 经 setNamingStrategy 换掉默认 KeyNamingStrategy；或让被导出对象实现 SelfNaming。",
+  "check": "运行时：名字不合法抛 MalformedObjectNameException，包成注册异常；撞名交给登记策略。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    768,
+    "SelfNaming"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    772,
+    "getObjectName"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+    486,
+    "appendIdentityToObjectName"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/naming/ObjectNamingStrategy.java",
+    36,
+    "getObjectName"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/naming/MetadataNamingStrategy.java",
+    111,
+    "getObjectName"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "策略靠 setter 注入一个实例，不登记在册；另有对象自报名字的旁路优先。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-09",
+  "name": "管理注解声明暴露面 @ManagedResource 系列 + JmxAttributeSource",
+  "what": "在类和方法上就地声明暴露哪些属性、操作、指标、通知及其说明和参数。",
+  "fixed": "注解由 JmxAttributeSource 翻成 metadata 包里的值对象；组装器和命名策略只读这些值对象，拼成 ModelMBeanInfo，由 JDK 的 ModelMBean 按它分发。没标的方法不暴露；类没有 @ManagedResource 报错。",
+  "slot": "业务类标 @ManagedResource/@ManagedAttribute/@ManagedOperation 等；或另写 JmxAttributeSource。AnnotationMBeanExporter 把三件装好。",
+  "check": "启动时：类不是 public 或缺 @ManagedResource 抛 InvalidMetadataException；通知缺名或类型抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/annotation/AnnotationJmxAttributeSource.java",
+    68,
+    "ManagedResource"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/annotation/AnnotationJmxAttributeSource.java",
+    76,
+    "InvalidMetadataException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/metadata/JmxAttributeSource.java",
+    58,
+    "getManagedOperation"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/assembler/MetadataMBeanInfoAssembler.java",
+    174,
+    "getManagedOperation"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/export/annotation/AnnotationMBeanExporter.java",
+    41,
+    "setAssembler"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "表是启动时由注解生成的 ModelMBeanInfo，分发器是 JDK 的 RequiredModelMBean；行里不带权限和前置检查。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-10",
+  "name": "远程 MBean 客户端代理 MBeanClientInterceptor",
+  "what": "把远程 MBean 当本地接口调用。",
+  "fixed": "连接并按需取 MBeanInfo→方法是 bean 属性就读写 attribute，否则按签名 invoke；返回的 CompositeData/TabularData 转回目标类型；JMX 包装异常拆开，未声明的换成 Spring 异常。",
+  "slot": "给出管理接口或代理接口和 ObjectName（MBeanProxyFactoryBean）。",
+  "check": "运行时：接口上有而 MBean 没暴露的方法抛 InvalidInvocationException（仅 useStrictCasing=false 时由本类查）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+    389,
+    "doInvoke"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+    465,
+    "InvalidInvocationException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanProxyFactoryBean.java",
+    87,
+    "ProxyFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+    538,
+    "CompositeData"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是远程调用代理：只有一种后端，没有多家可选，也不是多种外部格式归一；17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-11",
+  "name": "JMX 连接失败后重建连接再试一次",
+  "what": "远程 MBeanServer 断开后自动恢复。",
+  "fixed": "invoke 捕获连接异常→refreshOnConnectFailure 为真则 prepare() 重连并原样再调一次，否则抛出；第二次失败不再处理。",
+  "slot": "开 refreshOnConnectFailure；子类可覆盖 handleConnectFailure。",
+  "check": "启动时：同时给了 server 引用和该开关抛 IllegalArgumentException；重做是否安全无人检查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+    348,
+    "handleConnectFailure"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+    373,
+    "prepare"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+    374,
+    "doInvoke"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+    237,
+    "refreshOnConnectFailure"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "只有「重连后再试一次」这一级，没有次数、时限和更重的下一级。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-12",
+  "name": "JNDI 上下文取用归还模板 JndiTemplate",
+  "what": "每次 JNDI 操作都要开 Context、用完关掉。",
+  "fixed": "execute：getContext→回调→finally releaseContext；lookup/bind/rebind/unbind 都走它。按名查找时先试补了 java:comp/env/ 前缀的名字，失败再试原名，类型不符抛 TypeMismatchNamingException。",
+  "slot": "传 JndiCallback；子类覆盖 createInitialContext 换上下文来源。",
+  "check": "运行时：查不到抛 NamingException；绕过模板自己开 Context 无人拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiTemplate.java",
+    75,
+    "execute"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiTemplate.java",
+    81,
+    "releaseContext"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiTemplate.java",
+    120,
+    "createInitialContext"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiLocatorSupport.java",
+    95,
+    "lookup"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiObjectFactoryBean.java",
+    360,
+    "releaseContext"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有一样资源、取放写死在模板里，不是边拿边登记的清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-13",
+  "name": "JNDI 惰性查找与缓存代理 JndiObjectTargetSource",
+  "what": "JNDI 对象可启动时查、首次用时查，或每次都查（支持热替换）。",
+  "fixed": "lookupOnStartup 且 cache：启动时查一次直接给对象（查失败可用 defaultObject）；否则生成代理，getTarget 按开关取缓存、加锁首次查找或每次查找，失败转 JndiLookupFailureException。",
+  "slot": "配 jndiName、lookupOnStartup、cache、proxyInterface、defaultObject（jee:jndi-lookup）。",
+  "check": "启动时：缺 jndiName、不给接口又关掉启动查找、defaultObject 与代理并用，都抛异常。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiObjectTargetSource.java",
+    118,
+    "getTarget"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiObjectTargetSource.java",
+    125,
+    "cachedObject"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiObjectFactoryBean.java",
+    185,
+    "lookupOnStartup"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiObjectFactoryBean.java",
+    192,
+    "createJndiObjectProxy"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/jndi/JndiObjectFactoryBean.java",
+    231,
+    "defaultObject"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只有一个键的未命中填充（仅惰性且缓存时加锁），缓存后永不失效，也没有「查无」记录。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-14",
+  "name": "脚本语言接入接口 ScriptFactory",
+  "what": "Groovy、BeanShell、JSR-223 脚本用同一套办法变成 bean。",
+  "fixed": "ScriptFactoryPostProcessor 拦下 ScriptFactory 类型的 bean，在内部工厂里建出工厂和脚本对象两个定义，经 getScriptedObjectType/getScriptedObject 取对象；需要配置接口的语言由框架生成。",
+  "slot": "实现 ScriptFactory（含 requiresConfigInterface、requiresScriptedObjectRefresh）；lang:groovy/bsh/std 元素决定用哪个。GroovyObjectCustomizer 可在实例化后改对象。",
+  "check": "编译器查接口；脚本编译或实例化失败抛 ScriptCompilationException，创建 bean 时包成 BeanCreationException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scripting/ScriptFactory.java",
+    69,
+    "getScriptedObject"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/ScriptFactory.java",
+    53,
+    "requiresConfigInterface"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/ScriptFactoryPostProcessor.java",
+    305,
+    "ScriptFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/ScriptFactoryPostProcessor.java",
+    364,
+    "requiresConfigInterface"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/config/LangNamespaceHandler.java",
+    35,
+    "GroovyScriptFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-15",
+  "name": "脚本修改检查与热刷新 RefreshableScriptTargetSource / ScriptSource.isModified",
+  "what": "脚本文件改了以后，下次调用换成新对象，不用重启。",
+  "fixed": "配了 refreshCheckDelay 时脚本对象定义为 prototype、外面套代理；每次取目标时过了间隔就问 requiresScriptedObjectRefresh（比脚本的最后修改时间），变了才重建，否则用旧的。",
+  "slot": "ScriptSource 实现 isModified；ScriptFactory 实现 requiresScriptedObjectRefresh；用 refresh-check-delay 打开。",
+  "check": "运行时：新脚本编译失败抛 ScriptCompilationException；proxy-target-class 用于非 groovy 时启动报错。只有触发重建的那次调用会收到编译错误；从代码看，之后沿用旧对象，直到文件再改（未运行验证）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/RefreshableScriptTargetSource.java",
+    60,
+    "requiresScriptedObjectRefresh"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/ResourceScriptSource.java",
+    99,
+    "lastModified"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/ScriptFactoryPostProcessor.java",
+    321,
+    "refreshCheckDelay"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/groovy/GroovyScriptFactory.java",
+    285,
+    "isModified"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/target/dynamic/AbstractRefreshableTargetSource.java",
+    66,
+    "requiresRefresh"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "S40 的「版本」可以是源文件修改时间，并加一个最小检查间隔"
+ },
+ {
+  "id": "Z08-16",
+  "name": "按引擎名或扩展名挑 JSR-223 引擎 StandardScriptUtils",
+  "what": "一段脚本交给哪个 ScriptEngine 执行。",
+  "fixed": "指定了引擎名按名查，否则按脚本资源的扩展名查；查不到报错并列出已注册的引擎名。",
+  "slot": "类路径上放 JSR-223 引擎（JDK ScriptEngineManager 发现），配 engineName 或靠扩展名。",
+  "check": "运行时：查不到抛 IllegalArgumentException/IllegalStateException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/StandardScriptUtils.java",
+    39,
+    "getEngineByName"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/StandardScriptUtils.java",
+    59,
+    "IllegalArgumentException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/StandardScriptEvaluator.java",
+    159,
+    "retrieveEngineByName"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/StandardScriptEvaluator.java",
+    168,
+    "getEngineByExtension"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scripting/support/StandardScriptFactory.java",
+    202,
+    "getEngineByExtension"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "登记表在 JDK 的 ScriptEngineManager 里，Spring 只做查表和报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-17",
+  "name": "与传输无关的邮件消息 MailMessage / SimpleMailMessage",
+  "what": "业务只写简单邮件对象，不碰 JavaMail。",
+  "fixed": "send(SimpleMailMessage) 把每条经 copyTo 写进目标 MailMessage（MimeMailMessage 包着 MimeMessageHelper），MessagingException 转成 MailParseException。",
+  "slot": "另一种邮件实现提供 MailSender 和 MailMessage 实现。",
+  "check": "编译器查接口；地址解析失败运行时抛 MailParseException。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/SimpleMailMessage.java",
+    169,
+    "copyTo"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSenderImpl.java",
+    290,
+    "copyTo"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/MailMessage.java",
+    25,
+    "MailMessage"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/MimeMailMessage.java",
+    71,
+    "MailParseException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "内部表示只有一种来源和一个目标实现（MIME），新增外部格式没有现成的第二例。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-18",
+  "name": "批量发信流程与失败汇总 JavaMailSender / JavaMailSenderImpl.doSend",
+  "what": "一批邮件共用连接发送，个别失败不影响其余，最后一次报告。",
+  "fixed": "（可选）建 MimeMessage→preparator.prepare→逐封：连接断了就重连→发送→失败记到以原消息为键的表→关连接→表非空抛 MailSendException；认证失败抛 MailAuthenticationException。",
+  "slot": "传 MimeMessagePreparator；子类覆盖 connectTransport/getTransport。",
+  "check": "运行时：统一的 MailException 层次；重发哪些由调用者从 getFailedMessages 决定。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSender.java",
+    144,
+    "prepare"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSenderImpl.java",
+    375,
+    "connectTransport"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSenderImpl.java",
+    407,
+    "failedMessages"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSenderImpl.java",
+    429,
+    "MailSendException"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSenderImpl.java",
+    468,
+    "getTransport"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，只有连接处可覆盖，不是登记的步骤链。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-19",
+  "name": "FreeMarker 配置装配模板 FreeMarkerConfigurationFactory",
+  "what": "按固定优先级把属性文件、本地设置、变量、模板加载器拼成 Configuration。",
+  "fixed": "createConfiguration：newConfiguration→属性文件→本地设置覆盖→共享变量→编码→加载器（pre、路径、postProcessTemplateLoaders、post）→聚合→postProcessConfiguration。",
+  "slot": "设属性或子类覆盖 newConfiguration、getTemplateLoaderForPath、postProcessTemplateLoaders、postProcessConfiguration。",
+  "check": "启动时：配置项错误由 FreeMarker 抛异常；路径取不到 File 时退回 SpringTemplateLoader。",
+  "anchors": [
+   [
+    "spring-context-support/src/main/java/org/springframework/ui/freemarker/FreeMarkerConfigurationFactory.java",
+    268,
+    "createConfiguration"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/ui/freemarker/FreeMarkerConfigurationFactory.java",
+    312,
+    "postProcessTemplateLoaders"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/ui/freemarker/FreeMarkerConfigurationFactory.java",
+    324,
+    "postProcessConfiguration"
+   ],
+   [
+    "spring-context-support/src/main/java/org/springframework/ui/freemarker/FreeMarkerConfigurationFactory.java",
+    370,
+    "SpringTemplateLoader"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里、子类只覆盖其中几步，不是登记进来的。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,268 @@
+{
+ "shape": "X13",
+ "verdicts": [
+  {
+   "id": "Z05-19",
+   "verdict": "merge",
+   "into": "Z12-10",
+   "why": "ConcurrencyLimitBeanPostProcessor.java:202 的内部类只继承 ConcurrencyThrottleInterceptor 并覆盖 onAccessRejected；进出与等待走 ConcurrencyThrottleInterceptor.java:56-62 和 ConcurrencyThrottleSupport.java:126-227。注解和按方法各记一份数是接入方式，例子页可拿它当业务侧写法。"
+  },
+  {
+   "id": "Z06-07",
+   "verdict": "merge",
+   "into": "Z12-10",
+   "why": "SimpleAsyncTaskExecutor 的内部适配器（约 470-490 行）继承 ConcurrencyThrottleSupport 只为改可见性和换异常类型；占名额 :323、工作线程 finally 里归还 :513，流程本体同一段。跨线程归还是值得在例子页写的一点。"
+  },
+  {
+   "id": "Z09-18",
+   "verdict": "keep",
+   "variant": "S25",
+   "fit": "部分",
+   "why": "AopConfigUtils.java:49-58 静态档位表，registerOrEscalateApcAsRequired 只在新要求档位更高时换类（约 165-170 行），与到达顺序无关，是多方要求取最高；没有撤销入口。它管的是能力档位而非资源上限，归 X13 较勉强。",
+   "gap": "档位写死在静态表里；只升不撤，提出者没有句柄，不会随撤销重算；约束的是能力档位，不是资源额度。"
+  },
+  {
+   "id": "Z11-14",
+   "verdict": "merge",
+   "into": "Z22-08",
+   "why": "同一个 maxInMemorySize 开关和同一个 DataBufferLimitException：LimitedDataBufferList.java:80-89 只是其中一个计数点，公共值由 BaseDefaultCodecs.java:533 起下发到各解码器（含它的上游 AbstractDataBufferDecoder）。"
+  },
+  {
+   "id": "Z11-18",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "OutputStreamPublisher.java:166 一带写线程在需求为 0 时挂起、request 时唤醒，SubscriberInputStream 按批续订；没有高低两条积压水位，不是 S27。",
+   "gap": "按下游给的需求额度放行：额度用完生产方停；S27 要两条水位线，这里没有。使用者只给写回调或 Publisher，没有流控插口。"
+  },
+  {
+   "id": "Z12-10",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ConcurrencyThrottleSupport.java:126-145 进门查上限，:155-191 等待或超时拒绝，:212-227 归还并唤醒；子类覆盖 onAccessRejected（SyncTaskExecutor、SimpleAsyncTaskExecutor、@ConcurrencyLimit）并用 finally 配对（ConcurrencyThrottleInterceptor.java:56-62）。上限由框架强制。",
+   "gap": "单层并发名额：占一个、用完还一个，满了等或拒。S26 要逐层记到顶，S27 要两条水位，S25 要多方提要求，都不是。"
+  },
+  {
+   "id": "Z14-13",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ExpressionState.java:249-254 只累加、到上限抛错，节点自己调用（如 Projection.java:108）；不归还、无层级，原判 S26 不成立。",
+   "gap": "单次求值的死上限，超了整次中止；扩展处只有一个数值，新节点漏记无人查。"
+  },
+  {
+   "id": "Z14-14",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "各节点分配前自查：ConstructorReference.java:358 checkNumElements、OperatorPower.java:72-77、Indexer.java:905、InternalSpelExpressionParser.java:150 和 :1079；没有公共记账入口。",
+   "gap": "单项大小设死上限、超了抛错；各处各写各的检查，不记账不归还。"
+  },
+  {
+   "id": "Z20-14",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConcurrentWebSocketSessionDecorator.java:199-233：超发送时限或 TERMINATE 时抛 SessionLimitExceededException 关会话，DROP 时丢最旧消息；只在另一个发送者抢不到锁（:165）或关闭时才检查。可配的是两个数和一个二选一枚举，和其它只配阈值的条目同样记部分。",
+   "gap": "超限后丢旧消息或断开慢消费者；策略是写死的两项枚举，没有可填的处置回调（只能在 decorateSession 整个换掉装饰器）。"
+  },
+  {
+   "id": "Z21-13",
+   "verdict": "merge",
+   "into": "Z22-25",
+   "why": "命令式版 http/converter/multipart/PartGenerator 的 InMemoryState.switchToFile 与响应式版同一套：越内存线转盘、越磁盘线拒绝、部件数 addPart 处拒绝；MVC 与 WebFlux 流程相同。"
+  },
+  {
+   "id": "Z22-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "各解码器自己攒数、自己比：JacksonTokenizer.java:186 一带、ServerSentEventHttpMessageReader.java:256，公共值经 BaseDefaultCodecs.java:533 下发；是单次解析的死上限，没有层级和归还，原判 S26 不成立。",
+   "gap": "单次处理能占多少内存设死上限，超了抛 DataBufferLimitException；扩展处只有数值，各解码器各写计数，新解码器漏掉无人查。"
+  },
+  {
+   "id": "Z22-23",
+   "verdict": "merge",
+   "into": "Z11-18",
+   "why": "spring-web 的 http/client/OutputStreamPublisher 与 spring-core 的 io/buffer/OutputStreamPublisher 去掉行号逐行比对，只差 Flow.* 与 Reactive Streams 类型名；SubscriberInputStream 同样是一对拷贝。"
+  },
+  {
+   "id": "Z22-25",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "http/codec/multipart/PartGenerator.java:359 起 switchToFile：超内存线先查磁盘上限，再建临时文件并把已收缓冲写过去；命令式版同样做法（合并 Z21-13）。",
+   "gap": "越第一条线不拒绝也不停上游，换到磁盘继续收，越第二条线才拒绝；扩展处只有两个阈值和目录，转存这一步换不了。"
+  },
+  {
+   "id": "Z23-29",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "InMemoryWebSessionStore.java 的 checkMaxSessionsLimit（约 282-288 行）：满了先清过期，仍满且是新会话就抛错；占用数就是表的大小，没有层级，原判 S26 不成立。",
+   "gap": "单层在册数量上限，满了拒绝新来的；检查与 putIfAbsent 不在同一把锁里，只能配一个数。"
+  },
+  {
+   "id": "Z25-40",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "MaxAttemptsCharSequence.java:43 起 charAt 计数超限抛错，子串共享计数器；RegexPathElement.java:120 等调用处自己包。",
+   "gap": "单次匹配的死上限，超了抛错；不归还，忘了包一层无人查。"
+  },
+  {
+   "id": "Z27-14",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractListenerWebSocketSession.java:133-151 声明 canSuspendReceiving/suspendReceiving/resumeReceiving 抽象方法，readingPaused（:257）停、checkOnDataAvailable（:245）放；TomcatWebSocketSession 实现暂停。停放依据是下游有没有需求，没有水位线，与 Z11-18 同样判。",
+   "gap": "按下游需求停收和续收，不支持暂停的退回定长缓冲（:104）；没有 S27 的高低两条水位。"
+  },
+  {
+   "id": "Z30-16",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "DefaultContextCache.java:214 一带满了按 LinkedHashMap 访问序移除最久未用并关闭；淘汰策略不可换，也不看是否在用。",
+   "gap": "满了腾掉最久未用的再放新的；现有三个变体没有淘汰这种处置，扩展处只有容量数。"
+  }
+ ],
+ "added": [
+  {
+   "name": "STOMP 帧缓冲上限（BufferingStompDecoder 与 setMessageSizeLimit）",
+   "what": "STOMP 消息可拆成多个 WebSocket 帧到达，拼完整之前必须限住能攒多少。到上限后怎么办：拒绝并断开。",
+   "fixed": "每来一段先累加字节数再检查：已知 content-length 超限或已缓冲超限就抛 StompConversionException；服务端每个会话建一个解码器，默认发 STOMP ERROR 帧后以 PROTOCOL_ERROR 关会话。",
+   "slot": "服务端 WebSocketTransportRegistration.setMessageSizeLimit，客户端 WebSocketStompClient.setInboundMessageSizeLimit。",
+   "check": "运行时抛 StompConversionException；上限不大于 0 时构造断言失败。账本里原记 none:ALG。",
+   "anchors": [
+    [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/BufferingStompDecoder.java",
+     101,
+     "checkBufferLimits();"
+    ],
+    [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/BufferingStompDecoder.java",
+     139,
+     "private void checkBufferLimits"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+     136,
+     "public void setMessageSizeLimit"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+     655,
+     "new BufferingStompDecoder"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+     409,
+     "session.close(CloseStatus.PROTOCOL_ERROR);"
+    ]
+   ],
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "单条消息的死上限，超了拒绝并断开；扩展处只有一个数值。"
+  },
+  {
+   "name": "数据绑定的属性路径深度与集合自动增长上限（maxNestedPathDepth / autoGrowCollectionLimit）",
+   "what": "请求参数名由外部控制，过深的嵌套路径或很大的下标会撑爆内存和栈。到上限后怎么办：抛异常拒绝。",
+   "fixed": "解析属性路径时每结束一段就比深度，超了抛 PropertyPathDepthExceededException；按下标扩集合、构造器绑定建列表时先比自动增长上限。DataBinder 默认上限 256，路径深度默认 100。",
+   "slot": "DataBinder.setAutoGrowCollectionLimit，属性访问器的 setMaxNestedPathDepth。",
+   "check": "运行时抛异常；账本里 PropertyPath 原记 none:ALG。裸用 BeanWrapper 时自动增长默认不设限（Integer.MAX_VALUE）。",
+   "anchors": [
+    [
+     "spring-beans/src/main/java/org/springframework/beans/PropertyPath.java",
+     368,
+     "if (this.segments.size() > this.maxNestedPathDepth)"
+    ],
+    [
+     "spring-beans/src/main/java/org/springframework/beans/AbstractNestablePropertyAccessor.java",
+     852,
+     "PropertyPath.Options.withMaxNestedPathDepth"
+    ],
+    [
+     "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+     295,
+     "public void setAutoGrowCollectionLimit"
+    ],
+    [
+     "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+     1171,
+     "lastIndex >= this.autoGrowCollectionLimit"
+    ],
+    [
+     "spring-beans/src/main/java/org/springframework/beans/AbstractPropertyAccessor.java",
+     36,
+     "autoGrowCollectionLimit = Integer.MAX_VALUE"
+    ]
+   ],
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "单次绑定的死上限，不记账不归还；扩展处只有两个数值。"
+  }
+ ],
+ "searches": [
+  "文件名含 Limit/Throttl/Backpressure/WaterMark/Quota/Capacity：src/main 命中 7 个框架源文件（另有文档示例），都已对上条目或为其异常类",
+  "cacheLimit|maxSize|queueCapacity|Semaphore|WaterMark|SizeLimit|maxPayload|removeEldestEntry|BlockingQueue|RateLimit|tryAcquire 等：去注释行后 309 行、约 55 个文件；看了 STOMP 编解码、SockJS 会话缓存、ContentCachingRequestWrapper、各缓存上限。缓存容量淘汰已在 X17 条目里；线程池队列的拒绝由 JDK 做",
+  "limitRate|limitRequest|onBackpressure|TooLarge|exceeds the limit：约 30 行，补出 STOMP 帧缓冲上限；参数嵌套深度检查是单个 if，未收",
+  "账本抽看：BufferingStompDecoder(none:ALG，补充)、SplittingStompEncoder(none:ALG，只切分不限流)、ContentCachingRequestWrapper(none:GLUE，超限截断并调 handleContentOverflow，只有一个钩子，未收)",
+  "AbstractHttpSockJsSession.java:72 的定长 messageCache（满了 add 抛错）是既有会话模板里的一行，未单列",
+  "按新版第 6 条在 416 个 none: 文件的去注释正文里搜 limit|maxSize|max*(size|count|depth…)|capacity|throttl|permit|semaphore|watermark|backpressure|overflow|exceed|too large/long/many|request(1)|prefetch|evict|removeEldest|quota：命中 39 个文件 260 行，全部打开看了命中处正文（小文件看全文）。补出 PropertyPath 深度上限和 STOMP 缓冲上限；HttpRange 的 MAX_RANGES=100 是单个固定 if，ContentCachingRequestWrapper 只有一个空钩子 handleContentOverflow，SplittingStompEncoder 只切分帧，其余是初始容量、数值溢出、状态码常量、分隔符误命中，均不收"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "名额闸：占一个还一个，满了等或拒",
+   "rule": "限的是同时在场的个数、走了会腾出名额吗？",
+   "ids": [
+    "Z12-10",
+    "Z05-19",
+    "Z06-07",
+    "Z23-29"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "单次死上限：超了就拒",
+   "rule": "限的是单个请求或消息本身的大小、步数，不记跨请求的占用、也不归还吗？",
+   "ids": [
+    "Z22-08",
+    "Z11-14",
+    "Z14-13",
+    "Z14-14",
+    "Z25-40"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "越线转存别处",
+   "rule": "越过第一条线后是换个地方继续收（而不是拒绝或停上游）吗？",
+   "ids": [
+    "Z22-25",
+    "Z21-13"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "腾掉旧的或断开",
+   "rule": "满了以后是丢掉、淘汰已经在里面的东西，或断开那个占用方吗？",
+   "ids": [
+    "Z20-14",
+    "Z30-16"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "按需放行",
+   "rule": "停和放只看下游给没给需求额度、没有积压水位线吗？",
+   "ids": [
+    "Z11-18",
+    "Z27-14",
+    "Z22-23"
+   ]
+  }
+ ]
+}

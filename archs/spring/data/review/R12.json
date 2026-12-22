@@ -1,0 +1,161 @@
+{
+ "shape": "X08",
+ "verdicts": [
+  {
+   "id": "Z20-31",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractSockJsSession.java:44 三态枚举，:131 断言未关闭、:167-171 只在打开时关闭；客户端 AbstractClientSockJsSession.java:141、227 按状态拒绝或忽略。",
+   "gap": "手写流转：没有声明出来的转移图。volatile 字段直接赋值，合法性靠各方法自己判断。"
+  },
+  {
+   "id": "Z20-37",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "StompBrokerRelayMessageHandler.java:779 置 isStompConnected，:869 未连上时按会话种类丢弃或抛异常，:947-959 清回。问题对得上，子类能覆盖各阶段回调。",
+   "gap": "手写流转：没有声明出来的转移图。状态只是一个布尔量加连接是否为空，离门槛很近。"
+  },
+  {
+   "id": "Z21-12",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "http/converter/multipart/MultipartParser.java:95-108 changeState 统一换状态对象，:213 内部 State 接口。同步解析器，与响应式版（Z22-09/10）代码各自独立，不合并。",
+   "gap": "手写流转：没有声明出来的转移图。状态对象自己决定下一状态，changeState 不查合法性；无外部扩展点。"
+  },
+  {
+   "id": "Z22-09",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "http/codec/multipart/MultipartParser.java:133 changeState(old,new) 用 AtomicReference CAS 换状态并释放旧状态，:290 State 接口。",
+   "gap": "手写流转：没有声明出来的转移图。CAS 只防并发踩踏，不查走法是否合法；无外部扩展点。"
+  },
+  {
+   "id": "Z22-10",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "http/codec/multipart/PartGenerator.java:149 CAS 换状态，失败只记警告；:257 等处不该来的记号发 IllegalStateException；:213 State 接口含 canRequest。",
+   "gap": "手写流转：没有声明出来的转移图。无外部扩展点。"
+  },
+  {
+   "id": "Z23-15",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractServerHttpResponse.java:47 四态枚举、:58 AtomicReference，:220-241 compareAndSet 推进，:128 提交后加 Cookie 抛异常、:85 改状态码返回 false。",
+   "gap": "手写流转：没有声明出来的转移图。转移写在 doCommit 的 CAS 分支里；部分非法操作只返回 false 或空。"
+  },
+  {
+   "id": "Z23-16",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractListenerReadPublisher.java:297 枚举常量逐个覆盖允许的信号，:459-467 默认实现对 subscribe/request 抛异常，:211 CAS 推进；子类只填 I/O 原语。",
+   "gap": "手写流转：没有声明出来的转移图。按状态覆盖方法最接近一张表，但目标状态仍写在方法体里；有些越界信号静默忽略。"
+  },
+  {
+   "id": "Z23-17",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractListenerWriteProcessor.java:329 状态枚举、:269 CAS 推进，:447 没要就来的数据按错误处理。",
+   "gap": "手写流转：没有声明出来的转移图。同读端；子类不能加状态或转移。"
+  },
+  {
+   "id": "Z23-18",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractListenerWriteFlushProcessor.java:246 状态枚举、:211 CAS 推进，:388 非法 onNext 抛异常；与写处理器是两套状态和代码，不合并。",
+   "gap": "手写流转：没有声明出来的转移图。子类只填 flush 等 I/O 原语。"
+  },
+  {
+   "id": "Z23-27",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "InMemoryWebSessionStore.java:387 三态、:197 AtomicReference；start 用 compareAndSet NEW→STARTED，save 放入后复查 EXPIRED 并报错。",
+   "gap": "手写流转：没有声明出来的转移图。invalidate 直接 set；isStarted 还看属性是否为空；固定流程在唯一实现里，WebSession 接口只约定语义。"
+  },
+  {
+   "id": "Z29-12",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "ResponseBodyEmitter.java:112-135 接手时补发积压、按是否已完成分路，:193 完成后 send 断言失败。与 Z20-37 同按“标志位式状态”处理。",
+   "gap": "手写流转：没有声明出来的转移图。状态靠 handler 是否为空和 complete 布尔量表达，只拦“完成后再发”。"
+  }
+ ],
+ "added": [
+  {
+   "name": "写结果发布者状态机（WriteResultPublisher.State）",
+   "what": "把一次写操作的结果接成只发完成或错误的 Publisher，订阅前到达的结果先记下，只发一次。",
+   "fixed": "UNSUBSCRIBED→SUBSCRIBING→SUBSCRIBED→COMPLETED；每个枚举常量只覆盖本状态允许的信号，默认实现对 subscribe、request 抛异常；用 AtomicReference compareAndSet 推进，失败就交给当前状态再处理。",
+   "slot": "框架内部封闭：只由写处理器和冲刷处理器创建，构造时传一个取消动作。",
+   "check": "运行时：非法状态下 subscribe、request 抛 IllegalStateException；迟到的完成、错误静默忽略。",
+   "anchors": [
+    [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+     146,
+     "State"
+    ],
+    [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+     90,
+     "changeState"
+    ],
+    [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+     152,
+     "changeState"
+    ],
+    [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+     242,
+     "COMPLETED"
+    ]
+   ],
+   "variant": "P02",
+   "fit": "部分",
+   "gap": "手写流转，没有声明出来的图；没有别人填写的位置。原账本归在 Z23-17/18 里，但它有自己的状态和代码，按“一条只讲一件事”单列。"
+  }
+ ],
+ "searches": [
+  "enum *(State|Status|Phase|Stage|Mode)：51 行 46 文件，多数是配置开关；带流转的逐个对照，WebAsyncManager、StandardServletAsyncWebRequest、AbstractClientHttpRequest 已在 Z25-08、Z25-12、Z22-16 的 also 里",
+  "AtomicReference<*State|Status|Phase> 与 AtomicInteger state|status：15 行 14 文件；compareAndSet(：65 行 35 文件",
+  "canTransition|isValidTransition|allowedTransitions|EnumMap<..State|StateMachine：0 命中。整个框架没有声明成图的状态机，全部是手写流转",
+  "看过不补：DataBufferUtils 写处理器 IDLE/READING/DISPOSED（读取互斥）、ReactorClientHttpResponse 0/1/2（只订阅一次的守卫）、ChannelSendOperator.State（单个算子的缓冲，已含在 Z23-15/Z19-20）、RfcUriParser/WhatWgUrlParser/CssLinkParser（单个解析算法）、ConcurrentLruCache（数据结构）",
+  "volatile boolean closed/started/active 等一次性标志：清单抽看，均为生命周期开关（X10）"
+ ],
+ "refinements": [
+  {
+   "variant": "P02",
+   "name": "状态即对象或枚举常量",
+   "rule": "允许的动作写在各状态自己的类或枚举常量里（换状态走统一的 changeState）",
+   "ids": [
+    "Z23-16",
+    "Z23-17",
+    "Z23-18",
+    "Z22-09",
+    "Z22-10",
+    "Z21-12"
+   ]
+  },
+  {
+   "variant": "P02",
+   "name": "一个状态变量、各方法自查",
+   "rule": "状态只是字段（枚举、AtomicReference 或布尔量），允许与否写在每个方法的 if、断言或 CAS 里",
+   "ids": [
+    "Z20-31",
+    "Z23-15",
+    "Z23-27",
+    "Z29-12",
+    "Z20-37"
+   ]
+  }
+ ]
+}

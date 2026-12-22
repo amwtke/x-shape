@@ -1,0 +1,1141 @@
+[
+ {
+  "id": "Z24-01",
+  "name": "客户端一次请求的固定流程（DefaultRestClient.exchangeInternal / RestTemplate.doExecute）",
+  "what": "同步发一次 HTTP 请求：拼 URI、合并默认头与版本、建请求、写请求体、执行、取结果、关响应，IO 异常统一包成 ResourceAccessException。",
+  "fixed": "顺序写死在一个方法里：initUri→cookie/头→createRequest（套拦截器、跑 initializer）→开观测→写体→execute→交给 ExchangeFunction→finally 关观测与响应；RestTemplate 是 createRequest→requestCallback→execute→handleResponse→extractor→close。",
+  "slot": "调用方填 ExchangeFunction（RestClient）或 RequestCallback + ResponseExtractor（RestTemplate）；Builder 上填 requestFactory、interceptors、requestInitializer、defaultRequest。",
+  "check": "编译器查回调签名；builder 设置转换器时 validateConverters 拦空列表；发请求阶段的 IO 异常包成 ResourceAccessException，retrieve() 读应答体时的包成 RestClientException，设了版本却没配 ApiVersionInserter 时 Assert.state 报错。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+    532,
+    "exchangeInternal"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+    567,
+    "exchangeFunction"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+    723,
+    "doExecute"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+    744,
+    "requestCallback"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤不是登记进来的，只在固定位置留回调；不向后撤销。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-02",
+  "name": "响应错误状态处理器链（StatusHandler / ResponseSpec.onStatus）",
+  "what": "按响应状态决定由谁处理错误：单次请求的、全局默认的、内置兜底的按顺序问，第一个认领的处理。",
+  "fixed": "DefaultResponseSpec 把 builder 的默认处理器放前面、内置 createDefaultStatusHandler 放最后；onStatus 插在默认处理器之前；applyStatusHandlers 第一个 test 为真的 handle 后返回；内置处理器按状态码抛对应的 HttpClientErrorException / HttpServerErrorException 子类。",
+  "slot": "使用者用 onStatus(predicate, ErrorHandler) 或 builder.defaultStatusHandler 登记。",
+  "check": "编译器查签名；运行时没有人认领且不是 4xx/5xx 就当成功；exchange 路径完全不走这条链（无人提醒）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+    887,
+    "applyStatusHandlers"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+    777,
+    "defaultStatusHandlerCount"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/StatusHandler.java",
+    96,
+    "createDefaultStatusHandler"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClientBuilder.java",
+    281,
+    "defaultStatusHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-03",
+  "name": "ResponseErrorHandler 两段式错误判定（RestTemplate）",
+  "what": "RestTemplate 把“算不算错”和“错了怎么办”交给一个可替换对象。7.1 起标记弃用。",
+  "fixed": "handleResponse 固定先 hasError 再 handleError；DefaultResponseErrorHandler 是默认实现，子类改 protected hasError/handleError。",
+  "slot": "实现 ResponseErrorHandler（或继承默认实现），setErrorHandler 整体替换；RestClient 经 StatusHandler.fromErrorHandler 接入。",
+  "check": "编译器要求实现 hasError；handleError 默认什么都不做（漏写就静默放过）；setErrorHandler 拒绝 null。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+    786,
+    "handleResponse"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/ResponseErrorHandler.java",
+    36,
+    "ClientHttpResponse"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultResponseErrorHandler.java",
+    87,
+    "HttpStatusCode"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/NoOpResponseErrorHandler.java",
+    31,
+    "NoOpResponseErrorHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-04",
+  "name": "状态到异常类型的映射表（ExtractingResponseErrorHandler）",
+  "what": "给个别状态码或状态段指定要反序列化成的异常类型，映射为 null 表示不算错。",
+  "fixed": "先查 statusMapping，再查 seriesMapping，都没有走父类默认处理；命中后用消息转换器把响应体读成该异常并抛出。",
+  "slot": "setStatusMapping / setSeriesMapping 填表。",
+  "check": "编译器限定值是 RestClientException 子类；其余无检查，转换结果为 null 时不抛（运行时静默）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/client/ExtractingResponseErrorHandler.java",
+    125,
+    "statusMapping"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/ExtractingResponseErrorHandler.java",
+    100,
+    "setStatusMapping"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/ExtractingResponseErrorHandler.java",
+    155,
+    "extract"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "行指向的是异常类型而不是一个标志，流程整段被替换；整类已弃用。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-05",
+  "name": "客户端按消息转换器认领读写体（readWithMessageConverters / writeWithMessageConverters）",
+  "what": "请求体和响应体交给第一个说能处理该类型与 Content-Type 的 HttpMessageConverter；接口本身在 Z21。",
+  "fixed": "按列表顺序逐个问 canRead/canWrite（区分 Generic、Smart、普通三种接口），第一个认领者读写；读侧无人认领抛 UnknownContentTypeException，写侧抛 RestClientException。RestTemplate 还按同一批转换器拼 Accept 头。",
+  "slot": "经 builder.configureMessageConverters / messageConverters 增删换序。",
+  "check": "启动时 validateConverters 拦空列表和 null；运行时无人认领抛异常。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/client/RestClientUtils.java",
+    64,
+    "readWithMessageConverters"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/RestClientUtils.java",
+    106,
+    "UnknownContentTypeException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+    464,
+    "writeWithMessageConverters"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+    866,
+    "allSupportedMediaTypes"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-06",
+  "name": "客户端 API 版本写入（ApiVersionInserter）",
+  "what": "把一次请求的版本号写进约定的位置：头、查询参数、媒体类型参数或路径段。",
+  "fixed": "DefaultRestClient 在 initUri 调 URI 版 insertVersion，在 initHeaders 调 HttpHeaders 版；版本取请求级、否则默认值。接口两个方法默认什么都不做。",
+  "slot": "实现 ApiVersionInserter（覆盖需要的方法），或用 builder 选内置位置、配 ApiVersionFormatter；builder.apiVersionInserter 接入。",
+  "check": "启动时内置实现断言至少配了一个位置；运行时给了版本但没配 inserter 抛 IllegalStateException；两个方法都漏写则版本静默丢失。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+    604,
+    "apiVersionInserter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/ApiVersionInserter.java",
+    41,
+    "insertVersion"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultApiVersionInserter.java",
+    45,
+    "Assert"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-07",
+  "name": "声明式 HTTP 接口的操作表与代理（HttpServiceProxyFactory / HttpServiceMethod）",
+  "what": "接口上每个 @HttpExchange 方法是一行声明（方法、URL、类型、头、版本），生成代理后由通用流程执行。",
+  "fixed": "createClient 扫出全部带注解的方法，每个预先算好初始值与返回值处理方式；调用时固定：按声明初始化→参数解析器链→Processor→按返回类型调 adapter 对应方法。类型级与方法级注解按固定优先级合并。",
+  "slot": "使用者写接口和注解；adapter 由 builder 接入。",
+  "check": "启动时（createClient）：方法上有多个 @HttpExchange、Kotlin 挂起方法配同步客户端会报错；运行时调用非声明、非 default 方法抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+    81,
+    "createClient"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+    121,
+    "arguments"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/annotation/HttpExchange.java",
+    124,
+    "HttpExchange"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+    190,
+    "methodHttpExchanges"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "一行是对外发出的调用而不是系统对外提供的操作；行里没有处理函数和权限，处理由通用客户端完成。",
+  "also": [],
+  "refine": "操作表可再分“入站操作（行带处理函数）”和“出站操作（行只描述请求形状，由代理生成实现）”。"
+ },
+ {
+  "id": "Z24-08",
+  "name": "声明式接口的参数解析器链（HttpServiceArgumentResolver）",
+  "what": "把方法的每个实参变成请求的某一部分（头、路径变量、参数、体、URL、方法等）。",
+  "fixed": "applyArguments 对每个参数按列表顺序问 resolve，第一个返回 true 的负责；自定义解析器排在内置之前。",
+  "slot": "实现 resolve，不认得返回 false；builder.customArgumentResolver 登记。",
+  "check": "运行时（首次调用该方法时）无人认领抛 \"No suitable resolver\"；启动时不检查参数能否解析。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+    134,
+    "requestValues"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceArgumentResolver.java",
+    29,
+    "argument"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+    246,
+    "HttpServiceArgumentResolver"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+    142,
+    "suitable"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-09",
+  "name": "命名值参数解析模板（AbstractNamedValueArgumentResolver）",
+  "what": "头、cookie、路径变量、查询参数、部件、请求属性这几类“有名字的值”共用取名、必填、默认值、转字符串的流程。",
+  "fixed": "resolve：取 NamedValueInfo（没有就放弃）→补名字/必填/默认值→展开 Map 与集合→Optional 解包→默认值→类型转换→必填检查→addRequestValue。",
+  "slot": "子类实现 createNamedValueInfo（读哪个注解）和 addRequestValue（写到哪）。",
+  "check": "编译器强制两个抽象方法；运行时取不到参数名、缺必填值抛异常。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+    66,
+    "resolve"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+    213,
+    "addRequestValue"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/RequestHeaderArgumentResolver.java",
+    54,
+    "NamedValueInfo"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，子类只填首尾两步；无撤销。",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-10",
+  "name": "参数的命名值信息缓存（namedValueInfoCache）",
+  "what": "每个 MethodParameter 的注解解析结果只算一次。",
+  "fixed": "按参数查 ConcurrentHashMap，未命中调 createNamedValueInfo 并补全后放入。",
+  "slot": "子类的 createNamedValueInfo 就是填充函数。",
+  "check": "无：依赖注解不变；返回 null 的结果不缓存。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+    43,
+    "namedValueInfoCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+    101,
+    "namedValueInfoCache"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+    110,
+    "createNamedValueInfo"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "不保证同一键只填一次（get 后 put），不记“没有”，也不需要失效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-11",
+  "name": "请求值后处理钩子（HttpRequestValues.Processor）",
+  "what": "参数解析完、发请求前，让扩展按方法和实参再改请求值。",
+  "fixed": "HttpServiceMethod.invoke 在参数解析之后、build 之前调用；多个按登记顺序依次执行。",
+  "slot": "builder.httpRequestValuesProcessor 登记实现。",
+  "check": "编译器查签名；其余无，仅约定。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+    124,
+    "requestValuesProcessor"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpRequestValues.java",
+    227,
+    "Processor"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+    321,
+    "HttpRequestValues"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调能改请求内容，不是纯通知；也没有否决裁决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-12",
+  "name": "代理定制钩子（ProxyFactoryCustomizer）",
+  "what": "生成每个接口代理前让使用者改 ProxyFactory，例如加 AOP 拦截器。",
+  "fixed": "getProxy 建好 ProxyFactory 后按登记顺序调用全部 customizer，再 getProxy。",
+  "slot": "builder.proxyFactoryCustomizer 登记。",
+  "check": "编译器查签名；其余无。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+    95,
+    "serviceType"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+    333,
+    "ProxyFactoryCustomizer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调修改正在构造的对象，不是只被告知。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-13",
+  "name": "客户端无关的请求值与交换适配器（HttpRequestValues + HttpExchangeAdapter）",
+  "what": "代理只产出一种中立的请求描述，各 HTTP 客户端（RestClient、RestTemplate、WebClient）各写一个适配器翻成自己的调用。",
+  "fixed": "代理只通过 HttpExchangeAdapter 的几个 exchange* 方法发请求；响应式版本扩展为 ReactorHttpExchangeAdapter，AbstractReactorHttpExchangeAdapter 用 block 补齐同步方法；supportsRequestAttributes 声明能力。",
+  "slot": "实现 HttpExchangeAdapter 或继承 AbstractReactorHttpExchangeAdapter；WebClient 版在 spring-webflux 的 client/support/WebClientAdapter。",
+  "check": "编译器强制全部方法；HttpRequestValues.Builder.build 在请求体与部件并存、表单参数与体并存时断言失败；adapter 不支持请求属性时不装对应解析器，带该注解的参数在调用时报无解析器。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpExchangeAdapter.java",
+    23,
+    "HttpExchangeAdapter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/support/RestClientAdapter.java",
+    84,
+    "HttpRequestValues"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/support/RestTemplateAdapter.java",
+    81,
+    "HttpRequestValues"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+    258,
+    "supportsRequestAttributes"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "方向相反：是把一种内部表示翻给各家客户端，不是把各家输入翻进来。",
+  "also": [
+   "X01/S01",
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-14",
+  "name": "交换适配器套层（HttpExchangeAdapterDecorator）",
+  "what": "在不改客户端的情况下拦个别调用，例如把 404 变成空结果。",
+  "fixed": "装饰类默认全部转发；builder.exchangeAdapterDecorator 用 andThen 依次套层，在 build 时一次应用。",
+  "slot": "继承 HttpExchangeAdapterDecorator 只覆盖关心的方法（内置 NotFoundRestClientAdapterDecorator）。",
+  "check": "编译器；响应式版 getHttpExchangeAdapter 做强制类型转换，套错类型运行时 ClassCastException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+    170,
+    "exchangeAdapterDecorator"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpExchangeAdapterDecorator.java",
+    20,
+    "HttpExchangeAdapterDecorator"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/support/NotFoundRestClientAdapterDecorator.java",
+    40,
+    "HttpClientErrorException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-15",
+  "name": "HTTP 服务按组登记与代理注册（AbstractHttpServiceRegistrar / HttpServiceProxyRegistry）",
+  "what": "各配置类各自声明哪些接口属于哪个组，框架合并成一张表、注册成 Bean。",
+  "fixed": "registerBeanDefinitions（final）：子类填 GroupRegistry→合并进唯一的 registry 定义的 GroupsMetadata→为每个接口注册代理定义；FactoryBean 启动时逐组建客户端和代理，最后生成注册表。",
+  "slot": "用 @ImportHttpServices（显式类型或扫包），或继承 AbstractHttpServiceRegistrar 实现 registerHttpServices。",
+  "check": "启动时：同组 ClientType 冲突断言失败；运行时按类型取到多个或没有时断言失败。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/AbstractHttpServiceRegistrar.java",
+    135,
+    "registerBeanDefinitions"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/AbstractHttpServiceRegistrar.java",
+    165,
+    "registerHttpServices"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/GroupsMetadata.java",
+    136,
+    "ClientType"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/ImportHttpServiceRegistrar.java",
+    24,
+    "registerHttpServices"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "声明被收集合并，但没有级别或依赖顺序。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-16",
+  "name": "服务组配置回调（HttpServiceGroupConfigurer / Groups）",
+  "what": "应用在代理生成前按组定制客户端 builder 和代理工厂 builder。",
+  "fixed": "FactoryBean 按客户端类型取出所有 configurer，按 Ordered 依次调 configureGroups；Groups 只暴露该类型的组，filter 用完即复位。",
+  "slot": "声明 RestClientHttpServiceGroupConfigurer 之类的 Bean。",
+  "check": "编译器限定 builder 类型；客户端 builder 已创建后再 initClient 抛 \"already initialized\"。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceProxyRegistryFactoryBean.java",
+    112,
+    "configureGroups"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceGroupConfigurer.java",
+    27,
+    "configureGroups"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceProxyRegistryFactoryBean.java",
+    198,
+    "initialized"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/support/RestClientHttpServiceGroupConfigurer.java",
+    18,
+    "RestClientHttpServiceGroupConfigurer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调修改正在装配的 builder，不是只被告知。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-17",
+  "name": "按客户端类型选组适配器（HttpServiceGroupAdapter）",
+  "what": "同一套分组登记支持 RestClient 和 WebClient。",
+  "fixed": "FactoryBean 按类名反射加载两个适配器放进 ClientType→adapter 表；每组按 clientType 查表，用它建 builder、取 configurer 类型、建 exchange adapter。",
+  "slot": "实现 HttpServiceGroupAdapter 的三个方法；目前只认两个写死的类名。",
+  "check": "启动时查不到适配器断言 \"No HttpServiceGroupAdapter for type\"。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceProxyRegistryFactoryBean.java",
+    179,
+    "HttpServiceGroupAdapter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceGroupAdapter.java",
+    18,
+    "HttpServiceGroupAdapter"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/support/RestClientHttpServiceGroupAdapter.java",
+    20,
+    "RestClientHttpServiceGroupAdapter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表的内容写死在类名常量里，第三方不能登记新的一家。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-18",
+  "name": "内容协商策略链（ContentNegotiationManager / ContentNegotiationStrategy）",
+  "what": "决定请求想要什么媒体类型：查询参数、Accept 头、固定默认值按顺序问。",
+  "fixed": "resolveMediaTypes 依次问策略，返回 */* 视为没意见继续问，第一个具体结果胜出，全无则 */*；FactoryBean.build 固定顺序：参数→头→默认。",
+  "slot": "实现一个方法的策略；经 FactoryBean 的开关或 setStrategies 整体给出。",
+  "check": "启动时至少要有一个策略（Assert.notEmpty）；Accept 头解析失败抛 HttpMediaTypeNotAcceptableException。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ContentNegotiationManager.java",
+    115,
+    "resolveMediaTypes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ContentNegotiationStrategy.java",
+    41,
+    "resolveMediaTypes"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ContentNegotiationManagerFactoryBean.java",
+    230,
+    "ContentNegotiationManager"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/HeaderContentNegotiationStrategy.java",
+    27,
+    "HeaderContentNegotiationStrategy"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-19",
+  "name": "按键查媒体类型的策略模板（AbstractMappingContentNegotiationStrategy）",
+  "what": "从请求里取一个键（如扩展名、format 参数），查键到媒体类型的表。",
+  "fixed": "getMediaTypeKey→查表→命中 handleMatch，未命中 handleNoMatch（可按通用工厂推断，否则忽略或抛 406）。表同时反向供按媒体类型查扩展名。",
+  "slot": "子类实现 getMediaTypeKey，可覆盖两个钩子。",
+  "check": "编译器强制 getMediaTypeKey；运行时未知键抛 HttpMediaTypeNotAcceptableException（除非设为忽略）。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/AbstractMappingContentNegotiationStrategy.java",
+    97,
+    "resolveMediaTypeKey"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/AbstractMappingContentNegotiationStrategy.java",
+    119,
+    "getMediaTypeKey"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ParameterContentNegotiationStrategy.java",
+    56,
+    "getMediaTypeKey"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记的；仓内只剩一个子类。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-20",
+  "name": "服务端 API 版本处理流程（ApiVersionStrategy / DefaultApiVersionStrategy）",
+  "what": "从请求取版本、解析、校验、之后处理弃用提示。",
+  "fixed": "resolveParseAndValidateVersion：取值→没有用默认值，有则解析（失败包成 InvalidApiVersionException）→validateVersion（必填、是否支持）；处理器选定后 handleDeprecations。调用点在 spring-webmvc 的 AbstractHandlerMapping；响应式平行接口在 spring-webflux。",
+  "slot": "提供 ApiVersionResolver、ApiVersionParser、可选 predicate 和弃用处理器；或整个实现 ApiVersionStrategy。",
+  "check": "启动时：至少一个 resolver、默认版本与 required 不能同时开；运行时缺版本或不支持返回 400。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ApiVersionStrategy.java",
+    60,
+    "resolveParseAndValidateVersion"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ApiVersionParser.java",
+    23,
+    "parseVersion"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+    160,
+    "validateVersion"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/SemanticApiVersionParser.java",
+    23,
+    "SemanticApiVersionParser"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定步骤写在默认方法里，每步委托给注入的对象；没有登记的步骤清单，无撤销。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-21",
+  "name": "版本提取器认领链（ApiVersionResolver）",
+  "what": "版本可能在头、查询参数、媒体类型参数或路径段里。",
+  "fixed": "按列表顺序调 resolveVersion，第一个非 null 胜出；都没有则用默认值，必填时抛 MissingApiVersionException。",
+  "slot": "实现一个方法，不认得返回 null。",
+  "check": "启动时 Assert.notEmpty；运行时必填缺失返回 400；PathApiVersionResolver 在路径段不够时直接抛错而不是返回 null，排在它后面的轮不到。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+    145,
+    "ApiVersionResolver"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ApiVersionResolver.java",
+    26,
+    "HttpServletRequest"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/PathApiVersionResolver.java",
+    72,
+    "InvalidApiVersionException"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/HeaderApiVersionResolver.java",
+    17,
+    "HeaderApiVersionResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-22",
+  "name": "支持版本集合的收集（addSupportedVersion / addMappedVersion）",
+  "what": "哪些版本算支持：显式配置的加上从各处理器映射声明里发现的。",
+  "fixed": "两个有序集合分开存；默认判定是“在配置集合里，或开启探测且在映射集合里”；默认版本自动算支持。",
+  "slot": "控制器映射上声明版本即被 RequestMappingHandlerMapping 收进来（函数式端点由 SupportedVersionVisitor）；也可整个换 predicate。",
+  "check": "启动时版本串解析失败抛异常；运行时不在集合里返回 400。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+    136,
+    "addMappedVersion"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+    91,
+    "detectSupportedVersions"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+    288,
+    "addMappedVersion"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只收集成一个集合，没有级别和初始化顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-23",
+  "name": "弃用版本的响应头表（StandardApiVersionDeprecationHandler）",
+  "what": "个别版本需要在响应里带 Deprecation、Sunset 和说明链接。",
+  "fixed": "处理器选定后遍历登记的行，版本相等且 predicate 通过就写固定的几个头。",
+  "slot": "configureVersion(v).setDeprecationDate/Link、setSunsetDate/Link、setRequestPredicate 填行；也可自写 ApiVersionDeprecationHandler。",
+  "check": "启动时版本串解析失败抛异常；行里什么都没设则静默无效果。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/StandardApiVersionDeprecationHandler.java",
+    88,
+    "handleVersion"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/StandardApiVersionDeprecationHandler.java",
+    81,
+    "configureVersion"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/accept/ApiVersionDeprecationHandler.java",
+    31,
+    "handleVersion"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-24",
+  "name": "请求数据绑定器的创建与初始化（DefaultDataBinderFactory / WebBindingInitializer）",
+  "what": "每次绑定造一个配置好的 WebDataBinder。",
+  "fixed": "createBinder（final）：createBinderInstance→设 BindParam 名字解析→设目标类型→全局 initializer→子类 initBinder→按需排除重复的方法级校验。",
+  "slot": "实现 WebBindingInitializer（或配 ConfigurableWebBindingInitializer）；子类覆盖两个 protected 钩子；@InitBinder 方法由 Z25 的 InitBinderDataBinderFactory 接入。",
+  "check": "编译器；运行时绑定错误记入 BindingResult。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/DefaultDataBinderFactory.java",
+    79,
+    "createBinderInternal"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/DefaultDataBinderFactory.java",
+    91,
+    "initializer"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/WebBindingInitializer.java",
+    25,
+    "WebDataBinder"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/ConfigurableWebBindingInitializer.java",
+    221,
+    "WebDataBinder"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加两三个钩子，步骤不是登记的；无撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-25",
+  "name": "各类请求数据归一后绑定（WebDataBinder 及 Servlet/WebRequest/WebExchange 子类）",
+  "what": "Servlet 参数、multipart、响应式表单和查询串先变成 PropertyValues 或 ValueResolver，再走同一套绑定。",
+  "fixed": "子类 bind：不需绑属性则返回→收集值→addBindValues→doBind；doBind 固定处理默认值前缀“!”、标记前缀“_”、“[]”后缀，再交父类 DataBinder（Z07）。构造器绑定走 ValueResolver。",
+  "slot": "子类提供取值方式，覆盖 addBindValues / createValueResolver / getEmptyValue。",
+  "check": "运行时：字段白名单 isAllowed 与嵌套深度上限（默认 5）过滤前缀字段；绑定错误记入 BindingResult。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/WebDataBinder.java",
+    250,
+    "MutablePropertyValues"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/ServletRequestDataBinder.java",
+    172,
+    "MutablePropertyValues"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/WebExchangeDataBinder.java",
+    123,
+    "extractValuesToBind"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/WebRequestDataBinder.java",
+    138,
+    "WebRequest"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-26",
+  "name": "会话属性存放策略（SessionAttributeStore）",
+  "what": "@SessionAttributes 的值存到哪里可替换。",
+  "fixed": "SessionAttributesHandler（web/method，别的分区）只经 store/retrieve/cleanup 三个方法读写。",
+  "slot": "实现三个方法；内置 DefaultSessionAttributeStore 放 HttpSession。",
+  "check": "编译器。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/SessionAttributeStore.java",
+    19,
+    "SessionAttributeStore"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/DefaultSessionAttributeStore.java",
+    40,
+    "storeAttribute"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/SessionAttributesHandler.java",
+    166,
+    "sessionAttributeStore"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "仓内只有一个实现，选哪家只是整体替换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-27",
+  "name": "会话处理完成标记（SessionStatus）",
+  "what": "处理方法只声明“会话属性用完了”，清理由框架在方法返回后做。",
+  "fixed": "处理方法调 setComplete；ModelFactory.updateModel（web/method，别的分区）读到后清掉会话属性，否则写回。",
+  "slot": "处理方法声明 SessionStatus 参数。",
+  "check": "无，漏调则属性一直留在会话里。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/SessionStatus.java",
+    28,
+    "setComplete"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/SimpleSessionStatus.java",
+    22,
+    "complete"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+    190,
+    "isComplete"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "只有一个固定动作（清理或写回），不是通用的延后登记；执行处在别的分区。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-28",
+  "name": "旧式自定义参数解析 SPI（WebArgumentResolver）",
+  "what": "按参数类型返回特殊实参，不认得返回 UNRESOLVED。",
+  "fixed": "适配器 AbstractWebArgumentResolverAdapter（web/method）用 UNRESOLVED 判断是否认领。",
+  "slot": "实现 resolveArgument，XML 的 argument-resolvers 可接入。",
+  "check": "运行时返回值类型不符由适配器拦。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/WebArgumentResolver.java",
+    42,
+    "UNRESOLVED"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/WebArgumentResolver.java",
+    52,
+    "resolveArgument"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractWebArgumentResolverAdapter.java",
+    64,
+    "WebArgumentResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "认领链本身在别的分区，本分区只有接口和“不认领”的约定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-29",
+  "name": "异常统一表示为 RFC 9457 错误响应（ErrorResponse / ProblemDetail）",
+  "what": "各种 Web 异常都给出状态、头和 ProblemDetail 体，渲染层只认这一种。",
+  "fixed": "渲染方只读 getStatusCode/getHeaders/updateAndGetBody；builder 为任意异常生成同样的表示。",
+  "slot": "异常实现 ErrorResponse 或继承 ErrorResponseException。",
+  "check": "编译器要求 getStatusCode、getBody；其余有默认。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/ErrorResponse.java",
+    37,
+    "ErrorResponse"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/ErrorResponse.java",
+    61,
+    "ProblemDetail"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/ErrorResponseException.java",
+    31,
+    "ErrorResponse"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/HttpRequestMethodNotSupportedException.java",
+    120,
+    "ProblemDetail"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "没有独立翻译器，由异常自己实现接口完成转换。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-30",
+  "name": "错误详情按消息码覆盖（ErrorResponse.updateAndGetBody）",
+  "what": "个别异常类型的 type、title、detail 可用消息资源改写。",
+  "fixed": "按固定键名 problemDetail.{type|title|}.异常类全名 查 MessageSource，查到才覆盖，参数来自 getDetailMessageArguments。",
+  "slot": "在 messages 资源里加一行；异常可覆盖取键与取参数的方法。",
+  "check": "无：键写错静默用原文。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/ErrorResponse.java",
+    128,
+    "updateAndGetBody"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/ErrorResponse.java",
+    178,
+    "problemDetail"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/bind/support/WebExchangeBindException.java",
+    65,
+    "getDetailMessageArguments"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "覆盖的是文案而不是影响流程的标志。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-31",
+  "name": "错误响应渲染前拦截回调（ErrorResponse.Interceptor）",
+  "what": "在错误体写出前记录或补充 ProblemDetail。",
+  "fixed": "结果处理器对每个错误响应按列表调全部 handleError（调用方在 spring-webflux / spring-webmvc）。",
+  "slot": "实现 handleError，经 MVC/WebFlux 配置登记。",
+  "check": "编译器；其余无。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/ErrorResponse.java",
+    342,
+    "Interceptor"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractMessageWriterResultHandler.java",
+    129,
+    "errorResponseInterceptors"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调能修改 ProblemDetail，不是纯通知。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-32",
+  "name": "Servlet 启动期初始化器收集（SpringServletContainerInitializer / WebApplicationInitializer）",
+  "what": "用代码代替 web.xml：应用写实现类即被发现并执行。",
+  "fixed": "容器按 @HandlesTypes 扫出实现类→跳过接口和抽象类→实例化→按 @Order 排序→依次 onStartup；接入靠 META-INF/services。",
+  "slot": "新增一个 WebApplicationInitializer 实现类。",
+  "check": "启动时实例化失败抛 ServletException；一个都没有只记日志。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/SpringServletContainerInitializer.java",
+    99,
+    "WebApplicationInitializer"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/SpringServletContainerInitializer.java",
+    158,
+    "AnnotationAwareOrderComparator"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/WebApplicationInitializer.java",
+    158,
+    "ServletContext"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-33",
+  "name": "最简请求处理器接口（HttpRequestHandler）",
+  "what": "不需要 MVC 模型和视图时，一个方法处理请求；静态资源、WebSocket 握手等都用它。",
+  "fixed": "HttpRequestHandlerAdapter（spring-webmvc）用 instanceof 认出后调 handleRequest。",
+  "slot": "实现 handleRequest 并映射到 URL。",
+  "check": "编译器。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/HttpRequestHandler.java",
+    50,
+    "HttpRequestHandler"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/HttpRequestHandlerAdapter.java",
+    39,
+    "HttpRequestHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "按类型分派的适配器在别的分区；本分区只有接口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-34",
+  "name": "按类路径挑请求工厂（DefaultRestClientBuilder.initRequestFactory）",
+  "what": "使用者没指定时，按类路径上有哪个 HTTP 库决定 RestClient 用哪个 ClientHttpRequestFactory（接口在 http/client，别的分区）。",
+  "fixed": "显式给的优先；否则固定顺序 HttpComponents→Jetty→Reactor Netty→JDK HttpClient→SimpleClientHttpRequestFactory，取第一个存在的；build 时定下，之后不换。",
+  "slot": "调 builder.requestFactory 指定；或靠增删依赖改变结果。",
+  "check": "无：多个库同时在类路径上时静默按顺序取。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClientBuilder.java",
+    431,
+    "ClientHttpRequestFactory"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClientBuilder.java",
+    435,
+    "HTTP_COMPONENTS_CLIENT_PRESENT"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/client/DefaultRestClientBuilder.java",
+    347,
+    "ClientHttpRequestFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和顺序写死在 if 链里，不能登记新的一家；只在构建时选一次，运行中不能换。",
+  "also": [],
+  "refine": "可切换策略可再分“显式配置指定”和“按运行环境探测、配置可覆盖”。"
+ }
+]

@@ -1,0 +1,1230 @@
+[
+ {
+  "id": "Z30-01",
+  "name": "测试执行监听器链（TestContextManager / TestExecutionListener）",
+  "what": "测试生命周期的各个时刻要让依赖注入、事务、SQL、事件等模块插手，而不改测试运行器。",
+  "fixed": "七个固定回调点。进入类回调按注册顺序正着调，出类回调反着调。before 类回调一抛就停；after 类回调全部调完，异常用 addSuppressed 汇总后抛出。每个回调前写 TestContext 状态。",
+  "slot": "实现 TestExecutionListener（七个方法都有空默认实现），或继承 AbstractTestExecutionListener 并覆盖 getOrder。",
+  "check": "编译器：方法签名。运行时：回调抛异常即测试失败，跳过类异常只记 info。顺序值填错（例如排到依赖注入之前）没有检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+    207,
+    "getTestExecutionListeners"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+    475,
+    "getReversedTestExecutionListeners"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+    485,
+    "addSuppressed"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestExecutionListener.java",
+    115,
+    "TestExecutionListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "“进去正序、出来倒序、退出回调一个都不能漏”的成对通知链，可单列：和纯通知的区别是回调成对、靠顺序形成嵌套。"
+ },
+ {
+  "id": "Z30-02",
+  "name": "测试组件的收集与排序（spring.factories + @TestExecutionListeners / @ContextCustomizerFactories）",
+  "what": "默认监听器和定制器工厂分散在各模块和第三方包里，需要不改总清单就能加入，又允许某个测试类改清单。",
+  "fixed": "从 META-INF/spring.factories 加载默认实现；缺依赖的候选跳过，其它错误抛出；沿类层级读注解，按 mergeMode 决定是否并入默认项；用了默认项时按类去重，监听器再按 Order 排序。",
+  "slot": "在自己 jar 的 spring.factories 里加一行；或在测试类上用注解列出实现类，inherit 标志和 mergeMode 控制合并。",
+  "check": "启动时：实例化失败抛异常，缺类只记 debug 后跳过。注解上的 mergeMode 用默认值时会不会丢掉默认监听器，没有检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/resources/META-INF/spring.factories",
+    3,
+    "TestExecutionListener"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    165,
+    "AnnotationAwareOrderComparator"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    136,
+    "MERGE_WITH_DEFAULTS"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/util/TestContextSpringFactoriesUtils.java",
+    60,
+    "TestContextFailureHandler"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/util/TestContextFailureHandler.java",
+    30,
+    "NoClassDefFoundError"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "“缺依赖就静默跳过”的可选部件自注册；以及“默认清单 + 就地合并或整体替换”。监听器默认 REPLACE_DEFAULTS，定制器工厂默认 MERGE_WITH_DEFAULTS。"
+ },
+ {
+  "id": "Z30-03",
+  "name": "每线程一份 TestContext（TestContextManager.testContextHolder）",
+  "what": "同一个测试类的方法并行执行时，当前实例、方法、异常和属性不能串。",
+  "fixed": "构造时建一份原型；每个线程第一次取时用拷贝构造器复制一份，afterTestClass 末尾移除。拷贝不了就退回共享原型。",
+  "slot": "自定义 TestContext 实现提供接收自身类型的拷贝构造器。",
+  "check": "无，仅约定：找不到或调用失败只记 info，并行时静默共享。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+    132,
+    "withInitial"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+    645,
+    "getConstructorIfAvailable"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DefaultTestContext.java",
+    67,
+    "DefaultTestContext"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+    560,
+    "remove"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S17",
+  "fit": "部分",
+  "gap": "按线程分实例而不是按租户；没有模块登记的建、销回调，只有整对象拷贝。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-04",
+  "name": "测试生命周期事件（EventPublishingTestExecutionListener）",
+  "what": "让测试上下文里的 bean 用 @EventListener 方式听到测试生命周期，不必写监听器类。",
+  "fixed": "每个回调点发一个对应的 TestContextEvent；仅当上下文已经加载时才发，不为发事件去加载上下文。",
+  "slot": "在任意 bean 方法上标 @BeforeTestMethod 等组合注解，可带 SpEL 条件。",
+  "check": "运行时：监听方法抛异常会使对应回调失败。上下文没加载时事件静默丢弃。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/event/EventPublishingTestExecutionListener.java",
+    132,
+    "publishEvent"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContext.java",
+    87,
+    "hasApplicationContext"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/event/annotation/BeforeTestMethod.java",
+    52,
+    "EventListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-05",
+  "name": "每个测试方法的线程环境装上与还原（Servlet 请求、ObservationRegistry、ApplicationEvents）",
+  "what": "测试方法需要线程上挂着模拟请求、观测注册表、事件收集器，结束后不能漏给下一个测试。",
+  "fixed": "前置回调里装上并在 TestContext 属性里记下“是我装的”或旧值；afterTestMethod 只还原自己装过的。",
+  "slot": "按这个写法实现一个监听器：before 里装，after 里按记号还原。",
+  "check": "无，仅约定。漏掉还原不会报错。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/web/ServletTestExecutionListener.java",
+    215,
+    "RESET_REQUEST_CONTEXT_HOLDER_ATTRIBUTE"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/web/ServletTestExecutionListener.java",
+    167,
+    "resetRequestAttributes"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/observation/MicrometerObservationRegistryTestExecutionListener.java",
+    142,
+    "PREVIOUS_OBSERVATION_REGISTRY"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/event/ApplicationEventsTestExecutionListener.java",
+    94,
+    "unregisterApplicationEvents"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作不是登记到一张清单里按反序执行，而是每个监听器自己成对写；顺序靠监听器反序回调得到。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-06",
+  "name": "脏上下文后的重新注入记号（REINJECT_DEPENDENCIES_ATTRIBUTE）",
+  "what": "上下文作废或请求环境重置后，测试实例里已注入的字段指向旧对象，要在下次用之前重注。",
+  "fixed": "作废方在 TestContext 上置一个属性；下一次 beforeTestMethod 时，覆盖字段监听器（1950）和依赖注入监听器（2000）查到它就重注，依赖注入监听器做完后清掉。",
+  "slot": "任何监听器置该属性即可触发；需要跟着重注的监听器读它，顺序值要小于 2000。",
+  "check": "无，仅约定。顺序值大于 2000 的监听器读不到，静默不重注。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractDirtiesContextTestExecutionListener.java",
+    60,
+    "REINJECT_DEPENDENCIES_ATTRIBUTE"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DependencyInjectionTestExecutionListener.java",
+    113,
+    "REINJECT_DEPENDENCIES_ATTRIBUTE"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DependencyInjectionTestExecutionListener.java",
+    148,
+    "removeAttribute"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideTestExecutionListener.java",
+    75,
+    "TRUE"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "有记号和固定边界点，但没有统一的兑现者：多个监听器各读各的，清记号靠排在最后的那个。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-07",
+  "name": "引导器选择（BootstrapUtils / @BootstrapWith / TestContextBootstrapper）",
+  "what": "决定一个测试类用哪套规则来建 TestContext、合并配置和取监听器。",
+  "fixed": "先找 @BootstrapWith（取距离最近的一层），没有则按是否带 @WebAppConfiguration 选 Web 或默认引导器，反射实例化后注入 BootstrapContext。",
+  "slot": "实现 TestContextBootstrapper（通常继承默认引导器），用 @BootstrapWith 指定。",
+  "check": "启动时：同一层出现多个声明抛 IllegalStateException；实例化失败也抛，并提示改 @BootstrapWith。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/BootstrapUtils.java",
+    145,
+    "resolveExplicitTestContextBootstrapper"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/BootstrapUtils.java",
+    196,
+    "IllegalStateException"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextBootstrapper.java",
+    47,
+    "TestContextBootstrapper"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/web/WebTestContextBootstrapper.java",
+    30,
+    "WebTestContextBootstrapper"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "按测试类由注解指定一套，没有登记在册的清单，也不能运行中切换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-08",
+  "name": "合并上下文配置的固定步骤（AbstractTestContextBootstrapper.buildMergedContextConfiguration）",
+  "what": "把散在类层级上的多种测试注解合成一份加载配置，它同时就是缓存键。",
+  "fixed": "固定次序：定加载器→逐层处理资源位置和类→收集初始化器→收集定制器→检查不全为空→解析 profile 和属性源→生成 MergedContextConfiguration→交给子类钩子加工。",
+  "slot": "子类覆盖 getDefaultContextLoaderClass、processMergedContextConfiguration、getDefaultTestExecutionListeners 等钩子。",
+  "check": "启动时：什么配置都没检测到时抛 IllegalStateException；层级里同层配置重复也抛。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    297,
+    "resolveContextLoader"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    333,
+    "state"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    599,
+    "processMergedContextConfiguration"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/web/WebTestContextBootstrapper.java",
+    57,
+    "WebMergedContextConfiguration"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-09",
+  "name": "分层测试注解的查找与继承合并（TestContextAnnotationUtils / @NestedTestConfiguration）",
+  "what": "配置注解可以写在父类、接口、组合注解和外层类上，各类注解要按同一套规矩决定继承还是覆盖。",
+  "fixed": "查找次序：本类→组合注解→接口→父类→外层类（仅 INHERIT 时）；各注解再用 inheritXxx 标志决定是否继续向上合并。",
+  "slot": "新测试注解用这套描述符接口查找；用 @NestedTestConfiguration 或系统属性改嵌套类默认行为。",
+  "check": "部分启动时：冲突声明（同类同时有 @ContextConfiguration 和 @ContextHierarchy、同层 inherit 值不一致）抛异常；新注解不走这套查找则无人发现。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextAnnotationUtils.java",
+    272,
+    "searchEnclosingClass"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextAnnotationUtils.java",
+    548,
+    "next"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/ActiveProfilesUtils.java",
+    107,
+    "inheritProfiles"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/ContextLoaderUtils.java",
+    109,
+    "contextHierarchyDeclaredLocally"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是“声明写在多层时怎样查、怎样合并”的查找规矩；不是选实现、收集部件启动或表驱动引擎，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-10",
+  "name": "激活 profile 的解析器（ActiveProfilesResolver）",
+  "what": "profile 有时要在运行时按环境算出来。",
+  "fixed": "沿类层级逐层实例化解析器、调用 resolve、父在前子在后去重合并。",
+  "slot": "实现 ActiveProfilesResolver，写在 @ActiveProfiles(resolver=...)。",
+  "check": "启动时：解析器实例化失败抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/ActiveProfilesUtils.java",
+    99,
+    "resolve"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/ActiveProfilesResolver.java",
+    38,
+    "resolve"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DefaultActiveProfilesResolver.java",
+    37,
+    "DefaultActiveProfilesResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "每个声明处指定一套算法，没有登记清单和运行中切换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-11",
+  "name": "上下文加载器接口（ContextLoader / SmartContextLoader / AotContextLoader）",
+  "what": "XML、Groovy、注解类、Web 等不同来源的测试上下文用同一套调用方式加载。",
+  "fixed": "框架先调 processContextConfiguration 补全资源声明，再调 loadContext；AOT 处理和运行走额外的可选接口。显式 loader 优先于默认。",
+  "slot": "实现 SmartContextLoader（要支持 AOT 再实现 AotContextLoader），用 @ContextConfiguration(loader=...) 指定。",
+  "check": "启动时：调旧接口方法抛 UnsupportedOperationException；AOT 阶段加载器不是 AotContextLoader 抛 TestContextAotException。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/SmartContextLoader.java",
+    80,
+    "processContextConfiguration"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    504,
+    "resolveExplicitContextLoaderClass"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/AotContextLoader.java",
+    127,
+    "loadContextForAotRuntime"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    235,
+    "SmartContextLoader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-12",
+  "name": "委派加载器认领资源（AbstractDelegatingSmartContextLoader）",
+  "what": "使用者不指明是 XML 还是配置类时，由框架判断交给哪个加载器。",
+  "fixed": "声明处理：有位置给 XML，有类给注解，都没有则两个都试默认探测，两边都探到就报错。加载时按固定顺序问 supports，没人认领但有初始化器或定制器时给注解加载器，否则报错。",
+  "slot": "子类提供 getXmlLoader 和 getAnnotationConfigLoader。",
+  "check": "启动时：位置和类同时存在、或无人认领，抛异常。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractDelegatingSmartContextLoader.java",
+    296,
+    "candidates"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractDelegatingSmartContextLoader.java",
+    311,
+    "IllegalStateException"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractDelegatingSmartContextLoader.java",
+    78,
+    "getXmlLoader"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/web/WebDelegatingSmartContextLoader.java",
+    26,
+    "WebDelegatingSmartContextLoader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "只有写死的两个候选，第三方不能往链里加。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-13",
+  "name": "上下文加载模板（AbstractGenericContextLoader / AbstractGenericWebContextLoader）",
+  "what": "各种加载器的建上下文过程一致，只有读定义的办法不同。",
+  "fixed": "校验→建上下文→挂父→准备（profile、属性、初始化器）→定制 BeanFactory→读定义→注册注解处理器→定制上下文→refresh；任一步异常包成带半成品上下文的 ContextLoadException。",
+  "slot": "子类覆盖 loadBeanDefinitions、createBeanDefinitionReader、customizeBeanFactory、getResourceSuffix 等。",
+  "check": "编译器：抽象方法；启动时：初始化器泛型与上下文类型不符抛异常，validateMergedContextConfiguration 拒绝不支持的资源。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractGenericContextLoader.java",
+    236,
+    "loadBeanDefinitions"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractGenericContextLoader.java",
+    249,
+    "ContextLoadException"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractContextLoader.java",
+    150,
+    "ApplicationContextException"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/web/AbstractGenericWebContextLoader.java",
+    375,
+    "loadBeanDefinitions"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，不是登记进来的；失败只打包异常，不撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-14",
+  "name": "上下文定制器（ContextCustomizerFactory / ContextCustomizer）",
+  "what": "模拟 bean、动态属性、WebSocket 容器等要在 refresh 之前改上下文，且改法不同的测试不能共用缓存。",
+  "fixed": "每个工厂看一遍测试类，返回定制器或 null；定制器进合并配置参与 equals/hashCode；加载模板在 refresh 前逐个调用。",
+  "slot": "实现两个接口并登记工厂；定制器必须实现 equals 和 hashCode。",
+  "check": "无，仅约定：没写 equals/hashCode 只会让缓存不命中或错误共用，没有检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    357,
+    "createContextCustomizer"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractContextLoader.java",
+    178,
+    "customizeContext"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/MergedContextConfiguration.java",
+    502,
+    "contextCustomizers"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/ContextCustomizerFactory.java",
+    48,
+    "createContextCustomizer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S20、S22 不同：回调直接改正在构建的对象，不是通知也不是表决；并且回调对象本身要参与缓存键。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "构建中钩子：按场景先问“要不要参与”，参与者同时成为结果缓存键的一部分。"
+ },
+ {
+  "id": "Z30-15",
+  "name": "测试上下文缓存（DefaultCacheAwareContextLoaderDelegate / ContextCache）",
+  "what": "相同配置的多个测试类复用一个已启动的上下文。",
+  "fixed": "以 MergedContextConfiguration 为键；在缓存对象上加锁，先查，未命中才调 LoadFunction 加载并放入，同键只加载一次；记命中和未命中。",
+  "slot": "使用者只声明配置；可换 ContextCache 实现；加载函数由框架给出并走 ContextLoader。",
+  "check": "运行时：取到已关闭的上下文时断言失败。键的组成部分没实现好 equals 没有检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    132,
+    "get"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    149,
+    "put"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/ContextCache.java",
+    353,
+    "loadContext"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DefaultTestContext.java",
+    119,
+    "isActive"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-16",
+  "name": "上下文缓存的容量淘汰（DefaultContextCache.evictLruContextIfNecessary）",
+  "what": "缓存的上下文占内存和端口，不能无限增长。",
+  "fixed": "放新项之前若已达 maxSize，按访问顺序取最久未用的键移除并关闭上下文（连同子上下文）。",
+  "slot": "只能通过 spring.test.context.cache.maxSize 或构造参数改上限。",
+  "check": "启动时：构造参数非正数断言失败；系统属性解析失败静默用默认值 32。淘汰掉正在用的上下文没有保护，用到时断言失败。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    214,
+    "maxSize"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    61,
+    "LinkedHashMap"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/ContextCacheUtils.java",
+    33,
+    "retrieveProperty"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "超限时不是拒绝、背压或取最严，而是淘汰最久未用的；没有给别人填的淘汰策略，也不看是否有人在用。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "超限淘汰最久未用。"
+ },
+ {
+  "id": "Z30-17",
+  "name": "加载失败次数阈值（failureThreshold）",
+  "what": "同一配置加载必然失败时，不让每个测试类都重启一次上下文再失败。",
+  "fixed": "加载失败按缓存键计数；下次加载前次数达到阈值直接抛异常，不再尝试。默认阈值 1。",
+  "slot": "系统属性 spring.test.context.failure.threshold 调整；ContextCache 实现提供计数方法。",
+  "check": "启动时：阈值非正数断言失败；运行时超阈值抛 IllegalStateException。ContextCache 默认方法不计数，自定义缓存不覆盖则静默失效。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    142,
+    "failureThreshold"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    168,
+    "incrementFailureCount"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/ContextCache.java",
+    195,
+    "getFailureCount"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "框架决定还能不能再试，但自己没有重试循环和升级手段；计数只有整个缓存 reset() 才清零，不随时间恢复。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "“失败记账、到数就不再试”，和重试环互补；也像缓存里记一条“没有”。"
+ },
+ {
+  "id": "Z30-18",
+  "name": "加载失败处理器（ApplicationContextFailureProcessor）",
+  "what": "上下文加载失败时让别的模块拿半成品上下文做诊断。",
+  "fixed": "捕到 ContextLoadException 后逐个调用处理器，处理器自己抛的异常忽略，然后照常抛原因。",
+  "slot": "实现接口并在 spring.factories 登记。",
+  "check": "无：处理器出错只记 debug。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    172,
+    "contextFailureProcessors"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    174,
+    "processLoadFailure"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/ApplicationContextFailureProcessor.java",
+    35,
+    "processLoadFailure"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-19",
+  "name": "上下文作废（@DirtiesContext）",
+  "what": "测试改坏了共享上下文时声明作废，后面的测试重新加载。",
+  "fixed": "按方法/类、之前/之后四种时机由两个监听器（1500、3000）触发；从缓存移除并关闭；EXHAUSTIVE 从根开始清整棵层级，CURRENT_LEVEL 清本级及子级；之后置重注记号。",
+  "slot": "在测试类或方法上标 @DirtiesContext 选 mode 和 hierarchyMode；或调 markApplicationContextDirty。",
+  "check": "无：改了上下文却不标注，没有任何检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractDirtiesContextTestExecutionListener.java",
+    59,
+    "markApplicationContextDirty"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    313,
+    "EXHAUSTIVE"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    343,
+    "remove"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DirtiesContextBeforeModesTestExecutionListener.java",
+    80,
+    "BEFORE_CLASS"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "改源头的一方自己声明要作废，走统一入口并级联；但缓存持有者不登记依赖，漏声明无从发现。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-20",
+  "name": "闲置上下文的暂停与恢复（ContextCache 使用登记 / PauseMode）",
+  "what": "缓存里没人用的上下文仍在跑定时任务和监听，需要停下，复用时再启动。",
+  "fixed": "取上下文即登记测试类，类结束注销（父级一并）；无人使用时按模式立即暂停或记为闲置，等切到别的上下文时暂停；再次命中时先父后子 restart。",
+  "slot": "系统属性 spring.test.context.cache.pause 选模式；参与暂停的组件实现生命周期接口（在别的分区）。",
+  "check": "启动时：模式值不认识抛 IllegalArgumentException。运行时：注销时上下文不在缓存则断言失败。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    256,
+    "pauseMode"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    180,
+    "restart"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DefaultTestContext.java",
+    128,
+    "registerContextUsage"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+    548,
+    "markApplicationContextUnused"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/ContextCacheUtils.java",
+    69,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有两个变体是生死和“关闸改完再开”；这里是按引用登记判断闲置后暂停，用到再恢复，对象不改也不销毁。",
+  "also": [],
+  "refine": "引用清零就挂起、再次使用时恢复。"
+ },
+ {
+  "id": "Z30-21",
+  "name": "上下文层级（@ContextHierarchy 与父上下文链）",
+  "what": "多层父子上下文要按从父到子的顺序建，并让各层分别缓存复用。",
+  "fixed": "按层级名分组，自顶向下生成带 parent 的配置链；加载子级时经缓存先取父级；缓存记父到子的关系用于级联移除。",
+  "slot": "在 @ContextHierarchy 里声明各层 @ContextConfiguration 并可命名。",
+  "check": "启动时：各层配置不唯一抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+    227,
+    "parentConfig"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/MergedContextConfiguration.java",
+    458,
+    "loadContext"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    231,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/ContextLoaderUtils.java",
+    198,
+    "size"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "依赖（父级）是递归先建，不是没就绪稍后再试；只处理单链父子。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-22",
+  "name": "动态测试属性（@DynamicPropertySource / DynamicPropertyRegistrar）",
+  "what": "容器端口之类启动时才知道的值要作为属性提供给上下文。",
+  "fixed": "静态方法在定制上下文时调用，registrar bean 由基础设施 BeanFactoryInitializer 提前初始化；都写进同一个优先级最高的属性源，读时才执行 Supplier。",
+  "slot": "写静态方法接收 DynamicPropertyRegistry，或声明 DynamicPropertyRegistrar bean。",
+  "check": "启动时：方法不是静态或参数不对断言失败。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DynamicPropertyRegistrarBeanInitializer.java",
+    67,
+    "accept"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DynamicPropertiesContextCustomizer.java",
+    71,
+    "invokeMethod"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DynamicPropertiesContextCustomizer.java",
+    93,
+    "isStatic"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/support/DynamicValuesPropertySource.java",
+    54,
+    "resolve"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "就地声明、框架收集并提前调用；但清单是每个测试上下文各自的，没有级别和依赖排序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-23",
+  "name": "bean 覆盖扩展点（@BeanOverride / BeanOverrideProcessor / BeanOverrideHandler）",
+  "what": "测试里要替换、补建或包装某个 bean，支持 @TestBean、@MockitoBean、@MockitoSpyBean 以及自定义种类。",
+  "fixed": "扫字段、构造参数和类上的元注解→由注解指明的处理器生成 handler→在 BeanFactoryPostProcessor 里按名或类型定位目标→按 REPLACE/REPLACE_OR_CREATE/WRAP 处理→把实例注回字段。",
+  "slot": "自定义注解标 @BeanOverride(处理器.class)，处理器返回 BeanOverrideHandler 子类，实现 createOverrideInstance。",
+  "check": "启动时：静态字段、同一处多个覆盖注解、重复 handler、找不到或多个候选、覆盖 FactoryBean 都抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideUtils.java",
+    225,
+    "instantiateClass"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideBeanFactoryPostProcessor.java",
+    109,
+    "getStrategy"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideHandler.java",
+    310,
+    "createOverrideInstance"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideProcessor.java",
+    49,
+    "createHandler"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideContextCustomizerFactory.java",
+    50,
+    "add"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": "钥匙是注解类型、处理器写在注解的元注解上：注册表分散在各注解里。"
+ },
+ {
+  "id": "Z30-24",
+  "name": "模拟对象按时机复位（MockReset / MockitoResetTestExecutionListener）",
+  "what": "缓存的上下文里模拟对象会带着上个测试的打桩和调用记录。",
+  "fixed": "建模拟时把复位时机记在它身上并登记进 MockBeans；测试方法前后扫单例和 MockBeans，时机匹配的 reset，并递归父上下文。",
+  "slot": "用注解的 reset 属性，或自建模拟时用 MockReset.withSettings。",
+  "check": "无：没带记号的模拟静默不复位。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockReset.java",
+    85,
+    "ResetInvocationListener"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoResetTestExecutionListener.java",
+    111,
+    "reset"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockBeans.java",
+    33,
+    "resetAll"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/AbstractMockitoBeanOverrideHandler.java",
+    59,
+    "add"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "创建时记一笔、固定边界统一做；但每个测试都重复做，不是做一次就销账。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-25",
+  "name": "测试托管事务（TransactionalTestExecutionListener / TestTransaction）",
+  "what": "测试方法跑在事务里，结束默认回滚，测试代码可改主意或分段提交。",
+  "fixed": "beforeTestMethod 解析事务属性和回滚标志、跑前置方法、开事务、绑到线程；afterTestMethod 按标志回滚或提交，再跑后置方法。开新事务前必须没有旧的。",
+  "slot": "测试上标 @Transactional、@Rollback/@Commit；代码里调 TestTransaction.flagForCommit/end/start。",
+  "check": "运行时：没有事务上下文时调 TestTransaction、或事务未结束又开，断言失败；找不到事务管理器断言失败。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+    234,
+    "startTransaction"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+    258,
+    "endTransaction"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionContext.java",
+    119,
+    "rollback"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TestTransaction.java",
+    130,
+    "state"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+    443,
+    "isRollback"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管事务这一种资源，进出成对；没有“边拿边登记、反序归还”的清单。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-26",
+  "name": "查找测试用的事务管理器和数据源（TestContextTransactionUtils）",
+  "what": "上下文里可能有多个事务管理器或数据源，要定出一个。",
+  "fixed": "固定次序：按名字→TransactionManagementConfigurer（仅事务管理器）→唯一的一个→按类型取（primary）→按默认名字；都不成返回 null。",
+  "slot": "给限定名，或声明 TransactionManagementConfigurer，或用默认 bean 名。",
+  "check": "启动时：名字指定却不存在抛异常；多个 Configurer 断言失败。其余返回 null 由调用方报错。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TestContextTransactionUtils.java",
+    170,
+    "TransactionManagementConfigurer"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TestContextTransactionUtils.java",
+    199,
+    "DEFAULT_TRANSACTION_MANAGER_NAME"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/jdbc/SqlScriptsTestExecutionListener.java",
+    328,
+    "retrieveDataSource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "挨个试的是几条查找办法而不是各家实现，次序写死，不能往里加。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-27",
+  "name": "事务前后钩子（@BeforeTransaction / @AfterTransaction）",
+  "what": "有些准备和核对必须在测试事务之外做。",
+  "fixed": "开事务前按父类优先执行前置方法，一个失败即停；事务结束后执行后置方法，全部执行完再抛第一个异常。",
+  "slot": "在测试类方法上标注解。",
+  "check": "运行时：方法抛异常使测试失败。没有测试事务时这两类方法静默不执行。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+    279,
+    "reverse"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+    324,
+    "getMethodInvoker"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/transaction/BeforeTransaction.java",
+    45,
+    "BeforeTransaction"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-28",
+  "name": "声明式 SQL 脚本（@Sql / @SqlConfig / @SqlMergeMode）",
+  "what": "测试数据的准备和清理用声明写，不写代码。",
+  "fixed": "四个固定阶段由监听器取类级和方法级声明；默认方法级覆盖类级，可改合并；每条按全局与局部配置合并后，在合适的事务里执行；没写脚本就按类名方法名找默认文件。",
+  "slot": "标 @Sql 写脚本或语句、阶段和配置。",
+  "check": "运行时：方法上用类级阶段、默认脚本不存在、数据源与事务管理器不匹配，抛异常。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/jdbc/SqlScriptsTestExecutionListener.java",
+    292,
+    "executionPhase"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/jdbc/SqlScriptsTestExecutionListener.java",
+    236,
+    "MERGE"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/jdbc/SqlScriptsTestExecutionListener.java",
+    289,
+    "isValidMethodLevelPhase"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/jdbc/Sql.java",
+    150,
+    "executionPhase"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "每条声明是“阶段→脚本”的数据行，由一个引擎执行；但只按阶段匹配，不是通用条件，运行中不能替换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-29",
+  "name": "测试框架适配（SpringExtension / SpringJUnit4ClassRunner / TestNG 基类）",
+  "what": "JUnit Jupiter、JUnit 4、TestNG 生命周期各不相同，核心只写一遍。",
+  "fixed": "各适配器把宿主回调翻译成 TestContextManager 的固定回调，并提供实例、方法、异常和方法调用器。",
+  "slot": "新增宿主框架时写一个适配器调用 TestContextManager。",
+  "check": "无，仅约定：漏调某个回调不会报错。Jupiter 适配器另在启动时拒绝测试方法上的 @Autowired。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/junit/jupiter/SpringExtension.java",
+    203,
+    "beforeTestClass"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/testng/AbstractTestNGSpringContextTests.java",
+    134,
+    "beforeTestExecution"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/junit4/statements/RunBeforeTestClassCallbacks.java",
+    53,
+    "beforeTestClass"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/junit/jupiter/SpringExtension.java",
+    486,
+    "setMethodInvoker"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "统一下来的是一组调用而不是一种数据表示；各适配器没有共同接口约束。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-30",
+  "name": "JUnit 4 语句套层（Statement 装饰链）",
+  "what": "重复、超时、profile 检查、各回调要一层层包在测试调用外面。",
+  "fixed": "每层实现同一个 Statement，包住下一层；包装顺序只在 methodBlock（或规则的 apply）里定。",
+  "slot": "子类覆盖 withXxx 方法换掉或增加一层。",
+  "check": "编译器：Statement 接口。层序写错没有检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/junit4/SpringJUnit4ClassRunner.java",
+    291,
+    "withBeforeTestExecutionCallbacks"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/junit4/statements/SpringRepeat.java",
+    77,
+    "evaluate"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/junit4/statements/ProfileValueChecker.java",
+    95,
+    "evaluate"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/junit4/rules/SpringMethodRule.java",
+    137,
+    "withPotentialRepeat"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": "@Timed 那一层只在跑完后比耗时，不中断执行。"
+ },
+ {
+  "id": "Z30-31",
+  "name": "按环境取值决定是否执行（@IfProfileValue / ProfileValueSource）",
+  "what": "按环境变量之类的值跳过测试，取值来源可换。",
+  "fixed": "取类上配置的来源（默认系统属性），类级通过后再看方法级，任一值匹配才执行。",
+  "slot": "实现 ProfileValueSource，用 @ProfileValueSourceConfiguration 指定。整套已废弃。",
+  "check": "运行时：value 与 values 同时写断言失败；来源实例化失败只告警并退回系统属性。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/annotation/ProfileValueUtils.java",
+    84,
+    "newInstance"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/annotation/ProfileValueUtils.java",
+    178,
+    "get"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/annotation/ProfileValueSource.java",
+    45,
+    "get"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "每个测试类指定一个来源，没有登记清单和运行中切换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-32",
+  "name": "测试上下文的构建期生成与运行期查表（TestContextAotGenerator / AotTestContextInitializers）",
+  "what": "AOT 或原生镜像下不能运行时解析配置，要在构建期为每份配置生成初始化器。",
+  "fixed": "扫描测试类→按合并配置分组→每组加载一次并生成初始化器→写“测试类→初始化器”映射类；运行期换成 AotMergedContextConfiguration 按类查表。",
+  "slot": "测试类照常声明配置即被收进清单；不支持的标 @DisabledInAotMode。",
+  "check": "构建时：默认任一组失败即抛；同一上下文的类只有部分标了禁用也抛。运行时查不到初始化器断言失败。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/TestContextAotGenerator.java",
+    194,
+    "processAheadOfTime"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/TestClassScanner.java",
+    156,
+    "isSpringTestClass"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/TestContextAotGenerator.java",
+    238,
+    "numDisabled"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    306,
+    "state"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-33",
+  "name": "构建期参与钩子（AotTestExecutionListener / TestRuntimeHintsRegistrar）",
+  "what": "监听器和第三方在构建期补充运行时反射、资源提示。",
+  "fixed": "生成器对每个测试类依次调用登记的 registrar 和实现了 AotTestExecutionListener 的监听器。",
+  "slot": "监听器实现 AotTestExecutionListener；或实现 TestRuntimeHintsRegistrar 并登记为 AOT 服务。",
+  "check": "无：漏登记提示要到原生运行时才失败。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/TestContextAotGenerator.java",
+    180,
+    "registerHints"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/TestContextAotGenerator.java",
+    363,
+    "processAheadOfTime"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/TestRuntimeHintsRegistrar.java",
+    44,
+    "registerHints"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/jdbc/SqlScriptsTestExecutionListener.java",
+    184,
+    "processAheadOfTime"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-34",
+  "name": "构建期记、运行期读的属性仓（AotTestAttributes）",
+  "what": "构建期算出的小结论要带到运行期。",
+  "fixed": "构建期写入内存表并生成取表类；运行期只读；同名不可覆盖。",
+  "slot": "任意组件调 getInstance().setAttribute / getString。",
+  "check": "运行时：运行期写抛 UnsupportedOperationException；重名断言失败。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/DefaultAotTestAttributes.java",
+    33,
+    "assertNotInAotRuntime"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/DefaultAotTestAttributes.java",
+    35,
+    "isTrue"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/AotTestAttributesCodeGenerator.java",
+    83,
+    "put"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/context/aot/AotTestAttributes.java",
+    71,
+    "setAttribute"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是跨构建期与运行期传值的键值表；没有按表分发、没有延后执行的动作，也不是恢复对账。",
+  "also": [],
+  "refine": ""
+ }
+]

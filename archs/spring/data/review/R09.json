@@ -1,0 +1,408 @@
+{
+ "shape": "X05",
+ "verdicts": [
+  {
+   "id": "Z01-18",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "贴合",
+   "why": "AbstractAutowireCapableBeanFactory:628 创建成功即登记进 LinkedHashMap（DefaultSingletonBeanRegistry:117、558）；692-693 倒序销毁，767-779 先拆依赖方，786 单个失败只记警告；686 置销毁中。登记、逆序、隔离、扩展点、检查都在。注意 628 在初始化之后，初始化失败的 bean 走不到登记。"
+  },
+  {
+   "id": "Z06-19",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SchedulerFactoryBean:575-589 逐个 if set，613-625 finally 逐个 remove；框架自己包住整个建调度器过程。是线程变量绑定后清掉。",
+   "gap": "可传的东西写死四样；归还是手写的四个 if，没有登记清单；用 remove 清掉而不是还原旧值。"
+  },
+  {
+   "id": "Z08-01",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MBeanRegistrationSupport:125-161 只把自己登记成功的名字记入账本，IGNORE_EXISTING 直接返回不记（134）；170-180 按快照撤销，191-192 只撤账本里有的，206 吞掉 JMException。",
+   "gap": "只管 MBean 一种；173 用 LinkedHashSet 按正序撤；何时调 unregisterBeans 由子类决定。"
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MBeanExporter:979-982 记下映射后逐个 add，997-1010 逐个 remove 并吞异常；NotificationListenerRegistrar:131-134 加、153-162 摘。",
+   "gap": "只有订阅一种；清单来自配置；按正序摘除。"
+  },
+  {
+   "id": "Z08-12",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JndiTemplate:76-82 getContext、回调、finally releaseContext；createInitialContext(120) 可覆盖。",
+   "gap": "一种资源，取还写死在模板里，没有登记清单。"
+  },
+  {
+   "id": "Z10-10",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "PropagationContextElement:76-88 恢复时 setThreadLocals 返回作用域，71-72 挂起时 close；成对调用由协程运行时保证。",
+   "gap": "只有一份上下文快照，一对固定动作；要搬哪些值由外部 ContextRegistry 决定。"
+  },
+  {
+   "id": "Z14-16",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ExpressionState:98-109、195-201 两个栈，弹空抛异常(107)；Projection:128-141、CompoundExpression:53-67、Selection:130-149 等调用处都是各自写 finally。",
+   "gap": "归还靠各节点手写 finally，框架不代劳；漏弹、错序无检查；只管临时上下文。"
+  },
+  {
+   "id": "Z15-01",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JdbcTemplate:351-367、396-420、654-682 取连接、回调、finally 关语句还连接，353 套禁 close 代理。",
+   "gap": "资源种类和归还动作写死在各 execute 的 try/finally 里；返回 Stream 时归还交给调用方关流。"
+  },
+  {
+   "id": "Z15-02",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JdbcTemplate:666-667 和 682 起按 instanceof ParameterDisposer 调清理；StatementCreatorUtils:497-508 逐值 cleanup。框架保证调用，但只认接口。",
+   "gap": "不是拿资源时登记，靠参数对象实现接口被发现；无顺序、无失败隔离。"
+  },
+  {
+   "id": "Z15-06",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DataSourceUtils:95-125 先查绑定，否则新取并登记同步再绑定，128-131 失败即还；396-408 事务连接只减计数。",
+   "gap": "只管连接；归还靠事务同步和引用计数；绕过 DataSourceUtils 无人拦。"
+  },
+  {
+   "id": "Z15-25",
+   "verdict": "move",
+   "to": "X10/S15",
+   "why": "EmbeddedDatabaseFactory:194-202 只有灌数据一步带失败清理(200 shutdownDatabase)，EmbeddedDatabaseFactoryBean:74-80 销毁时跑 cleaner 再关。没有步骤表，也没有逐步撤销（S08 规格卡明说走一条固定清理路径的不算）；问题是一个对象建好才交出去、销毁时拆掉。"
+  },
+  {
+   "id": "Z15-31",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DataSourceUtils:184-211 改设置并返回原隔离级别，250-270 写回；DataSourceTransactionManager:272-276 记下、379-381 还原。是「改了状态、结束时还原」，改哪几项运行时才定，归绑定后还原，与其它同类一致用 S09。",
+   "gap": "没有步骤表；原值由调用方保管，改与还是两个独立静态方法，漏调无人拦。"
+  },
+  {
+   "id": "Z15-32",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JdbcUtils:320 取连接、328-333 事务连接失效时归还后另取、343 回调、finally 归还。",
+   "gap": "只借一种资源，归还写死在 finally。"
+  },
+  {
+   "id": "Z16-03",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractPlatformTransactionManager:603-626 挂起（失败时 624 装回回调），649-665 恢复，1052-1057 清理时恢复；响应式版 AbstractReactiveTransactionManager:293-328 同样。",
+   "gap": "收起和放回是一对固定动作，不是登记清单；doSuspend 默认不支持，恢复是否正确无人查。"
+  },
+  {
+   "id": "Z16-04",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractTransactionStatus:131-167 建、持有、回退并释放保存点；AbstractPlatformTransactionManager:466 建、771-774 提交时释放、871-877 回滚时退回。保存点个数随运行时嵌套层数而定、结束时由框架归还，按 S08/S09 判别问题属 S09，与 Z17-24 同口径。",
+   "gap": "只有一个回退记号，撤销由数据库做；业务不能往上登记归还动作。"
+  },
+  {
+   "id": "Z16-06",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "TransactionTemplate:123-138 开、回调、异常回滚、正常提交；TransactionalOperatorImpl:66-71 usingWhen，取消走 rollback。",
+   "gap": "只管当前事务一样；没有登记清单；收尾要在提交与回滚之间选。"
+  },
+  {
+   "id": "Z16-13",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "TransactionSynchronizationManager 按键绑定/解绑；ResourceHolderSynchronization:63-103 由框架在完成前后解绑并 releaseResource；同步回调按 OrderComparator 排序（transaction/support 的 TransactionSynchronizationManager 排序）。",
+   "gap": "绑定本身不带归还动作，要另外登记同步回调；顺序按 Ordered 而非获取反序。"
+  },
+  {
+   "id": "Z17-08",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "EntityManagerFactoryUtils:196-293 查绑定→新建→登记同步→绑定，289-292 失败即关；SpringSessionContext:92-117 复用绑定的 Session。",
+   "gap": "归还时机和顺序由事务同步决定，不按登记反序；绕过入口无人拦。"
+  },
+  {
+   "id": "Z17-12",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "OpenEntityManagerInViewFilter:146-157 已绑定则参与否则新建绑定，173-179 finally 解绑，异步未开始才关。",
+   "gap": "一种资源一次归还，不是清单。"
+  },
+  {
+   "id": "Z17-17",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DefaultDatabaseClient:110-121 usingWhen 完成、出错、取消三路都 close；527 代理上调 close 报错。",
+   "gap": "只管一个连接。"
+  },
+  {
+   "id": "Z17-24",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "R2dbcTransactionManager:177-179 NESTED 且事务中建保存点，541 提交跳过，549 回滚退到保存点，330-332 清理时释放保存点。自己的代码，不与 Z16-04 合并。",
+   "gap": "只有一个保存点，撤销由数据库做；不能登记归还动作；没有 Z16-04 那样的开关检查。"
+  },
+  {
+   "id": "Z18-14",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "spring-jms ConnectionFactoryUtils:274-336 查绑定→建连接会话（312-329 失败即关）→登记同步→绑定；433-434 closeAll。流程和 Z15-06、Z17-08 同类，降为部分以统一尺度。",
+   "gap": "只管 JMS 连接和会话；归还靠事务同步回调，不是边拿边登记、按反序归还的清单；绕过工具类无人拦。"
+  },
+  {
+   "id": "Z18-15",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JmsTemplate:511-537 优先取事务会话，否则新建，finally 先关会话再释放连接；567-577 生产者再套一层 finally。",
+   "gap": "资源固定，靠代码嵌套关闭，没有登记清单。"
+  },
+  {
+   "id": "Z19-26",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MessagingRSocket:137-145 记引用计数，doFinally 计数没变才释放；165-167 没被订阅才释放首帧。",
+   "gap": "只管框架交出的那一份缓冲；处理代码要留用须自己 retain，无检查。"
+  },
+  {
+   "id": "Z20-19",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SimpAttributes:103-108 登记（已结束抛异常），148-167 锁内执行并逐个隔离异常；StompSubProtocolHandler:663-675 finally 里解绑并 sessionCompleted。",
+   "gap": "回调混在会话属性表里按 forEach 执行，没有顺序保证。"
+  },
+  {
+   "id": "Z21-14",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "http/converter/multipart/PartGenerator:97-115 出错时 state.dispose 再逐个 part.delete；MultipartParser:99 换状态时先 dispose。",
+   "gap": "只在失败路径统一归还且不按反序；成功后部件由使用者 delete，无人查。"
+  },
+  {
+   "id": "Z22-11",
+   "verdict": "merge",
+   "into": "Z11-17",
+   "why": "同一条约定：产生或转手 DataBuffer 的流水线挂 doOnDiscard(DataBufferUtils::release)（EncoderHttpMessageWriter:125-133、codec/multipart/MultipartParser:92），和 Z11-17 是同一段写法。"
+  },
+  {
+   "id": "Z11-17",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractCharSequenceDecoder:104-105 doFinally 清列表、doOnDiscard 释放，158-165 异常时释放已切出的，181-183 finally 释放输入；DataBufferUtils:147。并入 Z22-11（web 编解码和 multipart 解析照同一约定）。",
+   "gap": "没有框架持有的归还清单，每个操作点手写；不按反序；漏了无编译或运行检查。"
+  },
+  {
+   "id": "Z25-01",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractRequestAttributes:25 LinkedHashMap，54-58 登记，35-37 结束时执行，77-82 顺次 run 无 try。",
+   "gap": "按登记顺序而非反序；一个回调抛错后面的不执行，连会话回写(37)也跳过。"
+  },
+  {
+   "id": "Z25-02",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServletRequestAttributes:304-307 回调包成监听器放进会话，DestructionCallbackBindingListener:43-44 解绑时执行。",
+   "gap": "每个对象一个监听器，顺序由容器定；无失败隔离。"
+  },
+  {
+   "id": "Z25-03",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServletContextScope:82-99 LinkedHashMap 登记、destroy 时顺次 run；ContextCleanupListener:52-64 对 org.springframework. 前缀属性调 destroy 并隔离异常。",
+   "gap": "顺序是登记序和属性枚举序；作用域内回调抛错不隔离。"
+  },
+  {
+   "id": "Z25-37",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DispatcherServlet:978-989 finally 里（异步未开始时）cleanupMultipart；MultipartFilter:113-118 同。响应式侧是另一份代码（HttpWebHandlerAdapter:314、DefaultServerWebExchange:242-248），流程相同，清点里没单列，算本条的另一实现。",
+   "gap": "一种资源一对固定动作。"
+  },
+  {
+   "id": "Z27-09",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DefaultWebClient:404-428 正常、空、出错、直接抛异常四条路补 releaseBody；这段没有处理取消。",
+   "gap": "只管响应体一样；取消路径不在兜底内。"
+  },
+  {
+   "id": "Z27-15",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "webflux StandardWebSocketHandlerAdapter:77-79 订阅 handle()，AbstractListenerWebSocketSession:207-227 出错和完成都 close。",
+   "gap": "只管会话一样；返回得太早就关，仅约定。"
+  },
+  {
+   "id": "Z28-08",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "FrameworkServlet:978-987 保存旧值再绑定，1001-1004 finally 还原并 requestCompleted；DispatcherServlet:823-861 include 时快照还原。spring-web RequestContextFilter:86-96 是同一写法（账本记在 Z23-01）。",
+   "gap": "固定几样、手写 finally，没有登记清单。"
+  },
+  {
+   "id": "Z29-24",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "NestedPathTag:94-114、BindTag:153-175 只在 doEndTag 还原（BindTag:215 的 doFinally 只清字段）；FormTag:689-699、AbstractHtmlElementBodyTag:82-84 在 doFinally 还原。",
+   "gap": "每个标签手写；部分标签异常路径不还原。"
+  },
+  {
+   "id": "Z30-05",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServletTestExecutionListener:213-215 装上并记「是我装的」，160-172 只还原自己装的；MicrometerObservationRegistry…:142-143 记旧值；ApplicationEvents…:94 解绑。",
+   "gap": "各监听器自己成对写，靠前后置回调配对，无登记清单。"
+  },
+  {
+   "id": "Z30-25",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "TransactionalTestExecutionListener:231-235 开事务绑线程，251-262 结束并 finally 跑后置方法；TransactionContext:117-126 按标志回滚或提交。",
+   "gap": "只管事务一种，进出成对，没有清单。"
+  }
+ ],
+ "added": [
+  {
+   "name": "事务作用域的销毁回调（SimpleTransactionScope）",
+   "what": "挂在当前事务上的作用域对象，事务结束时要执行登记过的归还动作。",
+   "fixed": "首次取对象时登记事务同步并绑定持有者→挂起解绑、恢复绑回→afterCompletion 解绑、顺次执行销毁回调、清空。",
+   "slot": "经 Scope.registerDestructionCallback 登记 Runnable（需用 CustomScopeConfigurer 或 registerScope 把本作用域注册进容器）。",
+   "check": "无：当前事务里还没取过对象时登记会被静默丢弃；回调抛异常不隔离。事务同步未开启时取对象由 registerSynchronization 抛异常。",
+   "anchors": [
+    [
+     "spring-tx/src/main/java/org/springframework/transaction/support/SimpleTransactionScope.java",
+     40,
+     "registerSynchronization"
+    ],
+    [
+     "spring-tx/src/main/java/org/springframework/transaction/support/SimpleTransactionScope.java",
+     66,
+     "registerDestructionCallback"
+    ],
+    [
+     "spring-tx/src/main/java/org/springframework/transaction/support/SimpleTransactionScope.java",
+     111,
+     "destructionCallbacks"
+    ]
+   ],
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "回调按登记顺序执行而非反序；单个失败后面的不执行；无持有者时登记静默丢弃。"
+  }
+ ],
+ "searches": [
+  "grep -rl registerDestructionCallback */src/main：13 个文件；对照出 SimpleTransactionScope 只记 ext:Scope、无机制条目（补录）；SimpleThreadScope:70-72 只打警告不支持，不补。",
+  "finally 后 4 行内的 remove/reset/restore/setContextClassLoader/setCurrentXxx：约 40 处，逐处看文件名和行；AopContext 归 Z09-19，RequestContextFilter 同 Z28-08，WebFlux/HttpRequestHandlerServlet 的 LocaleContext 绑定归 Z04-24 的上下文，TCCL 换回、ConstructorResolver 注入点是零散手写，不补。",
+  "grep usingWhen：5 个文件全看位置（DefaultDatabaseClient、DatabasePopulator、TransactionalOperatorImpl、TransactionAspectSupport、DefaultServerWebExchange）；后者为响应式 multipart 清理，算 Z25-37 同一流程。",
+  "ScopedValue / implements AutoCloseable|Closeable / addShutdownHook：main 代码只见关闭钩子(Z04-02)和 Jetty 缓冲适配，不补。",
+  "S08 痕迹：grep -i undo|compensat（仅 1 处无关注释）、方法名 rollback/revert/restore/reset（列出 void rollback/revert/restore 约 30 处，全属事务、保存点、JMS、还原上下文）；另看 AbstractApplicationContext:624-637 失败清理(Z04-01 P01)、MBeanExporter:440 失败撤销(Z08-02)。本单元无主归属为 S08 的条目；框架里仍有一处 S08 部分实例，主归属在别处（见下条 Z04-10），不能写成「S08 为 0」。",
+  "finally 逐处复查：src/main 的 java/aj 去注释后共 450 个 finally 块，排除只放锁 122、只关流/复位 11，余 317。逐条看了 try 前几行和 finally 体的摘要（其中 134 处 try 前命中绑定/登记/借出词），再按账本查归属：301 处所在文件已有机制编号（文件级核对），另 16 处在 11 个只记 ext:/none: 的文件（解析状态栈、Groovy 当前定义还原、TCCL 换回、重入标记、解析路径还原、Hibernate 事务管理器、缓冲释放等），都是已记机制的实现或单点手写，无新机制。成类但不单列的手写还原：线程上下文类加载器换回（JndiObjectFactoryBean:242、SchedulerFactoryBean:663、SpringModelMBean:80 起 5 处、JaxbContextContainer:63 等，JDK 惯用法）。账本 none:UTIL/GLUE/BASE/ALG 另按词过滤过一遍，无漏。added 不增加。",
+  "SmartLifecycle 分级启停（Z04-10，主归属 X02/S32，also 已含 X05/S08）：DefaultLifecycleProcessor:294-301 onRefresh 启动失败时 stopBeans(ALL)，430-442 按 phase 倒序，457-459 先停依赖方，462 只停在运行的。看法：S08 部分（有做/撤和倒序撤销）；缺口是步骤在运行时收集，且只有 onRefresh 路径撤销，start()(261-266) 与 onRestart(307-313) 不撤。",
+  "HandlerInterceptor 收尾（Z28-07，主归属 X12/S22，also X05/S09）：HandlerExecutionChain:130-139 只记 preHandle 成功到哪一个，161-168 从该下标倒序调 afterCompletion 并逐个隔离。看法：是 S09 而非 S08——成功路径同样执行，是配对收尾不是失败补偿；compare/spring.md 记作 S08 宜改。",
+  "TestContextManager 前后回调（Z30-01，主归属 X12/S20，also X05/P01）：before 按序、失败即抛(307-313)，after 按反序全部执行并汇总异常(407-423、475-491、531-545)，不记录哪些 before 成功过。看法：不是 S08（无撤销），也不够 S09（收尾与成功的前置不挂钩）；归属不变。",
+  "AbstractApplicationContext.refresh 失败清理（Z04-01，X05/P01）：617-640 一个 catch 里停生命周期、destroyBeans、cancelRefresh。看法：走一条固定清理路径，没有逐步撤销，不算 S08；其中销毁部分用的是 Z01-18。"
+ ],
+ "refinements": [
+  {
+   "variant": "S09",
+   "name": "模板借还",
+   "rule": "资源是不是在同一个模板方法里取、在它的 finally 或 usingWhen 里还，业务只拿到回调参数？",
+   "ids": [
+    "Z15-01",
+    "Z15-32",
+    "Z17-17",
+    "Z18-15",
+    "Z08-12",
+    "Z16-06"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "事务绑定资源",
+   "rule": "资源是不是按键绑在当前事务上复用、由事务同步回调解绑归还？",
+   "ids": [
+    "Z15-06",
+    "Z16-13",
+    "Z17-08",
+    "Z18-14"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "按名登记销毁回调",
+   "rule": "归还动作是不是在用的过程中登记到某个作用域对象上、作用域结束时统一执行？",
+   "ids": [
+    "Z01-18",
+    "Z25-01",
+    "Z25-02",
+    "Z25-03",
+    "Z20-19"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "绑定后还原",
+   "rule": "要还的是不是一个原值或原上下文（线程变量、栈顶对象、页面变量、连接设置），而不是一个外部资源？",
+   "ids": [
+    "Z06-19",
+    "Z10-10",
+    "Z14-16",
+    "Z15-31",
+    "Z16-03",
+    "Z28-08",
+    "Z29-24",
+    "Z30-05"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "就地手写归还（与框架代还相对）",
+   "rule": "漏掉归还时，是不是只因为某个使用点自己没写 finally/doOnDiscard，框架没有任何一处会兜底？",
+   "ids": [
+    "Z11-17",
+    "Z14-16",
+    "Z29-24"
+   ]
+  }
+ ]
+}

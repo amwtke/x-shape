@@ -1,0 +1,1342 @@
+[
+ {
+  "id": "Z04-01",
+  "name": "应用上下文启动固定流程 AbstractApplicationContext.refresh（含失败清理）",
+  "what": "把建容器、后处理、装消息源和广播器、注册监听者、建单例、启动组件串成一条固定流程；中途失败统一收拾。",
+  "fixed": "加锁后依次 prepareRefresh → obtainFreshBeanFactory → prepareBeanFactory → postProcessBeanFactory → 两类后处理器 → initMessageSource → initApplicationEventMulticaster → onRefresh → registerListeners → finishBeanFactoryInitialization → finishRefresh；任一步抛 RuntimeException/Error 时停掉已启动的 Lifecycle、销毁单例、cancelRefresh 后原样抛出；结尾清公共缓存并发 ContextRefreshedEvent。",
+  "slot": "子类覆盖 initPropertySources、postProcessBeanFactory、onRefresh、cancelRefresh、onClose 等钩子。",
+  "check": "运行时：必需属性缺失时 validateRequiredProperties 在第一步抛异常；任一步出错走统一清理。子类钩子申请的额外资源要自己在 cancelRefresh 里还，无人查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    571,
+    "refresh"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    617,
+    "catch"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    634,
+    "destroyBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    776,
+    "postProcessBeanFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    896,
+    "onRefresh"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractRefreshableApplicationContext.java",
+    127,
+    "cancelRefresh"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 refresh 一个方法里，不是登记进来的；失败清理是固定的三句，不是每步配撤销。",
+  "also": [],
+  "refine": "固定模板方法：失败时整体清场（不按步撤销）"
+ },
+ {
+  "id": "Z04-02",
+  "name": "应用上下文关闭流程与 JVM 关闭钩子 close / doClose / registerShutdownHook",
+  "what": "关闭时按固定顺序通知、停组件、销毁 bean、关容器，且显式关闭与关机钩子只执行一次。",
+  "fixed": "startupShutdownLock 串行化启停；closed 用 CAS 保证一次；发 ContextClosedEvent → lifecycleProcessor.onClose → destroyBeans → closeBeanFactory → onClose → 清缓存、复位监听者；前两步异常只记 warn 继续。关机钩子拿不到锁时检测启动线程是否卡死，中断无效就放弃关闭。",
+  "slot": "监听 ContextClosedEvent、实现 Lifecycle 或销毁回调；子类覆盖 destroyBeans、onClose。",
+  "check": "运行时：重复 close 被 closed 标志挡掉；监听者或停组件出错只记日志。关闭后 getBean 抛 IllegalStateException（见上下文状态检查）。已拿到 bean 引用的使用者无人等待。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1171,
+    "doClose"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1180,
+    "ContextClosedEvent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1197,
+    "destroyBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1247,
+    "onClose"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1058,
+    "registerShutdownHook"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1090,
+    "isStartupShutdownThreadStuck"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "先通知、停组件、再销毁，但没有「尝试进入」和按使用者计数的排空；对外可见性只靠 active/closed 标志。",
+  "also": [
+   "X16/S36",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-03",
+  "name": "上下文状态前提检查 assertBeanFactoryActive 与一次性刷新",
+  "what": "没刷新完或已关闭的上下文不许取 bean；GenericApplicationContext 不许刷新两次。",
+  "fixed": "取 bean、按类型查询等入口第一行调 assertBeanFactoryActive，按 active/closed 给出两种错误信息；Generic 版用 refreshed 的 CAS 拒绝第二次刷新。",
+  "slot": "子类可覆盖 assertBeanFactoryActive 放宽（可重刷上下文、StaticApplicationContext 覆盖为空）。",
+  "check": "运行时：抛 IllegalStateException。新加的访问方法忘了调断言无人查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1270,
+    "assertBeanFactoryActive"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1288,
+    "assertBeanFactoryActive"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/GenericApplicationContext.java",
+    286,
+    "refreshed"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/StaticApplicationContext.java",
+    67,
+    "assertBeanFactoryActive"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "是逐个方法手写的运行期断言，没有声明和工具检查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-04",
+  "name": "BeanFactory 的建立与装载（refreshBeanFactory：可重刷型与一次性型）",
+  "what": "同一条启动流程要支持两种容器来源：每次刷新重建并装载定义，或构造时就有、只能刷一次。",
+  "fixed": "可重刷型固定为：有旧的先销毁 → createBeanFactory → customizeBeanFactory → loadBeanDefinitions → 赋给字段；Generic 型固定为只许一次。关闭时 closeBeanFactory。",
+  "slot": "继承两个基类之一；可重刷型实现 loadBeanDefinitions（XML 版再留 getConfigResources、getConfigLocations、initBeanDefinitionReader）。",
+  "check": "编译器：refreshBeanFactory、loadBeanDefinitions 是抽象方法；运行时：IOException 包成 ApplicationContextException，Generic 型二次刷新抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1622,
+    "refreshBeanFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractRefreshableApplicationContext.java",
+    108,
+    "refreshBeanFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractRefreshableApplicationContext.java",
+    219,
+    "loadBeanDefinitions"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractXmlApplicationContext.java",
+    72,
+    "loadBeanDefinitions"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/GenericApplicationContext.java",
+    285,
+    "refreshBeanFactory"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记进来的；重建时先销毁旧的再建新的，新的装载失败旧的已经没了。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-05",
+  "name": "BeanFactoryPostProcessor 分级发现与调用（PostProcessorRegistrationDelegate.invokeBeanFactoryPostProcessors）",
+  "what": "改 bean 定义的扩展各自声明成 bean，框架收齐后按级别调用，且允许它们再注册出新的同类。",
+  "fixed": "先调手工添加的；注册阶段按 PriorityOrdered → Ordered → 其余分批实例化、排序、调用，其余批次循环到不再冒出新的；再调各自的 postProcessBeanFactory，同样分三级；最后清元数据缓存。",
+  "slot": "实现 BeanFactoryPostProcessor 或 BeanDefinitionRegistryPostProcessor 并声明为 bean（或 addBeanFactoryPostProcessor）；用 PriorityOrdered/Ordered 定级。",
+  "check": "启动时：实例化或调用出错则 refresh 失败。只写 @Order 不实现 Ordered 接口会落到无序批次，无人提示。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    57,
+    "invokeBeanFactoryPostProcessors"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    100,
+    "PriorityOrdered"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    125,
+    "while"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    165,
+    "PriorityOrdered"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    532,
+    "addBeanFactoryPostProcessor"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "收集时允许被收集者继续登记新成员，循环到稳定"
+ },
+ {
+  "id": "Z04-06",
+  "name": "BeanPostProcessor 分级登记（registerBeanPostProcessors 与过早创建检查）",
+  "what": "拦截 bean 创建的扩展要在普通 bean 之前按级别装进容器。",
+  "fixed": "按 PriorityOrdered → Ordered → 其余 → 内部（MergedBeanDefinitionPostProcessor）实例化、排序、登记，末尾再补 ApplicationListenerDetector；先装一个 BeanPostProcessorChecker，对被提前创建的 bean 告警。",
+  "slot": "实现 BeanPostProcessor 并声明为 bean，用 PriorityOrdered/Ordered 定级。",
+  "check": "启动时：BeanPostProcessorChecker 只记 warn，不拦。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    200,
+    "registerBeanPostProcessors"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    232,
+    "PriorityOrdered"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    280,
+    "ApplicationListenerDetector"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    404,
+    "postProcessAfterInitialization"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-07",
+  "name": "容器对象的 Aware 回调 ApplicationContextAwareProcessor",
+  "what": "bean 需要环境、资源加载器、事件发布器、上下文本身时，实现对应接口由框架塞进来。",
+  "fixed": "初始化前按固定顺序逐个判断接口并调 setter（Environment、EmbeddedValueResolver、ResourceLoader、EventPublisher、MessageSource、ApplicationStartup、ApplicationContext）；这些接口同时从自动装配里排除。",
+  "slot": "bean 实现 XxxAware 接口。",
+  "check": "编译器：setter 签名。运行时：无其它检查；在 setter 回调之前使用这些字段只会空指针。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ApplicationContextAwareProcessor.java",
+    79,
+    "invokeAwareInterfaces"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ApplicationContextAwareProcessor.java",
+    98,
+    "ApplicationContextAware"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    727,
+    "ignoreDependencyInterface"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/ApplicationContextAware.java",
+    63,
+    "setApplicationContext"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调是给对象递东西，不是广播事件；谁收哪几种由框架写死的 instanceof 表决定，不能另加一种。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-08",
+  "name": "按约定 bean 名取可替换的单一组件（messageSource / applicationEventMulticaster / lifecycleProcessor 等）",
+  "what": "上下文内部用的几个核心组件要能被使用者整个换掉，不换则用默认。",
+  "fixed": "refresh 在固定步骤查本地是否有约定名字的 bean：有就用（消息源还补上父级），没有就建默认实现并以该名字登记为单例；conversionService、bootstrapExecutor、loadTimeWeaver 同样按名字认。",
+  "slot": "声明一个叫约定名字的 bean。",
+  "check": "启动时：类型不对 getBean 抛 BeanNotOfRequiredTypeException（三个核心组件）；conversionService、bootstrapExecutor 类型不对则静默忽略；名字拼错静默用默认。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    812,
+    "MESSAGE_SOURCE_BEAN_NAME"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    845,
+    "APPLICATION_EVENT_MULTICASTER_BEAN_NAME"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    871,
+    "LIFECYCLE_PROCESSOR_BEAN_NAME"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    937,
+    "BOOTSTRAP_EXECUTOR_BEAN_NAME"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/ConfigurableApplicationContext.java",
+    72,
+    "LOAD_TIME_WEAVER_BEAN_NAME"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时定一次，运行中不能换；没有多套登记在册，只有「默认或自带」两选。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-09",
+  "name": "刷新前回调 ApplicationContextInitializer（含 AOT 初始化器按类名加载）",
+  "what": "刷新之前让使用者或生成的代码对上下文做编程式设置。",
+  "fixed": "拿到未刷新的上下文逐个调 initialize；AOT 版按给定类名顺序实例化并调用。调用方多在别处（Web 启动器、测试、Boot）。",
+  "slot": "实现 ApplicationContextInitializer（AOT 生成类、Kotlin beans DSL 都是实现）。",
+  "check": "编译器：泛型限定上下文类型。启动时：类名不是该接口或实例化失败抛异常。「必须在 refresh 之前」只是约定。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/ApplicationContextInitializer.java",
+    38,
+    "initialize"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/AotApplicationContextInitializer.java",
+    59,
+    "initializerClassNames"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/AotApplicationContextInitializer.java",
+    61,
+    "initialize"
+   ],
+   [
+    "spring-context/src/main/kotlin/org/springframework/context/support/BeanDefinitionDsl.kt",
+    1205,
+    "initialize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "本分区只有接口和 AOT 那条调用路径，是可以改被通知对象的回调，不是纯通知；登记和调用次序由各启动器决定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-10",
+  "name": "Lifecycle 分级启动 DefaultLifecycleProcessor.startBeans",
+  "what": "后台组件要按阶段和依赖顺序启动，同阶段可并发并有期限。",
+  "fixed": "收集所有 Lifecycle bean 按 phase 升序分组；组内先递归启动依赖；刷新时只启动 autoStartup 的 SmartLifecycle；配置了并发的阶段用 bootstrapExecutor 并限时；刷新中启动失败则全部停掉再抛。",
+  "slot": "实现 Lifecycle / SmartLifecycle（getPhase、isAutoStartup）；为某阶段配置并发超时。",
+  "check": "启动时：单个启动失败抛 ApplicationContextException；并发阶段超时抛异常；配了并发却没有 bootstrapExecutor 抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    354,
+    "startBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    389,
+    "getDependenciesForBean"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    630,
+    "get"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    300,
+    "stopBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/SmartLifecycle.java",
+    104,
+    "isAutoStartup"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/Phased.java",
+    21,
+    "getPhase"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S36",
+   "X05/S08",
+   "X02/S14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-11",
+  "name": "Lifecycle 分级停机与阶段期限 DefaultLifecycleProcessor.stopBeans",
+  "what": "停机按启动的反序进行，异步停止的组件等回调，但每个阶段有上限时间。",
+  "fixed": "phase 降序分组；每个 bean 先停依赖它的；SmartLifecycle 走 stop(callback)，用 CountDownLatch 等本组全部回调，超过该阶段期限记一条日志后继续下一组；单个停止异常只记 warn。",
+  "slot": "实现 SmartLifecycle.stop(callback)；用 setTimeoutForShutdownPhase / setTimeoutPerShutdownPhase 设期限（默认 10 秒）。",
+  "check": "运行时：超时只打 info 日志列出没停完的 bean。忘记调 callback 只会白等到超时。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    430,
+    "stopBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    457,
+    "getDependentBeans"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    485,
+    "callback"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    666,
+    "await"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    202,
+    "setTimeoutForShutdownPhase"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/SmartLifecycle.java",
+    146,
+    "callback"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "期限是整组一个，到点没有实现者的处置回调，只记日志往下走。",
+  "also": [
+   "X10/S15",
+   "X11/S18"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-12",
+  "name": "暂停、重启与检查点停启（pause / restart / CRaC stopForRestart、restartAfterStop）",
+  "what": "运行中或做 JVM 检查点前把组件停下，之后只把原来在跑的重新启动。",
+  "fixed": "stopForRestart 记下实际停掉的 bean 名单，restartAfterStop 只启动名单里的；pause 只停 isPauseable 的 SmartLifecycle，restart 先暂停再按 autoStartup 启动；CRaC 回调在检查点前后自动调用并用屏障拦住退出。",
+  "slot": "SmartLifecycle 覆盖 isPauseable、pause(callback)、restart。",
+  "check": "运行时：无专门检查，isPauseable 答错的组件会照停或照跑。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    338,
+    "stopForRestart"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    346,
+    "restartAfterStop"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    468,
+    "isPauseable"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+    739,
+    "stopForRestart"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/SmartLifecycle.java",
+    125,
+    "isPauseable"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/SmartLifecycle.java",
+    175,
+    "restart"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "部分",
+  "gap": "停下再开，但没有关闸拒新：暂停期间外部调用照样能进到 bean。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-13",
+  "name": "事件发布与广播 ApplicationEventPublisher / ApplicationEventMulticaster",
+  "what": "一方只宣布发生了什么，框架找出匹配的监听者按顺序通知。",
+  "fixed": "任意对象发布时非 ApplicationEvent 包成 PayloadApplicationEvent；按事件类型与来源类型过滤、按 Ordered 排序后逐个调用；配了 executor 且监听者支持异步则丢给线程池（被拒则当场执行）；配了 ErrorHandler 则吞给它，否则异常传给发布者；之后再向父上下文发布。",
+  "slot": "实现 ApplicationListener / SmartApplicationListener / GenericApplicationListener（声明支持的事件与来源类型、顺序）；给广播器设 taskExecutor、errorHandler。",
+  "check": "编译器：监听者事件类型由泛型限定。运行时：lambda 监听者类型擦除后的 ClassCastException 被识别并忽略（只记 trace）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    404,
+    "publishEvent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    422,
+    "PayloadApplicationEvent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/SimpleApplicationEventMulticaster.java",
+    126,
+    "multicastEvent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/SimpleApplicationEventMulticaster.java",
+    132,
+    "execute"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/SimpleApplicationEventMulticaster.java",
+    158,
+    "handleError"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+    387,
+    "supportsEventType"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/SmartApplicationListener.java",
+    32,
+    "supportsEventType"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-14",
+  "name": "按（事件类型, 来源类型）缓存匹配到的监听者 retrieverCache",
+  "what": "每次发布都全量过滤监听者太贵，结果按键缓存。",
+  "fixed": "未命中时过滤排序后存下（非单例监听者只存名字，每次重取）；增删监听者一律经广播器方法，方法里清空整张缓存；类加载器不安全的类型不缓存。",
+  "slot": "无新增实现位置；使用者经 addApplicationListener / removeApplicationListener 改监听者即触发失效。",
+  "check": "运行时：绕过广播器的改动（直接改 bean 定义或监听者内部支持的类型）不会失效，仅约定。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+    188,
+    "retrieverCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+    195,
+    "putIfAbsent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+    103,
+    "clear"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+    111,
+    "clear"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+    135,
+    "clear"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-15",
+  "name": "监听者的发现、登记与注销（registerListeners / ApplicationListenerDetector）",
+  "what": "监听者只要声明成 bean 就自动接上广播器，销毁时摘掉。",
+  "fixed": "refresh 中先登记手工添加的监听者实例，再按类型登记 bean 名（不实例化）；后处理器在单例初始化后登记实例（含内部 bean），销毁前从广播器移除。",
+  "slot": "把 ApplicationListener 声明为 bean，或调 addApplicationListener。",
+  "check": "启动时：非单例内部 bean 实现监听接口只记 warn。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    904,
+    "registerListeners"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    914,
+    "addApplicationListenerBean"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ApplicationListenerDetector.java",
+    70,
+    "addApplicationListener"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ApplicationListenerDetector.java",
+    91,
+    "removeApplicationListener"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-16",
+  "name": "广播器就绪前的早期事件缓冲 earlyApplicationEvents",
+  "what": "后处理阶段就有人发事件，这时广播器和监听者还没装好。",
+  "fixed": "prepareRefresh 建缓冲集合；publishEvent 发现集合非空引用就只入列；registerListeners 登记完监听者后置空并按序补发。",
+  "slot": "无实现位置；发布者照常调 publishEvent。",
+  "check": "运行时：自动处理。广播器还没建且缓冲已撤时事件直接丢，仅靠顺序保证。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    691,
+    "earlyApplicationEvents"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    435,
+    "earlyApplicationEvents"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    919,
+    "earlyApplicationEvents"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    922,
+    "multicastEvent"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-17",
+  "name": "@EventListener 方法扫描与 EventListenerFactory 认领",
+  "what": "注解方法要变成监听者，不同注解需要不同的监听者实现。",
+  "fixed": "所有单例建完后扫每个 bean 的 @EventListener 方法；对每个方法按顺序问各工厂 supportsMethod，第一个认领的创建监听者并登记，默认工厂排最后全收。",
+  "slot": "实现 EventListenerFactory 并声明为 bean（事务事件工厂在别的分区）；方法上写 @EventListener。",
+  "check": "启动时：参数多于一个、无参又没写 classes 抛异常并包成 BeanInitializationException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/event/EventListenerMethodProcessor.java",
+    97,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/EventListenerMethodProcessor.java",
+    173,
+    "supportsMethod"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/EventListenerMethodProcessor.java",
+    181,
+    "break"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/EventListenerFactory.java",
+    26,
+    "supportsMethod"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/DefaultEventListenerFactory.java",
+    39,
+    "supportsMethod"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+    121,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-18",
+  "name": "监听方法调用模板 ApplicationListenerMethodAdapter（取参、条件、调用、返回值再发布）",
+  "what": "把任意签名的方法当监听者用：拆负载、按条件过滤、把返回值当新事件发出去。",
+  "fixed": "resolveArguments → shouldHandle（SpEL condition）→ 反射调用 → handleResult：集合或数组逐个发布，CompletionStage 与响应式类型完成后发布，异步出错记日志。",
+  "slot": "写监听方法和 condition；子类覆盖 handleResult、handleAsyncError、getTargetBean 等。",
+  "check": "启动时：签名错误见扫描阶段。运行时：目标类型不符抛 IllegalStateException 并提示用类代理；条件表达式出错抛异常。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+    256,
+    "processEvent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+    258,
+    "shouldHandle"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+    261,
+    "handleResult"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+    362,
+    "handleAsyncError"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+    406,
+    "getTargetBean"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/EventListener.java",
+    121,
+    "condition"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 processEvent 里，不是登记进来的。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-19",
+  "name": "注解表达式的解析缓存 CachedExpressionEvaluator",
+  "what": "注解里的 SpEL 文本每次调用都解析太贵。",
+  "fixed": "以（元素, 目标类, 表达式）为键 computeIfAbsent 解析结果；求值上下文按方法参数惰性装变量。",
+  "slot": "子类持有自己的缓存 Map，调 getExpression；可覆盖 parseExpression。",
+  "check": "运行时：表达式语法错在首次求值时抛异常。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/expression/CachedExpressionEvaluator.java",
+    71,
+    "getExpression"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/expression/CachedExpressionEvaluator.java",
+    75,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/event/EventExpressionEvaluator.java",
+    30,
+    "CachedExpressionEvaluator"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/expression/MethodBasedEvaluationContext.java",
+    73,
+    "lazyLoadArguments"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "键和源（类上的注解）运行中不变，没有失效，也不记「没有」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-20",
+  "name": "消息源接口与解析模板 MessageSource / AbstractMessageSource.resolveCode",
+  "what": "按代码加地区取国际化文本，文本存在哪可以换。",
+  "fixed": "公开的 getMessage 是 final：参数里的可解析对象先递归解析，无参数走快速路径，否则用 resolveCode 返回的 MessageFormat 格式化。",
+  "slot": "继承 AbstractMessageSource 实现 resolveCode（可另覆盖 resolveCodeWithoutArguments），或直接实现 MessageSource。自带 ResourceBundle、Reloadable、Static 三种。",
+  "check": "编译器：resolveCode 是抽象方法。运行时：取不到抛 NoSuchMessageException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/MessageSource.java",
+    62,
+    "getMessage"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractMessageSource.java",
+    138,
+    "getMessage"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractMessageSource.java",
+    382,
+    "resolveCode"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ResourceBundleMessageSource.java",
+    156,
+    "resolveCode"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+    218,
+    "resolveCode"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/StaticMessageSource.java",
+    46,
+    "resolveCode"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-21",
+  "name": "消息查找的逐级回落（多代码、多基名、公共消息、父消息源、默认值）",
+  "what": "一个消息可能在几处，按固定次序挨个找，都没有给统一结果。",
+  "fixed": "可解析对象按 codes 顺序试；本级按 basename 顺序；再查 commonMessages；再委托父源（层级上下文自动接父级）；最后默认文本或代码本身，仍无则抛异常。",
+  "slot": "setParentMessageSource、setBasenames、setCommonMessages、实现 MessageSourceResolvable 给多个代码。",
+  "check": "运行时：全部落空抛 NoSuchMessageException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractMessageSource.java",
+    159,
+    "codes"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractMessageSource.java",
+    238,
+    "getMessageFromParent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractMessageSource.java",
+    170,
+    "code"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ResourceBundleMessageSource.java",
+    139,
+    "basenames"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/HierarchicalMessageSource.java",
+    26,
+    "setParentMessageSource"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/DelegatingMessageSource.java",
+    47,
+    "parentMessageSource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-22",
+  "name": "资源文件消息的缓存与按时间戳重载（cacheSeconds）",
+  "what": "改了 properties 文件不重启就要生效，又不能每次读盘。",
+  "fixed": "cacheMillis<0 永久缓存合并结果；否则缓存项记刷新时刻与文件时间戳，过期后下一次使用时比时间戳，变了才重读；一个线程刷新时其他线程用旧值；也可 clearCache 手动清。",
+  "slot": "设 cacheSeconds / concurrentRefresh；覆盖 loadProperties；ResourceBundle 版经 ResourceBundle.Control 的 needsReload。",
+  "check": "运行时：文件解析失败只记 warn 并缓存成空；文件不在记 debug。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+    431,
+    "getCacheMillis"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+    447,
+    "tryLock"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+    486,
+    "getFileTimestamp"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+    635,
+    "clear"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractResourceBasedMessageSource.java",
+    236,
+    "setCacheSeconds"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ResourceBundleMessageSource.java",
+    438,
+    "needsReload"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "版本号是源文件时间戳，且只在有效期过后才比"
+ },
+ {
+  "id": "Z04-23",
+  "name": "MessageFormat 解析结果缓存（含坏格式标记）",
+  "what": "同一段文本对同一地区只解析一次格式。",
+  "fixed": "按（文本或代码, 地区）computeIfAbsent；默认文本和 ResourceBundle 两条路径只缓存 JVM 已知地区以防任意地区撑爆（Reloadable 的缓存项不做这个限制）；默认文本解析失败记哨兵值以后原样返回；格式化时对实例加锁。",
+  "slot": "覆盖 createMessageFormat。",
+  "check": "运行时：alwaysUseMessageFormat 时坏格式抛 IllegalArgumentException，否则静默原样返回。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+    120,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+    153,
+    "INVALID_MESSAGE_FORMAT"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+    163,
+    "createMessageFormat"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ResourceBundleMessageSource.java",
+    322,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+    730,
+    "put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "源不变所以没有失效；并发未命中靠 Map 的 computeIfAbsent，部分路径会重复解析。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-24",
+  "name": "线程绑定的地区与时区上下文 LocaleContextHolder",
+  "what": "请求链上任何地方要拿当前语言和时区而不逐层传参。",
+  "fixed": "读取顺序固定：本线程 → 可继承 → 框架默认 → JVM 默认；设可继承与不可继承互斥；另有 ThreadLocalAccessor 供跨线程传播。",
+  "slot": "实现 LocaleContext / TimeZoneAwareLocaleContext 放进持有器。",
+  "check": "无：设了不清会串到同一线程的下一个任务。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/i18n/LocaleContextHolder.java",
+    103,
+    "setLocaleContext"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/i18n/LocaleContextHolder.java",
+    126,
+    "inheritableLocaleContextHolder"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/i18n/LocaleContext.java",
+    30,
+    "getLocale"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/i18n/LocaleContextThreadLocalAccessor.java",
+    33,
+    "getValue"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是线程变量持有器：归还由调用方自己做（Web 层的绑定归还在别的分区），不是作用域资源，也没有调用前提检查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-25",
+  "name": "类加载期织入接口 LoadTimeWeaver 与各容器适配",
+  "what": "不同应用服务器挂字节码转换器的办法不同，对上层给一套接口。",
+  "fixed": "上层只调 addTransformer、getInstrumentableClassLoader、getThrowawayClassLoader。",
+  "slot": "实现 LoadTimeWeaver（Instrumentation 代理、反射、Tomcat、GlassFish、JBoss、Simple），或 XML 里指定 weaver-class。",
+  "check": "启动时：各适配器构造时反射找不到所需类或方法就抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/LoadTimeWeaver.java",
+    29,
+    "addTransformer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/InstrumentationLoadTimeWeaver.java",
+    74,
+    "addTransformer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/ReflectiveLoadTimeWeaver.java",
+    110,
+    "addTransformer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/tomcat/TomcatLoadTimeWeaver.java",
+    88,
+    "addTransformer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/config/LoadTimeWeaverBeanDefinitionParser.java",
+    50,
+    "WEAVER_CLASS_ATTRIBUTE"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-26",
+  "name": "运行环境探测选织入器 DefaultContextLoadTimeWeaver",
+  "what": "使用者不知道自己在哪种容器里，框架挨个认。",
+  "fixed": "按类加载器名字认 Tomcat、GlassFish、JBoss → 有 Java agent 用 Instrumentation → 反射试 addTransformer → 都不行抛统一错误；销毁时移除已挂的转换器。",
+  "slot": "覆盖 createServerSpecificLoadTimeWeaver。",
+  "check": "启动时：IllegalStateException 提示指定织入器或加 -javaagent。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    95,
+    "createServerSpecificLoadTimeWeaver"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    70,
+    "isInstrumentationAvailable"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    83,
+    "IllegalStateException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    123,
+    "removeTransformers"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "候选写死在方法里，不是各实现自己登记来认领。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-27",
+  "name": "织入器先行装配（临时类加载器与 LoadTimeWeaverAware 优先实例化）",
+  "what": "转换器必须在目标类第一次加载之前挂上。",
+  "fixed": "有 loadTimeWeaver bean 时：装 LoadTimeWeaverAwareProcessor，类型判断改用临时类加载器；建普通单例前先实例化所有 LoadTimeWeaverAware bean，再撤临时加载器。",
+  "slot": "实现 LoadTimeWeaverAware（如 AspectJWeavingEnabler、JPA 工厂）挂转换器。",
+  "check": "无：类已被提前加载则静默不织入。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    746,
+    "LOAD_TIME_WEAVER_BEAN_NAME"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    964,
+    "LoadTimeWeaverAware"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    978,
+    "setTempClassLoader"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/LoadTimeWeaverAwareProcessor.java",
+    91,
+    "setLoadTimeWeaver"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/AspectJWeavingEnabler.java",
+    84,
+    "addTransformer"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "靠启动流程里写死的一个提前批次，不是依赖没好就稍后重试，也不是到齐聚合。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-28",
+  "name": "类字节的转换器链（WeavingTransformer / ShadowingClassLoader）",
+  "what": "自带类加载器上挂多个转换器，依次改字节码。",
+  "fixed": "按登记顺序逐个调 ClassFileTransformer，上一个的输出是下一个的输入，返回 null 表示不改；出错抛 IllegalStateException；排除的包不处理。",
+  "slot": "addTransformer 登记 ClassFileTransformer；ShadowingClassLoader 子类覆盖 isEligibleForShadowing。",
+  "check": "编译器：接口签名。运行时：IllegalClassFormatException 转成 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/WeavingTransformer.java",
+    82,
+    "transformers"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/WeavingTransformer.java",
+    51,
+    "addTransformer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/ShadowingClassLoader.java",
+    166,
+    "classFileTransformers"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/instrument/classloading/ShadowingClassLoader.java",
+    132,
+    "isEligibleForShadowing"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-29",
+  "name": "AOT 处理器模板 AbstractAotProcessor / ContextAotProcessor",
+  "what": "构建期跑一遍上下文生成代码和提示文件，步骤固定。",
+  "fixed": "置 spring.aot.processing 标志（finally 清除）→ 删旧产物 → 准备上下文 → 生成代码 → 登记入口提示 → 写生成内容、提示和 native-image 参数。",
+  "slot": "继承 ContextAotProcessor 实现 prepareApplicationContext；覆盖 createNameGenerator、getDefaultNativeImageArguments。",
+  "check": "编译器：抽象方法。运行时：Settings.build 缺项抛异常；IO 失败抛异常。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/AbstractAotProcessor.java",
+    70,
+    "process"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ContextAotProcessor.java",
+    91,
+    "performAotProcessing"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ContextAotProcessor.java",
+    82,
+    "prepareApplicationContext"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ContextAotProcessor.java",
+    112,
+    "createNameGenerator"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，不是登记进来的；中途失败只靠下次先删旧产物。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-30",
+  "name": "上下文的 AOT 刷新与初始化代码生成 ApplicationContextAotGenerator / refreshForAotProcessing",
+  "what": "不实例化普通单例，只把定义处理到位，再生成一个能恢复它的初始化器。",
+  "fixed": "挂 CGLIB 类处理器（finally 摘掉）→ 只跑刷新前半段、冻结配置、预定类型 → 收集贡献写代码；生成类按固定语句建上下文、恢复 profile、再依次调各初始化方法。",
+  "slot": "各 AOT 贡献经 BeanFactoryInitializationCode.addInitializer 加方法引用。",
+  "check": "运行时：同一上下文二次刷新抛异常；生成方法参数只认几种类型。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ApplicationContextAotGenerator.java",
+    40,
+    "processAheadOfTime"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ApplicationContextAotGenerator.java",
+    44,
+    "refreshForAotProcessing"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/GenericApplicationContext.java",
+    401,
+    "refreshForAotProcessing"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ApplicationContextInitializationCodeGenerator.java",
+    130,
+    "addInitializer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ApplicationContextAotGenerator.java",
+    60,
+    "setLoadedClassHandler"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定步骤，不是登记进来的步骤链。",
+  "also": [
+   "X05/S09",
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-31",
+  "name": "AOT 初始化贡献的收集与应用 BeanFactoryInitializationAotContributions",
+  "what": "各模块要给构建期生成加内容：声明处理器，框架收齐后统一应用。",
+  "fixed": "从 aot.factories 和 bean 里加载 BeanFactoryInitializationAotProcessor，末尾固定加运行时提示处理器；先让全部处理器算出贡献，再逐个 applyTo；异常包成 AotProcessingException。",
+  "slot": "实现 BeanFactoryInitializationAotProcessor（接口在 spring-beans），在 aot.factories 登记或声明为 bean。",
+  "check": "构建时：处理器抛错整个 AOT 处理失败。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/BeanFactoryInitializationAotContributions.java",
+    46,
+    "load"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/BeanFactoryInitializationAotContributions.java",
+    68,
+    "processAheadOfTime"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/BeanFactoryInitializationAotContributions.java",
+    83,
+    "applyTo"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/ReflectiveProcessorBeanFactoryInitializationAotProcessor.java",
+    36,
+    "processAheadOfTime"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-32",
+  "name": "运行时提示登记器的收集 RuntimeHintsRegistrar / @ImportRuntimeHints",
+  "what": "原生镜像需要的反射、资源提示由各部件就地声明。",
+  "fixed": "合并 aot.factories 里的登记器与各 bean 上 @ImportRuntimeHints 指的类（按类去重，各实例化一次），依次 registerHints。",
+  "slot": "实现 RuntimeHintsRegistrar（接口在 spring-core），在 aot.factories 写一行或在类上标 @ImportRuntimeHints。",
+  "check": "编译器：注解值限定类型。构建时：实例化失败报错。漏声明要到原生镜像运行时才暴露。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/RuntimeHintsBeanFactoryInitializationAotProcessor.java",
+    50,
+    "RuntimeHintsRegistrar"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/RuntimeHintsBeanFactoryInitializationAotProcessor.java",
+    60,
+    "ImportRuntimeHints"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/aot/RuntimeHintsBeanFactoryInitializationAotProcessor.java",
+    106,
+    "registerHints"
+   ],
+   [
+    "spring-context/src/main/resources/META-INF/spring/aot.factories",
+    1,
+    "RuntimeHintsRegistrar"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,675 @@
+[
+ {
+  "id": "Z07-01",
+  "name": "类型转换器登记与匹配（GenericConversionService / ConverterRegistry）",
+  "what": "任意「源类型→目标类型」的转换由谁做：各种转换器登记在一张表里，转换时按类型对查。",
+  "fixed": "三种写法（Converter、ConverterFactory、GenericConverter）一律包成 GenericConverter，按 ConvertiblePair 入表；查找时沿源、目标的类层次逐对查，同一类型对里后登记的优先，再问条件转换器；查不到时可赋值就原样返回，否则抛 ConverterNotFoundException。",
+  "slot": "实现 Converter / ConverterFactory / GenericConverter，可加 ConditionalConverter.matches 挑场合，用 ConverterRegistry.addConverter 系列登记。",
+  "check": "登记时：泛型参数解析不出抛 IllegalArgumentException；声明 null 类型对却不是 ConditionalConverter 由 Assert 拦下。运行时：找不到抛 ConverterNotFoundException，转换器抛出的异常统一包成 ConversionFailedException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    93,
+    "addConverter"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    489,
+    "find"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    611,
+    "for"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    278,
+    "ConverterNotFoundException"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/converter/GenericConverter.java",
+    38,
+    "interface GenericConverter"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/converter/ConditionalConverter.java",
+    41,
+    "matches"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04",
+   "X04/S07"
+  ],
+  "refine": "精确键查不到时沿类层次放宽；同一键下多个候选再按条件认领"
+ },
+ {
+  "id": "Z07-02",
+  "name": "转换器匹配结果缓存（converterCache）",
+  "what": "沿类层次找转换器代价高，按（源描述符，目标描述符）记住结果，包括「没有」。",
+  "fixed": "getConverter 先查缓存；未命中才查表和默认转换器，结果写回；找不到写入 NO_MATCH 占位；任何登记或移除都清空整张缓存。",
+  "slot": "无需使用者填写；子类可覆盖 getDefaultConverter 决定未命中时的兜底。",
+  "check": "无，仅约定：改表的方法必须调 invalidateCache，现有三个入口都调了。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    214,
+    "ConverterCacheKey"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    230,
+    "NO_MATCH"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    95,
+    "invalidateCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    264,
+    "converterCache.clear"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+    242,
+    "getDefaultConverter"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "先 get 后 put，并发时同一键可能重复查找，不保证只填一次；填充函数是内部固定的查表，不是使用者给的。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": "未命中也缓存（占位值）；源头改动时整表清空"
+ },
+ {
+  "id": "Z07-03",
+  "name": "格式化器登记（Formatter / Printer / Parser → FormatterRegistry）",
+  "what": "按字段类型提供与地区相关的「对象↔字符串」两个方向，接进同一套类型转换。",
+  "fixed": "从泛型解析字段类型，把 Printer、Parser 各包成一个 GenericConverter 登记；取当前地区；类型不合时先经 ConversionService 转一次；空文本解析成 null；解析异常统一转成 IllegalArgumentException。",
+  "slot": "实现 Formatter<T>（或只实现 Printer / Parser），调 addFormatter、addFormatterForFieldType 等。",
+  "check": "登记时：泛型参数解析不出由 Assert.notNull 拦下。运行时：解析失败抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    77,
+    "addFormatterForFieldType"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    112,
+    "Assert.notNull"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    163,
+    "print"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    204,
+    "parse"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/FormatterRegistry.java",
+    46,
+    "addFormatter"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/Formatter.java",
+    16,
+    "interface Formatter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-04",
+  "name": "格式化注解工厂（AnnotationFormatterFactory）",
+  "what": "字段上的注解（@DateTimeFormat、@NumberFormat、@DurationFormat）决定用什么格式。",
+  "fixed": "登记时从泛型取出注解类型，对工厂声明的每个字段类型各登记一对条件转换器；只有字段带该注解才匹配；转换时读出注解，向工厂要 Printer / Parser。",
+  "slot": "实现 AnnotationFormatterFactory<A>：getFieldTypes、getPrinter、getParser，用 addFormatterForFieldAnnotation 登记。",
+  "check": "登记时：注解泛型解析不出抛 IllegalArgumentException。运行时：匹配后读不到注解抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    89,
+    "addFormatterForFieldAnnotation"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    122,
+    "annotationType == null"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    250,
+    "hasAnnotation"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    318,
+    "getParser"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/AnnotationFormatterFactory.java",
+    22,
+    "interface AnnotationFormatterFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/number/NumberFormatAnnotationFormatterFactory.java",
+    29,
+    "AnnotationFormatterFactory<NumberFormat>"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "钥匙是「注解类型＋字段类型」两部分"
+ },
+ {
+  "id": "Z07-05",
+  "name": "注解格式化器实例缓存（cachedPrinters / cachedParsers）",
+  "what": "同一个注解配置和字段类型只造一次 Printer / Parser。",
+  "fixed": "以（注解实例，字段类型）为键查表，未命中时调工厂造出并包成转换器放入。",
+  "slot": "填充内容来自 AnnotationFormatterFactory.getPrinter / getParser。",
+  "check": "无：没有失效入口；键里不含工厂，同一注解换工厂重新登记时旧项仍在（读码推断，未运行验证）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    48,
+    "cachedPrinters"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    262,
+    "cachedPrinters.get"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    267,
+    "cachedPrinters.put"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+    356,
+    "annotation.equals"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "先 get 后 put，不保证同一键只造一次；从不作废。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-06",
+  "name": "格式化配置装配（FormatterRegistrar / FormattingConversionServiceFactoryBean）",
+  "what": "一组相关的转换器和格式化器打包登记，并决定默认项与自定义项的先后。",
+  "fixed": "工厂 Bean 先建带默认项的 DefaultFormattingConversionService，再依次登记 converters、formatters、formatterRegistrars；同一类型对里后登记的优先于先登记的。",
+  "slot": "实现 FormatterRegistrar.registerFormatters，或直接给 converters / formatters 集合；registerDefaultFormatters 可关掉默认项。",
+  "check": "启动时：集合里类型不对抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionServiceFactoryBean.java",
+    121,
+    "DefaultFormattingConversionService"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionServiceFactoryBean.java",
+    143,
+    "registerFormatters"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/FormatterRegistrar.java",
+    24,
+    "registerFormatters"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/datetime/standard/DateTimeFormatterRegistrar.java",
+    145,
+    "registerFormatters"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/support/FormattingConversionServiceFactoryBean.java",
+    136,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "清单不是各部件就地声明后自动收集，而是配置时手工给集合；没有级别，先后由代码里的调用顺序决定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-07",
+  "name": "按方法名约定的转换（ObjectToObjectConverter / IdToEntityConverter）",
+  "what": "目标类型自带转换办法时不用写转换器：框架按约定的方法名或构造器找。",
+  "fixed": "依次找实例方法 toXxx()、静态 valueOf / of / from、单参构造器，找到即用并缓存；实体引用另按静态 findXxx(id) 查。",
+  "slot": "在自己的类型上按约定命名方法或提供构造器。",
+  "check": "运行时：方法签名不合约定就不匹配，最终报 ConverterNotFoundException；调用失败包成 ConversionFailedException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/ObjectToObjectConverter.java",
+    131,
+    "determineToMethod"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/ObjectToObjectConverter.java",
+    133,
+    "determineFactoryMethod"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/ObjectToObjectConverter.java",
+    177,
+    "valueOf"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/convert/support/IdToEntityConverter.java",
+    68,
+    "\"find\""
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "候选是按固定名字顺序反射查到的方法，不是登记在册的实现；没有认领接口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-08",
+  "name": "线程绑定的日期时间上下文（DateTimeContextHolder）",
+  "what": "让当前线程的历法、时区设置在解析和打印日期时生效，而不改共享的 DateTimeFormatter。",
+  "fixed": "java.time 的解析器和打印器用格式器前一律经 getFormatter 叠加地区、历法、时区；没有专门设置时退回 LocaleContext 的时区。",
+  "slot": "调用方用 setDateTimeContext 放入、resetDateTimeContext 清掉。",
+  "check": "无，仅约定：忘记清理会留在线程上，没有检查。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/format/datetime/standard/DateTimeContextHolder.java",
+    68,
+    "getFormatter"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/datetime/standard/DateTimeContextHolder.java",
+    44,
+    "setDateTimeContext"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/datetime/standard/TemporalAccessorPrinter.java",
+    39,
+    "DateTimeContextHolder"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/format/datetime/standard/TemporalAccessorParser.java",
+    116,
+    "DateTimeContextHolder"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是沿线程隐式传参数；不选实现、不登记回调、不管生命周期，也不检查调用前提。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-09",
+  "name": "校验器组合（Validator / SmartValidator 挂在 DataBinder 上）",
+  "what": "一个对象可由多个校验器检查，错误都记到同一个结果里。",
+  "fixed": "DataBinder.validate 逐个调用未被排除的校验器，有分组提示且是 SmartValidator 时带上提示；构造器绑定时用 validateValue 校验单个参数；有错时 close 抛 BindException。",
+  "slot": "实现 Validator（supports、validate），或用 Validator.forInstanceOf；addValidators 挂上，setExcludedValidators 排除。",
+  "check": "挂载时：supports 为假抛 IllegalStateException；ValidationUtils.invokeValidator 调用前也查 supports。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1668,
+    "getValidatorsToApply"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1688,
+    "smartValidator.validate"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    811,
+    "addValidators"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    793,
+    "IllegalStateException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/Validator.java",
+    67,
+    "supports"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/ValidationUtils.java",
+    69,
+    "supports"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "裁决不是返回值，而是往共享的错误收集器里记；全部跑完再统一判"
+ },
+ {
+  "id": "Z07-10",
+  "name": "绑定与校验错误归一到 Errors / BindingResult",
+  "what": "类型转换失败、缺必填字段、自写校验器、Bean Validation 违例来源不同，上层只看一种错误结构。",
+  "fixed": "各来源翻译成 ObjectError / FieldError 存进同一个 BindingResult；翻译 Bean Validation 违例时，跳过绑定已失败的字段。",
+  "slot": "缺字段和属性异常由 BindingErrorProcessor 翻译（可换）；Bean Validation 由 SpringValidatorAdapter 翻译（可覆盖 determineErrorCode 等）；校验器直接调 reject / rejectValue。",
+  "check": "运行时：addAllErrors 要求对象名一致，否则抛 IllegalArgumentException；违例字段没有对应访问器时抛 IllegalStateException。Errors 的实现不支持嵌套路径或 addAllErrors 时，接口默认方法抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/DefaultBindingErrorProcessor.java",
+    60,
+    "processPropertyAccessException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/SpringValidatorAdapter.java",
+    136,
+    "processConstraintViolations"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/SpringValidatorAdapter.java",
+    151,
+    "failedFields.contains"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/AbstractBindingResult.java",
+    308,
+    "addError"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/BindingErrorProcessor.java",
+    31,
+    "interface BindingErrorProcessor"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-11",
+  "name": "错误码分级展开（MessageCodesResolver）",
+  "what": "一个错误码展开成从最具体到最通用的一串消息键，消息文件里写哪一级就用哪一级。",
+  "fixed": "按「码.对象.字段」「码.字段」「码.类型」「码」的顺序生成，带下标的字段再补去掉下标的形式。",
+  "slot": "在消息资源里按需添加键；可换 MessageCodesResolver、MessageCodeFormatter（码在前或在后）和前缀。",
+  "check": "无：键写错只会落到更通用的一级或默认消息。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/DefaultMessageCodesResolver.java",
+    153,
+    "addCodes"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DefaultMessageCodesResolver.java",
+    162,
+    "addCode"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DefaultMessageCodesResolver.java",
+    129,
+    "setMessageCodeFormatter"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/AbstractBindingResult.java",
+    303,
+    "resolveMessageCodes"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/MessageCodesResolver.java",
+    44,
+    "resolveMessageCodes"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "这里只生成键的优先顺序，例外表本身是消息资源（在 Z04 的 MessageSource），不是「钥匙→标志」在固定点微调流程。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": "一次查询给出由细到粗的多个键，取第一个命中的"
+ },
+ {
+  "id": "Z07-12",
+  "name": "数据绑定固定步骤（DataBinder.bind / doBind）",
+  "what": "把外来的名值对安全地写进目标对象。",
+  "fixed": "过滤不允许的字段 → 检查必填 → 写属性；缺字段、类型不符记成错误，不中断整批。",
+  "slot": "子类覆盖 doBind、checkAllowedFields、applyPropertyValues 等；使用者配置 allowedFields、requiredFields、declarativeBinding。",
+  "check": "运行时：不允许的字段被丢弃并记入 suppressedFields；声明式绑定下没配 allowedFields 就什么都不绑；初始化顺序错了由 Assert.state 拦下。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1395,
+    "checkAllowedFields"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1396,
+    "checkRequiredFields"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1397,
+    "applyPropertyValues"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1382,
+    "isDeclarativeBinding"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1577,
+    "isAllowed"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doBind 里，不是登记进来的；步骤间靠 MutablePropertyValues 传话。",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-13",
+  "name": "构造器绑定（DataBinder.construct / ValueResolver）",
+  "what": "目标是不可变对象时，按构造器参数从外部取值、递归造出整棵对象。",
+  "fixed": "选构造器 → 按参数名或 NameResolver 取值，列表、映射、数组、嵌套对象递归构造 → 转换类型、记错误、逐参数校验 → 实例化。",
+  "slot": "提供 ValueResolver（按名取值、列出名字）接入数据来源，NameResolver 改参数对应的名字。",
+  "check": "运行时：类型不匹配记成字段错误；嵌套深度和下标超上限抛 BeanInstantiationException。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1000,
+    "construct"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1069,
+    "resolveValue"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1026,
+    "maxNestedConstructorDepth"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1731,
+    "interface ValueResolver"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+    1716,
+    "interface NameResolver"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "中间表示是按需拉取的接口而不是一份数据；本分区没有 ValueResolver 实现，翻译器在 Web 模块。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-14",
+  "name": "方法级校验（MethodValidationPostProcessor / MethodValidationAdapter）",
+  "what": "把参数和返回值的约束写在方法上，由框架在调用前后检查。",
+  "fixed": "按 @Validated 切点套代理；调用前校验参数、通过才执行、返回后校验返回值；违例可原样抛出，或按参数归组成 MethodValidationResult。",
+  "slot": "类上标 @Validated、方法上写约束注解；可给 ValidatorFactory、ObjectNameResolver、改用别的切点注解。",
+  "check": "运行时：抛 ConstraintViolationException 或 MethodValidationException；只对经过代理的调用生效。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationPostProcessor.java",
+    124,
+    "AnnotationMatchingPointcut"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationInterceptor.java",
+    155,
+    "invokeValidatorForArguments"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationInterceptor.java",
+    161,
+    "proceed"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/MethodValidationInterceptor.java",
+    167,
+    "invokeValidatorForReturnValue"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/method/MethodValidator.java",
+    22,
+    "interface MethodValidator"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/annotation/Validated.java",
+    46,
+    "@interface Validated"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "声明的是参数和返回值的取值条件，不是调用场合（事务、锁、线程）。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-15",
+  "name": "Bean Validation 引导装配（LocalValidatorFactoryBean / CustomValidatorBean）",
+  "what": "把外部校验提供方接进容器：选提供方，换上 Spring 的消息、地区、约束校验器创建方式。",
+  "fixed": "取引导配置 → 装类加载器、消息插值器、约束校验器工厂、参数名发现、映射文件、属性 → 回调定制 → 建 ValidatorFactory 并包成 Spring Validator。",
+  "slot": "设 providerClass、各组件、configurationInitializer，或覆盖 postProcessConfiguration。",
+  "check": "启动时：没有提供方或映射文件读不到时抛异常；OptionalValidatorFactoryBean 只记日志、让校验变成空操作。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/LocalValidatorFactoryBean.java",
+    243,
+    "byProvider"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/LocalValidatorFactoryBean.java",
+    317,
+    "configurationInitializer.accept"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/LocalValidatorFactoryBean.java",
+    322,
+    "buildValidatorFactory"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/LocalValidatorFactoryBean.java",
+    111,
+    "setProviderClass"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/beanvalidation/OptionalValidatorFactoryBean.java",
+    31,
+    "ValidationException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "提供方在启动时定一次，运行中不能换；候选靠外部的服务发现，不由本框架登记。",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-16",
+  "name": "模型里过期的 BindingResult 自动移除（BindingAwareModelMap）",
+  "what": "模型属性换了对象后，原对象的绑定结果不能再留着。",
+  "fixed": "所有写入经 put：若同名的 BindingResult 指向的不是新值，先删掉它。",
+  "slot": "无需填写；处理器用这个模型类型即可。",
+  "check": "无：只覆盖 put / putAll 这类写入口，别的写法（如 compute、merge）不经过（推断）。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/validation/support/BindingAwareModelMap.java",
+    34,
+    "removeBindingResultIfNecessary"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/support/BindingAwareModelMap.java",
+    50,
+    "remove"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/validation/support/BindingAwareConcurrentModel.java",
+    37,
+    "removeBindingResultIfNecessary"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "没有登记依赖和失效回调，只按固定的键名规则删一项派生结果。",
+  "also": [],
+  "refine": ""
+ }
+]

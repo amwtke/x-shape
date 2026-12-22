@@ -1,0 +1,734 @@
+[
+ {
+  "id": "Z27-01",
+  "name": "路由函数树按序认领请求（RouterFunction / RouterFunctions，WebFlux 与 MVC 两套）",
+  "what": "用函数而不是注解声明路由：请求事先不知道归哪个处理函数，要能把多段路由拼起来。",
+  "fixed": "组合节点按声明顺序逐个调 route(request)，第一个返回非空 HandlerFunction 的胜出；nest 先过外层谓词再进子树，资源路由也是树上的一种节点。WebFlux 独立启动时谁都不认领就报 404。",
+  "slot": "使用者给「谓词+HandlerFunction」、资源查找函数或整段 RouterFunction，用 route()/nest()/and()/andOther() 或 Java、Kotlin DSL 拼接。",
+  "check": "编译器查类型；RouterFunctionBuilder.build() 在一条路由都没有时断言失败；路由互相遮盖没人查（仅约定：先声明的赢）；无人认领时 RouterFunctionWebHandler 返回 404。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunction.java",
+    33,
+    "route"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+    1186,
+    "route"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctionBuilder.java",
+    436,
+    "concatMap"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+    1467,
+    "createNotFoundError"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/RouterFunctions.java",
+    1087,
+    "SameComposedRouterFunction"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领链可以再分出「树形认领」：节点上挂公共前提（nest），整棵子树一起放弃。"
+ },
+ {
+  "id": "Z27-02",
+  "name": "收集容器里的 RouterFunction Bean 拼成一棵路由树（RouterFunctionMapping）",
+  "what": "各模块各自声明路由，不要有人手写总路由表。",
+  "fixed": "启动时（afterPropertiesSet）若没有显式给定路由，就按顺序取出全部 RouterFunction Bean，用 andOther 归并成一个；再统一换上本映射的 PathPatternParser、登记支持的版本号。",
+  "slot": "在任意配置类里声明 RouterFunction 类型的 @Bean，用 @Order 定先后。",
+  "check": "启动时只记日志列出映射到的路由；一个 Bean 都没有时 routerFunction 为 null，请求直接落到下一个 HandlerMapping，不报错。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/support/RouterFunctionMapping.java",
+    119,
+    "getBeanProvider"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/support/RouterFunctionMapping.java",
+    113,
+    "andOther"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/support/RouterFunctionMapping.java",
+    147,
+    "orderedStream"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "声明靠容器按类型取 Bean，没有专门的标记；顺序是 @Order 排序，没有分级；MVC 版默认还会剔除父容器里的路由。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-03",
+  "name": "请求谓词组合，整体匹配成功后才写请求属性（RequestPredicate / RequestModifyingPredicate）",
+  "what": "路径等谓词匹配时要顺手写下路径变量；and/or/negate 组合里部分命中、整体失败时不能留下脏属性。",
+  "fixed": "RequestModifyingPredicate.test() 先调 testInternal() 得到 Result（真假+待执行的属性修改），只有结果为真才执行修改；and 把左边的修改先放到一份请求副本上给右边看，两边都过才合并交出。嵌套路由同理：nest() 产出一份带新属性、缩短了路径的请求副本，只有子树里真有路由匹配时，才把属性写回原请求。",
+  "slot": "自带谓词继承这个私有基类实现 testInternal；使用者写的普通 RequestPredicate 被 of() 包一层后参与组合，再用 and()/or()/negate() 拼。",
+  "check": "编译器查类型；基类不对外公开（WebFlux 版包内可见，MVC 版私有），使用者自定义谓词若在 test() 里直接改 request.attributes()，没人拦（仅约定）。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RequestPredicates.java",
+    478,
+    "RequestModifyingPredicate"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RequestPredicates.java",
+    501,
+    "modifyAttributes"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RequestPredicates.java",
+    1019,
+    "AndRequestPredicate"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/RequestPredicates.java",
+    476,
+    "RequestModifyingPredicate"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+    1336,
+    "putAll"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "暂存再提交的流程有，但只管内存里的请求属性；扩展点是框架内部的，外部实现者拿不到「待提交修改」这个接口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-04",
+  "name": "路由树访问者（RouterFunctions.Visitor / RequestPredicates.Visitor）",
+  "what": "路由是一棵拼出来的函数树，启动时要能遍历它：换路径解析器、收集版本号、打印成文字。",
+  "fixed": "每种节点和谓词在 accept() 里按固定方式回调访问者（startNested/route/resources/attributes/and/or…）；不认识的节点走 unknown()。",
+  "slot": "实现 Visitor 接口并调 routerFunction.accept(visitor)；框架自带三个实现。自写的 RouterFunction/RequestPredicate 可覆盖 accept。",
+  "check": "编译器要求 Visitor 实现全部方法；自写节点不覆盖 accept 时只会被当成 unknown，换解析器等处理悄悄跳过它。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+    1108,
+    "Visitor"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunction.java",
+    148,
+    "unknown"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/ToStringVisitor.java",
+    24,
+    "ToStringVisitor"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/ChangePathPatternParserVisitor.java",
+    25,
+    "ChangePathPatternParserVisitor"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是「怎样对一棵固定节点类型的树做多种遍历」。不是按规则挑一家（X01），回调没有通知订阅者或裁决的语义（X12），也没有表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-05",
+  "name": "处理函数过滤器套层（HandlerFilterFunction，含 before/after/onError）",
+  "what": "鉴权、改请求、改响应、兜异常要包在处理函数外面，而不改处理函数。",
+  "fixed": "filter(request, next) 自己决定是否调 next；andThen 定嵌套顺序；Builder.build() 把过滤器按登记顺序串起来、错误处理器接在后面，再用 FilteredRouterFunction 只包住匹配到的处理函数。",
+  "slot": "实现 HandlerFilterFunction，或用 Builder 的 filter/before/after/onError（Kotlin DSL 同名），或 RouterFunction.filter()。改请求靠 ServerRequest.from() 或 ServerRequestWrapper。",
+  "check": "编译器查类型；漏调 next 就是拦截，没人区分是不是故意的。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/HandlerFilterFunction.java",
+    46,
+    "andThen"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctionBuilder.java",
+    413,
+    "andThen"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+    1256,
+    "filterFunction"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/HandlerFilterFunction.java",
+    35,
+    "filter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "套层里可区分「只改入参」「只改结果」「只接异常」三种现成的窄适配器（before/after/onError）。"
+ },
+ {
+  "id": "Z27-06",
+  "name": "WebClient 交换过滤器链（ExchangeFilterFunction → ExchangeFunction → ClientHttpConnector）",
+  "what": "出站请求要统一加认证、限响应大小、记观测，且调用方代码不变。",
+  "fixed": "build() 时把过滤器按登记顺序 andThen 成一个；每次请求再把观测过滤器接在最里层，最内层是 ExchangeFunctions 里调连接器的默认实现。请求对象不可变，改动要复制。",
+  "slot": "实现 ExchangeFilterFunction（或 Kotlin 的 CoExchangeFilterFunction），用 builder.filter()/filters() 登记；也可整个换掉 ExchangeFunction。内置 basicAuthentication、statusError、limitResponseSize。",
+  "check": "编译器查类型；连接器一个响应都不给时用 switchIfEmpty 报 IllegalStateException；过滤器拿了响应不消费也不往外传，没人拦。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFilterFunction.java",
+    48,
+    "andThen"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClientBuilder.java",
+    296,
+    "andThen"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+    441,
+    "andThen"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFunctions.java",
+    60,
+    "DefaultExchangeFunction"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFilterFunctions.java",
+    80,
+    "basicAuthentication"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-07",
+  "name": "MVC 响应自带的错误处理认领链（ErrorHandlingServerResponse + ofErrorHandler）",
+  "what": "MVC 版响应在处理函数返回之后才写出（还可能异步完成），过滤器的 try/catch 够不着写出阶段的异常。",
+  "fixed": "ofErrorHandler 过滤器一边 try/catch 处理函数，一边把「谓词+处理器」挂到返回的响应上；写响应或异步结果失败时按挂载顺序找第一个匹配的换一个响应写出，都不认就原样抛出（包成 ServletException）。",
+  "slot": "用 Builder.onError(...) 或 HandlerFilterFunction.ofErrorHandler(predicate, handler)。",
+  "check": "运行时：无人认领则抛出原异常；自写的 ServerResponse 不继承 ErrorHandlingServerResponse 时处理器挂不上，无提示。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/ErrorHandlingServerResponse.java",
+    64,
+    "errorHandlers"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/HandlerFilterFunction.java",
+    105,
+    "addErrorHandler"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/AbstractServerResponse.java",
+    87,
+    "handleError"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultAsyncServerResponse.java",
+    141,
+    "errorResponse"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-08",
+  "name": "WebClient 按状态码认领的错误处理器（ResponseSpec.onStatus / defaultStatusHandler）",
+  "what": "不同状态码要变成不同异常，全局和单次请求都能定制，没人管的 4xx/5xx 也不能悄悄当成功。",
+  "fixed": "处理器列表顺序固定：本次请求的、Builder 默认的、内置的「>=400 抛 WebClientResponseException」；取体之前按序找第一个匹配谓词的，它给出异常后先释放响应体再抛。只认第一个匹配的，它放行了也不再问后面的。",
+  "slot": "给 onStatus(predicate, function) 或 builder.defaultStatusHandler(...)；函数返回空 Mono 表示放行，继续读响应体。",
+  "check": "运行时：内置处理器兜底；处理器自己抛异常也会先释放响应体。用 exchangeToMono 时这套完全不起作用。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+    694,
+    "statusHandlers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+    567,
+    "add"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+    535,
+    "DEFAULT_STATUS_HANDLER"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/WebClient.java",
+    794,
+    "onStatus"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/WebClientResponseException.java",
+    295,
+    "httpStatus"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S23"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-09",
+  "name": "exchangeToMono/exchangeToFlux 结束后由框架释放响应体",
+  "what": "响应体没读完就丢掉会泄漏连接和缓冲区。",
+  "fixed": "框架拿到响应后调使用者的处理函数；正常结束、返回空、出错、函数直接抛异常这几条路径上都补一次 releaseBody()。",
+  "slot": "传入 responseHandler，只管从 ClientResponse 取自己要的东西。",
+  "check": "框架兜底释放；直接拿 ExchangeFunction 或在过滤器里自己处理 ClientResponse 时只有文档约定。这段代码没有单独处理取消信号。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+    403,
+    "exchangeToMono"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+    407,
+    "releaseIfNotConsumed"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+    422,
+    "releaseIfNotConsumed"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/WebClient.java",
+    585,
+    "exchangeToMono"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管一样资源，没有边拿边登记、按相反顺序归还的清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-10",
+  "name": "请求体/响应体的插入器与提取器（BodyInserter / BodyExtractor）",
+  "what": "构造请求或响应时还拿不到输出消息和编解码器，「怎么写、怎么读」要先记成一个对象。",
+  "fixed": "框架在真正写出/读取时调 insert(message, context) 或 extract(message, context)，编解码器、提示、对端消息都从 Context 给。",
+  "slot": "用 BodyInserters/BodyExtractors 的现成实现，或自写一个 lambda，传给 body(...)。",
+  "check": "编译器查泛型；fromValue 传入响应式类型当场断言失败；找不到编解码器时，通用插入器在订阅时报 UnsupportedMediaTypeException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyInserter.java",
+    36,
+    "insert"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyExtractor.java",
+    34,
+    "extract"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultClientRequestBuilder.java",
+    262,
+    "insert"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/DefaultServerResponseBuilder.java",
+    387,
+    "insert"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyInserters.java",
+    357,
+    "fromDataBuffers"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "接口只有一个方法，没有可选项和默认实现；用哪个实现由调用方直接指定，框架不挑。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-11",
+  "name": "按类型和媒体类型向编解码器清单认领（canRead/canWrite + ExchangeStrategies/HandlerStrategies）",
+  "what": "同一个对象可以写成多种格式，要按目标类型和 Content-Type 找到能干的那个。",
+  "fixed": "依次问清单里的 HttpMessageWriter/Reader（MVC 是 HttpMessageConverter）能不能处理，第一个说能的负责；都不能就报 UnsupportedMediaTypeException 并列出支持的类型。响应式侧清单由 Strategies 构建器定成不可变副本。",
+  "slot": "接口在别的分区；本分区靠 ExchangeStrategies/HandlerStrategies 的 codecs(...) 或 MVC 的 messageConverters 登记。",
+  "check": "通用读写路径抛 UnsupportedMediaTypeException；resource、SSE、表单、multipart 这几个指定类型的路径找不到时抛 IllegalStateException；清单顺序仅约定。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyInserters.java",
+    422,
+    "messageWriters"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyExtractors.java",
+    187,
+    "canRead"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeStrategies.java",
+    88,
+    "codecs"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultServerRequest.java",
+    224,
+    "canRead"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultEntityResponseBuilder.java",
+    293,
+    "messageConverters"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-12",
+  "name": "ServerResponse 写出模板（AbstractServerResponse.writeTo → writeToInternal）",
+  "what": "每种响应都要写状态、头、Cookie，处理条件请求，只有写正文的方式不同。",
+  "fixed": "固定先写状态和头，安全方法且 ETag/Last-Modified 未变就直接结束（304），否则调 writeToInternal；MVC 版统一把异常交给错误处理器。",
+  "slot": "框架内的实体、渲染、SSE、流式、自定义写函数几种响应覆盖 writeToInternal；使用者经 ServerResponse 的静态工厂和 build(writeFunction) 接入。",
+  "check": "编译器要求实现抽象方法；运行时异常走 handleError。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/AbstractServerResponse.java",
+    69,
+    "writeTo"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/AbstractServerResponse.java",
+    116,
+    "writeToInternal"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/DefaultServerResponseBuilder.java",
+    317,
+    "writeTo"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/DefaultServerResponseBuilder.java",
+    321,
+    "checkNotModified"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/StreamingServerResponse.java",
+    59,
+    "writeToInternal"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，只有写正文一个钩子，不是登记进来的步骤链。",
+  "also": [
+   "X17/S40"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-13",
+  "name": "响应式 WebSocket 会话适配（WebSocketSession/WebSocketMessage 统一各容器）",
+  "what": "Jakarta、Tomcat、Jetty、Reactor Netty 的 WebSocket API 各不相同，业务处理器只写一遍。",
+  "fixed": "各适配器把容器回调或帧翻成 WebSocketMessage、CloseStatus、HandshakeInfo，向上只暴露 receive()/send()/close()；服务端升级和客户端连接复用同一批会话类。",
+  "slot": "业务实现 WebSocketHandler.handle(session)；新接一个运行时要写会话子类和事件适配器（及客户端或升级策略）。",
+  "check": "编译器要求实现接口方法；遇到不认识的消息或帧类型运行时抛异常。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/WebSocketHandler.java",
+    112,
+    "handle"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketHandlerAdapter.java",
+    82,
+    "toMessage"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/NettyWebSocketSessionSupport.java",
+    76,
+    "toMessage"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/JettyWebSocketHandlerAdapter.java",
+    67,
+    "onWebSocketText"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-14",
+  "name": "会话收发的背压桥接（AbstractListenerWebSocketSession；Jetty 按需拉取）",
+  "what": "监听器式 API 是推消息的，要接到按需索取的响应式流上，下游慢时不能无限堆。",
+  "fixed": "接收：订阅方不要数据时调 suspendReceiving()，要时 resumeReceiving()；不支持暂停的运行时改用 8192 条缓冲。发送：写一条后置未就绪，回调成功才写下一条。Jetty 版按请求量一次 demand() 一条。send() 只许调一次。",
+  "slot": "子类实现 canSuspendReceiving/suspendReceiving/resumeReceiving/sendMessage：TomcatWebSocketSession 能暂停接收，父类 StandardWebSocketSession 不能。",
+  "check": "编译器要求实现抽象方法；8192 条缓冲溢出时报错；会话自己的积压队列是无界的：不能暂停的那条路没人订阅时会一直涨，Tomcat 版一建好就先暂停接收；Jetty 版的 handleError 是空方法；第二次调 send() 得到 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+    104,
+    "onBackpressureBuffer"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+    142,
+    "suspendReceiving"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/TomcatWebSocketSession.java",
+    54,
+    "suspend"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketSession.java",
+    70,
+    "setReadyToSend"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/JettyWebSocketSession.java",
+    92,
+    "demand"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S27",
+  "fit": "部分",
+  "gap": "是「要不要」的开关和按需一条条拉，没有高低两条水位线。",
+  "also": [],
+  "refine": "背压可分出「信用/按需拉取」和「高低水位」两类。"
+ },
+ {
+  "id": "Z27-15",
+  "name": "会话寿命跟着 handle() 返回的 Mono（处理结束即关闭连接）",
+  "what": "业务不必记得关连接，处理流程一结束（成功或失败）就要关掉并通知等待方。",
+  "fixed": "适配器订阅 handler.handle(session)；完成时正常关闭，出错时用 SERVER_ERROR 关闭，并把结果发给客户端的完成信号。",
+  "slot": "业务只需让返回的 Mono 覆盖自己想保持连接的整个时间。",
+  "check": "无检查，仅文档约定：返回得太早连接就被关掉。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+    218,
+    "close"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketHandlerAdapter.java",
+    79,
+    "subscribe"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/JettyWebSocketSession.java",
+    148,
+    "close"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/WebSocketHandler.java",
+    112,
+    "handle"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管会话这一样资源；不是边拿边登记的归还清单。Reactor Netty 一侧的关闭由库完成，本分区代码里看不到。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-16",
+  "name": "WebSocket 子协议协商（getSubProtocols + HandshakeWebSocketService.selectProtocol）",
+  "what": "两端支持的子协议不一定相同，握手时要定出用哪个。",
+  "fixed": "按客户端请求头里的顺序找第一个处理器也声明支持的子协议；找不到就不带子协议继续握手。客户端连接时把处理器声明的清单发出去。",
+  "slot": "处理器覆盖 getSubProtocols()（默认空表）。",
+  "check": "运行时：无交集时静默降级为无子协议，不报错。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/server/support/HandshakeWebSocketService.java",
+    221,
+    "supportedProtocols"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/WebSocketHandler.java",
+    96,
+    "getSubProtocols"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/client/ReactorNettyWebSocketClient.java",
+    109,
+    "getSubProtocols"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-17",
+  "name": "协议升级策略（RequestUpgradeStrategy，按类路径探测）",
+  "what": "把一个 HTTP 请求升级成 WebSocket 的办法每个运行时都不同。",
+  "fixed": "HandshakeWebSocketService 先做统一的握手校验，再调 upgrade(exchange, handler, subProtocol, handshakeInfoFactory)；没有显式给定策略时按类路径依次探测 Jetty EE11、Jetty Core、Reactor Netty，都没有则用 Jakarta 标准实现。",
+  "slot": "实现 RequestUpgradeStrategy 并经构造器传给 HandshakeWebSocketService；带生命周期的策略会被一起启停。",
+  "check": "编译器查接口；运行环境对不上在升级时抛异常（如找不到 ServerContainer 属性）。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/server/RequestUpgradeStrategy.java",
+    44,
+    "upgrade"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/server/support/HandshakeWebSocketService.java",
+    255,
+    "initUpgradeStrategy"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/server/support/HandshakeWebSocketService.java",
+    204,
+    "upgrade"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/socket/server/upgrade/ReactorNettyRequestUpgradeStrategy.java",
+    100,
+    "sendWebsocket"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "构造时定下一家，运行中不能换；靠类路径探测或构造参数，不是配置项指定。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-18",
+  "name": "MVC 推送式响应：SSE 与流式写出器（ServerResponse.sse / stream）",
+  "what": "Servlet 端要分多次往一个响应里推数据，处理函数返回之后连接还得开着。",
+  "fixed": "框架用 DeferredResult 开启异步，把写出器交给使用者的回调；每次 send/write 按消息转换器写出；使用者调 complete() 或 error() 结束。发送已经因 IO 失败后，再调 complete/error 不做任何事。WebFlux 没有这一套，SSE 只是一种把 Publisher 写出去的插入器。",
+  "slot": "传给 sse(...) 或 stream(...) 的 Consumer<SseBuilder / StreamBuilder>，可挂 onTimeout/onError/onComplete。",
+  "check": "无编译期检查；忘了调 complete()/error() 只能等异步超时（仅约定）。SSE 的 id、event 里带换行会被拒绝。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+    81,
+    "writeAsync"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+    82,
+    "sseConsumer"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/StreamingServerResponse.java",
+    68,
+    "streamConsumer"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/ServerResponse.java",
+    599,
+    "complete"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "「恰好完成一次」这条规矩没在本分区强制，靠使用者自觉和 DeferredResult（别的分区）；回调对象是长期持有的写出器，不是一次请求对象换一次结果。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-19",
+  "name": "MVC 异步响应（AsyncServerResponse，含 CompletionStage/Publisher 实体）",
+  "what": "处理函数要立刻返回，响应或响应体稍后才算得出来。",
+  "fixed": "异步结果包进 DeferredResult 并开启 Servlet 异步；完成后写出值，出错则先走响应自带的错误处理器。整个响应异步时重新派发给 HandlerFunctionAdapter 写出；实体是 Publisher 时一次只要一个元素，写完刷出再要下一个。已经完成的 future 直接当同步响应。WebFlux 本身就返回 Mono，没有这一层。",
+  "slot": "用 ServerResponse.async(future 或 Publisher[, timeout])，或直接把 CompletionStage/Publisher 当 body 传入。",
+  "check": "运行时：不支持的异步类型抛 IllegalArgumentException；完成前读 status/headers 抛 IllegalStateException；超时只有 async(..., timeout) 能单独指定。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultAsyncServerResponse.java",
+    136,
+    "whenComplete"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/AsyncServerResponse.java",
+    109,
+    "IllegalArgumentException"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/support/HandlerFunctionAdapter.java",
+    91,
+    "handleAsync"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultEntityResponseBuilder.java",
+    452,
+    "request"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "结果只回调一次由 DeferredResult（别的分区）保证，本分区只做适配；扩展点是传一个 future/Publisher，不是实现回调接口。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ }
+]

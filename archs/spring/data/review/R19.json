@@ -1,0 +1,139 @@
+{
+ "shape": "X14",
+ "verdicts": [
+  {
+   "id": "Z04-03",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AbstractApplicationContext.java:1270-1279 是手写断言，getBean 等入口逐个调用（本文件 28 处）；StaticApplicationContext.java:67 覆盖为空放宽；GenericApplicationContext.java:286 用 CAS 拒第二次刷新。",
+   "gap": "前提没有写成声明，新增入口漏调断言没有任何工具发现。"
+  },
+  {
+   "id": "Z07-14",
+   "verdict": "move",
+   "to": "X03/S28",
+   "why": "MethodValidationInterceptor.java:149-171 调用前后按约束注解校验参数值和返回值，查的是值对不对，不是代码放在什么场合调用；是按声明由通用校验器统一校验。代理套层的一面原清单已记 X12/S41。"
+  },
+  {
+   "id": "Z12-11",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "@NullMarked、lang/Contract.java:69、lang/CheckReturnValue.java:33 是声明，gradle/spring-module.gradle:9 用 io.spring.nullability 插件接检查，形式上像 S31，但约束的是值和返回值用法，和事务、锁、线程这类场合无关（X14 页「别用错」：查代码有没有放在对的地方调用）。"
+  },
+  {
+   "id": "Z09-19",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AopContext.java 的 currentProxy 取线程变量为空即抛 IllegalStateException，JdkDynamicAopProxy.java:182 进入时设、退出时复位；ExposeInvocationInterceptor.currentInvocation 同样写法。",
+   "gap": "只在取用时手写断言，没有「只能在代理调用内调」的声明。"
+  },
+  {
+   "id": "Z10-22",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "ReactiveAdapterRegistry.java:435-447 只按类名、方法名字符串声明放行点，经 META-INF/services 交给 BlockHound；spring-web 的 WebHttpHandlerBuilder.java:464 起另有一份（账本记 ext）。「非阻塞线程不许阻塞」由外部工具在运行期查。",
+   "gap": "框架只写例外清单，规则和检查流程都在外部工具里；没装就不查，名字写错无人发现。"
+  },
+  {
+   "id": "Z16-18",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "贴合",
+   "why": "方法上声明 Propagation.MANDATORY/NEVER（Propagation.java:45），引擎在进入方法体前按声明检查（AbstractPlatformTransactionManager.java:382、419，响应式版 127、177），违反抛 IllegalTransactionStateException。声明、固定检查点、扩展点三样都有；只对经代理的调用生效，其余散落断言（TransactionSynchronizationManager.java:328）只是配角。"
+  },
+  {
+   "id": "Z22-15",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AbstractClientHttpRequest.java:50-80 在 final 的 getBody/execute 里 Assert.state 未执行过，执行后请求头换只读；子类填 executeInternal，绕不过去。",
+   "gap": "是集中在模板里的手写断言，没有写成声明给工具查。按和其它手写断言同一尺度降级。"
+  },
+  {
+   "id": "Z22-17",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "client/reactive/AbstractClientHttpResponse.java:97-107 用 AtomicBoolean 让第二次订阅 onError；ReactorClientHttpResponse.java:92-95、152-158 另用状态位实现。",
+   "gap": "运行期手写检查，两套实现，没有统一声明。"
+  },
+  {
+   "id": "Z25-05",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "RequestContextHolder.java 的 currentRequestAttributes 取不到就抛，错误信息指明该挂哪个监听器或过滤器；绑定和复位由 FrameworkServlet 等做。",
+   "gap": "前提只在取用时断言；getRequestAttributes 返回 null 可绕过。"
+  },
+  {
+   "id": "Z25-41",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "ServletRequestPathUtils.java:70 读属性前 Assert.notNull，136-138 两种表示都没有时抛异常；写入点在 parseAndCache（58-62）。",
+   "gap": "「先解析后读取」只靠读取处断言，没有声明和静态检查。"
+  },
+  {
+   "id": "Z26-18",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "贴合",
+   "why": "SyncHandlerMethodArgumentResolver 是「可在同步场合用」的类型声明：ControllerMethodResolver.java:160-167 只放行实现它的解析器，SyncInvocableHandlerMethod.java:51 的参数类型由编译器查，95 行运行期兜底。声明、固定装配点、扩展点齐全。未实现标记的自定义解析器会被静默滤掉。"
+  },
+  {
+   "id": "Z29-23",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "ParamTag.java:89-92 沿父链找 ParamAware，找不到抛 JspException；OptionTag.java:367 用 assertHasAncestorOfType。扩展点是让自定义标签实现 ParamAware 等接口。",
+   "gap": "「只能放在某标签里」是渲染时手写断言，不是给工具查的声明。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "Assert.state(：970 行，看分布前 25 个类（DataBinder 12 处是配置先后次序，零散）；没有逐行看",
+  "void assertXxx(：103 行，多为 spring-test 的结果断言；相关的是 TagUtils（Z29-23）、StaticApplicationContext（Z04-03）",
+  "holdsLock|isHeldByCurrentThread|与 currentThread() 比较：1 行（DefaultSingletonBeanRegistry）；线程封闭式检查没有成套机制",
+  "IllegalStateException 信息含 not active/outside/only be called/same thread 等：10 行，9 行在 TransactionSynchronizationManager（归 Z16）",
+  "BeanCurrentlyInCreationException|BeanCreationNotAllowedException：11 行，销毁中禁止建 bean 属 Z01-18",
+  "already initialized/before calling/cannot be changed after 一类先后次序检查：11 行，都是单点 if，不成机制",
+  "@Contract|@CheckReturnValue 127 行、@NullMarked 417 行（归 Z12-11）；ThreadSafe|GuardedBy|NonBlocking 类注解：没有自定义的线程契约注解",
+  "BlockHoundIntegration：2 个实现（spring-core 归 Z10-22，spring-web 账本记 ext）；blockingMethodPredicate/BlockingExecutionConfigurer 已在 Z26-26。结论：没有要补的"
+ ],
+ "refinements": [
+  {
+   "variant": "S31",
+   "name": "声明在外、框架或工具据此检查",
+   "rule": "不读方法体，能不能从注解、类型或声明清单看出调用前提，并有框架/工具照它查？",
+   "ids": [
+    "Z16-18",
+    "Z26-18",
+    "Z10-22"
+   ]
+  },
+  {
+   "variant": "S31",
+   "name": "入口手写状态或嵌套断言",
+   "rule": "前提是否只写在被调方法里的一句 if/Assert 上？",
+   "ids": [
+    "Z04-03",
+    "Z22-15",
+    "Z22-17",
+    "Z25-41",
+    "Z29-23"
+   ]
+  },
+  {
+   "variant": "S31",
+   "name": "绑定上下文取不到就抛",
+   "rule": "前提是否是「当前线程上已有人绑好某个上下文」，在取用处查？",
+   "ids": [
+    "Z09-19",
+    "Z25-05"
+   ]
+  }
+ ]
+}

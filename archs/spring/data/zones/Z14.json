@@ -1,0 +1,679 @@
+[
+ {
+  "id": "Z14-01",
+  "name": "表达式与解析器接口 Expression / ExpressionParser（含模板解析 TemplateAwareExpressionParser）",
+  "what": "让使用方只认「解析得到一个可反复求值的表达式」，不认具体语言；带 #{...} 的模板和纯文本走同一个接口。",
+  "fixed": "解析器收字符串返回 Expression。模板模式下基类按前后缀切段、配对括号和引号，文本段做 LiteralExpression，表达式段交给子类，多段拼成 CompositeStringExpression。",
+  "slot": "实现 Expression；或继承 TemplateAwareExpressionParser 只写 doParseExpression；用 ParserContext 给前后缀。",
+  "check": "编译器（接口方法齐全）；运行时抛 ParseException（括号不配对、缺后缀、空表达式）。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/common/TemplateAwareExpressionParser.java",
+    62,
+    "parseExpressions"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/common/TemplateAwareExpressionParser.java",
+    230,
+    "doParseExpression"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/common/CompositeStringExpression.java",
+    35,
+    "implements Expression"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/common/LiteralExpression.java",
+    28,
+    "implements Expression"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "有接口和多个实现，但没有登记处和选择规则：用哪个解析器由调用方自己 new；框架内只有 SpEL 一家解析器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-02",
+  "name": "求值上下文接口 EvaluationContext（可替换服务的总表）",
+  "what": "把求值时要找的东西（根对象、访问器、解析器、Bean、类型、转换、比较、运算符、变量）收进一个接口，引擎只通过它取。",
+  "fixed": "AST 节点只经 ExpressionState 向上下文要服务；访问器和解析器列表默认返回空，赋值和编译默认允许。",
+  "slot": "实现 EvaluationContext，或给 StandardEvaluationContext 换 TypeLocator、TypeConverter、TypeComparator、BeanResolver、OperatorOverloader。",
+  "check": "编译器（无默认值的方法必须实现）；setter 处 Assert.notNull；运行时缺能力抛 SpelEvaluationException，如没有 BeanResolver。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/EvaluationContext.java",
+    55,
+    "EvaluationContext"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/EvaluationContext.java",
+    68,
+    "getPropertyAccessors"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardEvaluationContext.java",
+    356,
+    "setTypeLocator"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/BeanReference.java",
+    54,
+    "NO_BEAN_RESOLVER_REGISTERED"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "接口表里按「默认给空、默认给开」区分必填项和可裁剪项。"
+ },
+ {
+  "id": "Z14-03",
+  "name": "属性与下标访问器链 PropertyAccessor / IndexAccessor（AccessorUtils 排序后认领）",
+  "what": "读写 a.b 或 a[k] 时事先不知道目标归谁处理，挨个问访问器。",
+  "fixed": "按目标类型把访问器排成「精确类型、父类型、通用」三段，依次问 canRead/canWrite，第一个答应的负责；都不答应抛统一错误。",
+  "slot": "实现 PropertyAccessor 或 IndexAccessor，用 getSpecificTargetClasses 报目标类型，addPropertyAccessor 插到默认反射访问器之前。",
+  "check": "运行时：没有认领者抛 PROPERTY_OR_FIELD_NOT_READABLE / INDEXING_NOT_SUPPORTED_FOR_TYPE；访问器抛的异常被包装。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/AccessorUtils.java",
+    66,
+    "getAccessorsToTry"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/PropertyOrFieldReference.java",
+    240,
+    "canRead"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/PropertyOrFieldReference.java",
+    282,
+    "PROPERTY_OR_FIELD_NOT_READABLE"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/TargetedAccessor.java",
+    44,
+    "getSpecificTargetClasses"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/MapAccessor.java",
+    29,
+    "CompilablePropertyAccessor"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/Indexer.java",
+    247,
+    "canRead"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": "认领链先按声明的目标类型预排序（注册表筛一遍，再挨个问）。"
+ },
+ {
+  "id": "Z14-04",
+  "name": "方法与构造器解析器链 MethodResolver / ConstructorResolver → Executor",
+  "what": "按名字和实参类型找出要调的方法或构造器，并交回一个可重复执行的 Executor。",
+  "fixed": "按列表顺序调 resolve，返回 null 表示不认，第一个非空者胜出；AccessException 立即中止；都没有抛 METHOD_NOT_FOUND / CONSTRUCTOR_NOT_FOUND。",
+  "slot": "实现 MethodResolver / ConstructorResolver；addMethodResolver 插到默认之前；registerMethodFilter 按类型过滤候选方法。",
+  "check": "运行时：找不到或多个同级候选（MULTIPLE_POSSIBLE_METHODS）抛异常；反射解析器不在用时注册过滤器抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/MethodReference.java",
+    289,
+    "resolve"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/MethodReference.java",
+    218,
+    "METHOD_NOT_FOUND"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/ConstructorReference.java",
+    206,
+    "resolve"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/MethodResolver.java",
+    43,
+    "resolve"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/ReflectiveMethodResolver.java",
+    105,
+    "resolve"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardEvaluationContext.java",
+    598,
+    "list.size() - 1"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领的结果是一个可缓存的执行器，不是直接执行。"
+ },
+ {
+  "id": "Z14-05",
+  "name": "函数与变量登记 setVariable / registerFunction（#name 查表调用）",
+  "what": "让使用方把静态方法或 MethodHandle 按名字交给表达式调用。",
+  "fixed": "#name(...) 先按名字查变量表，取到 Method 或 MethodHandle 才调用；实参按目标签名转换。",
+  "slot": "registerFunction(name, method 或 methodHandle)，或 setVariable。",
+  "check": "运行时：名字不存在 FUNCTION_NOT_DEFINED；不是静态方法 FUNCTION_MUST_BE_STATIC；个数不对、类型不可调用各抛专门错误。登记时不检查。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardEvaluationContext.java",
+    482,
+    "registerFunction"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/FunctionReference.java",
+    66,
+    "lookupVariable"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/FunctionReference.java",
+    121,
+    "FUNCTION_MUST_BE_STATIC"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/FunctionReference.java",
+    68,
+    "FUNCTION_NOT_DEFINED"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-06",
+  "name": "运算符重载 OperatorOverloader",
+  "what": "让算术运算符能用在内置类型之外的对象上。",
+  "fixed": "各运算节点先处理数字和字符串；处理不了才问 overridesOperation，答应了调 operate，否则抛 OPERATOR_NOT_SUPPORTED_BETWEEN_TYPES。Operation 枚举限定可重载的六种。",
+  "slot": "实现 OperatorOverloader，setOperatorOverloader 换上；默认实现一律答「不接」。",
+  "check": "运行时抛异常；内置类型的运算不会问重载器，无法覆盖。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    220,
+    "overridesOperation"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    228,
+    "OPERATOR_NOT_SUPPORTED_BETWEEN_TYPES"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/OperatorOverloader.java",
+    30,
+    "overridesOperation"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardOperatorOverloader.java",
+    20,
+    "StandardOperatorOverloader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "只有一个重载器位置，不是一串认领者；多种类型要自己在一个实现里分派。框架自带实现是空的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-07",
+  "name": "AST 节点求值契约 SpelNodeImpl / ValueRef",
+  "what": "每种语法一个节点类，统一求值、赋值、可写判断和位置报告。",
+  "fixed": "节点实现 getValueInternal；默认不可写、赋值抛错；要读后再写的经 ValueRef 只求值一次。节点由解析器按固定的优先级层次（eatExpression 逐级下降）直接构造。",
+  "slot": "继承 SpelNodeImpl（或 Operator、Literal），并在 InternalSpelExpressionParser 里写构造它的分支。",
+  "check": "编译器（getValueInternal 是抽象方法）；默认实现运行时抛 SETVALUE_NOT_SUPPORTED / NOT_ASSIGNABLE。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/SpelNodeImpl.java",
+    194,
+    "getValueInternal"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/SpelNodeImpl.java",
+    141,
+    "SETVALUE_NOT_SUPPORTED"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/InternalSpelExpressionParser.java",
+    212,
+    "OpOr"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/ValueRef.java",
+    25,
+    "ValueRef"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "节点由手写解析器里的分支直接 new，没有登记处，外部加不了新节点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-08",
+  "name": "求值能力裁剪 SimpleEvaluationContext（含赋值开关、受限类型转换）",
+  "what": "表达式来自不完全可信的数据时，从源头去掉类型引用、构造器、Bean 引用、任意方法和赋值。",
+  "fixed": "上下文声明自己支持什么：类型定位器一律报错、无构造器解析器、无 BeanResolver、默认不编译；赋值节点先问 isAssignmentEnabled；默认转换器删掉 Object 到 Object 的兜底转换。",
+  "slot": "forPropertyAccessors / forReadOnlyDataBinding 等工厂加 Builder 开关；DataBinding 子类覆写 isCandidateForProperty / isCandidateForInvocation 排除 Object、Class、ClassLoader。",
+  "check": "启动时：Builder 拒绝原样的反射访问器和解析器（只比具体类）；运行时：赋值、类型引用抛 SpelEvaluationException。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/SimpleEvaluationContext.java",
+    156,
+    "typeNotFoundTypeLocator"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/SimpleEvaluationContext.java",
+    370,
+    "getClass()"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/Assign.java",
+    33,
+    "isAssignmentEnabled"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/SimpleEvaluationContext.java",
+    446,
+    "removeConvertible"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/DataBindingMethodResolver.java",
+    48,
+    "isCandidateForInvocation"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只有上下文单方声明、引擎照办，没有双方求交集；缺的能力一律拒绝，不兜底。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "安全裁剪型：默认全关、逐项打开的能力声明。"
+ },
+ {
+  "id": "Z14-09",
+  "name": "AST 节点上的访问器命中缓存（cachedReadAccessor / cachedExecutor / CachedIndexState）",
+  "what": "同一表达式反复求值时，节点记住上次认领的访问器或执行器，省掉再走一遍链。",
+  "fixed": "先用记住的那个：用前核对它还在上下文列表里、目标类型和名字或实参类型一致；不符或执行失败就丢掉，重新走链并记新的。",
+  "slot": "无需实现；缓存的是解析器链交回的访问器和执行器。方法缓存只在解析器恰为一个 ReflectiveMethodResolver 时启用。",
+  "check": "无检查。用前校验靠各节点自己写，写法不一（构造器节点不比实参类型，靠执行失败后丢弃）。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/PropertyOrFieldReference.java",
+    219,
+    "contains"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/PropertyOrFieldReference.java",
+    245,
+    "cachedReadAccessor"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/MethodReference.java",
+    276,
+    "isSuitable"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/MethodReference.java",
+    270,
+    "ReflectiveMethodResolver"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/Indexer.java",
+    750,
+    "cachedPropertyName"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/ConstructorReference.java",
+    165,
+    "cachedExecutor = null"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "没有版本号，有效性靠「还在列表里、类型对得上」现场核对；并发只靠 volatile，不保证同一份只解析一次。另：按源码推断（未运行），反射属性缓存的是 OptimalPropertyAccessor，它不在访问器列表里且没覆写 equals，解释执行时 contains 恒为假，这份缓存只剩给编译用。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-10",
+  "name": "反射成员与类型的解析缓存（ReflectivePropertyAccessor、StandardTypeLocator）",
+  "what": "按（类、属性名、是否静态访问）或类型名记住查到的 getter、setter、字段、类，避免反复反射扫描。",
+  "fixed": "查表，没有就扫描反射成员并放入 ConcurrentHashMap；TypeLocator 对可重载的类不缓存。",
+  "slot": "子类覆写 findGetterForProperty / isCandidateForProperty 改查找规则，结果照样进缓存。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/ReflectivePropertyAccessor.java",
+    85,
+    "readerCache"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/ReflectivePropertyAccessor.java",
+    144,
+    "readerCache.put"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/ReflectivePropertyAccessor.java",
+    378,
+    "findGetterForProperty"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardTypeLocator.java",
+    114,
+    "typeCache.put"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardTypeLocator.java",
+    113,
+    "isClassReloadable"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "未命中填充但不合并并发填充，不记「没有」，没有失效入口（缓存随访问器实例一起丢弃）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-11",
+  "name": "节点字节码生成契约 isCompilable / generateCode（SpelCompiler、CodeFlow、Compilable 访问器）",
+  "what": "把解释执行过的语法树编成 Java 类；哪个节点或访问器编不了，整个表达式就不编。",
+  "fixed": "根节点先答 isCompilable，编译器搭好类和 getValue 方法，节点递归 generateCode，用 exitTypeDescriptor 传栈上类型；中途可抛 IllegalStateException 退出；生成类达 100 个换新类加载器。",
+  "slot": "节点覆写 isCompilable / generateCode；访问器实现 CompilablePropertyAccessor / CompilableIndexAccessor；要在生成类里加静态字段和初始化代码的，用 CodeFlow.registerNewField / registerNewClinit 登记，收尾时统一生成（InlineList 常量表用它）。",
+  "check": "运行时：默认 isCompilable 为 false；generateCode 默认抛 IllegalStateException；栈类型写错要到类校验或执行时才暴露。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelCompiler.java",
+    91,
+    "isCompilable"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelCompiler.java",
+    152,
+    "generateCode"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelNode.java",
+    114,
+    "isCompilable"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/CompilablePropertyAccessor.java",
+    40,
+    "generateCode"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/CompoundExpression.java",
+    128,
+    "isCompilable"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelCompiler.java",
+    212,
+    "CLASSES_DEFINED_LIMIT"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/CodeFlow.java",
+    192,
+    "registerNewField"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/CodeFlow.java",
+    168,
+    "finish"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "逐部件声明「能不能走快路」，有一个不能就整体走慢路。"
+ },
+ {
+  "id": "Z14-12",
+  "name": "解释转编译的升级与回退 SpelExpression.checkCompile / compileExpression",
+  "what": "热表达式自动换成编译版本；编译版本跑不通时退回解释。",
+  "fixed": "每次解释后计数；IMMEDIATE 超过 1 次、MIXED 超过 100 次就编译；编译版抛错时 MIXED 丢掉它、计数清零并当场解释重跑，IMMEDIATE 直接抛错；编译失败超过 100 次不再尝试。",
+  "slot": "SpelParserConfiguration 选 compilerMode（或系统属性）；上下文用 isCompilationSupported 否决；compileExpression / revertToInterpreted 手动切换。",
+  "check": "运行时：IMMEDIATE 抛 EXCEPTION_RUNNING_COMPILED_EXPRESSION；MIXED 静默回退。重跑要求表达式可重复执行，无检查。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+    468,
+    "checkCompile"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+    482,
+    "INTERPRETED_COUNT_THRESHOLD"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+    130,
+    "compiledAst = null"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+    501,
+    "FAILED_ATTEMPTS_THRESHOLD"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelCompilerMode.java",
+    70,
+    "MIXED"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "缓存的派生物（编译类）不是靠通知或版本作废，而是先用、抛错了才丢，并当场走慢路重算；三种现有变体都不含「用坏了才作废」。编译版对任何异常都回退，有副作用的表达式会执行两次（推断）。",
+  "also": [
+   "X07/S12",
+   "X17/S38"
+  ],
+  "refine": "乐观快路：按热度生成，失败即丢弃并退回慢路，带次数上限。"
+ },
+ {
+  "id": "Z14-13",
+  "name": "单次求值的操作次数预算 ExpressionState.trackOperation",
+  "what": "挡住恶意或失控的表达式（大集合投影、深层遍历）占住线程。",
+  "fixed": "每次求值一个 ExpressionState，节点每做一步记一次，到上限抛错。",
+  "slot": "SpelParserConfiguration.maximumOperations 或系统属性定上限；新节点要自己调用 trackOperation。",
+  "check": "运行时抛 MAX_OPERATIONS_EXCEEDED；节点漏调无检查，仅约定。编译后的代码没见到插入计数。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    249,
+    "trackOperation"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    251,
+    "maxOperations"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/Projection.java",
+    108,
+    "trackOperation"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelParserConfiguration.java",
+    49,
+    "DEFAULT_MAX_OPERATIONS"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "只有一层、只记不还，没有层级；超限整次求值中止。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-14",
+  "name": "单项资源上限（长度、嵌套深度、数组元素、拼接与重复文本、正则、大数幂、集合自动增长）",
+  "what": "在分配或递归之前按固定上限拒绝会撑爆内存或栈的单个操作。",
+  "fixed": "解析时查表达式长度和嵌套深度；求值时各节点先算结果大小再分配，超限抛专门错误码。",
+  "slot": "长度、深度、大数幂位数、自动增长大小由 SpelParserConfiguration 配；其余是节点里的常量。新的会分配资源的节点要自带检查。",
+  "check": "启动时：Builder 用 Assert 拒非法上限；运行时抛各自错误（超长在解析时抛的是 SpelEvaluationException，不是 ParseException；嵌套深度只在 eatExpression 和一元算符链上计数）；新节点漏查无检查，仅约定。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/InternalSpelExpressionParser.java",
+    150,
+    "maxLength"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/standard/InternalSpelExpressionParser.java",
+    1079,
+    "maxNestingDepth"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelParserConfiguration.java",
+    649,
+    "maximumExpressionLength"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/ConstructorReference.java",
+    358,
+    "MAX_ARRAY_ELEMENTS"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/OperatorPower.java",
+    72,
+    "maxBigPowerBits"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/OperatorMatches.java",
+    113,
+    "PATTERN_ACCESS_THRESHOLD"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/Indexer.java",
+    905,
+    "maximumSize"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "是对单个请求的单项大小设死上限，不记账、不归还、不让上游等；S25、S26、S27 都不是。",
+  "also": [],
+  "refine": "单次上限清单：一处配置，各分配点先检查后分配。"
+ },
+ {
+  "id": "Z14-15",
+  "name": "错误码表 SpelMessage（异常携带码与插值参数）",
+  "what": "每种解析和求值错误有固定编号，调用方和测试按编号判断，不比字符串。",
+  "fixed": "一个枚举行写编号和带占位符的文案；异常只存码和参数，取消息时格式化。",
+  "slot": "新错误加一个枚举行，抛 SpelEvaluationException / SpelParseException 时引用。",
+  "check": "编译器（只能引用存在的枚举项）；编号唯一无检查，仅约定。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelMessage.java",
+    31,
+    "TYPE_CONVERSION_ERROR"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelMessage.java",
+    332,
+    "formatMessage"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelEvaluationException.java",
+    67,
+    "getMessageCode"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/OpInc.java",
+    94,
+    "getMessageCode"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "文案和编号确实只写一处，但没有从这张表生成名字、分发或文档。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-16",
+  "name": "嵌套求值的作用域压栈 ExpressionState（push/popActiveContextObject、enter/exitScope）",
+  "what": "投影、筛选、链式访问、方法实参里，「当前对象」和「作用域根」要临时换掉，用完换回。",
+  "fixed": "ExpressionState 持两个栈：当前对象栈决定名字在谁身上解析，作用域根栈决定方法实参和下标里回到哪一层；栈空时用根对象。节点进入时压入，finally 里弹出。",
+  "slot": "需要换当前对象的节点自己成对调用 pushActiveContextObject / popActiveContextObject 和 enterScope / exitScope。",
+  "check": "运行时：弹空当前对象栈抛 IllegalStateException；漏弹、错序无检查，仅约定。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    98,
+    "pushActiveContextObject"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    195,
+    "enterScope"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    107,
+    "Cannot pop active context object"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/MethodReference.java",
+    248,
+    "getScopeRootContextObject"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/MethodReference.java",
+    252,
+    "popActiveContextObject"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ast/Projection.java",
+    130,
+    "enterScope"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作没有登记给框架，靠每个节点自己写 finally；只管临时上下文，不管外部资源。",
+  "also": [],
+  "refine": "动态作用域栈：进入压入、离开弹出。"
+ }
+]

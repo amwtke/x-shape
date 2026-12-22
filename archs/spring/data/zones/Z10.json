@@ -1,0 +1,879 @@
+[
+ {
+  "id": "Z10-01",
+  "name": "组合注解的属性别名与镜像合并（AnnotationTypeMapping、@AliasFor）",
+  "what": "自定义注解靠元注解组合出来，属性名各不相同；把它们按声明的别名关系翻译成目标注解的属性，核心代码只读目标注解。",
+  "fixed": "对每个根注解广度优先展开元注解，逐层登记别名与镜像组，全部建好后统一校验；取值时先走别名映射，再在镜像组里挑非默认的那个值，必要时合成代理注解交出去。",
+  "slot": "注解作者在属性上写 @AliasFor（可指向元注解的属性），不改任何框架代码。",
+  "check": "运行时（该注解第一次被内省时）抛 AnnotationConfigurationException：目标不存在、指向自己、返回类型不一致、镜像默认值缺失或不同、目标不在元注解里、镜像两边给了不同的值。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+    70,
+    "addAllMappings"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMapping.java",
+    121,
+    "resolveAliasTarget"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMapping.java",
+    308,
+    "afterAllMappingsSet"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMapping.java",
+    634,
+    "resolve"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AliasFor.java",
+    171,
+    "AliasFor"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": "声明式翻译：新增一家不写翻译器代码，只在自己的声明上标注字段对应关系"
+ },
+ {
+  "id": "Z10-02",
+  "name": "注解层级搜索：固定遍历加处理器回调（AnnotationsScanner、AnnotationsProcessor、SearchStrategy）",
+  "what": "注解可能在本类、父类、接口、外层类、被覆盖方法或桥接方法上；遍历顺序与异常处理只写一遍。",
+  "fixed": "按 SearchStrategy 走固定的层级顺序；每进一层先调 doWithAggregate，再调 doWithAnnotations，任一返回非空即停，最后调 finish；内省失败记日志跳过，配置错误照抛。",
+  "slot": "调用方传 SearchStrategy 和查找外层类的谓词；框架内部用三种 AnnotationsProcessor（判存在、找最佳、收集聚合）填遍历回调。处理器接口是包内可见，外部不能新增。",
+  "check": "编译器拦回调签名；组合参数不合法时 Search.withEnclosingClasses 运行时 Assert。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationsScanner.java",
+    68,
+    "scan"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationsProcessor.java",
+    46,
+    "doWithAnnotations"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/TypeMappedAnnotations.java",
+    355,
+    "AnnotationsProcessor"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/MergedAnnotations.java",
+    633,
+    "SearchStrategy"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "固定遍历加只收集结果的回调：没有登记、不在多家之间选实现、回调也不裁决主流程，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-03",
+  "name": "可重复注解容器识别链（RepeatableContainers）",
+  "what": "容器注解里包着多个同类注解，要知道某个注解是不是容器、怎样拆开。",
+  "fixed": "遇到每个注解先问当前节点能否拆开，不能就交给父节点，都不认返回 null（按普通注解处理）。",
+  "slot": "调用方用 plus(可重复注解, 容器注解) 往链上加一节，或选 standardRepeatables（按 Java @Repeatable 约定识别）、none。",
+  "check": "构造链节时抛 AnnotationConfigurationException：容器没有元素类型匹配的 value 数组属性。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/RepeatableContainers.java",
+    111,
+    "findRepeatedAnnotations"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/RepeatableContainers.java",
+    80,
+    "plus"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/RepeatableContainers.java",
+    282,
+    "ExplicitRepeatableContainer"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/RepeatableContainers.java",
+    305,
+    "AnnotationConfigurationException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "构造器私有，外部只能登记（容器、元素）数据对，不能接入新的识别代码；都不认领时返回 null 而不是报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-04",
+  "name": "注解过滤器（AnnotationFilter）",
+  "what": "搜索时要忽略一批注解类型（java.lang、框架内部可空性注解等）。",
+  "fixed": "扫描、建映射、读字节码的每一步都先问 matches，命中的注解整个跳过。",
+  "slot": "用内置 PLAIN、JAVA、ALL，或 packages(...)，或自己实现 matches(String)，经 MergedAnnotations.from 传入。",
+  "check": "编译器（函数式接口）。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationFilter.java",
+    114,
+    "matches"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationFilter.java",
+    123,
+    "packages"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/PackagesAnnotationFilter.java",
+    43,
+    "matches"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+    126,
+    "matches"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个方法，由调用方按次传入，没有登记和按规则挑选；缺少成套的接口约定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-05",
+  "name": "多个同名注解候选的选择策略（MergedAnnotationSelector）",
+  "what": "同一类型注解在直接声明和多层元注解上都出现时，决定取哪一个。",
+  "fixed": "遍历中对每个候选先问 isBestCandidate（是则立即停），否则用 select 在已有与新候选之间二选一。",
+  "slot": "传入实现；自带 nearest 和 firstDirectlyDeclared，不传默认 nearest。",
+  "check": "编译器。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/MergedAnnotationSelector.java",
+    39,
+    "select"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/TypeMappedAnnotations.java",
+    411,
+    "isBestCandidate"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/MergedAnnotationSelectors.java",
+    54,
+    "Nearest"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/MergedAnnotationSelectors.java",
+    78,
+    "FirstDirectlyDeclared"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "由调用方按次传入策略对象，没有登记表和配置切换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-06",
+  "name": "注解内省结果缓存与统一清空（AnnotationUtils.clearCache）",
+  "what": "反射读注解和建映射很贵，按类型缓存；类加载器更换时要能一起清掉。",
+  "fixed": "各缓存未命中时现算后放入（软引用并发表）；清空只走 AnnotationUtils.clearCache 一个入口，它依次清各缓存；上下文刷新结束时调用。",
+  "slot": "内部机制，使用者只能调 clearCache；新增一个缓存要在这个方法里手工加一行。",
+  "check": "无，仅约定（漏加清空行没人发现）。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationUtils.java",
+    1332,
+    "clearCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+    292,
+    "getOrCreate"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationsScanner.java",
+    44,
+    "declaredAnnotationCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AttributeMethods.java",
+    250,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationUtils.java",
+    895,
+    "defaultValuesCache"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    1033,
+    "clearCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "同一键并发时可能重复计算（只保证留下一份）；失效是整体清空，清单写死在一个方法里，缓存不自己登记；AnnotationUtils.defaultValuesCache 不在清空清单里。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-07",
+  "name": "排序约定（Ordered、PriorityOrdered、@Order、@Priority 与 OrderComparator）",
+  "what": "各处收集到的一批扩展点实现要有统一、可覆盖的先后顺序。",
+  "fixed": "PriorityOrdered 一律排在前；再比顺序值：先问排序源提供者，再看 Ordered 接口，注解感知版再看 @Order、@Priority（代理取被装饰类）；都没有按最低优先级。",
+  "slot": "实现 Ordered 或 PriorityOrdered，或标 @Order；需要从别处取顺序时传 OrderSourceProvider。",
+  "check": "无，仅约定：没声明顺序的默认排最后，数值冲突不报错。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/OrderComparator.java",
+    66,
+    "doCompare"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/Ordered.java",
+    58,
+    "getOrder"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationAwareOrderComparator.java",
+    52,
+    "findOrder"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/annotation/OrderUtils.java",
+    107,
+    "findOrder"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/DecoratingProxy.java",
+    34,
+    "getDecoratedClass"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只管“按级别排顺序”这一半：清单由各调用方自己收集，这里既不收集声明也不拉起部件。",
+  "also": [],
+  "refine": "只定顺序不管收集的排序约定"
+ },
+ {
+  "id": "Z10-08",
+  "name": "响应式类型适配登记表（ReactiveAdapterRegistry）",
+  "what": "各家异步类型（Reactor、RxJava、Mutiny、协程、CompletableFuture、Flow）统一转成 Reactive Streams 的 Publisher 再处理。",
+  "fixed": "构造时按类路径探测登记内置适配器；查询先按类精确匹配，再按可赋值匹配；适配器把源对象（空值换成空实例）转成 Publisher，或反向转回。",
+  "slot": "registerReactiveType 追加，registerReactiveTypeOverride 插到最前；每条给出类型语义描述和两个转换函数。",
+  "check": "登记时 Assert 非空；查不到返回 null，由调用方处理。转换函数写错要到运行时才暴露。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/ReactiveAdapterRegistry.java",
+    184,
+    "getAdapter"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ReactiveAdapterRegistry.java",
+    126,
+    "registerReactiveType"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ReactiveAdapterRegistry.java",
+    147,
+    "registerReactiveTypeOverride"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ReactiveAdapter.java",
+    97,
+    "toPublisher"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ReactiveTypeDescriptor.java",
+    128,
+    "multiValue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07",
+   "X04/S06"
+  ],
+  "refine": "查表时精确键优先、子类型兜底，且允许插队覆盖"
+ },
+ {
+  "id": "Z10-09",
+  "name": "挂起函数到 Publisher 的桥接（CoroutinesUtils.invokeSuspendingFunction）",
+  "what": "让 Java 侧的分发代码像调普通响应式方法一样调 Kotlin suspend 函数。",
+  "fixed": "按参数种类组装实参（内联类装箱、可选参数省略），在 Mono 里挂起调用，滤掉 Unit、解开 InvocationTargetException，再按返回类型变成 Mono 或 Flux。",
+  "slot": "调用方只传方法、目标、实参，可另传协程上下文。",
+  "check": "运行时 Assert 方法必须是挂起函数且能取到 Kotlin 函数对象。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/CoroutinesUtils.java",
+    107,
+    "invokeSuspendingFunction"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/CoroutinesUtils.java",
+    143,
+    "returnType"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/CoroutinesUtils.java",
+    70,
+    "monoToDeferred"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只翻译一家（Kotlin 协程），是一段写死的桥接代码，没有新增翻译器的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-10",
+  "name": "协程恢复时的线程上下文搬运（PropagationContextElement）",
+  "what": "协程换线程后，链路追踪等 ThreadLocal 上下文要跟着走。",
+  "fixed": "每次协程在线程上恢复时取快照（优先取 Reactor 上下文里的）写入 ThreadLocal，挂起时关闭作用域还原。",
+  "slot": "登记在 Micrometer ContextRegistry 里的访问器决定搬哪些值；本元素由框架在调用挂起函数和转换 Flow 时装上。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/PropagationContextElement.java",
+    76,
+    "updateThreadContext"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/PropagationContextElement.java",
+    71,
+    "restoreThreadContext"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/CoroutinesUtils.java",
+    90,
+    "PropagationContextElement"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有一样固定资源（一份上下文快照），成对设置和还原，没有边拿边登记的撤销清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-11",
+  "name": "参数名发现链（ParameterNameDiscoverer、PrioritizedParameterNameDiscoverer）",
+  "what": "取方法参数名有多种途径（Kotlin 反射、-parameters 字节码），哪个拿得到用哪个。",
+  "fixed": "按登记顺序挨个问，第一个返回非 null 的为准，都不认返回 null。",
+  "slot": "实现 ParameterNameDiscoverer，用 addDiscoverer 追加；默认装好 Kotlin 和标准反射两个。",
+  "check": "无：拿不到返回 null，由使用方决定是否报错。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/PrioritizedParameterNameDiscoverer.java",
+    42,
+    "for"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/PrioritizedParameterNameDiscoverer.java",
+    35,
+    "addDiscoverer"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/DefaultParameterNameDiscoverer.java",
+    36,
+    "KotlinReflectionParameterNameDiscoverer"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ParameterNameDiscoverer.java",
+    37,
+    "getParameterNames"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-12",
+  "name": "泛型类型解析的实例缓存与清空（ResolvableType.forType、SerializableTypeWrapper）",
+  "what": "泛型解析结果反复使用，按类型加变量解析器缓存；类加载器更换时清掉。",
+  "fixed": "非 Class 类型先查缓存，没有则构造放入并复用解析结果；clearCache 同时清类型代理缓存。",
+  "slot": "内部机制，使用者只能调 clearCache。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+    1540,
+    "cache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+    1553,
+    "clearCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/SerializableTypeWrapper.java",
+    105,
+    "cache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有单飞；失效只有整体清空；填充函数就是固定的构造过程，不由使用者提供。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-13",
+  "name": "实例自报泛型类型（ResolvableTypeProvider）",
+  "what": "泛型被擦除后框架看不出实例的实参类型，让对象自己说。",
+  "fixed": "ResolvableType.forInstance 先问对象是否实现该接口且给出非 null，否则退回按运行时类推断。",
+  "slot": "业务对象实现 getResolvableType。",
+  "check": "无：报错类型只会导致匹配不到。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+    1196,
+    "ResolvableTypeProvider"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ResolvableTypeProvider.java",
+    29,
+    "getResolvableType"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/PayloadApplicationEvent.java",
+    28,
+    "ResolvableTypeProvider"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只有单方声明一项能力加兜底，没有多方求交集。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-14",
+  "name": "类加载器可选能力声明（SmartClassLoader）",
+  "what": "热重载等特殊类加载器要告诉代理与增强代码该怎样缓存、在哪里定义类。",
+  "fixed": "代理、增强方先判断类加载器是否实现该接口，实现了就按它的回答走，否则按默认做法。",
+  "slot": "类加载器实现接口，只覆盖自己支持的默认方法。",
+  "check": "运行时：未覆盖 publicDefineClass 时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/SmartClassLoader.java",
+    35,
+    "isClassReloadable"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/SmartClassLoader.java",
+    84,
+    "publicDefineClass"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/AbstractAutoProxyCreator.java",
+    479,
+    "SmartClassLoader"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只有一方声明、框架兜底，没有双方求交集；使用方分散在各处，没有统一的协商点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-15",
+  "name": "资源代理解包成同一个钥匙（InfrastructureProxy）",
+  "what": "同一资源有时拿到代理、有时拿到真身，按钥匙绑定和查找时要当成一个。",
+  "fixed": "绑定、查找资源前先解包：实现了该接口就换成 getWrappedObject 的结果再做钥匙。",
+  "slot": "资源代理实现 getWrappedObject。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/InfrastructureProxy.java",
+    30,
+    "getWrappedObject"
+   ],
+   [
+    "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationUtils.java",
+    40,
+    "InfrastructureProxy"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/LocalSessionFactoryBuilder.java",
+    371,
+    "InfrastructureProxy"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "抹平的只是对象身份（代理对真身），不是数据格式；只有一个解包方法。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-16",
+  "name": "覆盖式类加载的固定模板（DecoratingClassLoader、OverridingClassLoader）",
+  "what": "需要先在自己这层加载并可改写字节码，而不是一律交给父加载器。",
+  "fixed": "判断是否排除→查已加载→读字节→transformIfNecessary→defineClass；不合格或读不到交回父加载器，读失败抛 ClassNotFoundException。",
+  "slot": "子类覆盖 isEligibleForOverriding、openStreamForClass、transformIfNecessary 等；使用者用 excludePackage、excludeClass 加排除项。",
+  "check": "编译器；改写出错在定义类时由 JVM 拒绝。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/OverridingClassLoader.java",
+    107,
+    "loadClassForOverriding"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/OverridingClassLoader.java",
+    165,
+    "transformIfNecessary"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/DecoratingClassLoader.java",
+    57,
+    "excludePackage"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/OverridingClassLoader.java",
+    95,
+    "isEligibleForOverriding"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，由子类覆盖其中几步，不是登记进来的步骤清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-17",
+  "name": "不加载类也能读的类与注解元数据（ClassMetadata、AnnotationMetadata、MethodMetadata）",
+  "what": "组件扫描、条件判断要看类上的信息，但不能先把类加载进来；反射和字节码两种来源给出同一种表示。",
+  "fixed": "使用方只面对元数据接口和 MergedAnnotations；反射实现直接内省，字节码实现用 ASM 或 ClassFile API 读出后统一转成 MergedAnnotation（属性里的类以类名字符串保存，取用时再转）。",
+  "slot": "新增一种来源就实现这几个接口；现有 Standard、Simple（ASM）、ClassFile（Java 24+）三套。",
+  "check": "编译器（接口方法须全部实现）；属性类型不符时取值时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/type/AnnotationMetadata.java",
+    37,
+    "AnnotationMetadata"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/SimpleAnnotationMetadataReadingVisitor.java",
+    119,
+    "visitEnd"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/MergedAnnotationReadingVisitor.java",
+    85,
+    "of"
+   ],
+   [
+    "spring-core/src/main/java24/org/springframework/core/type/classreading/ClassFileAnnotationDelegate.java",
+    73,
+    "of"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/StandardAnnotationMetadata.java",
+    37,
+    "implements"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-18",
+  "name": "元数据读取器工厂与按 JDK 版本选实现（MetadataReaderFactory）",
+  "what": "同一读取接口在低版本用 ASM、Java 24 起用 ClassFile API。",
+  "fixed": "接口静态方法 create 交给 MetadataReaderFactoryDelegate；多版本 jar 里两份同名类决定实现；按类名取时先转资源路径，找不到再按内部类名试一次。",
+  "slot": "实现 MetadataReaderFactory（或用现成两套），使用方可整体换掉。",
+  "check": "编译器；类文件版本读不懂时 ASM 实现抛 ClassFormatException。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/MetadataReaderFactory.java",
+    59,
+    "create"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/MetadataReaderFactoryDelegate.java",
+    23,
+    "SimpleMetadataReaderFactory"
+   ],
+   [
+    "spring-core/src/main/java24/org/springframework/core/type/classreading/MetadataReaderFactoryDelegate.java",
+    23,
+    "ClassFileMetadataReaderFactory"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/AbstractMetadataReaderFactory.java",
+    46,
+    "getMetadataReader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "选哪家由运行的 JDK 版本在类文件层面定死，没有登记表或配置项。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-19",
+  "name": "元数据读取结果缓存（CachingMetadataReaderFactory）",
+  "what": "扫描时同一个 class 文件会被反复读取。",
+  "fixed": "按 Resource 查缓存，没有就调被包装的工厂读取并放入；默认资源加载器时共用它的资源缓存，否则用容量 256 的 LRU；clearCache 整体清空。",
+  "slot": "被包装的 MetadataReaderFactory 是填充来源；setCacheLimit 调容量。",
+  "check": "无：源文件变了不会发现。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+    111,
+    "getMetadataReader"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+    72,
+    "getResourceCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+    139,
+    "clearCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+    172,
+    "cacheLimit"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "共享并发缓存分支不保证同一键只读一次；失效只有手动整体清空。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-20",
+  "name": "组件扫描的排除与纳入过滤器（TypeFilter）",
+  "what": "扫描到的类哪些算组件，由可插拔的过滤器决定。",
+  "fixed": "先逐个问排除过滤器，任一命中即否决；再逐个问纳入过滤器，任一命中才继续判条件；都不中则不算（主流程在 spring-context）。",
+  "slot": "实现 match(MetadataReader, MetadataReaderFactory)，经 addIncludeFilter、addExcludeFilter 登记；自带注解、可赋值、正则、AspectJ 四种。",
+  "check": "编译器；过滤器抛 IOException 由扫描方处理。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/type/filter/TypeFilter.java",
+    34,
+    "match"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/annotation/ClassPathScanningCandidateComponentProvider.java",
+    523,
+    "excludeFilters"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/annotation/ClassPathScanningCandidateComponentProvider.java",
+    528,
+    "includeFilters"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/filter/RegexPatternTypeFilter.java",
+    32,
+    "match"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/filter/AspectJTypeFilter.java",
+    54,
+    "match"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "排除优先、其后纳入任一通过的两张名单"
+ },
+ {
+  "id": "Z10-21",
+  "name": "沿类层级匹配的过滤器模板（AbstractTypeHierarchyTraversingFilter）",
+  "what": "判断一个类或它的祖先是否满足条件，又不加载类。",
+  "fixed": "固定顺序：看自身→看类名→查父类→查接口；钩子返回 null 表示不知道，才递归读父类元数据；读失败记日志当不匹配。",
+  "slot": "子类覆盖 matchSelf、matchClassName、matchSuperClass、matchInterface。",
+  "check": "编译器。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/type/filter/AbstractTypeHierarchyTraversingFilter.java",
+    46,
+    "match"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/filter/AbstractTypeHierarchyTraversingFilter.java",
+    138,
+    "matchSuperClass"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/filter/AnnotationTypeFilter.java",
+    88,
+    "matchSelf"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/type/filter/AssignableTypeFilter.java",
+    43,
+    "matchClassName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 match 里、子类只覆盖其中几步，不是登记进来的步骤。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-22",
+  "name": "非阻塞线程上允许阻塞的白名单声明（SpringCoreBlockHoundIntegration）",
+  "what": "响应式线程上禁止阻塞调用，框架内部少数允许的加锁点要事先声明给检测工具。",
+  "fixed": "BlockHound 经 ServiceLoader 找到本声明，运行时拦截非阻塞线程上的阻塞调用，名单里的方法放行。",
+  "slot": "在 applyTo 里按类名和方法名写放行项。",
+  "check": "运行时由 BlockHound 检查（装了它才生效）；类名或方法名写错无人发现。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/ReactiveAdapterRegistry.java",
+    435,
+    "applyTo"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/ReactiveAdapterRegistry.java",
+    439,
+    "allowBlockingCallsInside"
+   ],
+   [
+    "spring-core/src/main/resources/META-INF/services/reactor.blockhound.integration.BlockHoundIntegration",
+    15,
+    "SpringCoreBlockHoundIntegration"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "“不许阻塞”的规则由外部工具定义和检查，这里只声明例外；仅在装了 BlockHound 时生效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-23",
+  "name": "名字别名登记表（AliasRegistry、SimpleAliasRegistry）",
+  "what": "一个对象可有多个名字，别名可以链式指向，最终归到一个规范名。",
+  "fixed": "登记时查同名冲突（按开关决定覆盖或报错）和环；取规范名时沿链走到底；占位符解析时批量改写并复查。",
+  "slot": "使用者登记（别名，名字）数据；子类用 allowAliasOverriding 关掉覆盖。",
+  "check": "运行时 IllegalStateException：重复别名且不许覆盖、成环、解析后撞名。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/SimpleAliasRegistry.java",
+    46,
+    "registerAlias"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/SimpleAliasRegistry.java",
+    201,
+    "checkForAliasCircle"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/SimpleAliasRegistry.java",
+    214,
+    "canonicalName"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/AliasRegistry.java",
+    24,
+    "registerAlias"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是名字到名字的映射及其一致性规则：不在实现之间做选择，一行也不代表业务元素或例外标志。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-24",
+  "name": "桥接方法与类型变量解析结果缓存（BridgeMethodResolver、GenericTypeResolver）",
+  "what": "找被桥接的原方法、建类的类型变量表都要遍历层级，算一次留着下次用。",
+  "fixed": "按方法（或方法加目标类）、按类查静态软引用表；没有就计算后放入，下次直接返回。",
+  "slot": "内部机制，填充逻辑写死在各自类里，使用者只管按键来要。",
+  "check": "无：没有清空入口，只靠软引用回收。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/BridgeMethodResolver.java",
+    102,
+    "cache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/BridgeMethodResolver.java",
+    117,
+    "cache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/GenericTypeResolver.java",
+    251,
+    "typeVariableCache"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/GenericTypeResolver.java",
+    255,
+    "typeVariableCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有任何失效入口（不在 AnnotationUtils、ResolvableType 的 clearCache 里）；并发时同一键可能重复计算；填充函数不由使用者提供。",
+  "also": [],
+  "refine": ""
+ }
+]

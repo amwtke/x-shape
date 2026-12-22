@@ -1,0 +1,38 @@
+{
+ "shape": "X06",
+ "verdicts": [
+  {
+   "id": "Z03-09",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "ConfigurationClassPostProcessor.java:441-453 每轮先 parse、validate，过了才 loadBeanDefinitions；ConfigurationClass.java:234 和 BeanMethod.java:38 是检查点。但解析阶段的组件扫描已经写注册表（ClassPathBeanDefinitionScanner.java:284）。",
+   "gap": "只校验配置类模型，不是整体替换：扫描出的定义在校验前就进了注册表；按轮次分批登记，后一轮失败不回退前一轮。"
+  },
+  {
+   "id": "Z16-05",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "AbstractPlatformTransactionManager.java:730-745 提交前查本地、全局回滚记号，过了才 processCommit；参与者只在 :888-894 记一票否决。否决后是整个事务丢弃，没有逐方确认、取消，按规格卡的分界（失败只需丢副本）是 S11，不是 S10。",
+   "gap": "不复制状态，副本就是底层未提交事务；校验只是一个布尔记号（可由多段代码置位），没有对整个新状态的检查；globalRollbackOnParticipationFailure 等开关能改变谁说了算。"
+  },
+  {
+   "id": "Z27-03",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "webflux RequestPredicates.java:496-503 的 final test() 仅在结果为真时执行暂存的属性修改；AndRequestPredicate（:1038-1064）把左侧修改放进请求副本给右侧看；RouterFunctions.java:1321-1338 子树匹配到才写回原请求。MVC 版 :476 同构。",
+   "gap": "只管内存里的请求属性；扩展点 RequestModifyingPredicate 是框架内部类，使用者的谓词在 test() 里直接改属性没人拦。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "volatile 集合/数组字段（整份替换的痕迹）：32 行 23 文件；看了清单，均为惰性缓存或写时复制。抽看 AbstractCacheManager.initializeCaches:52-66（清空后重填，无校验，不算）、AbstractRoutingDataSource.initialize:123-136（先换引用再填，不是先验后提交）",
+  "atomically|atomic swap/replace/update|all or nothing：9 行，多为注释；ConfigurableApplicationContext 的“单例要么全建要么全无”靠销毁已建的，属 X05（Z04-01）",
+  "tryCommit|commitChanges|prepareCommit|rollbackChanges|validateAndApply|applyChanges|reload|refreshAll|replaceAll(：8 行 6 文件，无新机制",
+  "“建好新的再换引用”抽看：AbstractRefreshableTargetSource.refresh（this.targetObject = freshTarget()，抛异常时旧对象保留）没有校验步骤，已由 Z09-21（X17/S40）记录，不另补；ReloadableResourceBundleMessageSource.refreshProperties 解析失败会放入空 holder，不保旧值，不算",
+  "“先校验再生效”抽看：AdvisedSupport.validateIntroductionAdvisor:384-390（单项校验后立即改）、AbstractHandlerMethodMapping.MappingRegistry.register:589-624（CORS 校验在部分写入之后，不是原子）、DataBinder.createObject 构造器绑定（绑定有错就不实例化，是建新对象不是改生效状态，Z07 已记），均不补"
+ ],
+ "refinements": []
+}

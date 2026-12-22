@@ -1,0 +1,260 @@
+{
+ "shape": "OUT",
+ "verdicts": [
+  {
+   "id": "Z01-02",
+   "verdict": "keep",
+   "why": "AbstractAutowireCapableBeanFactory.java:583 登记早期引用工厂，DefaultSingletonBeanRegistry.java:213-218 被再取时才调用；956-957 是扩展点，:613-621 发现原件已外泄就抛错。流程、扩展点、检查都在。",
+   "gap": "都不接近。沾边的是 X10/S15，但这里是故意让半成品先露面；C06 惰性物化问的是首次访问才填充，也不是一回事。"
+  },
+  {
+   "id": "Z03-20",
+   "verdict": "keep",
+   "why": "ParserStrategyUtils.java:65-107 只在单个带参构造器时按四种类型填参，否则抛错；:110-126 回调四种 Aware。ConfigurationClassParser.java:587、TypeFilterUtils.java:81 共用（BeanRegistrar 在 :604 另走 BeanUtils）。",
+   "gap": "都不接近：是容器未就绪时的一段受限依赖注入，总表里没有问「扩展对象能拿到什么」的候选。"
+  },
+  {
+   "id": "Z04-24",
+   "verdict": "keep",
+   "why": "LocaleContextHolder.java:103-128 只有两个 ThreadLocal 的互斥写与顺序读；清理靠调用方，读不到时静默返回，和会抛错的 RequestContextHolder（已归 X14/S31）不同。",
+   "gap": "都不接近：没有登记归还（非 S09），没有调用前提检查（非 S31）。"
+  },
+  {
+   "id": "Z07-08",
+   "verdict": "keep",
+   "why": "DateTimeContextHolder.java:68-72 在用格式器前叠加线程上的设置，TemporalAccessorPrinter.java:39、TemporalAccessorParser.java:116 走它；set/reset 由调用方管。与 Z04-24 是两段代码，不合并。",
+   "gap": "都不接近：沿线程隐式传参数，同 Z04-24。"
+  },
+  {
+   "id": "Z08-10",
+   "verdict": "keep",
+   "why": "MBeanClientInterceptor.java:389-405 按是否 bean 属性分成读写 attribute 或 invoke 再转换结果，:464-483 查暴露与可读写；MBeanProxyFactoryBean.java:87 用使用者给的接口生成代理。",
+   "gap": "最接近 C12（把处理交给进程外实现），但 C12 是引擎在自己决定不了时上抛请求，这里只是单一后端的远程代理。"
+  },
+  {
+   "id": "Z09-05",
+   "verdict": "drop",
+   "why": "MethodMatchers.java:43-61、139-157 只是 mm1||mm2 这类谓词组合，ComposablePointcut.java:149-164 改两个字段；没有流程，没有人查组合语义，属无状态组合工具。"
+  },
+  {
+   "id": "Z09-12",
+   "verdict": "keep",
+   "why": "DelegatingIntroductionInterceptor.java:93-111 引介接口的方法转给委托对象、其余 proceed；AdvisedSupport.java:384-389 先 validateInterfaces 再把接口加进代理。",
+   "gap": "都不接近。拦截器本身挂在 S41 的链上（Z09-01），但「给对象追加新接口」不是套同一接口。"
+  },
+  {
+   "id": "Z09-14",
+   "verdict": "keep",
+   "why": "AbstractAspectJAdvice.java:363-381 一次算好首参与按名绑定，:545 起按表填实参，绑定不全抛错。",
+   "gap": "都不接近：是「按约定给用户方法喂参数」，只有参数名发现器可换。"
+  },
+  {
+   "id": "Z09-15",
+   "verdict": "move",
+   "to": "X02/S32",
+   "why": "AspectJPrecedenceComparator.java:71-93 在 @Order 值之上再按同切面声明序定先后，AspectJAwareAdvisorAutoProxyCreator.java:62-78 对自动收集到的 Advisor 做偏序排序。同一套排序约定 Z10-07 归在 X02/S32，尺度应一致；只讲排序这一步，应记部分。"
+  },
+  {
+   "id": "Z10-02",
+   "verdict": "move",
+   "to": "X01/S01",
+   "why": "AnnotationsScanner.java:68-73 框架持有遍历，AnnotationsProcessor.java:40-56 一个必填加两个有默认的方法，返回非空即停，内置多种实现。正是 S01 卡「遍历回调」用法（C14 已并入）；处理器包内可见，应记部分。"
+  },
+  {
+   "id": "Z10-23",
+   "verdict": "keep",
+   "why": "SimpleAliasRegistry.java:46-71 登记时查覆盖与成环，:201-226 沿链归一；allowAliasOverriding 是唯一可改处。",
+   "gap": "都不接近：是一张带一致性规则的名字映射。"
+  },
+  {
+   "id": "Z12-06",
+   "verdict": "keep",
+   "why": "PlaceholderParser.java:109-118 解析成片段树再递归求值，:347-354 查循环；PlaceholderResolver（PropertyPlaceholderHelper.java:93）有多个实现。",
+   "gap": "最接近 X01/S01（单方法回调），但主体是嵌套解析算法，问的不是多家怎么接、怎么选。"
+  },
+  {
+   "id": "Z12-13",
+   "verdict": "merge",
+   "into": "Z21-17",
+   "why": "StaxUtils.java:64-69 这三行就是 Z21-17 固定流程里 StAX 那一支，Z21-17 还覆盖 DOM/SAX 与各调用处，信息更全。"
+  },
+  {
+   "id": "Z13-02",
+   "verdict": "keep",
+   "why": "ReflectionHints.java:87-90 按类型 computeIfAbsent 合并，NativeConfigurationWriter.java:28-32 有提示才写固定文件名，:56 目的地由子类定。收集方 RuntimeHintsRegistrar（Z13-01）是另一段代码，不合并。",
+   "gap": "最接近 X03/S30（一份清单生成产物），但清单是代码运行中累加出来的，不是写一次的表。"
+  },
+  {
+   "id": "Z15-22",
+   "verdict": "drop",
+   "why": "AbstractIdentityColumnMaxValueIncrementer.java:76-100、MySQLMaxValueIncrementer.java:106-139 是在 synchronized 里「段用完再取一段」的单个算法，只有 cacheSize 这类配置，没有扩展点；接口本身已由 Z15-21 记。"
+  },
+  {
+   "id": "Z18-04",
+   "verdict": "keep",
+   "why": "DefaultMessageListenerContainer.java:969-980 空闲不足且未到上限就加调用者，:994-998 按空闲次数决定退出还是续派。查过全仓库，框架自己做增减的只此一处。",
+   "gap": "最接近 X13（S27 按水位控制），但这里不拒绝也不让上游停，只增减工人；总表候选没有问并发数伸缩的。"
+  },
+  {
+   "id": "Z20-16",
+   "verdict": "keep",
+   "why": "UserDestinationMessageHandler.java:202-228 解析、记原订阅地址、转发；StompSubProtocolHandler.java:464-468 出站换回。解析器接口只有一个自带实现。",
+   "gap": "都不接近：按用户名寻址的改写与还原。"
+  },
+  {
+   "id": "Z21-04",
+   "verdict": "keep",
+   "why": "SmartHttpMessageConverter.java:64 读写带 hints Map，AbstractJacksonHttpMessageConverter.java:404-413 只取认识的键，键错静默忽略；:271-272 拒绝旧包装对象。",
+   "gap": "都不接近：S29 讲版本间只增不改的数据结构，这里是单次调用的无类型附加参数。"
+  },
+  {
+   "id": "Z21-17",
+   "verdict": "keep",
+   "why": "SourceHttpMessageConverter.java:195-218、Jaxb2RootElementHttpMessageConverter.java:177-200、StaxUtils.java:64-69 默认关 DTD 与外部实体。但并非处处走公共工厂：SourceHttpMessageConverter.java:285 仍自己 newInstance 再逐项设置；spring-beans 的 DefaultDocumentLoader 不在此约定内，原 fixed「凡是…都」说得过满。",
+   "gap": "都不接近：对外部输入的安全缺省。C02 读入即校验要求校验绑定在类型上、不过就不能用，这里只是解析器开关，且各处重复写、无人检查。"
+  },
+  {
+   "id": "Z25-27",
+   "verdict": "keep",
+   "why": "ModelAttributeMethodProcessor.java:266-270 只看下一个参数是否 Errors，ErrorsMethodArgumentResolver.java:49-58 位置不对抛错，HandlerMethodValidator.java:83-97 同一约定。",
+   "gap": "都不接近：用参数位置声明「错误我自己处理」。"
+  },
+  {
+   "id": "Z25-39",
+   "verdict": "drop",
+   "why": "InternalPathPatternParser.java:314 起按语法造节点，PathElement.java:60 起是包内抽象类的链式 matches；外部不能加节点，是单个匹配算法。"
+  },
+  {
+   "id": "Z25-42",
+   "verdict": "keep",
+   "why": "WebUtils.java:424-430 取约定属性否则用会话对象，HttpSessionMutexListener.java:36-43 放入与移除；SessionScope.java:45、AbstractController.java:159 按它 synchronized。不取锁没人拦。",
+   "gap": "都不接近：总表没有管并发互斥的候选（C10 阶段准入管的是阶段推进，不是这个）。"
+  },
+  {
+   "id": "Z26-26",
+   "verdict": "keep",
+   "why": "RequestMappingHandlerAdapter.java:223-224、265-268 按谓词决定 subscribeOn，ControllerMethodResolver.java:303-309、InvocableHandlerMethod.java:236 参数解析后切回；没配执行器时无任何拦截。",
+   "gap": "最接近 X14/S31（线程场合），但这里是框架自己按返回类型改派线程，不是声明并检查调用前提。"
+  },
+  {
+   "id": "Z27-04",
+   "verdict": "move",
+   "to": "X01/S01",
+   "why": "RouterFunctions.java:1108 起的 Visitor 要求实现全部回调、框架持有树的遍历，RouterFunction.java:147-149 默认报 unknown，自带多个实现。与 Z25-31（Visitor 归 X01/S01）同样处理；回调无裁决返回值，应记部分。"
+  },
+  {
+   "id": "Z28-23",
+   "verdict": "keep",
+   "why": "ResourceHandlerUtils.java:157-158、176 起拒绝 WEB-INF、META-INF、URL、../ 及编码形式，ResourceHttpRequestHandler.java:580 固定先过这关，PathResourceResolver.java:184-197 再查是否在允许位置下；:75 启动时查位置。WebFlux 另有一份同流程的 ResourceHandlerUtils（账本记成 none:UTIL，应挂到本条）。",
+   "gap": "最接近 C02 读入即校验（用之前必经校验），但校验不绑定在类型上，是请求路径上的手写关卡；17 个构形没有「边界输入净化」。"
+  },
+  {
+   "id": "Z28-24",
+   "verdict": "keep",
+   "why": "AbstractFlashMapManager.java:91-113 清过期、挑匹配、锁内删除，:199-208 设期限并锁内追加，:235、243 两个抽象方法换存储；DispatcherServlet.java:840 固定调用。",
+   "gap": "最接近 X11/S19（记一笔到固定点处理），但传的是给下一个请求的数据，没有要兑现的动作。"
+  },
+  {
+   "id": "Z30-09",
+   "verdict": "keep",
+   "why": "TestContextAnnotationUtils.java:266-279 父类后按开关查外层类，ActiveProfilesUtils.java:107 按 inherit 标志决定是否继续，ContextLoaderUtils.java:109-114 冲突抛错。",
+   "gap": "都不接近；C13 分层覆盖的参数来源只沾一点，C13 是固定来源逐层覆盖，这里是沿类层级找注解。"
+  },
+  {
+   "id": "Z30-34",
+   "verdict": "keep",
+   "why": "DefaultAotTestAttributes.java:31-37 运行期禁写、同名禁覆盖，AotTestAttributesCodeGenerator.java:81-84 生成取表代码。",
+   "gap": "都不接近：构建期到运行期传值的键值表。"
+  },
+  {
+   "id": "Z31-02",
+   "verdict": "keep",
+   "why": "AbstractRequestExpectationManager.java:80-89 记失败与请求，:138-154 verify 时先抛失败再数未达下限；DefaultRequestExpectation.java:97-99 超限即错。verify 要自己调。",
+   "gap": "最接近 X11/S19，但没有框架掌握的安全点；是测试替身的记账验收。"
+  },
+  {
+   "id": "Z31-13",
+   "verdict": "drop",
+   "why": "AbstractStatusAssertions.java:57 只留 assertWithDiagnostics 一个钩子，ExchangeResult.java:218-228 是 try/catch 补日志；单钩子、无步骤的复用基类，按 METHOD 不算机制。"
+  }
+ ],
+ "added": [
+  {
+   "name": "全局开关的统一读取（SpringProperties）",
+   "what": "框架各模块的 JVM 级开关要能用系统属性设，也能用类路径上的 spring.properties 设。",
+   "fixed": "类加载时读一次 spring.properties；取值先查本地表（文件或代码 setProperty/setFlag 写入），查不到再查系统属性，读系统属性失败只打印不抛。",
+   "slot": "使用者放 spring.properties 文件或设系统属性；框架新增开关时定义一个属性名常量并调 getFlag/getProperty/checkFlag。",
+   "check": "无，仅约定：直接用 System.getProperty 没人拦；键名写错静默无效。",
+   "anchors": [
+    [
+     "spring-core/src/main/java/org/springframework/core/SpringProperties.java",
+     95,
+     "getProperty"
+    ],
+    [
+     "spring-core/src/main/java/org/springframework/core/SpringProperties.java",
+     99,
+     "System.getProperty"
+    ],
+    [
+     "spring-context/src/main/java/org/springframework/context/index/CandidateComponentsIndexLoader.java",
+     52,
+     "SpringProperties.getFlag"
+    ]
+   ],
+   "variant": "",
+   "fit": "",
+   "gap": "最接近 C13 分层覆盖的参数来源（两层、固定优先级）；没有表驱动引擎或多家实现，17 个构形对不上。账本原记 none:UTIL。"
+  }
+ ],
+ "searches": [
+  "账本里 none:UTIL/GLUE/ALG 共 250 个文件（ALG 56、UTIL 111、GLUE 83）；脚本对 250 个全部扫了锁、ThreadLocal、并发 Map、接口/钩子、安全相关字样",
+  "抽看 89 个文件的声明和签名（覆盖有此类文件的全部分区；Z19、Z30 没有），其中约 12 个看了去注释全文。新增 1 条（SpringProperties：30 处调用行，9 个模块）",
+  "XMLInputFactory.newInstance|DocumentBuilderFactory.newInstance|SAXParserFactory.newInstance：src/main 命中 12 处，看了 SourceHttpMessageConverter、AbstractMarshaller、Jaxb2RootElementHttpMessageConverter；DefaultDocumentLoader、PersistenceUnitReader、测试辅助类不在防御约定内（只按命中行判断）",
+  "isInvalidPath|shouldIgnoreInputPath：13 个文件；WebFlux 的 ResourceHandlerUtils 与 MVC 同流程，账本记成 none:UTIL",
+  "maxInMemorySize|Limit|上限（清点条目与源码）：大小上限已有 Z11-14、Z14-13、Z14-14、Z21-13、Z22-08 等；未见入账的有 BufferingStompDecoder.java:139-150 的缓冲上限（账本 none:ALG，属 X13，不在本单元）",
+  "trustedPackages|ObjectInputFilter|setAllowedClasses：见 jms 消息转换器与 core 的 DefaultDeserializer，均已归在别的条目，不够单立一条",
+  "getSessionMutex|getFlashMapsMutex|getSingletonMutex|getAspectCreationMutex|synchronized (：synchronized 约 299 处；看了会话锁各调用处，messaging 的 SimpSessionScope.java:32、45 有另一套会话锁（在 Z20-19 内）",
+  "idleConsumerLimit|maxConcurrentConsumers|MaxPoolSize：9 个文件；线程池的 core/max 是交给 JDK，自己增减工人的只有 DefaultMessageListenerContainer"
+ ],
+ "refinements": [
+  {
+   "variant": "",
+   "name": "对外部输入的安全缺省与净化",
+   "rule": "这条是否在框架边界上固定地拦掉或关掉外部输入里的危险部分（XML 外部实体、路径穿越），而没有可选的实现、也没有表？两条证据，分属 spring-web/core 与 spring-webmvc/webflux；都靠各处手写调用，漏写无人发现。",
+   "ids": [
+    "Z21-17",
+    "Z28-23"
+   ]
+  },
+  {
+   "variant": "",
+   "name": "按用户方法签名的约定决定框架行为",
+   "rule": "框架是否只看使用者方法的参数名、类型、位置或返回类型，就决定怎么喂参数、抛不抛错、在哪个线程跑？",
+   "ids": [
+    "Z09-14",
+    "Z25-27",
+    "Z26-26"
+   ]
+  },
+  {
+   "variant": "",
+   "name": "固定接口之外捎带上下文",
+   "rule": "这个值是不是不进方法签名或只塞进一个无类型口袋，靠线程变量或 hints 传到深处，且放错、忘清都没人查？",
+   "ids": [
+    "Z04-24",
+    "Z07-08",
+    "Z21-04"
+   ]
+  },
+  {
+   "variant": "",
+   "name": "会话级互斥靠约定的锁对象",
+   "rule": "是否由框架给出一个按会话取的锁对象、要求需要串行的代码自己 synchronized？证据偏弱：对不上的条目里只有 Z25-42，另一处（spring-messaging 的 SimpAttributes）是 Z20-19 里的一个环节。",
+   "ids": [
+    "Z25-42",
+    "Z20-19"
+   ]
+  }
+ ]
+}

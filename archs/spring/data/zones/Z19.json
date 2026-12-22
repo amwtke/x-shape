@@ -1,0 +1,1299 @@
+[
+ {
+  "id": "Z19-01",
+  "name": "消息头先可变后冻结 MessageHeaders / MessageHeaderAccessor / MessageBuilder",
+  "what": "消息在多层之间传递，头要能在发出前补充，发出后谁也不能改。",
+  "fixed": "MessageHeaders 的 put/remove/clear 一律抛异常；修改只能经访问器：MutableMessageHeaders 可变期内写入，getMessageHeaders 默认先 setImmutable（按配置补 id、时间戳）再交出；要继续改得显式 setLeaveMutable(true)；id、timestamp 只读，replyChannel、errorChannel 限定类型。",
+  "slot": "子类化 MessageHeaderAccessor（如 NativeMessageHeaderAccessor），覆盖 createAccessor、verifyType、setImmutable、copyHeaders；使用方经 MessageBuilder 或 getAccessor/getMutableAccessor 取用。",
+  "check": "运行时：改 MessageHeaders 抛 UnsupportedOperationException；冻结后写抛 IllegalStateException(Already immutable)；写只读头或类型不对抛 IllegalArgumentException。子类忘了覆盖 createAccessor 会退回基类访问器，无人拦。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+    177,
+    "setImmutable"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+    648,
+    "Already immutable"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/MessageHeaders.java",
+    256,
+    "immutable"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/NativeMessageHeaderAccessor.java",
+    93,
+    "setImmutable"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+    142,
+    "createAccessor"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有「填好再冻结、冻结后只读」这一段；没有下线、排空，对象也不登记到任何可见入口。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": "发出即冻结的值对象：可变构造期加单向开关"
+ },
+ {
+  "id": "Z19-02",
+  "name": "消息头初始化钩子 MessageHeaderInitializer",
+  "what": "框架内部新建消息时，让使用者统一决定 id、时间戳等头怎么生成。",
+  "fixed": "框架在各处新建消息头访问器后、写业务头之前调 initHeaders（调用点在 simp 与 websocket，另一半不在本分区）。",
+  "slot": "实现 initHeaders(accessor)；自带 IdTimestampMessageHeaderInitializer（可关 id、开时间戳）；经各组件的 setHeaderInitializer 装入。",
+  "check": "编译器：接口方法。运行时：无校验；漏配某个组件则该处消息用默认规则，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderInitializer.java",
+    20,
+    "initHeaders"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/IdTimestampMessageHeaderInitializer.java",
+    75,
+    "initHeaders"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    360,
+    "initHeaders"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "只能挂一个回调，不是登记多个按序通知；回调会改访问器内容，不是纯知情。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-03",
+  "name": "外部消息头翻译 HeaderMapper / AbstractHeaderMapper",
+  "what": "各传输协议的头与 MessageHeaders 不同，在边界上双向翻译。",
+  "fixed": "出站 fromHeaders、入站 toHeaders 两个方向；AbstractHeaderMapper 固定前缀增删和类型不符时跳过（打 debug 日志）。适配器在收发边界调它（调用方在 spring-jms，另一半不在本分区）。",
+  "slot": "实现 HeaderMapper<T> 或继承 AbstractHeaderMapper（如 SimpleJmsHeaderMapper）。",
+  "check": "编译器：两个方法。运行时：类型不符的头静默跳过；漏映射的头丢失，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/HeaderMapper.java",
+    26,
+    "fromHeaders"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/HeaderMapper.java",
+    33,
+    "toHeaders"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/AbstractHeaderMapper.java",
+    87,
+    "isInstance"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/support/SimpleJmsHeaderMapper.java",
+    44,
+    "AbstractHeaderMapper"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-04",
+  "name": "订阅通道广播 SubscribableChannel / ExecutorSubscribableChannel",
+  "what": "发送方只往通道发，不认识接收方；通道把消息交给每个订阅者。",
+  "fixed": "订阅者存在 CopyOnWriteArraySet（去重、按登记次序）；sendInternal 对每个订阅者建一个 SendTask，有执行器则提交，被拒绝时退回当前线程执行。",
+  "slot": "实现 MessageHandler 并 subscribe；执行器由构造参数给。另有 PollableChannel 拉取式接口。",
+  "check": "编译器：handleMessage 签名。运行时：处理器异常包成 MessageDeliveryException；没有订阅者时 send 仍返回 true，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/SubscribableChannel.java",
+    22,
+    "subscribe"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/AbstractSubscribableChannel.java",
+    36,
+    "add"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ExecutorSubscribableChannel.java",
+    86,
+    "getSubscribers"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ExecutorSubscribableChannel.java",
+    92,
+    "RejectedExecutionException"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/MessageHandler.java",
+    24,
+    "handleMessage"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-05",
+  "name": "通道拦截链 ChannelInterceptor",
+  "what": "发送和接收前后插入审计、鉴权、改写等，可以拦下消息。",
+  "fixed": "AbstractMessageChannel.send 是 final：按序 preSend（可改写，返回 null 即中止）→ sendInternal → postSend → afterSendCompletion；完成回调只对 preSend 放行过的拦截器按相反顺序调用，回调自身异常只记日志。接收侧 preReceive/postReceive/afterReceiveCompletion 同形。",
+  "slot": "实现 ChannelInterceptor（全部默认方法）；经 InterceptableChannel 的 addInterceptor/setInterceptors 装入。",
+  "check": "编译器：签名。运行时：preSend 返回 null 使 send 返回 false（debug 日志）；其它异常包成 MessageDeliveryException。顺序即登记顺序，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/AbstractMessageChannel.java",
+    124,
+    "applyPreSend"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/AbstractMessageChannel.java",
+    193,
+    "sendInterceptorIndex"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ChannelInterceptor.java",
+    32,
+    "preSend"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ImmutableMessageChannelInterceptor.java",
+    25,
+    "preSend"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/InterceptableChannel.java",
+    28,
+    "addInterceptor"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": "带「只给放行过的人发完成回调、倒序」的裁决链"
+ },
+ {
+  "id": "Z19-06",
+  "name": "处理线程侧拦截 ExecutorChannelInterceptor / MessageHandlingRunnable",
+  "what": "消息转到执行器线程后，在每个订阅者实际处理前后再插一层（传线程上下文、保序等）。",
+  "fixed": "每个 SendTask 在处理线程里按序 beforeHandle（返回 null 则该订阅者不处理）→ handleMessage → 按相反顺序 afterMessageHandled（仅对放行过的，带异常）。任务对象实现 MessageHandlingRunnable，供执行器读出消息和处理器。",
+  "slot": "实现 ExecutorChannelInterceptor，和普通拦截器一起加到 ExecutorSubscribableChannel。",
+  "check": "运行时：回调异常只记日志。加到别的通道类型上 beforeHandle 永远不被调，无人查。removeInterceptor 没被覆盖，移除后的拦截器仍留在 executorInterceptors 里继续执行，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ExecutorSubscribableChannel.java",
+    136,
+    "applyBeforeHandle"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ExecutorSubscribableChannel.java",
+    177,
+    "interceptorIndex"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ExecutorChannelInterceptor.java",
+    39,
+    "beforeHandle"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/ExecutorSubscribableChannel.java",
+    78,
+    "ExecutorChannelInterceptor"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHandlingRunnable.java",
+    28,
+    "getMessageHandler"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-07",
+  "name": "消息转换器接口与认领链 MessageConverter / CompositeMessageConverter",
+  "what": "载荷有多种编码格式，收发时要找到能处理的那一个。",
+  "fixed": "CompositeMessageConverter 按列表顺序逐个 fromMessage/toMessage，返回 null 表示不认领、换下一个；SmartMessageConverter 多传一个 conversionHint。",
+  "slot": "实现 MessageConverter / SmartMessageConverter（自带 Jackson、Gson、JSON-B、Kotlin、XML、Protobuf、String、byte[] 等），排进组合列表。",
+  "check": "启动时：组合列表为空抛异常。运行时：全部返回 null 时由调用方抛 MessageConversionException；顺序放错（宽的在前）无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/CompositeMessageConverter.java",
+    45,
+    "getConverters"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/CompositeMessageConverter.java",
+    47,
+    "result != null"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/MessageConverter.java",
+    35,
+    "fromMessage"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/SmartMessageConverter.java",
+    37,
+    "conversionHint"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/StringMessageConverter.java",
+    42,
+    "supports"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-08",
+  "name": "转换器固定模板 AbstractMessageConverter",
+  "what": "每个转换器都要做的类型与内容类型判断、补 contentType 头，收在基类里。",
+  "fixed": "fromMessage/toMessage 是 final：canConvert（supports + supportsMimeType，可设严格匹配）→ convertFrom/ToInternal → 按第一个支持类型补 contentType → 组装消息；不支持返回 null。AbstractJsonMessageConverter 再固定字符集与异常包装。",
+  "slot": "子类实现 supports、convertFromInternal、convertToInternal（或 fromJson/toJson），可换 ContentTypeResolver。",
+  "check": "编译器：supports 抽象。启动时：严格匹配却没有类型列表或解析器抛异常。运行时：convert*Internal 默认返回 null，忘了覆盖只表现为转换失败。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractMessageConverter.java",
+    165,
+    "canConvertFrom"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractMessageConverter.java",
+    184,
+    "convertToInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractMessageConverter.java",
+    260,
+    "supports"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractJsonMessageConverter.java",
+    111,
+    "fromJson"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/converter/DefaultContentTypeResolver.java",
+    47,
+    "resolve"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，不是登记进来的；失败只是返回 null，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-09",
+  "name": "消息模板 AbstractMessageSendingTemplate 系列（发送、接收、请求回复）",
+  "what": "业务代码按目的地收发对象，转换、默认目的地、后处理统一做。",
+  "fixed": "convertAndSend：processHeadersToSend → 转换器（带 conversionHint）→ MessagePostProcessor → doSend；接收侧 doReceive → doConvert；请求回复为两者串联。转换不出即抛。按名字发送先经 DestinationResolver。",
+  "slot": "子类实现 doSend、doReceive、doSendAndReceive；可覆盖 processHeadersToSend；调用时传 MessagePostProcessor（可用 CompositeMessagePostProcessor 串联）。",
+  "check": "编译器：抽象方法。运行时：没有默认目的地或解析器时 Assert 失败；转换返回 null 抛 MessageConversionException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+    167,
+    "processHeadersToSend"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+    183,
+    "postProcessMessage"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+    204,
+    "doSend"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageReceivingTemplate.java",
+    77,
+    "doReceive"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+    154,
+    "doSend"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-10",
+  "name": "按名字解析目的地 DestinationResolver",
+  "what": "业务用字符串名字指目的地，解析成通道对象。",
+  "fixed": "模板的 *ToDestinationName 方法先 resolveDestination 再走原流程；找不到统一抛 DestinationResolutionException。",
+  "slot": "实现 DestinationResolver<D>；自带按 bean 名查 MessageChannel 的实现。",
+  "check": "运行时：没设解析器 Assert 失败；名字查不到抛 DestinationResolutionException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractDestinationResolvingMessagingTemplate.java",
+    60,
+    "resolveDestination"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/DestinationResolver.java",
+    26,
+    "resolveDestination"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/BeanFactoryMessageChannelDestinationResolver.java",
+    59,
+    "getBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-11",
+  "name": "目的地解析缓存 CachingDestinationResolverProxy",
+  "what": "重复解析同一个名字代价高，套一层缓存。",
+  "fixed": "先查 ConcurrentHashMap，没有就调目标解析器取并放入；同接口包装。",
+  "slot": "setTargetDestinationResolver 放入任意 DestinationResolver。",
+  "check": "启动时：没给目标抛 IllegalArgumentException。目的地变了缓存不作废，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/CachingDestinationResolverProxy.java",
+    81,
+    "resolvedDestinationCache"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/CachingDestinationResolverProxy.java",
+    84,
+    "resolveDestination"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/CachingDestinationResolverProxy.java",
+    59,
+    "setTargetDestinationResolver"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有「同一键只填一次」（并发会重复解析），不缓存「没有」，也没有任何失效。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-12",
+  "name": "请求回复的临时回复通道 GenericMessagingTemplate.TemporaryReplyChannel",
+  "what": "在单向通道上做同步请求回复，处理超时和迟到、重复的回复。",
+  "fixed": "每次请求换上一次性回复通道（同时作错误通道）→ 发送 → 按超时等闩 → 还原原来的回复/错误头；迟到、第二次回复、发送已失败后的回复一律记警告，可配置为抛异常。",
+  "slot": "处理方向 replyChannel 头发回复；超时由模板属性或消息头 sendTimeout/receiveTimeout 给。",
+  "check": "运行时：超时返回 null；迟到回复记 warn 或抛 MessageDeliveryException；通道不可拉取时抛 IllegalStateException。处理方不回复只能等超时（默认无限等）。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+    213,
+    "TemporaryReplyChannel"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+    301,
+    "await"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+    327,
+    "hasTimedOut"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+    214,
+    "setReplyChannel"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "没有完成回调，只能阻塞等；超时默认无限，到期只返回 null，没有处置回调。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-13",
+  "name": "注解处理方法的探测与登记 AbstractMethodMessageHandler（阻塞与响应式）",
+  "what": "处理方法写在各自的类里，启动时自动收集成映射表。",
+  "fixed": "afterPropertiesSet 遍历容器里的 bean，isHandler 通过的类内省方法，getMappingForMethod 返回非空就登记，同时建直接查找表；同一映射两个方法即报错。",
+  "slot": "子类实现 isHandler（或 handlerPredicate）、getMappingForMethod；使用者在 @Controller 类上写 @MessageMapping。阻塞版子类在 simp 分区。",
+  "check": "启动时：映射重复抛 IllegalStateException(Ambiguous mapping)。注解写在非处理类上被静默忽略。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractMethodMessageHandler.java",
+    319,
+    "getMappingForMethod"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractMethodMessageHandler.java",
+    369,
+    "Ambiguous mapping"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+    300,
+    "getMappingForMethod"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/reactive/MessageMappingMessageHandler.java",
+    259,
+    "getMappingForMethod"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/reactive/MessageMappingMessageHandler.java",
+    88,
+    "Controller"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-14",
+  "name": "按目的地匹配处理方法并取最优",
+  "what": "一条消息按目的地找到唯一最合适的处理方法。",
+  "fixed": "取查找用目的地（阻塞版先剥配置的前缀）→ 先查无通配的直接表，落空再遍历全部 → getMatchingCondition 过滤 → 按条件比较器排序 → 前两名打平则报错；路径变量抽出放进头；无匹配交给 handleNoMatch。",
+  "slot": "子类实现 getDestination、getMatchingMapping、getMappingComparator、handleNoMatch；RouteMatcher 可换。",
+  "check": "运行时：打平抛 IllegalStateException(Ambiguous handler methods)；无匹配默认只记 debug。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractMethodMessageHandler.java",
+    450,
+    "destinationLookup"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractMethodMessageHandler.java",
+    474,
+    "Ambiguous handler"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+    461,
+    "destinationPrefixes"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/reactive/MessageMappingMessageHandler.java",
+    340,
+    "matchAndExtract"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/DestinationPatternsMessageCondition.java",
+    164,
+    "matchPattern"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "模式匹配加最优选择（不是精确键查表）"
+ },
+ {
+  "id": "Z19-15",
+  "name": "匹配条件接口 MessageCondition（组合、匹配、比较）",
+  "what": "一个映射由多个维度的条件组成，各维度要能合并类级与方法级、判断是否匹配、互相比高低。",
+  "fixed": "框架只经 combine、getMatchingCondition、compareTo 三个方法用条件；CompositeMessageCondition 要求两边类型逐位一致，全部匹配才算匹配，按位置先后比较。",
+  "slot": "实现 MessageCondition（自带目的地模式、RSocket 帧类型两种，simp 另有消息类型），可继承 AbstractMessageCondition 得到相等性。",
+  "check": "编译器：三个方法。运行时：组合类型不一致抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/MessageCondition.java",
+    40,
+    "getMatchingCondition"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/CompositeMessageCondition.java",
+    76,
+    "getMatchingCondition"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/CompositeMessageCondition.java",
+    113,
+    "Mismatched"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/DestinationPatternsMessageCondition.java",
+    153,
+    "getMatchingCondition"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketFrameTypeMessageCondition.java",
+    125,
+    "getMatchingCondition"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-16",
+  "name": "参数解析器认领链 HandlerMethodArgumentResolver（阻塞与响应式）",
+  "what": "处理方法的参数形式随意，每个参数由某个解析器负责提供值。",
+  "fixed": "Composite 按顺序问 supportsParameter，第一个认领的负责并按参数缓存；InvocableHandlerMethod 逐参数解析（先用已提供实参），无人认领即报错；响应式版 zip 所有 Mono 再反射调用。装配顺序固定：内置按注解/类型的 → 自定义 → 兜底的载荷解析器。",
+  "slot": "实现解析器接口（同步的可用 SyncHandlerMethodArgumentResolver），经 ArgumentResolverConfigurer、setCustomArgumentResolvers 或 DefaultMessageHandlerMethodFactory 接入。载荷解析器内再做转换/解码与校验。",
+  "check": "运行时（调用时）：无解析器抛 MethodArgumentResolutionException；载荷缺失或校验不过抛 MethodArgumentNotValidException。自定义解析器认领了内置已认领的类型则永远轮不到，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/HandlerMethodArgumentResolverComposite.java",
+    118,
+    "supportsParameter"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/HandlerMethodArgumentResolverComposite.java",
+    120,
+    "supportsParameter"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/InvocableHandlerMethod.java",
+    132,
+    "MethodArgumentResolutionException"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/reactive/MessageMappingMessageHandler.java",
+    243,
+    "getCustomResolvers"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/DefaultMessageHandlerMethodFactory.java",
+    161,
+    "PayloadMethodArgumentResolver"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/PayloadMethodArgumentResolver.java",
+    142,
+    "validate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-17",
+  "name": "命名值参数解析模板 AbstractNamedValueMethodArgumentResolver",
+  "what": "按名字取值的参数（消息头、路径变量）共用默认值、必填、类型转换处理。",
+  "fixed": "缓存名字信息 → 解析占位符与表达式 → resolveArgumentInternal 取原值 → 默认值 / 必填缺失处理 / 基本类型空值 → ConversionService 转换；阻塞和响应式各一份。",
+  "slot": "子类实现 createNamedValueInfo、resolveArgumentInternal、handleMissingValue。",
+  "check": "编译器：抽象方法。运行时：缺必填值抛 MessageHandlingException；没有参数名（未加 -parameters）抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/AbstractNamedValueMethodArgumentResolver.java",
+    90,
+    "resolveArgumentInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/AbstractNamedValueMethodArgumentResolver.java",
+    96,
+    "handleMissingValue"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/reactive/AbstractNamedValueMethodArgumentResolver.java",
+    82,
+    "resolveArgumentInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/HeaderMethodArgumentResolver.java",
+    60,
+    "resolveArgumentInternal"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-18",
+  "name": "返回值处理器认领链 HandlerMethodReturnValueHandler",
+  "what": "处理方法的返回值按类型决定发到哪里、怎么发。",
+  "fixed": "Composite 按顺序取第一个 supportsReturnType 的处理器；没有即报错。默认处理器列表为空时用使用者给的。",
+  "slot": "实现处理器接口，经 ReturnValueHandlerConfigurer 或 setCustomReturnValueHandlers 接入（@SendTo 等实现在 simp 分区）。",
+  "check": "运行时：无处理器抛 IllegalStateException。RSocketMessageHandler 把 supportsReturnType 恒为 true 的载荷处理器排在自定义处理器之前，自定义的永远轮不到，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/HandlerMethodReturnValueHandlerComposite.java",
+    87,
+    "supportsReturnType"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/HandlerMethodReturnValueHandlerComposite.java",
+    109,
+    "No handler for return value"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/ReturnValueHandlerConfigurer.java",
+    30,
+    "addCustomHandler"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketMessageHandler.java",
+    295,
+    "getCustomHandlers"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractEncoderMethodReturnValueHandler.java",
+    89,
+    "supportsReturnType"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-19",
+  "name": "异步返回值的完成回调 AsyncHandlerMethodReturnValueHandler（阻塞版）",
+  "what": "处理方法返回 Future 或单值响应式类型时，等结果出来再按同一套返回值处理。",
+  "fixed": "调用后若处理器认定是异步值，toCompletableFuture → whenComplete：成功按实际值类型再走处理器链，失败走异常处理方法。",
+  "slot": "实现 isAsyncReturnValue、toCompletableFuture（自带 CompletableFuture 与响应式两个）。",
+  "check": "编译器：接口方法。运行时：直接调 handleReturnValue 抛 IllegalStateException；future 结果为 null 且无异常时什么都不做。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+    557,
+    "whenComplete"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AsyncHandlerMethodReturnValueHandler.java",
+    54,
+    "toCompletableFuture"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/CompletableFutureReturnValueHandler.java",
+    29,
+    "toCompletableFuture"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/ReactiveReturnValueHandler.java",
+    50,
+    "toCompletableFuture"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-20",
+  "name": "返回值编码模板 AbstractEncoderMethodReturnValueHandler",
+  "what": "响应式返回值要编码成缓冲区再交给具体协议写出，且出错要赶在写出之前。",
+  "fixed": "null → handleNoContent；否则适配成 Publisher、按元素类型选编码器、逐个编码，经 ChannelSendOperator 等到首个信号后才调 handleEncodedContent，首个元素之前的错误仍走异常处理。",
+  "slot": "子类实现 handleEncodedContent、handleNoContent（框架内只见 RSocketPayloadReturnValueHandler 一个子类）；编码器列表由构造参数给。",
+  "check": "编译器：抽象方法。启动时：编码器列表为空抛异常。运行时：没有编码器抛 MessagingException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractEncoderMethodReturnValueHandler.java",
+    110,
+    "ChannelSendOperator"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractEncoderMethodReturnValueHandler.java",
+    194,
+    "handleEncodedContent"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketPayloadReturnValueHandler.java",
+    49,
+    "handleEncodedContent"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/ChannelSendOperator.java",
+    194,
+    "writeFunction"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，不是登记进来的；没有撤销。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-21",
+  "name": "异常处理方法解析（@MessageExceptionHandler 与全局建议）",
+  "what": "处理方法抛异常时，按异常类型找到处理它的方法，先本类后全局。",
+  "fixed": "按类缓存解析器；本类里按异常继承深度取最近者（直接匹配不到再看一层 cause），找不到再按登记顺序问适用的 MessagingAdviceBean；找到的方法复用参数与返回值链。",
+  "slot": "在处理类或 @ControllerAdvice 上写 @MessageExceptionHandler；经 MessagingAdviceBean + registerMessagingAdvice 接入全局建议（适配实现在 websocket 模块）。",
+  "check": "解析器构建时（全局建议在登记时，本类在第一次出异常时）：同一异常映射两个方法或方法没有可推断的异常类型抛 IllegalStateException。没有处理方法时记 error 日志。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractExceptionHandlerMethodResolver.java",
+    132,
+    "ExceptionDepthComparator"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/AnnotationExceptionHandlerMethodResolver.java",
+    55,
+    "Ambiguous"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/InvocableHelper.java",
+    156,
+    "isApplicableToBeanType"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+    628,
+    "isApplicableToBeanType"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/MessagingAdviceBean.java",
+    45,
+    "isApplicableToBeanType"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/reactive/MessageMappingMessageHandler.java",
+    203,
+    "registerExceptionHandlerAdvice"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "按类型层级取最近者的查表"
+ },
+ {
+  "id": "Z19-22",
+  "name": "RSocket 策略与编解码器选择 RSocketStrategies",
+  "what": "客户端和服务端共用一套编解码器、路由匹配、缓冲工厂、元数据提取器。",
+  "fixed": "builder 预置基础编解码器、缺省组件在 build 时补齐；encoder()/decoder() 按列表顺序取第一个 canEncode/canDecode，没有即抛；mutate 复制出新实例；RSocketMessageHandler 的各 setter 同步回策略。",
+  "slot": "经 builder 的 encoders/decoders/routeMatcher/metadataExtractor 等替换或追加。",
+  "check": "启动时：客户端构建时编解码器为空抛异常。运行时：找不到编解码器抛 IllegalArgumentException。通用编解码器排前面遮住后加的，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/RSocketStrategies.java",
+    51,
+    "canEncode"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/RSocketStrategies.java",
+    79,
+    "No decoder"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketStrategies.java",
+    150,
+    "decoder"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketStrategies.java",
+    144,
+    "encoder"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketMessageHandler.java",
+    217,
+    "setRSocketStrategies"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-23",
+  "name": "元数据提取登记表 MetadataExtractor / MetadataExtractorRegistry",
+  "what": "RSocket 帧里的元数据按 MIME 类型解出路由和其它值放进消息头。",
+  "fixed": "extract：复合元数据逐项、否则整块；按 MIME 查登记的解码器与映射函数；未登记的路由类型有内置处理；其余忽略。",
+  "slot": "metadataToExtract(mimeType, 类型, 名字或映射函数) 登记；或整体换掉 MetadataExtractor。",
+  "check": "启动时（登记时）：没有能解码的解码器抛 IllegalArgumentException。运行时：未登记的条目静默忽略。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultMetadataExtractor.java",
+    95,
+    "registrations"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultMetadataExtractor.java",
+    126,
+    "registrations"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/MetadataExtractorRegistry.java",
+    65,
+    "metadataToExtract"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultMetadataExtractor.java",
+    100,
+    "No decoder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-24",
+  "name": "RSocket 应答端：各类帧翻译成消息 MessagingRSocket",
+  "what": "五种交互方式和建连帧统一成 Message 交给同一个处理器。",
+  "fixed": "每种帧：提取元数据成头、解析路由、记帧类型与 requester、缓冲区作载荷 → ReactiveMessageHandler.handleMessage；需要回复的从头里的引用取响应流，没有则报错。建连时先定 MIME 类型并校验。",
+  "slot": "处理器实现 ReactiveMessageHandler（默认 RSocketMessageHandler）；经 responder() 得到 SocketAcceptor。",
+  "check": "启动连接时：缺 MIME 类型或不支持则拒绝连接。运行时：应有回复却没设置抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+    99,
+    "FrameType.SETUP"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+    190,
+    "LOOKUP_DESTINATION_HEADER"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+    162,
+    "handleMessage"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketMessageHandler.java",
+    427,
+    "isDataMimeTypeSupported"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketRequesterMethodArgumentResolver.java",
+    41,
+    "RSOCKET_REQUESTER_HEADER"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-25",
+  "name": "交互方式由方法签名推出并核对（帧类型映射键）",
+  "what": "一个路由上的方法支持哪种 RSocket 交互方式，不用另写声明，不匹配时给出清楚的错误。",
+  "fixed": "登记时按请求与返回的基数推出帧类型条件补进映射键；@ConnectMapping 固定为 SETUP/METADATA_PUSH；无匹配时按帧类型处置：建连类放过并释放，FNF 记警告，其余抛错并列出该路由支持的方式。",
+  "slot": "使用者只写方法签名（void/单值/多值）和 @MessageMapping、@ConnectMapping、@RSocketExchange。",
+  "check": "启动时：@ConnectMapping 返回值不是 void 或异步 void 抛 IllegalStateException。运行时：不支持的交互方式抛 MessageDeliveryException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketMessageHandler.java",
+    349,
+    "getCondition"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketMessageHandler.java",
+    283,
+    "IllegalStateException"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketMessageHandler.java",
+    391,
+    "does not support"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketFrameTypeMessageCondition.java",
+    182,
+    "getCondition"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "匹配键由签名推导，而不是手写登记"
+ },
+ {
+  "id": "Z19-26",
+  "name": "请求缓冲区的框架释放 MessagingRSocket / PayloadUtils",
+  "what": "池化缓冲区必须恰好释放一次，处理代码通常不该操心。",
+  "fixed": "交给处理器前记下引用计数，处理结束（任何信号）若计数没变就由框架释放；流式未被订阅时释放首帧；建头失败、zip 丢弃时也释放。",
+  "slot": "处理代码若要在返回后继续持有缓冲区须自己 retain。",
+  "check": "运行时：无；多释放或忘释放只靠 Netty 泄漏检测。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+    138,
+    "refCount"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+    143,
+    "release"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+    166,
+    "release"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/PayloadUtils.java",
+    51,
+    "refCnt"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "每次只管框架自己交出去的那一份缓冲区，没有「边拿边登记、倒序归还」的清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-27",
+  "name": "RSocketRequester 连接装配与请求构造 Builder / RSocketConnectorConfigurer",
+  "what": "建客户端时按固定顺序组装策略、MIME 类型、连接器和建连载荷，并给使用者插手的位置。",
+  "fixed": "取策略（应用 strategies 配置器）→ 定 MIME 类型 → 建 RSocketConnector → 依次应用 RSocketConnectorConfigurer → 框架再设解码器、MIME、建连载荷（覆盖配置器同名设置）→ 连接。请求侧按接口类型限定 route→data→retrieve 次序。",
+  "slot": "rsocketConnector(configurer)、rsocketStrategies(consumer)、apply。",
+  "check": "编译器：RequestSpec/RetrieveSpec 类型限定调用次序。启动时：编解码器为空抛异常。运行时：非复合元数据给多条抛异常；配置器设的 MIME 被框架覆盖，无人提示。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+    300,
+    "configure"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+    306,
+    "metadataMimeType"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/RSocketConnectorConfigurer.java",
+    23,
+    "configure"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/RSocketRequester.java",
+    235,
+    "rsocketConnector"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequester.java",
+    314,
+    "payloadFlux"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，只有两处可插回调；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-28",
+  "name": "声明式 RSocket 服务接口代理 RSocketServiceProxyFactory / RSocketServiceMethod",
+  "what": "客户端只写带 @RSocketExchange 的接口方法，调用代码由框架生成。",
+  "fixed": "createClient 时为每个注解方法解出路由和按返回类型定的调用方式（send/retrieveMono/Flux/阻塞），代理拦截后逐参数填 RSocketRequestValues 再发出。",
+  "slot": "声明接口方法和注解；经 builder 给 requester、阻塞超时、占位符解析、自定义参数解析器。",
+  "check": "启动时（createClient）：缺注解等 Assert 失败。运行时：调用非注解非默认方法抛 IllegalStateException；路由与元数据都没有时断言失败。无路由且多于一条元数据时 initRequest 的 while 循环不前进（死循环），无人拦。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceProxyFactory.java",
+    82,
+    "getProxy"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceMethod.java",
+    94,
+    "RSocketExchange"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceMethod.java",
+    147,
+    "retrieveMono"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketExchange.java",
+    64,
+    "RSocketExchange"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceMethod.java",
+    200,
+    "hasNext"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "每个方法是一行声明、由通用引擎解释，但行里只有路由，没有权限、参数规格等集中检查；表散在接口注解上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-29",
+  "name": "服务接口参数解析器链 RSocketServiceArgumentResolver",
+  "what": "客户端接口的每个参数要归到载荷、路由变量或元数据。",
+  "fixed": "按顺序（自定义 → 显式 @Payload → 路径变量 → 元数据 → 默认载荷）问 resolve，返回 true 即认领；无人认领即报错。",
+  "slot": "实现 resolve(argument, parameter, requestValues)，经 customArgumentResolver 加入。",
+  "check": "运行时（调用时）：无解析器、缺载荷、元数据与 MimeType 不成对时断言失败。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceMethod.java",
+    233,
+    "resolve"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceArgumentResolver.java",
+    28,
+    "resolve"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceProxyFactory.java",
+    212,
+    "PayloadArgumentResolver"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/rsocket/service/RSocketServiceMethod.java",
+    239,
+    "No suitable resolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-30",
+  "name": "TCP 客户端抽象与连接回调 TcpOperations / TcpConnectionHandler / TcpConnection",
+  "what": "消息中继要连外部代理，上层只面向接口，不碰具体网络库。",
+  "fixed": "连接后回调 afterConnected，收到消息 handleMessage，出错 handleFailure，关闭 afterConnectionClosed，连不上 afterConnectFailure；连接对象提供 sendAsync、读写空闲回调、close。",
+  "slot": "使用方实现 TcpConnectionHandler（STOMP 中继在别的分区）；实现方实现 TcpOperations（自带只有 ReactorNettyTcpClient）。",
+  "check": "编译器：接口方法。运行时：停机中连接直接回调失败。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+    298,
+    "afterConnected"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/TcpConnectionHandler.java",
+    24,
+    "afterConnected"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/TcpOperations.java",
+    29,
+    "connectAsync"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/TcpConnection.java",
+    38,
+    "onReadInactivity"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpConnection.java",
+    59,
+    "onReadIdle"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "框架只带一个 TcpOperations 实现，没有按规则选一家。",
+  "also": [
+   "X12/S20",
+   "X16/S37"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-31",
+  "name": "TCP 字节与消息编解码接口 ReactorNettyCodec / TcpMessageCodec",
+  "what": "不同线协议的字节流翻译成统一的 Message。",
+  "fixed": "客户端把编解码器装进解码处理器和发送路径：收到字节 decode 成 Message 列表，发送时 encode；AbstractNioBufferReactorNettyCodec 固定缓冲区转换和读指针推进。",
+  "slot": "实现 ReactorNettyCodec 或继承抽象基类（STOMP 实现在别的分区）。TcpMessageCodec 是另一套同形接口，本模块只见 STOMP 一个实现。",
+  "check": "编译器：接口方法。运行时：半包须由实现自己处理，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+    325,
+    "decode"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpConnection.java",
+    51,
+    "encode"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/AbstractNioBufferReactorNettyCodec.java",
+    30,
+    "decodeInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyCodec.java",
+    31,
+    "decode"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/TcpMessageCodec.java",
+    28,
+    "decode"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-32",
+  "name": "断线重连循环与间隔策略 ReconnectStrategy",
+  "what": "连接失败或断开后由客户端反复重连，间隔由策略决定。",
+  "fixed": "失败走 retryWhen、正常断开走 repeatWhen，都按第几次尝试问策略要等多久；返回 null 停止。",
+  "slot": "实现 getTimeToNextAttempt(attemptCount)（自带 FixedIntervalReconnectStrategy）。",
+  "check": "启动时：策略为 null 断言失败。运行时：无；返回 0 会紧密重连，无人查。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+    210,
+    "retryWhen"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+    227,
+    "getTimeToNextAttempt"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/ReconnectStrategy.java",
+    24,
+    "getTimeToNextAttempt"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/FixedIntervalReconnectStrategy.java",
+    29,
+    "getTimeToNextAttempt"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S13 针对和别人撞车后整段重做，S12 要换更重手段；这里是同一操作按可插拔间隔一直重试，与 Z05-18 同类。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-33",
+  "name": "TCP 客户端停机顺序 ReactorNettyTcpClient.shutdownAsync",
+  "what": "停机时不再接受新连接，按顺序释放连接与线程资源。",
+  "fixed": "置 stopping（之后的 connect 直接失败）→ 关所有通道 → 释放事件循环 → 连接池 → 调度器，前一步出错不挡后一步。",
+  "slot": "使用者调 shutdownAsync；资源由框架创建的才由它释放。",
+  "check": "运行时：停机中连接抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+    237,
+    "stopping"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+    167,
+    "stopping"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+    241,
+    "close"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/tcp/TcpOperations.java",
+    47,
+    "shutdownAsync"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "不等在途收发完成（没有排空）；只是一个类里写死的顺序，没有留给别人的位置。",
+  "also": [],
+  "refine": ""
+ }
+]

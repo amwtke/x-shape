@@ -1,0 +1,389 @@
+{
+ "shape": "X11",
+ "verdicts": [
+  {
+   "id": "Z01-20",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "DefaultListableBeanFactory.java:1166 把实例化交给线程池，1125 allOf().join() 收结果；完成一次靠 CompletableFuture。没有完成回调；1177 行 lazyInit 的后台 bean 不进 futures，没人 getBean 时错误无人收。",
+   "gap": "没有请求对象和完成回调，只在启动时阻塞汇总；lazyInit 的后台任务结果无人收。"
+  },
+  {
+   "id": "Z03-13",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "ConfigurationClassParser.java:810 只入列，189 行在 parse 末尾由 process() 统一排序分组处理；处理期间 deferredImportSelectors 为 null，新登记的当场处理(804-807)。账本开放：任意 DeferredImportSelector。859-865 抛错即中断，其余组不再处理。"
+  },
+  {
+   "id": "Z04-16",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "AbstractApplicationContext.java:691 建缓冲，434-435 只入列，918-923 在 registerListeners 里补发一次。任何发布者的事件都能进账。监听者抛错则余下早期事件不发、刷新失败。"
+  },
+  {
+   "id": "Z05-15",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "TransactionAwareCacheDecorator.java:96-105 有事务就登记 afterCommit，否则立即做；put/evict/clear 之外(110,130,150 行)直接透传。边界和兑现者都是 Z16-11 的，可记的只有三种缓存操作。一个 put 抛错会让后面的 afterCommit 全部跳过(TransactionSynchronizationUtils.java:153-155)，而事务已提交。",
+   "gap": "是事务提交后回调的固定用法，只能记 put/evict/clear；兑现失败不重试，且连累后续提交后回调。"
+  },
+  {
+   "id": "Z06-12",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ScheduledTaskRegistrar.java:492-497 没有调度器时记进 unresolvedTasks，425-469 在 afterPropertiesSet 时统一排期。排期后再 addCronTask 只进清单；重复调 scheduleTasks 会再排一遍，无人拦。",
+   "gap": "缺规则：何时还能登记没人查，重复排期不拦，不保证恰好一次。"
+  },
+  {
+   "id": "Z09-20",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "AsyncExecutionAspectSupport.java:267-281 按返回类型提交，Future 类结果由 FutureTask/CompletableFuture 保证只完成一次；296-309 void 方法的异常交处理器，没有完成回调、超时和取消。和 Z06-17 同一调用链，本条讲提交与结果回传。",
+   "gap": "void 方法没有完成回调；没有超时、取消。"
+  },
+  {
+   "id": "Z13-08",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "GeneratedClasses.java:74 按键登记构造回调，DefaultGenerationContext.java:136-139 末尾统一写出。写出靠调用方(ContextAotProcessor.java:98、TestContextAotGenerator.java:388)手动调，写两次或写后再登记都没有检查。",
+   "gap": "边界靠调用方手动触发，不保证只兑现一次。"
+  },
+  {
+   "id": "Z13-09",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "GeneratedResources.java:170-176 排序后写出，触发点同样是手动的 writeGeneratedContent；GeneratedResource.java:200-218 的重复/冲突检查管的是登记，不是兑现。和 Z13-08 代码各自独立，不合并。",
+   "gap": "边界靠手动触发；冲突裁决不在 S19 里。"
+  },
+  {
+   "id": "Z15-10",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "LazyConnectionDataSourceProxy.java:447-485 只记 autoCommit 等设置，533-584 第一次真要连接时补设。兑现点是首次使用，不是流程必达的边界，也可能永远不做；别人加不进别的动作。",
+   "gap": "兑现点是首次使用；只能记连接设置。"
+  },
+  {
+   "id": "Z15-23",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "BatchSqlUpdate.java:154-158 满 batchSize 才自动 flush，余下靠调用方手动 flush(168)。忘了就丢；setValues 里先 removeFirst(182)，批量执行失败时已取出的参数不在队里了，无法重做。",
+   "gap": "没有必达边界；失败时记录丢失。"
+  },
+  {
+   "id": "Z16-11",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "TransactionSynchronizationManager.java:322-330 登记且没激活就抛错，AbstractPlatformTransactionManager.java:821-828 固定触发。失败语义分明：afterCommit 逐个调、一个抛错后面全跳过(TransactionSynchronizationUtils.java:153-155)；afterCompletion 逐个 try/catch(189-195)，余下照做。"
+  },
+  {
+   "id": "Z16-12",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "TransactionalApplicationListenerSynchronization.java:68-82 有实际事务才登记；AFTER_COMMIT 实际挂在 afterCompletion 上(104-108)，所以监听抛错只记日志、其余照做；BEFORE_COMMIT(96-100)抛错则回滚。账本开放。"
+  },
+  {
+   "id": "Z17-10",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "SharedEntityManagerCreator.java:598-619 只有调到终结方法才在 finally 里关闭；不调就不关。",
+   "gap": "兑现点依赖调用方调终结方法；动作固定。"
+  },
+  {
+   "id": "Z17-11",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ExtendedEntityManagerCreator.java:408-411 登记同步，459-468 在 afterCommit 里提交自己的事务；抛错时主事务已提交，且后续 afterCommit 被跳过。",
+   "gap": "事务同步的固定用法，使用者不能登记别的事。"
+  },
+  {
+   "id": "Z18-02",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "AbstractJmsListeningContainer.java:573-590 派不出就进 pausedTasks，597-614 逐个重派、失败的留下、其余继续。补做点是 start(296) 和 DefaultMessageListenerContainer.java:971，不是必达边界。",
+   "gap": "补做时机依赖再次启动或收到消息；只记重派任务一种。"
+  },
+  {
+   "id": "Z18-16",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "JmsTemplate.java:954-970 用临时队列或关联号对回音，原地 receive 限时等；没有请求对象和完成回调，超时返回 null。",
+   "gap": "只能阻塞等，没有完成回调；迟到回复无处置。"
+  },
+  {
+   "id": "Z19-12",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "GenericMessagingTemplate.java:213-227 一次性回复通道加 CountDownLatch。「只收一次」没有保证：send() 先覆盖 replyMessage(322)，hasReceived/hasTimedOut 只是 volatile 标志(323-336)，两个回复紧挨着到时后者覆盖前者且可能都不报。",
+   "gap": "没有完成回调；重复、迟到回复只是尽力识别。"
+  },
+  {
+   "id": "Z19-19",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "贴合",
+   "why": "AbstractMethodMessageHandler.java:555-557 挂 whenComplete，699-711 成功走返回值处理器链、失败和处理器抛错都进异常处理方法；一次由 CompletableFuture 保证。异步类型和处理器都可扩展。结果和异常都为 null 时什么都不做，永不完成则没有超时。"
+  },
+  {
+   "id": "Z20-13",
+   "verdict": "keep",
+   "variant": "S21",
+   "fit": "贴合",
+   "why": "OrderedMessageChannelDecorator.java:64-65 生产者只入队，75 CAS 保证单消费者，82-101 循环到空后放标志再查一次，下一条由完成任务放行(184-188)。这是 S21 的「队列保序」形态(规格卡旋钮：位或队列)，不需要 NEW。订阅者不回完成信号会一直卡住，没有超时和停机排空。"
+  },
+  {
+   "id": "Z21-10",
+   "verdict": "merge",
+   "into": "Z23-14",
+   "why": "ReactiveHttpOutputMessage.java:42 只是接口声明，流程在 AbstractServerHttpResponse.java:218-248，即 Z23-14；客户端一侧的实现是 Z22-16。"
+  },
+  {
+   "id": "Z22-16",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "AbstractClientHttpRequest.java:137 CAS 只提交一次，141-158 登记动作、写头、写体串成一条链，提交后头只读。某个动作失败则后面都不做，状态停在 COMMITTING，不重试；提交后再登记静默无效。"
+  },
+  {
+   "id": "Z23-14",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "AbstractServerHttpResponse.java:147 只入列，220-228 首次写或 setComplete 时按登记次序串行执行。动作失败后面的跳过、状态记 COMMIT_ACTION_FAILED，重新提交时不再跑任何动作(230-232)。"
+  },
+  {
+   "id": "Z23-19",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ServletHttpHandlerAdapter.java:220 AtomicBoolean CAS 保证超时、错误、完成只收尾一次；回调方是框架自己。",
+   "gap": "没有业务完成回调。"
+  },
+  {
+   "id": "Z23-20",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ServletServerHttpAsyncRequestControl.java:95-96 complete 是先查后做(isCompleted 只在容器 onComplete 时置位，119-120)，没有 CAS，并发两次 complete 全靠容器挡；调用方拿不到完成回调。",
+   "gap": "只有开和关；「只完成一次」没有原子保证；没有完成回调。"
+  },
+  {
+   "id": "Z23-24",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "DefaultWebSessionManager.java:77 取到会话就往 beforeCommit 登记 save；账上只有这一个固定动作，是 Z23-14 的一个用法。动作失败时的处理随 Z23-14。",
+   "gap": "固定动作，可换存储和解析器，但不能登记别的事。"
+  },
+  {
+   "id": "Z24-27",
+   "verdict": "merge",
+   "into": "Z25-30",
+   "why": "SessionStatus.java:28 只是置标志，读它的就是 ModelFactory.java:190-194 的写回或清除，和 Z25-30 同一段流程。"
+  },
+  {
+   "id": "Z25-06",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "AbstractRequestAttributes.java:35-38 请求结束时回写读过的属性(ServletRequestAttributes.java:258-277)。账上只有这一种动作；前面的销毁回调抛错(79-81 无 try)时回写不会执行。",
+   "gap": "只记框架自己的回写；前序回调出错即漏做。"
+  },
+  {
+   "id": "Z25-08",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "贴合",
+   "why": "WebAsyncManager.java:298/393 CAS 只许启动一次，483 CAS 到 RESULT_SET 保证第一个结果生效、其余丢弃，506 派发回容器；超时、错误、执行器拒绝(366-368)都走同一出口。"
+  },
+  {
+   "id": "Z25-09",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "贴合",
+   "why": "DeferredResult.java:229-249 锁内双检 expired/result，处理器取走后置空，结果和处理器谁先到都只交接一次；第二次返回 false。处理器抛错时结果不重发。"
+  },
+  {
+   "id": "Z25-30",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ModelFactory.java:98-99 调用前取入，188-195 调用后写回或清除；账上只有这一个动作，处理方法抛错时不执行。",
+   "gap": "固定的一种写回动作。"
+  },
+  {
+   "id": "Z26-24",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "InitBinderBindingContext.java:107-114 记下一个 Runnable，只有 ViewResolutionResultHandler.java:282/317 调 updateModel；@ResponseBody 路径没有调用者，记了不兑现。与 MVC(Z25-30)的边界有实质差别，不合并。",
+   "gap": "兑现点只在视图渲染路径，不必达；只有一个固定动作。"
+  },
+  {
+   "id": "Z27-18",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "SseServerResponse.java:81-82 开异步后把写出器交给回调；complete/error(224-245)落到 DeferredResult，重复调用由其锁挡住(清点说靠使用者自觉不准确)，IO 失败后 sendFailed 直接忽略。忘了 complete 只能等超时。",
+   "gap": "长期写出器，不是一次请求换一次结果；完成保证借自 Z25-09。"
+  },
+  {
+   "id": "Z27-19",
+   "verdict": "merge",
+   "into": "Z25-08",
+   "why": "DefaultAsyncServerResponse.java:117 调 startDeferredResultProcessing，136-151 只把 future 结果转给 DeferredResult；固定流程就是 WebAsyncManager 那段，这里是函数式端点的接入点。"
+  },
+  {
+   "id": "Z29-11",
+   "verdict": "merge",
+   "into": "Z25-08",
+   "why": "CallableMethodReturnValueHandler.java:41 等只是发起；RequestMappingHandlerAdapter.java:914-924 是同一流程派发回来后的续接。接口端和流程分在两个分区。"
+  },
+  {
+   "id": "Z29-13",
+   "verdict": "keep",
+   "variant": "S21",
+   "fit": "部分",
+   "why": "ReactiveTypeHandler.java:314 getAndIncrement 保证只有一个发送任务，402-403 有新信号就再排一轮。send 的实现是类内固定的几种，账本不开放；执行器拒绝时只取消订阅，发射器不结束(323-330)。",
+   "gap": "没有使用者扩展点；没有常驻工人。"
+  },
+  {
+   "id": "Z30-06",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "AbstractDirtiesContextTestExecutionListener 置 REINJECT 属性，下一次 beforeTestMethod 在 DependencyInjectionTestExecutionListener.java:113 兑现、148 行销账。靠监听器顺序约定。",
+   "gap": "没有统一兑现者，清记号靠顺序靠后的那个监听器。"
+  },
+  {
+   "id": "Z30-24",
+   "verdict": "move",
+   "to": "X05/S09",
+   "why": "MockitoResetTestExecutionListener.java:82-94 每个测试前后按 bean 上的标记复位，标记永不销账(MockBeans.java:33-39)。这是作用域进出时的固定清理，不是「现在做不完、以后做一次」。"
+  },
+  {
+   "id": "Z31-16",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "TestDispatcherServlet.java:79-81 用 CountDownLatch 接分派回调，DefaultMvcResult.java:127-133 限时等、超时抛错。测试用的同步等待，使用者接不进处置。",
+   "gap": "回调只放闩锁；只用于测试。"
+  }
+ ],
+ "added": [
+  {
+   "name": "单冲刷者发送队列（ConcurrentWebSocketSessionDecorator.sendMessage）",
+   "what": "多个线程同时往一个会话发消息，底层会话不许并发写。",
+   "fixed": "消息先入队；tryLock 抢到的线程把队列排空，抢不到的只查限额后返回；放锁后队列非空且未超限再抢一次。",
+   "slot": "decorateSession 换装饰器；setMessageCallback 挂发送前回调；真正发送交给被包的 session。",
+   "check": "运行时：flushLock 保证单冲刷者；超限抛 SessionLimitExceededException。",
+   "anchors": [
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+     151,
+     "buffer.add"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+     177,
+     "tryLock"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+     159,
+     "tryFlushMessageBuffer"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+     140,
+     "setMessageCallback"
+    ]
+   ],
+   "variant": "S21",
+   "fit": "部分",
+   "gap": "事件只有「发一条」一种，处理固定为 delegate.sendMessage；没有停机排空。与 Z20-14(X13，限额)是同一方法里的另一件事。"
+  }
+ ],
+ "searches": [
+  "src/main 全模块：registerSynchronization( 27 行/16 个文件名；.beforeCommit( 10 行；whenComplete 15 行；CountDownLatch 13 行；队列类型声明 47 行；getAndIncrement==0|wip|drain 10 行；pending/deferred/queued/early 变量赋值 46 行；Buffer|Deferred|Pending|Queue|Batch|Future 类名 66 行；compareAndSet 65 行；实现/继承 Future 7 行（均不含注释、import）。按文件名对账本和清点条目，回源码看了 ConcurrentWebSocketSessionDecorator、ApplicationListenerMethodAdapter、GroovyBeanDefinitionReader(只查账本和命中行)、AbstractHttpSockJsSession(命中行加清点条目)、JdbcTemplate、ScheduledAnnotationBeanPostProcessor。补 1 条。",
+  "账本 none:UTIL/GLUE/BASE/ALG 文件按 whenComplete|CompletableFuture|CountDownLatch|队列|CAS|schedule|submit|afterCommit|pending|deferred 过滤(去注释)命中 8 个；打开 DelegatingCompletableFuture、FutureUtils、BufferingStompDecoder(命中行)，其余 5 个只看文件名和命中数；未见漏掉的机制。",
+  "看过但归别处、未补：ApplicationListenerMethodAdapter.java:324 异步返回值再发布(Z04-18 的一步)；AbstractRequestAttributes.java:77-84 请求结束跑销毁回调(Z25-01，X05/S09)；GroovyBeanDefinitionReader.java:423 脚本跑完补设属性(私有、无扩展点)。"
+ ],
+ "refinements": [
+  {
+   "variant": "S18",
+   "name": "只能原地限时等回音",
+   "rule": "提交方是不是只能阻塞等、没有完成回调可登记？",
+   "ids": [
+    "Z18-16",
+    "Z19-12",
+    "Z31-16"
+   ]
+  },
+  {
+   "variant": "S18",
+   "name": "多路收尾抢一次门",
+   "rule": "结果、超时、出错会并发到达，是否靠一个 CAS 或锁内判断只放第一个过去？",
+   "ids": [
+    "Z25-08",
+    "Z25-09",
+    "Z23-19"
+   ]
+  },
+  {
+   "variant": "S19",
+   "name": "挂在事务结束上",
+   "rule": "边界是不是本地事务的提交或完成？",
+   "ids": [
+    "Z16-11",
+    "Z16-12",
+    "Z05-15",
+    "Z17-11"
+   ]
+  },
+  {
+   "variant": "S19",
+   "name": "响应发出前补一刀",
+   "rule": "边界是不是「头一旦发出就改不了」的那一刻？",
+   "ids": [
+    "Z23-14",
+    "Z22-16",
+    "Z23-24"
+   ]
+  },
+  {
+   "variant": "S19",
+   "name": "接收方就绪前先缓冲",
+   "rule": "记下来是因为处理它的人还没装好，装好后一次补做吗？",
+   "ids": [
+    "Z04-16",
+    "Z06-12"
+   ]
+  },
+  {
+   "variant": "S21",
+   "name": "队列保序、不合并",
+   "rule": "每条都带自己的内容、必须按序各处理一次(而非只要看一眼最新状态)吗？",
+   "ids": [
+    "Z20-13",
+    "Z20-14"
+   ]
+  }
+ ]
+}

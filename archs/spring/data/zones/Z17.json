@@ -1,0 +1,950 @@
+[
+ {
+  "id": "Z17-01",
+  "name": "JPA 厂商适配接口 JpaVendorAdapter",
+  "what": "不同 JPA 提供方的启动类、属性名、扩展接口和方言各不相同，需要一个单一配置点接进来。",
+  "fixed": "EntityManagerFactory 工厂 Bean 在初始化时向适配器取 PersistenceProvider、属性、接口、方言，只补用户没填的；建好工厂和每个原生 EntityManager 后调后处理。",
+  "slot": "实现 JpaVendorAdapter（只有 getPersistenceProvider 必须实现，其余有默认）或继承 AbstractJpaVendorAdapter；用 setJpaVendorAdapter 指定。自带 Hibernate、EclipseLink 两家。",
+  "check": "编译器（必须方法）；启动时 createProxy 接口冲突抛 IllegalStateException。属性键写错无人检查。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/JpaVendorAdapter.java",
+    27,
+    "JpaVendorAdapter"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    366,
+    "getPersistenceProvider"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    621,
+    "postProcessEntityManager"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/vendor/HibernateJpaVendorAdapter.java",
+    65,
+    "HibernateJpaVendorAdapter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-02",
+  "name": "JPA 方言 JpaDialect（事务钩子与 JDBC 连接借用）",
+  "what": "标准 JPA 做不到的事（隔离级别、只读刷新模式、保存点、拿 JDBC 连接）因提供方而异。",
+  "fixed": "事务管理器固定按 beginTransaction → getJdbcConnection → 提交/回滚 → releaseJdbcConnection → cleanupTransaction 调用；参与外部事务时调 prepareTransaction；begin 返回的数据原样交回清理。",
+  "slot": "实现 JpaDialect 或继承 DefaultJpaDialect；由 setJpaDialect 或厂商适配器给出，事务管理器从 EntityManagerFactoryInfo 自动取。",
+  "check": "编译器；运行时默认方言遇到自定义隔离级别抛 InvalidIsolationLevelException；不支持取连接时返回 null，只记 debug 日志。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/JpaDialect.java",
+    40,
+    "JpaDialect"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java",
+    400,
+    "beginTransaction"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java",
+    625,
+    "cleanupTransaction"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/DefaultJpaDialect.java",
+    76,
+    "InvalidIsolationLevelException"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/vendor/HibernateJpaDialect.java",
+    108,
+    "beginTransaction"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09",
+   "X04/S06"
+  ],
+  "refine": "接口表里“开始时改状态、返回恢复单、结束时交回恢复”这一对方法可单列一种写法"
+ },
+ {
+  "id": "Z17-03",
+  "name": "EntityManagerFactory 启动模板 AbstractEntityManagerFactoryBean",
+  "what": "容器引导与独立引导两种建工厂方式，外层的默认值合并、代理、共享引用和关闭只写一遍。",
+  "fixed": "afterPropertiesSet：合并厂商默认值 → buildNativeEntityManagerFactory（调抽象方法，再厂商后处理）→ 建代理 → 建共享 EntityManager；destroy 关闭。代理拦截 createEntityManager 并包成受管代理。",
+  "slot": "子类实现 createNativeEntityManagerFactory（LocalContainer、Local 两家），可覆盖 postProcessEntityManagerFactory；使用者给 entityManagerInitializer。",
+  "check": "编译器；启动时建工厂失败记日志后抛 PersistenceException；缺 PersistenceProvider 抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    362,
+    "afterPropertiesSet"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    555,
+    "createNativeEntityManagerFactory"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/LocalContainerEntityManagerFactoryBean.java",
+    412,
+    "createNativeEntityManagerFactory"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    506,
+    "invokeProxyMethod"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 afterPropertiesSet 里，不是登记进来的；只有建工厂一步必须由子类给，没有撤销。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-04",
+  "name": "持久化工厂后台引导（bootstrapExecutor + 占位代理）",
+  "what": "JPA/Hibernate 建工厂很慢，放到后台线程建，不拖住容器启动。",
+  "fixed": "提交到 bootstrapExecutor 拿 Future；先把代理暴露出去，任何真正调用在 Future.get 上等；单例全部实例化后强制等齐，失败在启动期抛出。",
+  "slot": "给 bootstrapExecutor（AsyncTaskExecutor）即启用；建工厂的代码仍由子类或 LocalSessionFactoryBuilder 给。",
+  "check": "启动时：afterSingletonsInstantiated 取结果，ExecutionException 解包后抛出。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    402,
+    "bootstrapExecutor"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    582,
+    "nativeEntityManagerFactoryFuture"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+    421,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/LocalSessionFactoryBuilder.java",
+    368,
+    "bootstrapExecutor"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/LocalSessionFactoryBean.java",
+    570,
+    "afterSingletonsInstantiated"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "顺序相反：代理先露面、后建好，靠 Future 挡住使用者；下线只有 close，没有摘牌和排空。",
+  "also": [
+   "X11/S18",
+   "X02/S14"
+  ],
+  "refine": "“先给占位代理、用到时阻塞等建好”可作为两段式上线的一种细分"
+ },
+ {
+  "id": "Z17-05",
+  "name": "持久化单元归一 DefaultPersistenceUnitManager",
+  "what": "持久化单元可来自 persistence.xml、PersistenceConfiguration、扫描结果或默认值，下游引导只认一种。",
+  "fixed": "preparePersistenceUnitInfos：读 persistence.xml；配了 persistenceConfiguration、managedTypes、packagesToScan 或 mappingResources 且 XML 里没有默认名时另造默认单元 → 逐个补根地址、数据源、LoadTimeWeaver → 后处理 → 按名登记，重名冲突处理；之后按名取用，每个单元只能取走一次。",
+  "slot": "来源由配置属性给出；整个管理器可换成自己的 PersistenceUnitManager。",
+  "check": "启动时：找不到单元名或重复取默认单元时抛异常。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/DefaultPersistenceUnitManager.java",
+    455,
+    "preparePersistenceUnitInfos"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/DefaultPersistenceUnitManager.java",
+    519,
+    "readPersistenceUnitInfos"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/DefaultPersistenceUnitManager.java",
+    554,
+    "persistenceConfiguration"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/PersistenceUnitManager.java",
+    26,
+    "PersistenceUnitManager"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "各来源的翻译器写死在管理器里，新增一种来源要改它；可换的只有整个管理器，且框架只带一个实现。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-06",
+  "name": "持久化单元后处理链 PersistenceUnitPostProcessor",
+  "what": "引导 EntityManagerFactory 之前，让使用者改持久化单元定义。",
+  "fixed": "每个单元信息备好后、登记之前，按数组顺序逐个调用所有后处理器就地修改。",
+  "slot": "实现 postProcessPersistenceUnitInfo(MutablePersistenceUnitInfo)，用 setPersistenceUnitPostProcessors 登记。",
+  "check": "编译器；运行时只能靠抛异常中断启动。改出的内容是否合理由 JPA 提供方检查。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/DefaultPersistenceUnitManager.java",
+    664,
+    "postProcessPersistenceUnitInfo"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/PersistenceUnitPostProcessor.java",
+    28,
+    "postProcessPersistenceUnitInfo"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/DefaultPersistenceUnitManager.java",
+    388,
+    "setPersistenceUnitPostProcessors"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体是通知（S20，不能改结果）、裁决（S22）、套层（S41）；这里是每个回调按序就地修改正在装配的对象。",
+  "also": [],
+  "refine": "X12 下增加“装配期修改钩子”：按序就地改定义对象，全部过完才生效"
+ },
+ {
+  "id": "Z17-07",
+  "name": "受管类型扫描收集（PersistenceManagedTypes / scanPackages）",
+  "what": "实体、JAXB 绑定类只在自己身上打注解，不手写总清单。",
+  "fixed": "按包扫描 class 资源（有索引则读索引），按固定的注解过滤器挑出类名，可再过滤；AOT 时把结果固化成生成代码。",
+  "slot": "业务类打 @Entity 等注解；给 packagesToScan；可给 ManagedClassNameFilter；Hibernate 侧可换 entityTypeFilters。",
+  "check": "启动时：读类失败抛 PersistenceException / MappingException；漏打注解或漏扫包无人拦，用到时才报。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/PersistenceManagedTypesScanner.java",
+    110,
+    "scan"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/PersistenceManagedTypesScanner.java",
+    59,
+    "Entity"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/LocalSessionFactoryBuilder.java",
+    282,
+    "scanPackages"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/jaxb/ClassPathJaxb2TypeScanner.java",
+    69,
+    "scanPackages"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/ManagedClassNameFilter.java",
+    17,
+    "ManagedClassNameFilter"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只收集清单，没有级别和统一初始化顺序。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-08",
+  "name": "事务绑定的持久化资源取用（EntityManagerFactoryUtils / ConnectionFactoryUtils / SpringSessionContext）",
+  "what": "同一事务内的数据访问要拿到同一个 EntityManager、Session 或连接，事务结束时自动归还。",
+  "fixed": "先查绑定的 Holder；没有就新建、登记事务同步、绑定；挂起时解绑、恢复时绑回；提交前刷新，完成后解绑并关闭。同步顺序按固定的 order 值。",
+  "slot": "访问代码只经这些静态入口取放（Hibernate 经 CurrentSessionContext）；JpaDialect 提供 prepare/cleanup。",
+  "check": "运行时：不在事务同步里取当前 Session 抛 HibernateException；绕过入口直接建连接无人拦。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/EntityManagerFactoryUtils.java",
+    190,
+    "doGetTransactionalEntityManager"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/EntityManagerFactoryUtils.java",
+    286,
+    "bindResource"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionFactoryUtils.java",
+    103,
+    "doGetConnection"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionFactoryUtils.java",
+    410,
+    "afterCompletion"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SpringSessionContext.java",
+    90,
+    "currentSession"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还顺序由显式 order 值决定，不是按登记倒序；同步接口和模板在事务分区。",
+  "also": [
+   "X11/S19",
+   "X14/S31",
+   "X16/S36"
+  ],
+  "refine": "资源按“键→Holder”绑定到当前事务、同键复用，可作为 S09 的细分"
+ },
+ {
+  "id": "Z17-09",
+  "name": "共享 EntityManager / Session 代理（SharedEntityManagerCreator、SharedSessionCreator）",
+  "what": "让单例里能注入一个线程安全的 EntityManager/Session，实际对象按当前事务路由。",
+  "fixed": "动态代理：close、getTransaction 等固定拦截；其余每次取当前事务的目标，没有就临时新建、调完关闭；写操作无事务直接抛异常。",
+  "slot": "使用者经 @PersistenceContext、SharedEntityManagerBean 或工厂 Bean 取得；厂商接口由适配器决定。",
+  "check": "运行时：getTransaction 抛 IllegalStateException；无事务调 persist 等抛 TransactionRequiredException。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    307,
+    "invoke"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    360,
+    "doGetTransactionalEntityManager"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    389,
+    "TransactionRequiredException"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SharedSessionCreator.java",
+    137,
+    "currentSessionSupplier"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有框架写死的一层，使用者不能再加层；下一层对象是每次调用现取的。",
+  "also": [
+   "X14/S31",
+   "X03/S05"
+  ],
+  "refine": "“代理每次调用现取目标”的路由层"
+ },
+ {
+  "id": "Z17-10",
+  "name": "临时 EntityManager 随查询终结关闭（DeferredQueryInvocationHandler）",
+  "what": "事务外经共享代理建出的 Query 还要用那个临时 EntityManager，不能在返回时关。",
+  "fixed": "返回 Query 代理，接管关闭责任；调到终结方法（getResultList 等清单内）时先取出存储过程输出参数，再关闭。",
+  "slot": "无扩展点；终结方法清单写死。",
+  "check": "无，仅约定：建了 Query 不调终结方法，EntityManager 不会被这里关闭。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    532,
+    "invoke"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    599,
+    "queryTerminatingMethods"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    618,
+    "closeEntityHandler"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现点是“调用了某个终结方法”，不是框架必达的安全点；不能登记别的事。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-11",
+  "name": "扩展 EntityManager 加入事务（ExtendedEntityManagerCreator）",
+  "what": "跨事务长活的 EntityManager 要在进入事务时自动参与，并随主事务提交或回滚。",
+  "fixed": "代理在调用前自动 join：JTA 下 joinTransaction；本地事务下 begin 并登记同步，主事务提交后再提交它，未提交则回滚，期间的 close 推迟到完成后。",
+  "slot": "经 @PersistenceContext(type=EXTENDED)、应用自建 EntityManager 进入；异常翻译由方言提供。",
+  "check": "运行时：容器管理的调 close 抛 IllegalStateException；强制 join 无事务抛 TransactionRequiredException。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/ExtendedEntityManagerCreator.java",
+    361,
+    "doJoinTransaction"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/ExtendedEntityManagerCreator.java",
+    411,
+    "registerSynchronization"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/ExtendedEntityManagerCreator.java",
+    459,
+    "afterCommit"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/ExtendedEntityManagerCreator.java",
+    320,
+    "closeOnCompletion"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "固定的安全点来自事务同步（别的分区）；这里只是一种固定动作，使用者不能登记自己的事。提交后再提交，失败时主事务已无法撤回。",
+  "also": [
+   "X12/S41",
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-12",
+  "name": "请求级 EntityManager 绑定（OpenEntityManagerInView 过滤器与拦截器）",
+  "what": "整个 Web 请求内保持一个 EntityManager，事务结束后视图仍能懒加载。",
+  "fixed": "请求进入时若已绑定则只参与，否则新建并绑定；异步派发时解绑、回到工作线程再绑；最外层完成时解绑关闭，超时或出错也关。",
+  "slot": "注册过滤器或拦截器二选一；可覆盖 createEntityManager、lookupEntityManagerFactory。",
+  "check": "无：重复配置按参与处理；忘记注册只在运行时出现懒加载异常。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewFilter.java",
+    157,
+    "bindResource"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewFilter.java",
+    179,
+    "closeEntityManager"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewInterceptor.java",
+    97,
+    "decrementParticipateCount"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/support/AsyncRequestInterceptor.java",
+    54,
+    "preProcess"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有一种资源、一次归还，不是边拿边登记的清单。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-13",
+  "name": "OXM 编组接口 Marshaller / Unmarshaller",
+  "what": "不同 XML 绑定库统一成一套编组/解组接口和异常层级。",
+  "fixed": "调用方先问 supports，再交 Source/Result 调 marshal/unmarshal；各库异常翻译成 XmlMappingException。",
+  "slot": "实现 Marshaller/Unmarshaller，可加 GenericMarshaller、MimeMarshaller 等子接口声明额外能力；自带 Jaxb2、XStream。",
+  "check": "编译器；运行时 Source/Result 或类型不支持时抛异常。supports 与实际能力是否一致无人检查。",
+  "anchors": [
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/Marshaller.java",
+    33,
+    "supports"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/Marshaller.java",
+    42,
+    "marshal"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/support/MarshallingSource.java",
+    206,
+    "marshal"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/jaxb/Jaxb2Marshaller.java",
+    122,
+    "Jaxb2Marshaller"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/xstream/XStreamMarshaller.java",
+    843,
+    "convertXStreamException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07",
+   "X04/S06"
+  ],
+  "refine": "基础接口加可选子接口声明能力（泛型类型、MIME 附件），调用方按类型判断"
+ },
+ {
+  "id": "Z17-14",
+  "name": "按 Source/Result 类型分派的编组基类 AbstractMarshaller",
+  "what": "DOM、StAX、SAX、流四类输入输出的分派和 XML 解析安全默认值只写一遍。",
+  "fixed": "final 的 marshal/unmarshal 按类型分派到抽象钩子；默认禁 DTD、禁外部实体，统一建解析器。",
+  "slot": "子类实现十几个 marshalXxx/unmarshalXxx；框架自带子类是 XStreamMarshaller。",
+  "check": "编译器（抽象方法必须实现）；运行时未知类型抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/support/AbstractMarshaller.java",
+    259,
+    "marshal"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/support/AbstractMarshaller.java",
+    527,
+    "marshalDomNode"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/support/AbstractMarshaller.java",
+    160,
+    "disallow-doctype-decl"
+   ],
+   [
+    "spring-oxm/src/main/java/org/springframework/oxm/xstream/XStreamMarshaller.java",
+    641,
+    "marshalDomNode"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只定了一张必须实现的方法表，没有登记在册和按规则选实现；分派的是同一实现内部的方法。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-15",
+  "name": "绑定标记工厂解析 BindMarkersFactoryResolver",
+  "what": "按连接工厂认出是哪种数据库，决定用哪种占位符。",
+  "fixed": "从 spring.factories 载入全部 BindMarkerFactoryProvider，依次问，第一个非空的胜出；都不认抛 NoBindMarkersFactoryException。",
+  "slot": "实现 BindMarkerFactoryProvider 并写进 spring.factories；或在 DatabaseClient.Builder 上直接指定。内置提供者按产品名查表。",
+  "check": "启动时（建 DatabaseClient 时）抛 NoBindMarkersFactoryException。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/binding/BindMarkersFactoryResolver.java",
+    32,
+    "DETECTORS"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/binding/BindMarkersFactoryResolver.java",
+    45,
+    "getBindMarkers"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/binding/BindMarkersFactoryResolver.java",
+    114,
+    "BUILTIN"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClientBuilder.java",
+    73,
+    "resolve"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02",
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-16",
+  "name": "绑定标记抽象与命名参数展开（BindMarkers / NamedParameterExpander）",
+  "what": "索引式、匿名式、命名式占位符不一样，SQL 构造和参数绑定只写一遍。",
+  "fixed": "解析 :name（跳过注释和引号）得 ParsedSql（LRU 缓存）→ 集合值展开成多个占位符，用 BindMarkers.next 生成原生占位符 → 得到 PreparedOperation → bindTo(BindTarget)。",
+  "slot": "实现 BindMarkersFactory（可用 indexed/anonymous/named 三个现成工厂）；不可识别占位符时声明 identifiablePlaceholders=false。",
+  "check": "运行时：缺参数抛 InvalidDataAccessApiUsageException。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/binding/BindMarkers.java",
+    29,
+    "next"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/binding/BindMarkersFactory.java",
+    40,
+    "identifiablePlaceholders"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/NamedParameterExpander.java",
+    75,
+    "substituteNamedParameters"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/binding/NamedBindMarkers.java",
+    91,
+    "bind"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38",
+   "X04/S06"
+  ],
+  "refine": "反向的中立表示：核心只生成一种中立标记，出口处渲染成各家占位符"
+ },
+ {
+  "id": "Z17-17",
+  "name": "连接作用域回调 DatabaseClient.inConnection",
+  "what": "每次访问取连接、用完归还、出错翻译，业务只写拿到连接后做什么。",
+  "fixed": "usingWhen 取连接 → 套上禁止 close 的代理 → 调回调 → 完成、出错、取消三条路都归还 → R2dbcException 翻译。",
+  "slot": "传入 Function<Connection, Mono/Flux>；fluent 的 sql().bind().fetch() 都落到这里。",
+  "check": "运行时：回调里调 close 得到 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+    110,
+    "usingWhen"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/ConnectionAccessor.java",
+    44,
+    "inConnection"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+    527,
+    "Close is not supported"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管一个连接，不是多样资源边拿边登记。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-18",
+  "name": "语句过滤链 StatementFilterFunction",
+  "what": "执行 Statement 前后插入自定义处理。",
+  "fixed": "过滤器用 andThen 按添加顺序嵌套，最里层是 ExecuteFunction；执行时只调最外层。",
+  "slot": "实现 filter(statement, next)，经 spec.filter(...) 加入；可换 ExecuteFunction。",
+  "check": "编译器；不调 next 即不执行，无人检查。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/StatementFilterFunction.java",
+    46,
+    "filter"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/StatementFilterFunction.java",
+    54,
+    "andThen"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/ResultFunction.java",
+    53,
+    "filterFunction"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+    343,
+    "andThen"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-19",
+  "name": "ConnectionFactory 套层（DelegatingConnectionFactory 及子类）",
+  "what": "给连接工厂叠加事务感知、单连接复用等行为而不改调用方。",
+  "fixed": "基类把调用原样转给目标；子类只改 create 并用代理拦 close；归还顺序按套层深度递减，内层后归还。",
+  "slot": "继承 DelegatingConnectionFactory 覆盖 create；层序由装配时的嵌套决定。",
+  "check": "编译器；层序套错无人检查。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/DelegatingConnectionFactory.java",
+    51,
+    "create"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/TransactionAwareConnectionFactoryProxy.java",
+    79,
+    "create"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/SingleConnectionFactory.java",
+    161,
+    "create"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionFactoryUtils.java",
+    327,
+    "DelegatingConnectionFactory"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-20",
+  "name": "按键路由连接工厂 AbstractRoutingConnectionFactory",
+  "what": "每次取连接按上下文里的键选目标库。",
+  "fixed": "启动时解析键→工厂表；每次 create 取当前键查表，按 lenientFallback 决定是否退到默认；查不到报错。",
+  "slot": "子类实现 determineCurrentLookupKey；配置 targetConnectionFactories 和默认项。",
+  "check": "启动时缺表抛 IllegalArgumentException；运行时查不到键抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/lookup/AbstractRoutingConnectionFactory.java",
+    235,
+    "determineCurrentLookupKey"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/lookup/AbstractRoutingConnectionFactory.java",
+    215,
+    "resolvedConnectionFactories"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/lookup/AbstractRoutingConnectionFactory.java",
+    130,
+    "initialize"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-21",
+  "name": "按名字查找连接工厂 ConnectionFactoryLookup",
+  "what": "配置里用名字指连接工厂，名字怎么解析可换。",
+  "fixed": "路由工厂解析目标时，值是字符串就交给 lookup；找不到抛 ConnectionFactoryLookupFailureException。",
+  "slot": "实现 getConnectionFactory(name)；自带 Map、BeanFactory、Single 三种。",
+  "check": "启动时抛 ConnectionFactoryLookupFailureException。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/lookup/ConnectionFactoryLookup.java",
+    25,
+    "getConnectionFactory"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/lookup/AbstractRoutingConnectionFactory.java",
+    176,
+    "connectionFactoryLookup"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/lookup/BeanFactoryConnectionFactoryLookup.java",
+    61,
+    "getConnectionFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-22",
+  "name": "数据库脚本装填 DatabasePopulator",
+  "what": "应用启动时建表灌数据、关闭时清理。",
+  "fixed": "ConnectionFactoryInitializer 在初始化时跑 populator、销毁时跑 cleaner；取放连接和异常包装由默认方法做；脚本逐条执行，按开关决定出错是否继续。",
+  "slot": "实现 populate(Connection)，或用 ResourceDatabasePopulator、CompositeDatabasePopulator。",
+  "check": "启动时抛 ScriptException（含语句序号）。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/init/DatabasePopulator.java",
+    37,
+    "populate"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/init/ConnectionFactoryInitializer.java",
+    98,
+    "populate"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/init/CompositeDatabasePopulator.java",
+    82,
+    "populators"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/init/ScriptUtils.java",
+    560,
+    "ScriptStatementFailedException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01",
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-23",
+  "name": "R2DBC 异常归一 ConnectionFactoryUtils.convertR2dbcException",
+  "what": "把驱动异常归到统一的数据访问异常层级。",
+  "fixed": "按 R2dbcException 子类型、SQLState、错误码逐级判断，认不出给 UncategorizedR2dbcException；客户端与事务管理器统一从这里转换。",
+  "slot": "没有登记处；只有 R2dbcTransactionManager.translateException 可覆盖。",
+  "check": "无，仅约定：漏调转换则原始异常外泄。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionFactoryUtils.java",
+    215,
+    "convertR2dbcException"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+    123,
+    "convertR2dbcException"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+    422,
+    "translateException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译器是写死的一个静态方法，驱动差异靠驱动自己实现的标准子类型抹平，没有按家接翻译器。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-24",
+  "name": "R2DBC 保存点嵌套事务（R2dbcTransactionManager）",
+  "what": "嵌套传播时内层失败只撤销内层，外层事务继续。",
+  "fixed": "doBegin 遇 NESTED 且已在事务中就建保存点（按计数器命名）；提交时跳过真正提交；回滚只退到保存点；清理时释放保存点，不归还连接。",
+  "slot": "没有扩展点；业务只声明 PROPAGATION_NESTED。",
+  "check": "运行时：驱动不支持保存点时由驱动报错，框架不预先检查。",
+  "anchors": [
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+    179,
+    "createSavepoint"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+    549,
+    "rollbackTransactionToSavepoint"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+    332,
+    "releaseSavepoint"
+   ],
+   [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionHolder.java",
+    118,
+    "nextSavepoint"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只登记一个保存点，撤销由数据库做；使用者不能登记自己的归还动作。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-25",
+  "name": "Hibernate 组件由容器创建并回退（SpringBeanContainer）",
+  "what": "Hibernate 要实例化监听器、转换器等组件时交给 Spring，好让它们能注入依赖。",
+  "fixed": "先由 BeanFactory 取或建（按 JPA 生命周期选项分两种建法），失败退回 Hibernate 自带的 producer 再自动装配；按键缓存；release/stop 时销毁自己建的实例。",
+  "slot": "使用者按类型或名字定义 bean 即接管该组件；经 LocalSessionFactoryBean/Builder.setBeanContainer 或厂商适配器接入。",
+  "check": "运行时：Spring 创建失败记 debug 后回退；回退也失败且原因是 BeanCreationException 时抛原异常。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SpringBeanContainer.java",
+    94,
+    "getBean"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SpringBeanContainer.java",
+    207,
+    "createFallback"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SpringBeanContainer.java",
+    179,
+    "containsBean"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SpringBeanContainer.java",
+    132,
+    "destroyIfNecessary"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "只有 Spring 和 Hibernate 两家，顺序写死，不能再登记第三家。",
+  "also": [
+   "X17/S38",
+   "X10/S15"
+  ],
+  "refine": ""
+ }
+]

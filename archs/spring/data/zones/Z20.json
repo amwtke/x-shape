@@ -1,0 +1,1527 @@
+[
+ {
+  "id": "Z20-01",
+  "name": "子协议处理器登记与分派（SubProtocolHandler / SubProtocolWebSocketHandler）",
+  "what": "一个 WebSocket 端点按握手协商出的子协议，把消息交给对应的协议处理器",
+  "fixed": "框架收发消息和会话开始/结束时，按子协议名查表取处理器；没协商出子协议时用默认处理器或唯一一个",
+  "slot": "实现 SubProtocolHandler，getSupportedProtocols 声明自己认哪些名字，addProtocolHandler 登记",
+  "check": "运行时：同一协议名登记两个处理器时抛异常；start 时一个处理器都没有则断言失败；查不到协议名抛 IllegalStateException",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    143,
+    "protocolHandlerLookup"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    445,
+    "protocolHandlerLookup"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolHandler.java",
+    33,
+    "SubProtocolHandler"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    207,
+    "getSupportedProtocols"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-02",
+  "name": "Simp 消息头作为协议中立表示（SimpMessageHeaderAccessor / SimpMessageType）",
+  "what": "代理和注解控制器只认带 simpMessageType、目的地、会话号的 Message，STOMP 帧在边界上翻译成它、出去时再翻回来",
+  "fixed": "进来：子协议处理器解码后补齐会话号、用户等头再发到入站通道；出去：按 SimpMessageType 把 CONNECT_ACK、DISCONNECT_ACK 等改写成 STOMP 命令再编码",
+  "slot": "新协议写一个 SubProtocolHandler 做双向翻译；StompHeaderAccessor 是现成的 STOMP 版",
+  "check": "运行时：注册表、转发处对消息类型和访问器类型做检查，不对就抛异常；出站载荷不是 byte[] 则丢弃",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpMessageHeaderAccessor.java",
+    49,
+    "MESSAGE_TYPE_HEADER"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    308,
+    "HEART_BEAT_HEADER"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    550,
+    "CONNECT_ACK"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompHeaderAccessor.java",
+    128,
+    "updateSimpMessageHeadersFromStompHeaders"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-03",
+  "name": "STOMP 命令属性表（StompCommand）",
+  "what": "每个 STOMP 命令一行，写明对应的消息类型、是否要目的地、订阅号、能否带消息体",
+  "fixed": "编码器按行决定写不写 content-length，解码器按行拒绝不该有消息体的帧，中继按行决定要不要查目的地前缀",
+  "slot": "枚举里加一行常量（框架内部加，使用者不能加）",
+  "check": "运行时：解码出不允许带体的命令却有体时抛 StompConversionException；未知命令名 valueOf 抛异常",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompCommand.java",
+    23,
+    "SUBSCRIBE"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompDecoder.java",
+    139,
+    "isBodyAllowed"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    599,
+    "requiresDestination"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompEncoder.java",
+    141,
+    "requiresContentLength"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "表是封闭枚举，留给别人填的位置没有，只有框架自己能加行",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-04",
+  "name": "消息代理的两套实现（AbstractBrokerMessageHandler：内存代理与 STOMP 中继）",
+  "what": "同一套入站/代理通道后面接内存代理或外部 STOMP 代理中继，由配置决定装哪一套",
+  "fixed": "基类固定 start 时订阅通道、调 startInternal、挂未送达 DISCONNECT 拦截器，handleMessage 只在运行中转给 handleMessageInternal，按目的地前缀过滤",
+  "slot": "子类实现 handleMessageInternal/startInternal/stopInternal；使用者用 enableSimpleBroker 或 enableStompBrokerRelay 选",
+  "check": "编译器：handleMessageInternal 抽象必须实现；启动时：XML 里两个元素都没有则抛异常",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractBrokerMessageHandler.java",
+    213,
+    "startInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractBrokerMessageHandler.java",
+    286,
+    "handleMessageInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    282,
+    "handleMessageInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    493,
+    "handleMessageInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/config/MessageBrokerRegistry.java",
+    76,
+    "enableStompBrokerRelay"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "装配时定死，运行中不能换；两套都开时会同时装两个 bean，没有「只有一套生效」的约束",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-05",
+  "name": "代理可用性通知（BrokerAvailabilityEvent）",
+  "what": "代理从可用变不可用或反过来时广播事件，应用和用户表广播任务据此开停发送",
+  "fixed": "基类用 AtomicBoolean 比较交换，只在状态翻转那一次发事件；中继在系统会话连上/断开时调用",
+  "slot": "写一个监听 BrokerAvailabilityEvent 的 ApplicationListener（如 UserRegistryMessageHandler）",
+  "check": "无：监听者不订也不报错；不可用时发系统消息会抛 MessageDeliveryException",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractBrokerMessageHandler.java",
+    323,
+    "compareAndSet"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    987,
+    "publishBrokerAvailableEvent"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserRegistryMessageHandler.java",
+    36,
+    "BrokerAvailabilityEvent"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    498,
+    "MessageDeliveryException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "借容器的事件通道发布，订阅与排序规则不在本处；这里只定了翻转才发一次",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-06",
+  "name": "WebSocket 会话生命周期事件（AbstractSubProtocolEvent 一族）",
+  "what": "连接、已连接、订阅、退订、断开各发一个应用事件，别的部件据此记账",
+  "fixed": "StompSubProtocolHandler 在固定点发布，发布时绑定会话属性上下文，监听者抛错只记日志不影响主流程",
+  "slot": "写 ApplicationListener 监听子类事件；DefaultSimpUserRegistry 就是一个",
+  "check": "无：纯通知，监听者不能否决；异常被 publishEvent 吞掉",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    333,
+    "SessionConnectEvent"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    668,
+    "SessionDisconnectEvent"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    437,
+    "catch"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/DefaultSimpUserRegistry.java",
+    75,
+    "onApplicationEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-07",
+  "name": "订阅登记接口（SubscriptionRegistry / AbstractSubscriptionRegistry）",
+  "what": "内存代理把订阅的登记、撤销、按消息查订阅者交给一个可替换的注册表",
+  "fixed": "基类 final 方法先校验消息类型、会话号、订阅号、目的地，再调 addSubscriptionInternal 等三个钩子",
+  "slot": "实现 SubscriptionRegistry 或继承基类，setSubscriptionRegistry 换上；默认 DefaultSubscriptionRegistry",
+  "check": "编译器：接口和抽象方法必须实现；运行时：消息类型不对抛 IllegalArgumentException",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SubscriptionRegistry.java",
+    17,
+    "SubscriptionRegistry"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractSubscriptionRegistry.java",
+    68,
+    "addSubscriptionInternal"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    91,
+    "setSubscriptionRegistry"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+    145,
+    "addSubscriptionInternal"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "自带只有一个实现，没有按请求选哪家的规则；路径匹配器等设置只对默认实现生效",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-08",
+  "name": "订阅目的地缓存（DefaultSubscriptionRegistry.DestinationCache）",
+  "what": "按目的地缓存匹配到的会话和订阅号，发消息时不用每次遍历全部订阅",
+  "fixed": "未命中时用 computeIfAbsent 现算并记入淘汰队列；订阅、退订、会话结束都经注册表的入口就地改缓存项（先克隆再改）；超过 cacheLimit 按先进先出淘汰",
+  "slot": "没有业务要填的填充函数，只能设 cacheLimit 和 PathMatcher",
+  "check": "无，仅约定：改订阅必须走注册表的三个入口，缓存类是私有内部类",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+    259,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+    153,
+    "updateAfterNewSubscription"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+    195,
+    "updateAfterRemovedSession"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+    102,
+    "setCacheLimit"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "写时就地修补缓存项而不是只作废；只有一份缓存、没有登记依赖的一方，也没有使用者填的位置",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-09",
+  "name": "内存代理的会话心跳检查（SimpleBrokerMessageHandler.HeartbeatTask）",
+  "what": "长时间没读到客户端数据就断开它，长时间没写就发一个心跳",
+  "fixed": "CONNECT 时按双方声明的间隔算出读、写期限（读放宽 3 倍），定时任务遍历全部会话比较时间戳，过期走 handleDisconnect",
+  "slot": "只能设 heartbeatValue 和 TaskScheduler；过期处置写死",
+  "check": "启动时：配了心跳却没给 TaskScheduler 则断言失败；heartbeat 数组不合法抛异常",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    251,
+    "HeartbeatTask"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    448,
+    "HEARTBEAT_MULTIPLIER"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    504,
+    "handleDisconnect"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    211,
+    "setHeartbeatValue"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "过期处置不是业务给的回调；对方只要发任何消息就算续约",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-10",
+  "name": "STOMP 连接两端心跳协商与无活动处置（客户端会话与中继）",
+  "what": "客户端会话和中继按 CONNECT/CONNECTED 两边的 heart-beat 值定收发间隔，写闲置发心跳，读闲置判定断线",
+  "fixed": "收到 CONNECTED 后两边取较大值，读期限再乘 3，向 TcpConnection 登记 onWriteInactivity/onReadInactivity",
+  "slot": "TcpConnection 的实现负责计时（TCP 实现在别的分区，WebSocketStompClient 里的适配器自带定时器）；间隔由使用者配置",
+  "check": "运行时：没有连接时断言失败；WebSocket 客户端开了心跳却没有 TaskScheduler 时断言失败",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    488,
+    "onWriteInactivity"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    492,
+    "onReadInactivity"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    1012,
+    "onReadInactivity"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/WebSocketStompClient.java",
+    412,
+    "onReadInactivity"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "到期做什么写在各调用方里（关连接、报错），使用者插不进处置回调",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-11",
+  "name": "STOMP 回执期限（DefaultStompSession.ReceiptHandler / Receiptable）",
+  "what": "要回执的发送、订阅、确认返回一个对象，收到回执和超时二选一，各调各的回调",
+  "fixed": "带 receipt 号时框架登记并按 receiptTimeLimit 排一个定时任务；回执到和超时都进 handleInternal，同步块里只认第一个，之后撤定时任务、摘登记；事后补登记的回调按结果立即执行",
+  "slot": "addReceiptTask 和 addReceiptLostTask 登记成功与丢失处置",
+  "check": "运行时：要跟踪回执却没配 TaskScheduler 断言失败；没有 receipt 号却加回调也断言失败",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    558,
+    "handleReceiptNotReceived"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    610,
+    "result"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    572,
+    "addReceiptTask"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    587,
+    "addReceiptLostTask"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    637,
+    "cancel"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-12",
+  "name": "中继系统会话的订阅分发表（systemSubscriptions）",
+  "what": "中继用一个系统连接向外部代理订阅几个内部目的地，收到消息按目的地交给登记的处理器（多机用户目的地、用户表广播）",
+  "fixed": "系统会话连上后逐个发 SUBSCRIBE；入站 MESSAGE 按目的地查表调 MessageHandler，异常只记日志",
+  "slot": "setSystemSubscriptions 放入 目的地→MessageHandler",
+  "check": "运行时：目的地为空或表里没有的消息记日志后丢弃",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    308,
+    "setSystemSubscriptions"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    1019,
+    "getSystemSubscriptions"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    1058,
+    "getSystemSubscriptions"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/config/AbstractMessageBrokerConfiguration.java",
+    416,
+    "subscriptions"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-13",
+  "name": "按会话保序投递（OrderedMessageChannelDecorator）",
+  "what": "线程池通道上，同一会话的消息一条处理完才发下一条",
+  "fixed": "消息进队列，用 sendInProgress 保证只有一条在途；给消息头塞一个完成任务，订阅者处理完（拦截器回调或会话装饰器预发送回调）时移出队首并发下一条",
+  "slot": "setPreservePublishOrder / setPreserveReceiveOrder 打开；完成信号由 ExecutorChannelInterceptor 或 ConcurrentWebSocketSessionDecorator.setMessageCallback 给出",
+  "check": "启动时：通道不是 ExecutorSubscribableChannel 断言失败；运行时：消息头不可变时断言被 try 吞掉，只记错误日志、这条消息丢弃；会话没套并发装饰器时断言失败。会话装饰器的回调在消息进发送缓冲时就触发，不代表已经发完。",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+    75,
+    "sendInProgress"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+    85,
+    "PostHandleTask"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+    140,
+    "CallbackTaskInterceptor"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    500,
+    "setMessageCallback"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都不管同一键内的先后：S18 只保证做完回调一次；S19 是同一流程走到固定安全点才统一做，这里随到随发；S21 由单个消费者取走事件位并合并重复触发，这里每个会话一条队列、一条不合并、靠上一条的完成信号放行下一条",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-14",
+  "name": "发送时间与缓冲上限（ConcurrentWebSocketSessionDecorator）",
+  "what": "慢客户端造成积压或单次发送过久时，按策略丢旧消息或关掉会话",
+  "fixed": "多线程发送先入队，抢到锁的线程负责冲刷；抢不到的检查发送耗时和缓冲字节数，超限抛 SessionLimitExceededException，上层以 SESSION_NOT_RELIABLE 关会话",
+  "slot": "sendTimeLimit、sendBufferSizeLimit、OverflowStrategy（TERMINATE/DROP）；覆盖 decorateSession 换装饰器",
+  "check": "运行时：超限抛异常；超限后 limitExceeded 置位，后续发送直接忽略",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+    165,
+    "checkSessionLimits"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+    207,
+    "overflowStrategy"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    425,
+    "ConcurrentWebSocketSessionDecorator"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    384,
+    "clearSession"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+    286,
+    "OverflowStrategy"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都不是处置慢消费者：S26 按层级记账、任一层超限就拒绝整笔，这里只有单会话一层；S27 高水位让上游停、低水位放行，这里从不叫停上游，超了丢最旧的消息或关掉会话；S25 是多方对上限各提要求取最严，这里上限由配置一处给定、还另管单次发送耗时",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-15",
+  "name": "首条消息期限（timeToFirstMessage）",
+  "what": "连上以后迟迟不发任何消息的会话被关掉",
+  "fixed": "新连接到来时顺带检查（两次检查至少隔期限的一半），创建超过期限且没处理过消息的会话按 SESSION_NOT_RELIABLE 关闭",
+  "slot": "只能设 timeToFirstMessage",
+  "check": "运行时：超期直接关会话，计入统计",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    493,
+    "getTimeToFirstMessage"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    504,
+    "getTimeToFirstMessage"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    514,
+    "SESSION_NOT_RELIABLE"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    345,
+    "setHasHandledMessages"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "没有定时器，只有新连接进来才检查；处置写死，没有业务回调",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-16",
+  "name": "用户目的地改写（UserDestinationMessageHandler / UserDestinationResolver）",
+  "what": "把 /user/... 这类逻辑地址改写成每个会话独有的真实目的地，发给客户端时再换回原地址；多机时解析不到的广播给别的服务器",
+  "fixed": "收到消息先查是否广播回来的，再解析目的地，记下原始订阅地址，逐个会话转发到代理通道；出站时用原始地址覆盖",
+  "slot": "UserDestinationResolver 可换；自带 DefaultUserDestinationResolver，子类可改 getTargetDestination",
+  "check": "运行时：不带用户前缀的消息原样放过；用户名含 %2F 或格式不对时断言失败",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserDestinationMessageHandler.java",
+    202,
+    "resolveDestination"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserDestinationMessageHandler.java",
+    220,
+    "ORIGINAL_DESTINATION"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserDestinationResolver.java",
+    29,
+    "UserDestinationResolver"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/DefaultUserDestinationResolver.java",
+    241,
+    "getTargetDestination"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    468,
+    "origDestination"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "解决的是「按用户名寻址」的地址改写与还原，17 个构形里没有问这个问题的；只有一个解析实现，也谈不上插件选一家",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-17",
+  "name": "在线用户表接口（SimpUserRegistry）",
+  "what": "查询谁在线、有哪些会话和订阅；单机版靠会话事件记账，多机版在外面再包一层远端快照",
+  "fixed": "用户目的地解析只经这个接口查；配置了用户表广播时框架用 MultiServerUserRegistry 包住本地实现",
+  "slot": "实现 SimpUserRegistry（覆盖 createLocalUserRegistry 提供本地实现）",
+  "check": "编译器：接口方法必须实现；启动时：要广播但 bean 不是 MultiServerUserRegistry 则断言失败",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/SimpUserRegistry.java",
+    18,
+    "SimpUserRegistry"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+    118,
+    "localRegistry"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/DefaultSimpUserRegistry.java",
+    39,
+    "SimpUserRegistry"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/config/AbstractMessageBrokerConfiguration.java",
+    567,
+    "MultiServerUserRegistry"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/DefaultUserDestinationResolver.java",
+    200,
+    "getUser"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "装配时决定用哪层，没有按请求选的规则",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-18",
+  "name": "远端用户表快照的过期与续期（UserRegistryMessageHandler）",
+  "what": "多机之间定期广播各自的在线用户，某台机器不再广播，它那份快照到期删掉",
+  "fixed": "代理可用时按过期时间一半的周期广播本地快照，收到的远端快照记过期时间，每轮结束清理过期项",
+  "slot": "只能设广播目的地和 registryExpirationPeriod",
+  "check": "无，仅约定：各服务器过期时间要一致",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserRegistryMessageHandler.java",
+    105,
+    "scheduleWithFixedDelay"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserRegistryMessageHandler.java",
+    135,
+    "purgeExpiredRegistries"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+    169,
+    "isExpired"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+    233,
+    "expirationTime"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "过期处置写死为删快照，没有业务回调",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-19",
+  "name": "会话级属性与销毁回调（SimpAttributes / websocket 作用域）",
+  "what": "消息处理期间按线程取到当前会话的属性表，会话结束时统一执行登记过的销毁回调",
+  "fixed": "处理消息前绑定、finally 里解绑；会话结束调 sessionCompleted，在会话锁内执行全部销毁回调并标记已结束",
+  "slot": "registerDestructionCallback 登记归还动作；@WebSocketScope 的 bean 由 SimpSessionScope 存取",
+  "check": "运行时：会话已结束再登记抛 IllegalStateException；线程上没有绑定时 currentAttributes 抛异常",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributes.java",
+    106,
+    "IllegalStateException"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributes.java",
+    151,
+    "executeDestructionCallbacks"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpSessionScope.java",
+    59,
+    "registerDestructionCallback"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    675,
+    "sessionCompleted"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributesContextHolder.java",
+    72,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "销毁回调存在并发哈希表里，执行没有顺序保证，不是按登记的相反顺序",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-20",
+  "name": "握手校验与协商（AbstractHandshakeHandler）",
+  "what": "升级请求先做协议校验，再和处理器、容器协商子协议和扩展，定出用户，最后交给升级策略",
+  "fixed": "final doHandshake：方法、Upgrade/Connection 头、版本、来源逐项检查，selectProtocol 取交集，过滤扩展，determineUser，upgrade",
+  "slot": "处理器实现 SubProtocolCapable 声明子协议，setSupportedProtocols 配置；子类覆盖 selectProtocol/filterRequestedExtensions/determineUser",
+  "check": "运行时：不符合的请求回 405/400/426/403",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+    209,
+    "selectProtocol"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+    212,
+    "filterRequestedExtensions"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+    310,
+    "getSubProtocols"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/SubProtocolCapable.java",
+    18,
+    "SubProtocolCapable"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+    196,
+    "return"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-21",
+  "name": "握手拦截器链（HandshakeInterceptor / HandshakeInterceptorChain）",
+  "what": "握手前后依次调用拦截器，任何一个可以否决，做过前置的按相反顺序做后置",
+  "fixed": "按登记顺序调 beforeHandshake，返回 false 就停；afterHandshake 从最后成功的那个倒着调，单个异常只记日志",
+  "slot": "实现 HandshakeInterceptor；自带来源检查和拷 HttpSession 属性两个",
+  "check": "运行时：返回 false 拒绝握手；没配来源检查时跨域请求直接 403",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/HandshakeInterceptorChain.java",
+    49,
+    "beforeHandshake"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/HandshakeInterceptorChain.java",
+    64,
+    "interceptorIndex"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/HandshakeInterceptor.java",
+    26,
+    "HandshakeInterceptor"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/OriginHandshakeInterceptor.java",
+    128,
+    "false"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/WebSocketHttpRequestHandler.java",
+    165,
+    "hasOriginChecks"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-22",
+  "name": "容器升级策略（RequestUpgradeStrategy）",
+  "what": "不同 Servlet 容器把 HTTP 连接升级成 WebSocket 的方式不同，各写一个策略",
+  "fixed": "握手处理器只经接口问支持的版本和扩展，再调 upgrade",
+  "slot": "实现 RequestUpgradeStrategy（Jetty 与 Jakarta 两个），构造时传入或由类路径探测",
+  "check": "编译器：接口方法必须实现；运行时：升级失败抛 HandshakeFailureException",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+    218,
+    "upgrade"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/RequestUpgradeStrategy.java",
+    26,
+    "RequestUpgradeStrategy"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/DefaultHandshakeHandler.java",
+    34,
+    "JettyRequestUpgradeStrategy"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/jetty/JettyRequestUpgradeStrategy.java",
+    80,
+    "upgrade"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/StandardWebSocketUpgradeStrategy.java",
+    84,
+    "upgrade"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "启动时按类路径定一家，不按请求选",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-23",
+  "name": "中立的 WebSocket 会话与处理器接口（WebSocketHandler / WebSocketSession）与容器适配器",
+  "what": "业务只面对 WebSocketHandler 和几种 WebSocketMessage，Jetty、Jakarta 的回调和会话各由一对适配器翻译过来",
+  "fixed": "适配器把原生事件转成 afterConnectionEstablished/handleMessage/handleTransportError/afterConnectionClosed；会话基类按消息类型分到四个 send 钩子",
+  "slot": "每种容器写一个 HandlerAdapter 和一个继承 AbstractWebSocketSession 的会话；客户端实现 WebSocketClient",
+  "check": "编译器：抽象方法必须实现；运行时：会话未初始化或消息类型不认识时抛异常",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/adapter/AbstractWebSocketSession.java",
+    113,
+    "sendTextMessage"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/adapter/jetty/JettyWebSocketHandlerAdapter.java",
+    68,
+    "handleMessage"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/adapter/standard/StandardWebSocketHandlerAdapter.java",
+    92,
+    "afterConnectionEstablished"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/WebSocketHandler.java",
+    24,
+    "WebSocketHandler"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/adapter/AbstractWebSocketSession.java",
+    109,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-24",
+  "name": "处理器与会话的同接口套层（WebSocketHandlerDecorator / DecoratorFactory）",
+  "what": "在不改业务处理器的情况下叠加异常处理、日志和自定义行为",
+  "fixed": "装饰器默认原样下传；框架固定在外层套异常处理再套日志，使用者的工厂按登记顺序逐个包；unwrap 剥到最里层",
+  "slot": "实现 WebSocketHandlerDecoratorFactory 或继承装饰器类，addDecoratorFactory 登记",
+  "check": "编译器：须实现同一接口；运行时：异常装饰器把漏出的异常转成关会话",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/WebSocketHandlerDecorator.java",
+    64,
+    "delegate"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/WebSocketHandlerDecoratorFactory.java",
+    29,
+    "decorate"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebSocketMessageBrokerConfigurationSupport.java",
+    116,
+    "decorate"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/WebSocketHttpRequestHandler.java",
+    83,
+    "ExceptionWebSocketHandlerDecorator"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/ExceptionWebSocketHandlerDecorator.java",
+    50,
+    "tryCloseWithError"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-25",
+  "name": "每连接一个处理器实例（PerConnectionWebSocketHandler）",
+  "what": "有状态的处理器按连接各建一个实例，连接关了就销毁",
+  "fixed": "连上时用 BeanCreatingHandlerProvider 创建并记表，后续回调按会话取，关闭时 finally 里销毁",
+  "slot": "给出处理器类；实例的依赖注入和销毁回调走容器",
+  "check": "运行时：会话没有对应实例抛 IllegalStateException",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/PerConnectionWebSocketHandler.java",
+    68,
+    "getHandler"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/PerConnectionWebSocketHandler.java",
+    89,
+    "destroyHandler"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/BeanCreatingHandlerProvider.java",
+    58,
+    "createBean"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/PerConnectionWebSocketHandler.java",
+    54,
+    "handlerType"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S17",
+  "fit": "部分",
+  "gap": "按连接而不是按租户；只登记一个处理器类，不是各模块各自登记建销动作",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-26",
+  "name": "Jakarta 端点收集注册（ServerEndpointExporter）",
+  "what": "把带 @ServerEndpoint 的类和 ServerEndpointConfig bean 收齐注册给容器，并让端点实例能注入依赖",
+  "fixed": "单例都建好后按注解查 bean 名、按类型查配置 bean，逐个 addEndpoint",
+  "slot": "类上标 @ServerEndpoint，或声明 ServerEndpointRegistration bean；SpringConfigurator 负责实例化",
+  "check": "启动时：没有 ServerContainer 或部署失败抛异常",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServerEndpointExporter.java",
+    113,
+    "ServerEndpoint"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServerEndpointExporter.java",
+    124,
+    "ServerEndpointConfig"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServerEndpointExporter.java",
+    142,
+    "addEndpoint"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServerEndpointRegistration.java",
+    46,
+    "ServerEndpointRegistration"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/SpringConfigurator.java",
+    86,
+    "createBean"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "没有级别和先后，注解是 Jakarta 的而不是框架自己的",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-27",
+  "name": "WebSocket 配置回调汇总（WebSocketConfigurer / WebSocketMessageBrokerConfigurer）",
+  "what": "多个配置类各自往端点、通道、转换器、代理上填内容，框架收齐后在装配的固定点依次调用",
+  "fixed": "Delegating 配置类注入全部 Configurer bean，在每个装配步骤里挨个调；转换器默认项任一返回 false 即不加",
+  "slot": "实现 WebSocketConfigurer 或 WebSocketMessageBrokerConfigurer 并声明为 bean，用 @EnableWebSocket / @EnableWebSocketMessageBroker 打开",
+  "check": "编译器：接口签名；不填的方法用默认空实现",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/DelegatingWebSocketMessageBrokerConfiguration.java",
+    39,
+    "setConfigurers"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/DelegatingWebSocketMessageBrokerConfiguration.java",
+    49,
+    "registerStompEndpoints"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebSocketMessageBrokerConfigurer.java",
+    29,
+    "WebSocketMessageBrokerConfigurer"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/DelegatingWebSocketConfiguration.java",
+    41,
+    "registerWebSocketHandlers"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/config/AbstractMessageBrokerConfiguration.java",
+    298,
+    "configureMessageBroker"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "靠依赖注入收清单，没有级别；回调是固定几步里逐个问，也像 X12/S20",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-28",
+  "name": "客户端连接管理模板（ConnectionManagerSupport）",
+  "what": "随应用启停自动建连和断开",
+  "fixed": "基类 final start/stop 加锁判状态，调 startInternal→openConnection、stopInternal→closeConnection",
+  "slot": "子类实现 openConnection/closeConnection/isConnected（三个实现）",
+  "check": "编译器：抽象方法必须实现；运行时：已在运行的 start 被忽略",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+    121,
+    "openConnection"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+    175,
+    "openConnection"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/client/WebSocketConnectionManager.java",
+    134,
+    "openConnection"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/client/standard/EndpointConnectionManager.java",
+    129,
+    "openConnection"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，不是登记进来的；没有重连和撤销",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-29",
+  "name": "SockJS 服务端传输处理器登记与分派（TransportHandler）",
+  "what": "一个 SockJS 会话可以走多种传输，按 URL 里的传输名找处理器，会话不存在时由能建会话的处理器建",
+  "fixed": "按路径解析出 serverId/sessionId/transport，查表，校验方法、身份、会话类型，再调 handleRequest",
+  "slot": "实现 TransportHandler（需要建会话的另实现 SockJsSessionFactory），构造服务时传入；DefaultSockJsService 装默认一套",
+  "check": "运行时：没有处理器、传输名不认识、会话类型不匹配都回 404",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    112,
+    "getTransportType"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    245,
+    "handlers"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandler.java",
+    21,
+    "TransportHandler"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    322,
+    "checkSessionType"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/handler/DefaultSockJsService.java",
+    72,
+    "XhrPollingTransportHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-30",
+  "name": "传输类型属性表（TransportType）",
+  "what": "每种传输一行，写明路径名、HTTP 方法、是否支持 CORS 或来源检查、会话 cookie、禁缓存",
+  "fixed": "唯一分发器按行检查方法、处理 OPTIONS 预检、加禁缓存头、查来源，再交给处理器",
+  "slot": "枚举里加一行（框架内部）",
+  "check": "运行时：方法不符回 405，名字查不到回 404",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportType.java",
+    26,
+    "WEBSOCKET"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    259,
+    "getHttpMethod"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    329,
+    "sendsNoCacheInstruction"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    384,
+    "supportsOrigin"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "封闭枚举，处理函数不写在行里而是另查一张表，使用者不能加行",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-31",
+  "name": "SockJS 会话状态（服务端与客户端）",
+  "what": "会话只能按新建、打开、（关闭中、）关闭往前走，每个状态下允许的动作不同",
+  "fixed": "服务端发送前断言未关闭、close 只在打开时生效；发送型处理器按新建/已关/空闲/占用分四路；客户端按帧类型推进，只有 NEW 能收打开帧，只有 OPEN 能发",
+  "slot": "子类实现 disconnect/writeFrameInternal（服务端）、disconnect/sendInternal（客户端）",
+  "check": "运行时：状态不对抛 IllegalStateException 或回关闭帧（3000 go away、2010 已有连接）",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+    44,
+    "State"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+    131,
+    "isClosed"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/handler/AbstractHttpSendingTransportHandler.java",
+    62,
+    "isNew"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/AbstractClientSockJsSession.java",
+    227,
+    "State"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/AbstractClientSockJsSession.java",
+    349,
+    "State"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "没有声明式的状态图，转移散在 if 里，靠各方法自觉判断",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-32",
+  "name": "SockJS HTTP 会话收发模板（AbstractHttpSockJsSession：轮询与流式）",
+  "what": "长轮询和流式共用建会话、接力请求、缓存待发消息的流程，只在怎么冲刷上不同",
+  "fixed": "框架固定首次请求与后续请求的处理：记下响应、开异步、调 handleRequestInternal、置 readyToSend；发送时先入有界队列，可发就 flushCache，否则等下一个请求",
+  "slot": "子类实现 handleRequestInternal 和 flushCache（Polling、Streaming）",
+  "check": "编译器：抽象方法必须实现；运行时：缓存超过 httpMessageCacheSize 时 add 抛异常",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+    207,
+    "handleRequestInternal"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+    299,
+    "flushCache"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/PollingSockJsSession.java",
+    50,
+    "flushCache"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/StreamingSockJsSession.java",
+    71,
+    "getStreamBytesLimit"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+    72,
+    "getHttpMessageCacheSize"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，只留两个钩子",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-33",
+  "name": "SockJS 会话心跳与断线清扫",
+  "what": "空闲时发心跳帧保住连接；客户端超过 disconnectDelay 没再来请求就关会话并摘掉",
+  "fixed": "有活动请求时按 heartbeatTime 排一次心跳任务，发数据时取消重排；服务端定时遍历会话，不活跃超时的移除并关闭；协商了 STOMP 心跳就关掉 SockJS 心跳",
+  "slot": "只能设 heartbeatTime、disconnectDelay 和 TaskScheduler",
+  "check": "无，仅约定：超时直接关，单个会话出错记下继续",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    420,
+    "getDisconnectDelay"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    423,
+    "close"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+    239,
+    "heartbeatTask"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    638,
+    "disableHeartbeat"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+    197,
+    "getTimeSinceLastActive"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "过期处置写死为关会话",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-34",
+  "name": "SockJS 客户端传输回退（SockJsClient / DefaultTransportRequest）",
+  "what": "按配置顺序试各种传输，一种连不上或超时就换下一种",
+  "fixed": "先取服务端 info 过滤掉不支持的 WebSocket，把请求串成链；失败或按响应时间算出的超时触发 fallbackRequest，用 AtomicBoolean 保证只处理一次",
+  "slot": "实现 Transport（声明 getTransportTypes，实现 connectAsync），按偏好顺序传给 SockJsClient",
+  "check": "运行时：一个可用传输都没有抛 IllegalStateException；链走完以异常结束 future。末级传输没有超时，全挂住时 future 不会自己结束。",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+    320,
+    "setFallbackRequest"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/DefaultTransportRequest.java",
+    213,
+    "fallbackRequest"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/DefaultTransportRequest.java",
+    205,
+    "compareAndSet"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/Transport.java",
+    21,
+    "Transport"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+    300,
+    "isWebSocketEnabled"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S36",
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-35",
+  "name": "SockJS 服务端信息缓存（serverInfoCache）",
+  "what": "每个服务端地址只问一次 /info",
+  "fixed": "按 info URL 查缓存，没有就经 InfoReceiver 取并记下响应时间",
+  "slot": "实现 InfoReceiver 提供取法；clearServerInfoCache 手动清",
+  "check": "无，仅约定：服务端能力变了要手动清",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+    283,
+    "serverInfoCache"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+    286,
+    "executeInfoRequest"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+    342,
+    "serverInfoCache"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/InfoReceiver.java",
+    26,
+    "InfoReceiver"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有同键只取一次的保证，也没有自动失效",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-36",
+  "name": "SockJS 消息编解码器（SockJsMessageCodec）",
+  "what": "SockJS 帧里的消息数组怎么编成 JSON 可换库",
+  "fixed": "服务端和客户端只经接口编解码；公共基类固定 a[...] 外壳和特殊字符转义",
+  "slot": "实现接口或继承 AbstractSockJsMessageCodec 只写 applyJsonQuoting 和解码；缺省按类路径选 Jackson",
+  "check": "编译器：接口方法必须实现；运行时：没有可用编解码器时断言失败",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/frame/SockJsMessageCodec.java",
+    24,
+    "SockJsMessageCodec"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/frame/AbstractSockJsMessageCodec.java",
+    42,
+    "applyJsonQuoting"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    141,
+    "SockJsMessageCodec"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/frame/JacksonJsonSockJsMessageCodec.java",
+    71,
+    "quoteAsCharArray"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-37",
+  "name": "中继每会话代理连接的状态（RelayConnectionHandler）",
+  "what": "每个客户端会话对应一条到外部代理的连接，未收到 CONNECTED 前不转发，出错就回 ERROR 帧并清掉",
+  "fixed": "建连→发 CONNECT→限时等 CONNECTED→转发→DISCONNECT 或故障后 clearConnection；系统会话不从表里摘、由重连策略重建",
+  "slot": "系统会话子类覆盖 afterStompConnected/initHeartbeats/handleInboundMessage/handleTcpConnectionFailure/forward",
+  "check": "运行时：未连上时客户端消息丢弃、系统消息抛 IllegalStateException",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    779,
+    "isStompConnected"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    869,
+    "isStompConnected"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    689,
+    "MAX_TIME_TO_CONNECTED_FRAME"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    953,
+    "connectionHandlers"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+    975,
+    "SystemSessionConnectionHandler"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "只有两个标志位，没有声明的状态图；断线重连是固定间隔，交给别的分区的 ReconnectStrategy",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-38",
+  "name": "STOMP 客户端订阅回调分派（StompFrameHandler / StompSessionHandler）",
+  "what": "客户端每个订阅挂一个处理器，会话另有一个总处理器，收到帧交给对应的那个",
+  "fixed": "MESSAGE 按订阅号查表，先问 getPayloadType 再转换载荷、调 handleFrame；CONNECTED 调 afterConnected；出错走 handleException/handleTransportError",
+  "slot": "实现 StompFrameHandler（订阅时传入）或 StompSessionHandler（连接时传入，可继承 Adapter）",
+  "check": "编译器：接口方法必须实现；运行时：找不到订阅只记日志",
+  "anchors": [
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    420,
+    "getSubscription"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    464,
+    "getPayloadType"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+    657,
+    "subscriptions"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompFrameHandler.java",
+    18,
+    "StompFrameHandler"
+   ],
+   [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompSessionHandler.java",
+    25,
+    "StompSessionHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-39",
+  "name": "子协议出错处理策略（SubProtocolErrorHandler）",
+  "what": "处理客户端消息出错或要给客户端发 ERROR 时，让使用者改写发出去的内容",
+  "fixed": "StompSubProtocolHandler 在两处固定点调它，返回 null 就不发；没设则发默认 ERROR 帧",
+  "slot": "实现接口或继承 StompSubProtocolErrorHandler，经 WebMvcStompEndpointRegistry.setErrorHandler 设入",
+  "check": "编译器：接口签名；不设时走默认分支",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    379,
+    "handleClientMessageProcessingError"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+    487,
+    "getErrorHandler"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolErrorHandler.java",
+    19,
+    "SubProtocolErrorHandler"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolErrorHandler.java",
+    29,
+    "handleClientMessageProcessingError"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "全局只设一个，没有按请求选的规则",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,1502 @@
+[
+ {
+  "id": "Z26-01",
+  "name": "处理器查找链 DispatcherHandler + HandlerMapping",
+  "what": "一个请求进来，不知道归哪套映射方式，按序挨个问。",
+  "fixed": "DispatcherHandler 启动时按类型收集全部 HandlerMapping 并排序；请求时 concatMap 挨个问，取第一个非空，全空回 404。预检请求走另一条，无人认领回 403。",
+  "slot": "实现 HandlerMapping.getHandler，登记为 Bean，用 Ordered 定先后。不归自己就返回空 Mono。",
+  "check": "编译器查接口；运行时无人认领抛 404（createNotFoundError）。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    105,
+    "beansOfTypeIncludingAncestors"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    135,
+    "concatMap"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    137,
+    "switchIfEmpty"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/HandlerMapping.java",
+    96,
+    "getHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-02",
+  "name": "处理器适配器链 HandlerAdapter",
+  "what": "处理器可以是任意类型的对象，怎么调用它由适配器决定。",
+  "fixed": "按序找第一个 supports(handler) 的适配器调用 handle，得到 HandlerResult，再进结果处理。",
+  "slot": "实现 HandlerAdapter 的 supports 和 handle，登记为 Bean。",
+  "check": "运行时：没有适配器抛 IllegalStateException(\"No HandlerAdapter\")。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    190,
+    "HandlerAdapter adapter"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    191,
+    "supports"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    197,
+    "No HandlerAdapter"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/HandlerAdapter.java",
+    35,
+    "supports"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/SimpleHandlerAdapter.java",
+    24,
+    "SimpleHandlerAdapter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-03",
+  "name": "结果处理器链 HandlerResultHandler",
+  "what": "处理器返回值类型五花八门，各由一个处理器写成响应。",
+  "fixed": "收集全部 HandlerResultHandler 并排序，取第一个 supports 的执行 handleResult；都不支持就报错。内置顺序 ResponseEntity(0) 在 ResponseBody(100) 之前，视图解析默认最后。",
+  "slot": "实现 supports 和 handleResult，用 order 定先后。",
+  "check": "运行时：抛 IllegalStateException(\"No HandlerResultHandler\")。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    174,
+    "resultHandlers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    182,
+    "No HandlerResultHandler"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/HandlerResultHandler.java",
+    26,
+    "supports"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseBodyResultHandler.java",
+    82,
+    "setOrder"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseEntityResultHandler.java",
+    84,
+    "setOrder"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/ViewResolutionResultHandler.java",
+    154,
+    "supports"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领链的次序用数值写在各家构造方法里：特殊的排前面，兜底的排最后。"
+ },
+ {
+  "id": "Z26-04",
+  "name": "分发期异常接力 DispatchExceptionHandler",
+  "what": "处理器没选出来、调用失败、写结果失败时，让能处理异常的适配器接手，把异常变成一个新的处理结果。",
+  "fixed": "handleResultMono 把每个实现了 DispatchExceptionHandler 的适配器依次挂成 onErrorResume；结果自带的异常处理器在写结果失败时再兜一次，得到的新结果重新走结果处理器链。",
+  "slot": "适配器同时实现 DispatchExceptionHandler，或在 HandlerResult.setExceptionHandler 上挂一个。处理不了就返回原异常的 Mono.error 交给下一个。",
+  "check": "无。最后没人处理的异常向外传给 WebExceptionHandler。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    152,
+    "DispatchExceptionHandler"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    153,
+    "onErrorResume"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatcherHandler.java",
+    161,
+    "onErrorResume"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/DispatchExceptionHandler.java",
+    40,
+    "handleError"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/HandlerResult.java",
+    117,
+    "setExceptionHandler"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerAdapter.java",
+    339,
+    "handleError"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-05",
+  "name": "映射取处理器的固定步骤 AbstractHandlerMapping.getHandler",
+  "what": "所有映射共用版本解析、CORS 检查、弃用提示这几步。",
+  "fixed": "顺序写死：解析并校验接口版本（错误先存起来）→ 子类查处理器 → 查到了才抛版本错误 → 合并全局与处理器的 CORS 配置并交给 CorsProcessor，不通过或是预检就换成空处理器 → 版本弃用处理。",
+  "slot": "子类实现 getHandlerInternal，可覆盖 hasCorsConfigurationSource、getCorsConfiguration；版本策略、CORS 配置源和处理器用 setter 放入。",
+  "check": "编译器（抽象方法）；运行时版本错误、CORS 配置非法抛异常。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractHandlerMapping.java",
+    176,
+    "getHandler"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractHandlerMapping.java",
+    182,
+    "hasError"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractHandlerMapping.java",
+    195,
+    "corsProcessor"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractHandlerMapping.java",
+    231,
+    "getHandlerInternal"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的；只有查处理器和取 CORS 配置由子类填。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-06",
+  "name": "URL 模式注册表 AbstractUrlHandlerMapping / SimpleUrlHandlerMapping",
+  "what": "按路径模式把请求交给某个处理器对象。",
+  "fixed": "启动时把 模式→处理器 逐条登记；请求时取全部匹配模式，按具体程度排序取第一个，再过 handlerPredicate 和 validateHandler，写入路径属性。",
+  "slot": "给 SimpleUrlHandlerMapping 一张 urlMap，或子类调用 registerHandler。",
+  "check": "启动时：同一模式登记两个不同处理器抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractUrlHandlerMapping.java",
+    119,
+    "lookupHandler"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractUrlHandlerMapping.java",
+    131,
+    "SPECIFICITY_COMPARATOR"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractUrlHandlerMapping.java",
+    210,
+    "IllegalStateException"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/SimpleUrlHandlerMapping.java",
+    148,
+    "registerHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-07",
+  "name": "注解方法映射表 AbstractHandlerMethodMapping / RequestMappingHandlerMapping",
+  "what": "就地用 @RequestMapping 声明的方法自动进表，请求按条件查表。",
+  "fixed": "启动时扫全部 Bean，isHandler 的逐方法取映射并登记；请求时先按直接路径查，再全表匹配，按比较器取最优；并列报歧义；零匹配时按方法、Content-Type、Accept、参数的次序给出 405/415/406/400。",
+  "slot": "写 @Controller 类和映射注解；子类实现 isHandler、getMappingForMethod、getMatchingMapping、getMappingComparator；可给自定义条件、路径前缀。",
+  "check": "启动时重复映射抛 \"Ambiguous mapping\"；运行时并列最优抛 \"Ambiguous handler methods\"。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    163,
+    "initHandlerMethods"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    308,
+    "lookupHandlerMethod"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    337,
+    "Ambiguous handler methods"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    536,
+    "Ambiguous mapping"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerMapping.java",
+    145,
+    "isHandler"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerMapping.java",
+    167,
+    "getMappingForMethod"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/RequestMappingInfoHandlerMapping.java",
+    166,
+    "handleNoMatch"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": "钥匙不是一个值而是一组条件时，查表要加「最优匹配」和「并列即报错」两条。"
+ },
+ {
+  "id": "Z26-08",
+  "name": "运行中增删映射的读写锁 MappingRegistry",
+  "what": "运行时注册、注销映射时，不让查找看到改了一半的表。",
+  "fixed": "查找全程持读锁；register/unregister 持写锁，写锁等在读的做完、挡住新读。",
+  "slot": "调用 registerMapping / unregisterMapping。",
+  "check": "无，仅约定：读 getRegistrations 前要自己持读锁。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    281,
+    "acquireReadLock"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    503,
+    "writeLock"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    543,
+    "writeLock"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/AbstractHandlerMethodMapping.java",
+    133,
+    "unregisterMapping"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "部分",
+  "gap": "只靠一把读写锁，没有单独的关闸状态，进不来的人只能阻塞等，不能另作处理；没有扩展点参与排空。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-09",
+  "name": "请求匹配条件 RequestCondition",
+  "what": "路径、方法、参数、头、媒体类型、版本和自定义条件用同一套三个动作来合并、匹配、比较。",
+  "fixed": "RequestMappingInfo 按固定次序对各条件做 combine（类级加方法级：路径做笛卡尔组合，方法、参数、头取并集，consumes、produces、版本由方法级覆盖）、getMatchingCondition（任一不中即淘汰）、compareTo（按固定优先级比出最优）。预检请求时多数条件放宽匹配；「!」取反统一写在表达式基类的 final match 里。",
+  "slot": "实现 RequestCondition；自定义条件经 getCustomTypeCondition / getCustomMethodCondition 接入。",
+  "check": "编译器查接口；运行时不同类型的自定义条件合并或比较抛 ClassCastException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/RequestCondition.java",
+    25,
+    "RequestCondition"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/RequestCondition.java",
+    48,
+    "getMatchingCondition"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/RequestMappingInfo.java",
+    233,
+    "getMatchingCondition"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/RequestMappingInfo.java",
+    278,
+    "compareTo"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/RequestConditionHolder.java",
+    127,
+    "ClassCastException"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerMapping.java",
+    280,
+    "getCustomTypeCondition"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/AbstractNameValueExpression.java",
+    63,
+    "match"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/ProducesRequestCondition.java",
+    172,
+    "other.expressions"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-10",
+  "name": "版本号提取链 ApiVersionResolver",
+  "what": "接口版本可能放在头、查询参数、路径段或媒体类型参数里，按配置次序挨个取。",
+  "fixed": "resolveApiVersion 按登记次序挨个调用，同步、异步两种解析器统一成 Mono，取第一个非空。",
+  "slot": "实现 ApiVersionResolver 或 AsyncApiVersionResolver，经 ApiVersionConfigurer.useXxx 登记。",
+  "check": "启动时：一个解析器都没有却改了版本配置会报错；运行时无人认领时用默认版本，要求必填则抛 MissingApiVersionException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/DefaultApiVersionStrategy.java",
+    159,
+    "resolveApiVersion"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/DefaultApiVersionStrategy.java",
+    164,
+    "next"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/ApiVersionResolver.java",
+    29,
+    "resolveVersion"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/AsyncApiVersionResolver.java",
+    29,
+    "resolveVersionAsync"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/ApiVersionConfigurer.java",
+    217,
+    "isNotCustomized"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-11",
+  "name": "版本解析到校验的固定流程 ApiVersionStrategy",
+  "what": "把请求里的版本串变成可比较的版本并判断是否受支持。",
+  "fixed": "提取 → 解析（失败转 InvalidApiVersionException）→ 校验；没取到则用默认版本，否则按是否必填校验。支持的版本可从映射注解里自动收集。",
+  "slot": "给 ApiVersionParser、supportedVersionPredicate、默认版本；或整体换掉 ApiVersionStrategy。",
+  "check": "启动时：没有解析器、默认版本与必填冲突会断言失败；运行时抛缺失或非法版本异常。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/ApiVersionStrategy.java",
+    80,
+    "resolveParseAndValidateApiVersion"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/ApiVersionStrategy.java",
+    91,
+    "validateVersion"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/DefaultApiVersionStrategy.java",
+    183,
+    "supportedVersionPredicate"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/DefaultApiVersionStrategy.java",
+    140,
+    "addMappedVersion"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/ApiVersionConfigurer.java",
+    221,
+    "DefaultApiVersionStrategy"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "只往前走的几步写在默认方法里，没有步骤登记和共享上下文。",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-12",
+  "name": "版本弃用表 StandardApiVersionDeprecationHandler",
+  "what": "个别旧版本要在响应里带 Deprecation、Sunset、Link 头。",
+  "fixed": "映射流程在固定点调 handleDeprecations；标准实现按版本查表，版本相符且谓词通过才加头，主流程不变。",
+  "slot": "configureVersion(版本) 加一行；或实现 ApiVersionDeprecationHandler。",
+  "check": "启动时版本串解析不了会抛异常；漏配无人拦。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/StandardApiVersionDeprecationHandler.java",
+    52,
+    "infos"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/StandardApiVersionDeprecationHandler.java",
+    82,
+    "configureVersion"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/StandardApiVersionDeprecationHandler.java",
+    90,
+    "match"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/handler/AbstractHandlerMapping.java",
+    202,
+    "handleDeprecations"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/ApiVersionDeprecationHandler.java",
+    28,
+    "handleVersion"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-13",
+  "name": "请求媒体类型解析链 RequestedContentTypeResolver",
+  "what": "客户端想要什么格式，可能看查询参数、Accept 头或固定值。",
+  "fixed": "组合解析器按登记次序挨个问，返回 */* 视为弃权；全弃权给 */*。",
+  "slot": "实现 RequestedContentTypeResolver，或用 builder 的 parameterResolver / headerResolver / fixedResolver / resolver 登记。",
+  "check": "无。查询参数给了认不出的键时抛 NotAcceptableStatusException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/RequestedContentTypeResolverBuilder.java",
+    84,
+    "resolvers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/RequestedContentTypeResolverBuilder.java",
+    86,
+    "isMediaTypeAll"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/RequestedContentTypeResolverBuilder.java",
+    70,
+    "resolver"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/accept/RequestedContentTypeResolver.java",
+    42,
+    "resolveMediaTypes"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领链都不认领时给默认值而不是报错。"
+ },
+ {
+  "id": "Z26-14",
+  "name": "响应媒体类型协商 HandlerResultHandlerSupport.selectMediaType",
+  "what": "在客户端能接受的和服务端写得出的之间选一个。",
+  "fixed": "响应已定 Content-Type 就用它；否则取两边交集、按具体程度排序取第一个具体类型，泛型兜底到 octet-stream；选不出来报 406（响应已是错误状态则丢弃内容）。",
+  "slot": "服务端能力由 writer 或 View 的支持类型给出，映射的 produces 可覆盖；客户端侧来自 RequestedContentTypeResolver。",
+  "check": "运行时：NotAcceptableStatusException 或 HttpMessageNotWritableException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/HandlerResultHandlerSupport.java",
+    115,
+    "selectMediaType"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/HandlerResultHandlerSupport.java",
+    132,
+    "isCompatibleWith"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/HandlerResultHandlerSupport.java",
+    148,
+    "APPLICATION_OCTET_STREAM"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractMessageWriterResultHandler.java",
+    222,
+    "selectMediaType"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/ViewResolutionResultHandler.java",
+    423,
+    "selectMediaType"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-15",
+  "name": "参数解析器链 HandlerMethodArgumentResolver",
+  "what": "方法的每个参数由谁来给值。",
+  "fixed": "固定装配次序：内置注解解析器 → 按类型的 → 自定义 → 兜底的两个；每个参数取第一个 supportsParameter 的，记进缓存；参数全部解出后 zip 再调用方法。",
+  "slot": "实现 HandlerMethodArgumentResolver，经 ArgumentResolverConfigurer.addCustomResolver 接入。",
+  "check": "运行时：没有解析器抛 IllegalStateException(\"No suitable resolver\")。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/HandlerMethodArgumentResolverComposite.java",
+    118,
+    "argumentResolvers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/HandlerMethodArgumentResolver.java",
+    27,
+    "supportsParameter"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    240,
+    "getCustomResolvers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    243,
+    "RequestParamMethodArgumentResolver"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java",
+    257,
+    "No suitable resolver"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ArgumentResolverConfigurer.java",
+    30,
+    "addCustomResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "自定义的插在内置和兜底之间：既盖不掉带注解的内置项，又不会被兜底项抢走。"
+ },
+ {
+  "id": "Z26-16",
+  "name": "按名取值的参数声明 AbstractNamedValueArgumentResolver",
+  "what": "@RequestParam、@PathVariable 一类注解声明名字、是否必填、默认值，由通用代码取值、补默认、校验、转换。",
+  "fixed": "读声明（缓存）→ 解析名字里的占位符 → resolveName → 空串或缺失用默认值 → 必填缺失报错 → 类型转换 → handleResolvedValue。",
+  "slot": "参数上写注解即一行声明；新来源的解析器实现 createNamedValueInfo 和 resolveName（同步来源继承 AbstractNamedValueSyncArgumentResolver，实现 resolveNamedValue）。",
+  "check": "运行时：MissingRequestValueException、ServerWebInputException；路径变量缺失按服务端错误抛 ServerErrorException；拿不到参数名抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractNamedValueArgumentResolver.java",
+    87,
+    "resolveArgument"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractNamedValueArgumentResolver.java",
+    221,
+    "required"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractNamedValueArgumentResolver.java",
+    134,
+    "createNamedValueInfo"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractNamedValueArgumentResolver.java",
+    179,
+    "resolveName"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestParamMethodArgumentResolver.java",
+    44,
+    "RequestParamMethodArgumentResolver"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/PathVariableMethodArgumentResolver.java",
+    85,
+    "ServerErrorException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "声明行就写在使用它的参数上，没有集中的表。"
+ },
+ {
+  "id": "Z26-17",
+  "name": "方法调用流水 InvocableHandlerMethod.invoke",
+  "what": "调用一个控制器方法前后要做的事。",
+  "fixed": "解参数（阻塞方法时切到指定调度器）→ 方法校验 → 反射或协程调用 → 设 @ResponseStatus → 判断响应是否已自行处理 → 包成 HandlerResult；适配器外层再套：先初始化模型，失败走异常处理。",
+  "slot": "注入参数解析器、MethodValidator、调度器；业务只写方法体。",
+  "check": "运行时：实参不匹配抛 IllegalStateException；业务异常原样变成错误信号。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java",
+    170,
+    "invoke"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java",
+    177,
+    "applyArgumentValidation"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java",
+    216,
+    "isResponseHandled"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java",
+    150,
+    "setMethodValidator"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerAdapter.java",
+    261,
+    "invocableMethod"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，使用者只能换解析器、校验器、调度器，不能增删步骤。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-18",
+  "name": "同步场合只准用同步解析器 SyncHandlerMethodArgumentResolver",
+  "what": "@InitBinder 方法在建绑定器时同步调用，不能用要等待的参数。",
+  "fixed": "装配时只把实现了 SyncHandlerMethodArgumentResolver 的解析器交给 @InitBinder；调用后检查 Future 已完成；用 checkXxxNoReactiveWrapper 判断的同步解析器拒绝响应式包装；RequestAttributeMethodArgumentResolver 是例外，会把属性值包成响应式类型。",
+  "slot": "自定义解析器实现 SyncHandlerMethodArgumentResolver 来声明「可在同步场合用」。",
+  "check": "编译器（setArgumentResolvers 的参数类型）+ 启动时过滤 + 运行时抛 \"should have completed synchronously\"。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/SyncHandlerMethodArgumentResolver.java",
+    22,
+    "SyncHandlerMethodArgumentResolver"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    165,
+    "SyncHandlerMethodArgumentResolver"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/SyncInvocableHandlerMethod.java",
+    95,
+    "isDone"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/HandlerMethodArgumentResolverSupport.java",
+    86,
+    "buildReactiveWrapperException"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "声明的是实现者的能力（可同步用），靠类型过滤和运行时兜底，不是对任意调用前提的标注检查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-19",
+  "name": "控制器通知收集 @ControllerAdvice",
+  "what": "跨控制器的 @InitBinder、@ModelAttribute、@ExceptionHandler 就地声明，框架统一收集按适用范围生效。",
+  "fixed": "启动时找出全部 ControllerAdviceBean（有序），按三类方法分别建表；用时按 isApplicableToBeanType 过滤。绑定器和模型方法先通知后本类；异常处理先本类后通知。",
+  "slot": "写一个 @ControllerAdvice 类，里面放三类注解方法。",
+  "check": "无：适用范围写错只是不生效。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    252,
+    "findAnnotatedBeans"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    266,
+    "exceptionHandlerAdviceCache"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    336,
+    "isApplicableToBeanType"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    369,
+    "isApplicableToBeanType"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-20",
+  "name": "@ExceptionHandler 查表",
+  "what": "按异常类型和客户端接受的媒体类型找处理方法。",
+  "fixed": "按接受类型次序，先查控制器本类再查适用的通知；找到后清模型、把异常因果链作为实参调用；处理方法自己失败则抛回原异常。",
+  "slot": "写 @ExceptionHandler 方法，可声明 produces。",
+  "check": "无人匹配时原异常继续向外；处理方法失败只记日志（重复映射的检查在 spring-web 的 ExceptionHandlerMethodResolver）。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    402,
+    "getExceptionHandlerMethod"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    420,
+    "resolveExceptionMapping"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerAdapter.java",
+    284,
+    "getExceptionHandlerMethod"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerAdapter.java",
+    335,
+    "Mono.error"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-21",
+  "name": "标准异常处理基类 ResponseEntityExceptionHandler",
+  "what": "框架自带异常统一渲染成 ProblemDetail，可逐类覆盖。",
+  "fixed": "一个 @ExceptionHandler 入口按异常类型分到各 handleXxx → handleExceptionInternal（已提交则放弃、填 ProblemDetail、5xx 记观测）→ createResponseEntity。",
+  "slot": "继承它加 @ControllerAdvice，覆盖某个 handleXxx 或末两步。",
+  "check": "编译器：入口方法是 final；运行时未知类型原样抛出。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseEntityExceptionHandler.java",
+    98,
+    "handleException"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseEntityExceptionHandler.java",
+    152,
+    "handleMethodNotAllowedException"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseEntityExceptionHandler.java",
+    389,
+    "handleExceptionInternal"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseEntityExceptionHandler.java",
+    420,
+    "createResponseEntity"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子：分派清单写死在 if 链里，不是登记进来的。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-22",
+  "name": "数据绑定器的建造与 @InitBinder",
+  "what": "每次绑定前按固定次序配置绑定器。",
+  "fixed": "建实例 → 设名字解析 → 全局 WebBindingInitializer → 按目标名过滤后依次调 @InitBinder → 方法校验适配。",
+  "slot": "写 @InitBinder 方法（可按名字限定）或给 WebBindingInitializer；子类覆盖 createBinderInstance、initDataBinder。",
+  "check": "运行时：@InitBinder 有返回值或往模型里加属性抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/BindingContext.java",
+    125,
+    "createDataBinder"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/BindingContext.java",
+    136,
+    "initBinder"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/BindingContext.java",
+    139,
+    "initDataBinder"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+    82,
+    "invokeBinderMethod"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+    93,
+    "must not return a value"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/ExtendedWebExchangeDataBinder.java",
+    82,
+    "getValuesToBind"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调会改绑定器，不只是知情；也没有否决结论。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-23",
+  "name": "处理方法前的 @ModelAttribute 预填模型 ModelInitializer",
+  "what": "调用处理方法前先把公共数据放进模型。",
+  "fixed": "取通知和本类的 @ModelAttribute 方法全部调用（zip 汇合），返回值按名 putIfAbsent 进模型，之后才调处理方法。",
+  "slot": "写 @ModelAttribute 方法。",
+  "check": "无；同名时先到者保留。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ModelInitializer.java",
+    65,
+    "initModel"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ModelInitializer.java",
+    98,
+    "invoke"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ModelInitializer.java",
+    118,
+    "putIfAbsent"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    363,
+    "getModelAttributeMethods"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调的返回值会进模型，不只是通知；异步返回时彼此的先后没有保证。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-24",
+  "name": "@SessionAttributes 读入与回写",
+  "what": "指定的模型属性跨请求保存在会话里。",
+  "fixed": "调用前从会话读进模型，并登记一个回写动作；渲染前 updateModel 时执行：会话状态标记完成就清除，否则存回。",
+  "slot": "类上写 @SessionAttributes，方法里用 SessionStatus.setComplete。",
+  "check": "运行时：参数要的会话属性不存在时 getRequiredAttribute 抛异常。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ModelInitializer.java",
+    82,
+    "setSessionContext"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+    107,
+    "saveModelOperation"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+    120,
+    "saveModelOperation"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/ViewResolutionResultHandler.java",
+    317,
+    "updateModel"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/SessionAttributesHandler.java",
+    105,
+    "storeAttributes"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现点只在视图渲染路径（updateModel 只被 ViewResolutionResultHandler 调用），@ResponseBody 路径按源码不会回写；登记的只有这一个动作，别人加不进来。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-25",
+  "name": "按类和参数记住查找结果（控制器元数据缓存）",
+  "what": "反射扫描和选解析器只做一次；一次请求里 Accept 头也只解析一次。",
+  "fixed": "没有时用 computeIfAbsent 或查后放入；键是控制器类或方法参数；元数据不变，不作废；请求级的 Accept 解析结果存在 exchange 属性里，映射结束时删掉。",
+  "slot": "无需实现者参与；填充函数由框架给。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    343,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    419,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/HandlerMethodArgumentResolverComposite.java",
+    121,
+    "argumentResolverCache"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractNamedValueArgumentResolver.java",
+    122,
+    "namedValueInfoCache"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/ProducesRequestCondition.java",
+    271,
+    "MEDIA_TYPES_ATTRIBUTE"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/ProducesRequestCondition.java",
+    328,
+    "remove"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充函数不是实现者给的扩展点；部分缓存是查后放入，不保证同键只填一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-26",
+  "name": "阻塞方法切到独立执行器 BlockingExecutionConfigurer",
+  "what": "返回值不是响应式类型的控制器方法不能占事件循环线程。",
+  "fixed": "配了执行器时，用谓词判断每个处理方法，命中就在该调度器上订阅，解完参数后也切回它再调用。",
+  "slot": "给 AsyncTaskExecutor，可换判断谓词。",
+  "check": "无：没配执行器时阻塞代码无人拦。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/BlockingExecutionConfigurer.java",
+    34,
+    "setExecutor"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerAdapter.java",
+    224,
+    "NonReactiveHandlerMethodPredicate"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/RequestMappingHandlerAdapter.java",
+    267,
+    "subscribeOn"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+    303,
+    "getSchedulerFor"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java",
+    236,
+    "publishOn"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「这段调用放在哪个线程池上跑」，按方法签名分流；不是选提供方、延后兑现或限额。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-27",
+  "name": "错误响应拦截器 ErrorResponse.Interceptor",
+  "what": "写出 ProblemDetail 前让登记的回调看一眼或补字段。",
+  "fixed": "两个结果处理器在写 ProblemDetail 前按序调全部拦截器，回调抛异常被吞掉。",
+  "slot": "WebFluxConfigurer.addErrorResponseInterceptors。",
+  "check": "无：异常被忽略。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractMessageWriterResultHandler.java",
+    151,
+    "errorResponseInterceptors"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ResponseBodyResultHandler.java",
+    100,
+    "invokeErrorResponseInterceptors"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/WebFluxConfigurationSupport.java",
+    573,
+    "configureErrorResponseInterceptors"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调能改 ProblemDetail，不是纯通知；接口定义在 spring-web。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-28",
+  "name": "视图解析 ViewResolver",
+  "what": "视图名由多种模板技术各自认领成 View。",
+  "fixed": "按序问全部解析器，不认得返回空；收齐后加默认视图，再按媒体类型协商挑一个（重定向视图优先）；一个都没有就报错。URL 类解析器内部：canHandle → 建视图或重定向 → 走 Bean 初始化 → 资源存在才交出。",
+  "slot": "实现 ViewResolver，经 ViewResolverRegistry 登记；URL 类覆盖 createView、requiredViewClass、instantiateView。",
+  "check": "启动时：viewClass 类型不对、缺模板配置 Bean 报错；运行时 \"Could not resolve view\"。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/ViewResolutionResultHandler.java",
+    343,
+    "resolveViewName"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/ViewResolutionResultHandler.java",
+    348,
+    "Could not resolve view"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/ViewResolver.java",
+    33,
+    "resolveViewName"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/UrlBasedViewResolver.java",
+    207,
+    "resolveViewName"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/ViewResolverRegistry.java",
+    105,
+    "viewResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "不是第一个认领就停：全部问完，最后由媒体类型决定用哪个。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-29",
+  "name": "视图渲染模板 AbstractView.render",
+  "what": "各模板技术共用模型准备步骤。",
+  "fixed": "设 Content-Type → 复制模型 → 解开响应式属性并补 BindingResult → 放入 RequestContext → renderInternal。",
+  "slot": "子类实现 renderInternal；URL 类再实现 checkResourceExists；引擎配置经 FreeMarkerConfig / ScriptTemplateConfig Bean 给。",
+  "check": "编译器（抽象方法）；启动时缺 url、缺唯一配置 Bean、引擎配置不是恰好一个、sharedEngine=false 却给了现成 engine 会报错。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/AbstractView.java",
+    174,
+    "render"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/AbstractView.java",
+    186,
+    "getModelAttributes"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/AbstractView.java",
+    318,
+    "renderInternal"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/freemarker/FreeMarkerView.java",
+    288,
+    "renderInternal"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/script/ScriptTemplateView.java",
+    205,
+    "engineCount"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-30",
+  "name": "链接与表单值改写钩子 RequestDataValueProcessor",
+  "what": "安全类库要在生成的链接和表单里插令牌。",
+  "fixed": "重定向地址和页面里的 RequestContext 按固定 Bean 名取它，在生成 URL、表单值处调用。",
+  "slot": "以名字 requestDataValueProcessor 注册一个实现。",
+  "check": "启动时无；类型不对时 getBean 抛异常；不注册就原样输出。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/RequestDataValueProcessor.java",
+    30,
+    "RequestDataValueProcessor"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/AbstractView.java",
+    304,
+    "getBean"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/view/RedirectView.java",
+    201,
+    "processUrl"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只能装一个、按固定 Bean 名取，没有多家登记和选择；框架不带实现。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-31",
+  "name": "静态资源解析链 ResourceResolver",
+  "what": "查找资源和生成公开 URL 时一层套一层加功能。",
+  "fixed": "链在启动时按列表组好且不可变；每层拿到下一层 chain，决定要不要往下传、改入参或结果。注册器自动补上路径解析等末层；末层 PathResourceResolver 不再往下传，只交出位于当前位置或允许位置之下的资源（checkResource 可覆盖）。ResourceUrlProvider 走同一条链反向生成 URL。",
+  "slot": "实现 ResourceResolver 两个方法（或继承 AbstractResourceResolver），经 resourceChain().addResolver 登记。",
+  "check": "编译器查接口；顺序错了无人拦。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/DefaultResourceResolverChain.java",
+    44,
+    "DefaultResourceResolverChain"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/DefaultResourceResolverChain.java",
+    62,
+    "resolveResource"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceResolver.java",
+    39,
+    "resolveResource"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/EncodedResourceResolver.java",
+    128,
+    "chain.resolveResource"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/ResourceChainRegistration.java",
+    108,
+    "PathResourceResolver"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceUrlProvider.java",
+    149,
+    "resolveUrlPath"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/PathResourceResolver.java",
+    141,
+    "checkResource"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-32",
+  "name": "资源内容转换链 ResourceTransformer",
+  "what": "取到资源后逐层改写内容。",
+  "fixed": "与解析链同样的套层结构，末层原样返回；注册器在有版本解析器时自动插入 CSS 链接改写。",
+  "slot": "实现 ResourceTransformer.transform，经 addTransformer 登记。",
+  "check": "编译器查接口；顺序错了无人拦。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/DefaultResourceTransformerChain.java",
+    52,
+    "DefaultResourceTransformerChain"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/DefaultResourceTransformerChain.java",
+    76,
+    "transform"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceTransformer.java",
+    29,
+    "transform"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/CssLinkResourceTransformer.java",
+    49,
+    "transformerChain"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/ResourceChainRegistration.java",
+    119,
+    "CssLinkResourceTransformer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-33",
+  "name": "资源版本策略 VersionStrategy",
+  "what": "不同路径用不同办法把版本号放进 URL 并核对。",
+  "fixed": "按路径模式选策略；取版本 → 去版本再找资源 → 版本与实际一致才返回；生成 URL 时反向加版本。",
+  "slot": "实现 VersionStrategy（或继承 AbstractFileNameVersionStrategy / AbstractPrefixVersionStrategy，只写 getResourceVersion），addVersionStrategy(策略, 模式...) 登记。",
+  "check": "运行时版本不符当作找不到；同模式重复登记后者覆盖，无人拦。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/VersionResourceResolver.java",
+    143,
+    "put"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/VersionResourceResolver.java",
+    221,
+    "matchingPatterns"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/VersionResourceResolver.java",
+    178,
+    "candidate"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/VersionStrategy.java",
+    29,
+    "extractVersion"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/AbstractFileNameVersionStrategy.java",
+    28,
+    "extractVersion"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S40"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-34",
+  "name": "资源解析与转换结果缓存 CachingResourceResolver / Transformer",
+  "what": "查找和改写结果存进 Cache 下次直接用。",
+  "fixed": "作为链的最外层：命中直接返回，未命中才往下走并放入；键含位置和可接受的压缩编码。",
+  "slot": "给一个 Cache（resourceChain(true, cache)）。",
+  "check": "启动时缓存名不存在报错；内容变了不会失效。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/CachingResourceResolver.java",
+    100,
+    "cache.get"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/CachingResourceResolver.java",
+    109,
+    "cache.put"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/CachingResourceTransformer.java",
+    68,
+    "cache.put"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/CachingResourceResolver.java",
+    124,
+    "computeKey"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/ResourceChainRegistration.java",
+    61,
+    "CachingResourceResolver"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有同键单飞，找不到的不记，没有失效手段；填充来自链的下一层。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-35",
+  "name": "静态资源响应流程 ResourceWebHandler",
+  "what": "把一个资源按 HTTP 缓存规矩发出去。",
+  "fixed": "取路径并清洗 → 解析链和转换链 → 404 → 方法检查 → ETag/Last-Modified 未变回 304 → Cache-Control → 响应头 → 写出或只写头。",
+  "slot": "经 ResourceHandlerRegistry 给位置、缓存头、etagGenerator、链；子类覆盖 processPath、isInvalidPath。",
+  "check": "启动时位置不以斜杠结尾或指向整个 classpath 报错（PathResource 不查）；运行时 NoResourceFoundException、MethodNotAllowedException。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceWebHandler.java",
+    407,
+    "handle"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceWebHandler.java",
+    432,
+    "checkNotModified"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceWebHandler.java",
+    498,
+    "processPath"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceWebHandler.java",
+    363,
+    "assertResourceLocation"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/ResourceHandlerRegistration.java",
+    209,
+    "getRequestHandler"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceHandlerUtils.java",
+    74,
+    "FOLDER_SEPARATOR"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加两个钩子，步骤不是登记进来的。",
+  "also": [
+   "X17/S40"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-36",
+  "name": "装配回调 WebFluxConfigurer",
+  "what": "使用者在固定点改框架的默认装配。",
+  "fixed": "DelegatingWebFluxConfiguration 收集全部 WebFluxConfigurer；建各 Bean 时在固定点挨个回调；返回单个对象的方法超过一家就报错。",
+  "slot": "实现 WebFluxConfigurer 里需要的默认方法并声明为 Bean，或继承 WebFluxConfigurationSupport。",
+  "check": "启动时：两家都给 Validator 等抛 IllegalStateException；同时开 MVC 和 WebFlux 断言失败。",
+  "anchors": [
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/DelegatingWebFluxConfiguration.java",
+    40,
+    "setConfigurers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/WebFluxConfigurerComposite.java",
+    127,
+    "More than one"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/WebFluxConfigurer.java",
+    133,
+    "configureArgumentResolvers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/WebFluxConfigurationSupport.java",
+    316,
+    "configureArgumentResolvers"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/config/EnableWebFlux.java",
+    79,
+    "DelegatingWebFluxConfiguration"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调往传入的注册器里写东西，会改变结果，不是纯通知。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ }
+]
