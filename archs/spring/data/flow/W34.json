@@ -1,0 +1,858 @@
+{
+ "unit": "W34",
+ "results": [
+  {
+   "id": "Z02-29",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "先收集这个 bean 的贡献：按处理器的加载顺序逐个询问，返回非空的才算数。这个列表的次序就是后面套层的次序。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGeneratorFactory.java",
+      138,
+      152
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "生成方法前组装：从默认实现起，每个贡献拿到上一层、返回新的一层。排在后面的贡献包在外面。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGenerator.java",
+      136,
+      145
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "以作用域代理为例：贡献经 withCustomCodeFragments 接入，做的事就是把传进来的那层作为 delegate 包住。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/scope/ScopedProxyBeanRegistrationAotProcessor.java",
+      57,
+      59
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "代码生成器手里只有最外层，按固定顺序向它要五段代码。层里面怎么转，生成器不知道。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationCodeGenerator.java",
+      67,
+      80
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "装饰基类每个方法都原样转给下一层，子类没覆盖的就这样一路传到里面。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationCodeFragmentsDecorator.java",
+      46,
+      51
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "覆盖了的层可以先改参数再调 super：这里把 bean 类型换成目标 bean 的类型，然后照样往里传。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/scope/ScopedProxyBeanRegistrationAotProcessor.java",
+      103,
+      109
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "这个方法没有调 super：里层的实例供应代码被整个替换，改为生成一个创建 ScopedProxyFactoryBean 的方法。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/scope/ScopedProxyBeanRegistrationAotProcessor.java",
+      123,
+      144
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "没有被任何层拦下的调用落到默认实现，例如最后的 return 语句由它生成。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/aot/DefaultBeanRegistrationCodeFragments.java",
+      227,
+      234
+     ]
+    }
+   ],
+   "outside": "生成的 Java 代码由 Java 编译器编译，写错要到那一步才发现。",
+   "missing": []
+  },
+  {
+   "id": "Z06-02",
+   "steps": [
+    {
+     "ring": "最外层入口",
+     "say": "使用者照常调 execute。这里只管交给线程池，线程池拒绝时换成 TaskRejectedException 抛出。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+      370,
+      379
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "线程池的 execute 被覆盖：入队前调一次 decorate，实际运行返回值。返回了另一个对象时，记下装饰后到原任务的对应。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+      272,
+      282
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "要叠多个装饰器时用组合类：按列表顺序逐个包上一次的结果，所以列表里靠后的在外层、运行时先执行。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/task/support/CompositeTaskDecorator.java",
+      34,
+      41
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "一层的典型写法：返回一个包住原 Runnable 的新对象。这里在提交线程上抓取上下文，往里调用由 wrap 返回的对象负责。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/task/support/ContextPropagatingTaskDecorator.java",
+      49,
+      52
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "调度器是另一种接法：建排程任务时就装饰好，到点运行装饰后的 Runnable，取消和状态查询仍直接走原 future。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskScheduler.java",
+      435,
+      448
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "最里层是原任务。停机取消时外层包装未必是 Future，所以靠前面记下的对应找回原任务再取消。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+      403,
+      411
+     ]
+    }
+   ],
+   "outside": "captureAll().wrap 返回的包装对象如何恢复上下文并调用原任务，在 Micrometer context-propagation 库里。任务进出队列和线程调度在 JDK 的 ThreadPoolExecutor 里。",
+   "missing": []
+  },
+  {
+   "id": "Z09-01",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "自动代理时先给候选 Advisor 排序，按 Ordered 或 @Order；排在前面的在外层。手工用 ProxyFactory 时则按添加顺序。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/autoproxy/AbstractAdvisorAutoProxyCreator.java",
+      150,
+      153
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "为某个方法组链：切点匹配上的才进链；需要看实参的匹配器和拦截器配成一对，留到调用时再判。结果按方法缓存。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/DefaultAdvisorChainFactory.java",
+      73,
+      85
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "代理收到调用：链为空就直接反射调目标；否则建一个调用对象，从 proceed() 开始走链。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java",
+      192,
+      209
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "proceed 把下标加一、取出拦截器并把自己传进去。运行时匹配不中的那层被跳过，直接递归到下一层。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java",
+      150,
+      169
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "一层的写法：先做自己的事，调 proceed() 进里层，finally 里收尾。不调 proceed() 里面就都不执行。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/ConcurrencyThrottleInterceptor.java",
+      54,
+      63
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "下标走到链尾时不再取拦截器，反射调用目标方法。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/ReflectiveMethodInvocation.java",
+      146,
+      148
+     ]
+    }
+   ],
+   "outside": "这里贴的是 JDK 动态代理的入口；CGLIB 代理走 CglibAopProxy，用同一套链。",
+   "missing": []
+  },
+  {
+   "id": "Z15-08",
+   "steps": [
+    {
+     "ring": "最外层入口",
+     "say": "JdbcTemplate 执行 ConnectionCallback：取到连接后套一层代理再交给回调，最后归还的是原连接 con，不是代理。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+      351,
+      367
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "套层就是现场 newProxyInstance，接口是 ConnectionProxy。没有统一的装层位置，也没有层序登记。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+      381,
+      386
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "close 在这一层被静默忽略，isClosed 恒为 false；getTargetConnection 直接交出里面的连接。这几个都不往下传。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+      1656,
+      1659
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "其余方法反射转给目标连接；返回值是 Statement 时顺手套上模板的语句设置，异常剥掉反射外壳再抛。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+      1665,
+      1679
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "需要最里面的原生连接时，沿 getTargetConnection 一层层往里剥，剥到不再是 ConnectionProxy 或指向自己为止。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+      454,
+      464
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z15-09",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "每层构造时拿住下一层，装配顺序就是层序。启动时只检查目标非空，套得对不对不查。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DelegatingDataSource.java",
+      79,
+      84
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "层的深度还决定事务同步次序：每多套一层 order 减一。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+      474,
+      482
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "事务管理器被设成事务感知层时自动剥掉它，直接用下面的目标数据源。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java",
+      159,
+      169
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "调用方只当它是 DataSource。账号适配层的 getConnection 先看线程绑定的账号，取到连接后再设 catalog 和 schema。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/UserCredentialsDataSourceAdapter.java",
+      142,
+      156
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "隔离级别层继承账号层：先用 super 拿到连接，再按当前事务设只读和隔离级别。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/IsolationLevelDataSourceAdapter.java",
+      125,
+      137
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "账号层往里传：有用户名就用带账号的方法向目标数据源要连接，否则用无参方法。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/UserCredentialsDataSourceAdapter.java",
+      178,
+      186
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "事务感知层的连接代理拦下 close：是事务绑定的那条连接只减引用不关闭，否则才走关闭流程。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/TransactionAwareDataSourceProxy.java",
+      205,
+      220
+     ]
+    }
+   ],
+   "outside": "最里层的真实数据源（连接池或驱动）由使用者提供，不在 Spring 里。",
+   "missing": [],
+   "wrong": "流程总述「基类把全部方法转给 targetDataSource」不准：getParentLogger 不转发，直接返回全局 Logger；unwrap、isWrapperFor 先判自身。依据 DelegatingDataSource.java:127-144"
+  },
+  {
+   "id": "Z17-09",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "造代理时就定好接口和处理器：单层 JDK 动态代理，里面不存任何具体的 EntityManager。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+      162,
+      167
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "代理上的每个调用都进这里；equals、toString、取工厂和元模型这类由代理自己回答，不需要当前事务。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+      310,
+      335
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "close 静默忽略，getTransaction 直接抛异常，这两个永远到不了里面的 EntityManager。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+      347,
+      355
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "persist、merge 这类要求事务的方法，在没有目标或没有实际事务时抛 TransactionRequiredException。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+      384,
+      392
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "内层对象每次调用现取：先向当前事务要，没有就临时新建一个并做上标记，再反射调用。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+      395,
+      403
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "调完后，临时新建的目标立即关闭；返回 Query 时改为包一层延后关闭的代理。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+      247,
+      281
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "Hibernate Session 代理更简单：向 supplier 要当前会话后直接转发，不做事务检查，也不临时新建。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SharedSessionCreator.java",
+      137,
+      143
+     ]
+    }
+   ],
+   "outside": "EntityManager 和 Session 的实现在 JPA 提供方（如 Hibernate）。",
+   "missing": [],
+   "slot": [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/support/SharedEntityManagerBean.java",
+    73,
+    94
+   ]
+  },
+  {
+   "id": "Z17-18",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "每次调 filter 就把新过滤器接在现有链的后面，返回一个新的 spec。先加的在外层、先执行。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+      339,
+      344
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "订阅执行时先建 Statement 并绑好参数，然后只调最外层过滤器一次，把真正的执行函数作为 next 交进去。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/ResultFunction.java",
+      47,
+      55
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "andThen 的嵌套方式：前一个拿到的 next 其实是「调后一个」，后一个拿到的才是原来的 next。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/StatementFilterFunction.java",
+      54,
+      57
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "链尾的执行函数默认是 Statement::execute，建客户端时可以用这个方法换掉。某个过滤器不调 next，语句就不会执行，也没人检查。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClientBuilder.java",
+      53,
+      58
+     ]
+    }
+   ],
+   "outside": "Statement.execute 的实现在 R2DBC 驱动里。",
+   "missing": []
+  },
+  {
+   "id": "Z17-19",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "每层构造时拿住下一个工厂，层序由装配时怎么嵌套决定。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/DelegatingConnectionFactory.java",
+      37,
+      40
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "套层深度算进事务同步次序：每多一层 order 减一。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionFactoryUtils.java",
+      324,
+      332
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "事务感知层覆盖 create：不直接向下层建连接，而是先问当前事务要，拿到后套一个代理返回。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/TransactionAwareConnectionFactoryProxy.java",
+      78,
+      100
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "没覆盖的层原样向目标工厂要连接。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/DelegatingConnectionFactory.java",
+      50,
+      53
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "连接代理上的其他方法转给真连接；句柄已经 close 过就抛 IllegalStateException。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/TransactionAwareConnectionFactoryProxy.java",
+      140,
+      152
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "事务感知层的 close 不直接关连接，只走归还流程并把本句柄标为已关闭。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/TransactionAwareConnectionFactoryProxy.java",
+      137,
+      139
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "单连接层的代理更彻底：close 返回空的 Mono，什么也不做；unwrap 交出真连接。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/SingleConnectionFactory.java",
+      242,
+      249
+     ]
+    }
+   ],
+   "outside": "最里层的 ConnectionFactory 和连接实现在 R2DBC 驱动或连接池里。",
+   "missing": []
+  },
+  {
+   "id": "Z18-10",
+   "steps": [
+    {
+     "ring": "最外层入口",
+     "say": "使用者调 createConnection，拿到的是套在唯一一条真连接外面的新代理。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+      223,
+      226
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "真连接在第一次用到时才建；已经有了就直接复用。全程在锁里。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+      316,
+      327
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "每次都新造一个代理，各带自己的处理器，记着自己是否 start 过、登记过哪个异常监听器。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+      579,
+      590
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "代理上的 close 不关真连接：只撤掉自己的启动计数和异常监听器。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+      687,
+      702
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "setClientID 传当前值时静默忽略，传别的值抛异常；这个调用不下传。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+      624,
+      635
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "没被拦下的方法反射调到共享的真连接上。createSession 在 getSession 返回 null 时也走到这里。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+      734,
+      739
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "缓存子类覆盖 getSession：有缓存会话就取出复用，没有才建一个并套上会话代理。工厂停用时返回 null。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      229,
+      256
+     ]
+    }
+   ],
+   "outside": "真连接和会话的实现在 JMS 提供方（消息中间件客户端）里。",
+   "missing": []
+  },
+  {
+   "id": "Z18-11",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "事务层构造时拿住下一层工厂，层序由装配时的嵌套决定，没有别的登记处。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+      101,
+      104
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "最外层先向下一层建连接，再在结果外面套自己的连接代理。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+      139,
+      143
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "账号层在往下传时换参数：线程绑定的账号优先于配置的账号。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/UserCredentialsConnectionFactoryAdapter.java",
+      145,
+      154
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "通用基类不做任何事，原样把建连请求交给目标工厂。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/DelegatingConnectionFactory.java",
+      97,
+      100
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "连接代理上返回 Session 的方法先找事务里的会话，有就换成它的代理；没有则落到后面的反射调用。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+      258,
+      264
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "其余调用（包括连接的 close）反射下传给里面的连接。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+      283,
+      288
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "会话代理这层才拦：commit、rollback 抛 TransactionInProgressException，close 静默忽略。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+      321,
+      331
+     ]
+    }
+   ],
+   "outside": "最里层的 ConnectionFactory 由 JMS 提供方实现。",
+   "missing": []
+  },
+  {
+   "id": "Z20-24",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "STOMP 场景启动时按登记顺序让使用者的工厂逐个包处理器，后登记的在外面。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebSocketMessageBrokerConfigurationSupport.java",
+      114,
+      119
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "请求处理器构造时在外面再套两层：最外是异常处理，里面是日志。SockJS 的请求处理器也这样套。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/server/support/WebSocketHttpRequestHandler.java",
+      82,
+      84
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "收到消息先进最外层：往里调用包在 try 里，漏出的异常会记日志并以 SERVER_ERROR 关会话。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ExceptionWebSocketHandlerDecorator.java",
+      44,
+      52
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "日志层记完就调 super，继续往里。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/LoggingWebSocketHandlerDecorator.java",
+      40,
+      46
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "装饰基类原样转给 delegate，使用者没覆盖的回调就走这里。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/WebSocketHandlerDecorator.java",
+      62,
+      65
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "STOMP 场景的最里层：按会话找子协议处理器，把消息送进入站通道，不再有下一个 WebSocketHandler。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      336,
+      343
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "要直接拿到最里层时，沿 delegate 一直剥到不是装饰器为止。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/WebSocketHandlerDecorator.java",
+      40,
+      46
+     ]
+    }
+   ],
+   "outside": "谁来调最外层：底层 WebSocket 容器收到帧后经 Spring 的适配器回调进来，收帧在容器里。",
+   "missing": []
+  },
+  {
+   "id": "Z22-18",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "RestClient 登记拦截器只是往列表尾部追加，不排序；先登记的在外层。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClientBuilder.java",
+      299,
+      304
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "只有 RestTemplate 所用基类的 setInterceptors 会按 @Order 排序。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/support/InterceptingHttpAccessor.java",
+      56,
+      64
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "有拦截器时 RestClient 换用拦截版请求工厂，建出来的请求对象带着整个列表。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      685,
+      693
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "真正发送时才现场串链：以末端执行器为底，拦截器依次 andThen 后套在它外面。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/InterceptingClientHttpRequest.java",
+      60,
+      71
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "andThen 把「调后一个拦截器」包装成前一个拿到的 execution。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/ClientHttpRequestInterceptor.java",
+      60,
+      67
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "一层的写法：改请求头，再调 execution.execute 往里走。已有 Authorization 头时不覆盖。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/support/BasicAuthenticationInterceptor.java",
+      61,
+      70
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "链尾用真正的工厂建请求，拷过请求头和属性后发送。某层不调 execute 就到不了这里。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/InterceptingClientHttpRequest.java",
+      86,
+      92
+     ]
+    }
+   ],
+   "outside": "末端建出的请求由所选 HTTP 客户端库或 JDK 实际发到网络上。",
+   "missing": []
+  },
+  {
+   "id": "Z22-19",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "没有拦截器但配了缓冲条件时，RestClient 现场把原工厂包进缓冲工厂。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      683,
+      706
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "包装工厂构造时拿住下一层工厂，层序就是嵌套顺序。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequestFactoryWrapper.java",
+      30,
+      33
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "外面调的 createRequest 是 final：它只把下层工厂交给子类的抽象方法，没有默认转发。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequestFactoryWrapper.java",
+      41,
+      44
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "缓冲层先让下层建请求，需要缓冲的才在外面再套一层请求对象，否则原样返回。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/BufferingClientHttpRequestFactory.java",
+      58,
+      64
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "响应式客户端的请求装饰器则逐方法转给 delegate，子类只覆盖关心的那几个。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/ClientHttpRequestDecorator.java",
+      93,
+      106
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "缓冲请求执行时，把请求头合并到里层请求，再带着攒好的请求体交给里层发出。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/BufferingClientHttpRequestWrapper.java",
+      40,
+      44
+     ]
+    }
+   ],
+   "outside": "最里层的请求对象由具体 HTTP 客户端库或连接器实现，实际网络收发在那里。",
+   "missing": []
+  }
+ ]
+}

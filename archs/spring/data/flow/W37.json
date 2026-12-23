@@ -1,0 +1,1227 @@
+{
+ "unit": "W37",
+ "results": [
+  {
+   "id": "M14+1",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "按名字解析依赖时，先把注入点描述符写进线程变量并记下旧值，再去取 bean，finally 里换回。按类型解析走的 doResolveDependency 是同样的写法。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      448,
+      457
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "给构造器或工厂方法逐个配参数时，每个要装配的参数都交给 resolveAutowiredArgument；使用者不用自己去读线程变量。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      777,
+      784
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "参数类型是 InjectionPoint 时不去找 bean，直接读线程变量；读到空就说明现在不在解析某个依赖的过程中，当场抛异常。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      892,
+      898
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "同一个方法既管写入也管还原：传进来的旧值是 null 就直接移除线程变量，嵌套解析时则恢复成外层的注入点。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      1259,
+      1268
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-03",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "refresh 一开始就把 closed 置否、active 置真。注意这时单例还没建好，取 bean 的检查已经放行。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      658,
+      661
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "取 bean 的每个入口都是先断言、再转给内部的 BeanFactory。新增入口要自己记得写第一行。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1286,
+      1290
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "断言只看 active；不通过时再看 closed，区分「已经关了」和「还没刷新」两种报错。StaticApplicationContext 把它覆盖成空，什么都不拦。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1270,
+      1279
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "另一道检查：GenericApplicationContext 用 CAS 记是否刷新过，第二次 refresh 直接抛异常。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/GenericApplicationContext.java",
+      285,
+      291
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "刷新失败时走这里，先把 active 置回否。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1015,
+      1018
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "正常关闭时先销毁单例、关掉 BeanFactory，最后才把 active 置否，所以销毁回调里仍然可以取 bean。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1196,
+      1220
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z09-19",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "JDK 代理进来时，只有打开了 exposeProxy 才把当前代理写进线程变量，并记下旧值。默认不写。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java",
+      180,
+      184
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "链首的 ExposeInvocationInterceptor 进来时保存旧调用、写入当前调用，finally 里换回，建立和清理在同一个方法里。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/ExposeInvocationInterceptor.java",
+      80,
+      90
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "目标方法里调这个静态方法拿当前代理；没打开开关、不在调用内、或换了线程，读到的是空，就抛异常。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/AopContext.java",
+      56,
+      64
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "取当前调用也一样：线程变量为空就抛，错误信息点明拦截器要放在链首、且必须同一线程。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/ExposeInvocationInterceptor.java",
+      60,
+      71
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "代理调用结束时，只有本次写过才还原旧代理。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/JdkDynamicAopProxy.java",
+      235,
+      238
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "还原用的写入方法：旧值是 null 时直接移除线程变量。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/AopContext.java",
+      73,
+      82
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z16-18",
+   "steps": [
+    {
+     "ring": "越界使用怎么发现",
+     "say": "进事务边界时发现当前没有事务，而声明的是 MANDATORY，直接抛异常。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      382,
+      385
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "当前已有事务，而声明的是 NEVER，同样直接抛异常。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      419,
+      422
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "加入已有事务时，只有打开了 validateExistingTransaction 才比对隔离级别和只读；默认不查，内层的设置被静默忽略。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      488,
+      505
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "只有本层负责开同步时，才把是否真有事务、隔离级别、只读、名字写进线程变量并初始化同步列表。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      564,
+      575
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "资源代码用它登记提交前后的回调；同步没开启时抛异常。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationManager.java",
+      322,
+      331
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "业务代码取当前事务状态走这里，不在事务切面里调用就抛 NoTransactionException。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+      152,
+      158
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "事务结束后清掉线程变量、解绑资源；如果挂起过外层事务，在这里恢复。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      1044,
+      1059
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-15",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "execute 先断言还没执行过，发送成功返回后才把 executed 置真；发送抛异常时标记仍是否。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+      66,
+      72
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "取请求头时看这个标记：执行过之后给的是只读副本，改它会抛异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+      36,
+      48
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "写请求体和再次执行前都调这个断言，已经执行过就抛 IllegalStateException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+      78,
+      80
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "流式子类另外查「两种写法二选一」：已经用 getBody 写过缓冲，就不许再 setBody；反过来的检查在 getBodyInternal。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractStreamingClientHttpRequest.java",
+      61,
+      68
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "executed 只置真、从不复位，请求对象一次性使用，随对象丢弃；缓冲子类清空的只是请求体缓冲，不是这个状态。"
+    }
+   ]
+  },
+  {
+   "id": "Z22-17",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "构造响应时就把原始 body 套进只许订阅一次的包装。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpResponse.java",
+      48,
+      51
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "使用者从 getBody 拿到的就是包装后的流。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpResponse.java",
+      70,
+      73
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "第一次订阅用 CAS 占位后放行；第二次订阅不抛异常，而是通过 onError 把错误发给订阅者。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpResponse.java",
+      97,
+      107
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "Reactor 实现不继承基类，用状态位：只有已经因取消而释放（状态 2）后再订阅才报错；状态 1 时重复订阅这一层不拦。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpResponse.java",
+      85,
+      101
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "请求被取消时连接器调这里：还没人订阅过且可能有响应体，就标成已释放并自己读掉丢弃，好归还连接。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpResponse.java",
+      152,
+      159
+     ]
+    }
+   ],
+   "outside": "取消由 Reactor 的订阅机制触发，Netty 缓冲与连接回收在 Reactor Netty 里。",
+   "missing": []
+  },
+  {
+   "id": "Z25-05",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "DispatcherServlet 这条路：处理请求前，把新建的请求属性对象和区域信息绑到线程上；传 null 时保留原来绑定的。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      1044,
+      1053
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "绑定分可继承和不可继承两个线程变量，写一个就清掉另一个；传 null 等于全部复位。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/RequestContextHolder.java",
+      71,
+      85
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "取的时候先看普通的，再看可继承的；没有就返回 null，不报错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/RequestContextHolder.java",
+      92,
+      98
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "要求一定有时走这个：取不到先试 JSF，还没有就抛异常，信息里提示该挂哪个监听器或过滤器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/RequestContextHolder.java",
+      112,
+      128
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "FrameworkServlet 在 finally 里调它，换回进来之前绑定的值，不是一律清空。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      1055,
+      1060
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "不经过 DispatcherServlet 时用监听器：请求销毁时只在仍能读到绑定（原线程）时复位线程变量。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/RequestContextListener.java",
+      60,
+      71
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z25-41",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "DispatcherServlet 在分发前解析请求路径并写进请求属性，先记下原来的值。只有用到路径模式时才做。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      848,
+      852
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "解析一次、写进属性，下游只读不再解析。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ServletRequestPathUtils.java",
+      58,
+      62
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "下游按这个方法取；属性不在就断言失败，消息指明缺哪个属性。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ServletRequestPathUtils.java",
+      68,
+      72
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "两种表示都接受时走这里：先看字符串 lookupPath，再看 RequestPath，都没有就抛异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ServletRequestPathUtils.java",
+      123,
+      139
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "分发结束后在 finally 里把 RequestPath 换回原值（include 场景要用到外层的）。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      864,
+      866
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "换回用的方法：原值为 null 就把属性删掉。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ServletRequestPathUtils.java",
+      81,
+      88
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z26-18",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "启动时为 @InitBinder 单独准备一份解析器列表，只留下实现了 Sync 标记接口的，其余悄悄滤掉。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+      160,
+      168
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "每个 @InitBinder 方法包成同步调用器，只给它这份列表。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+      353,
+      357
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "建绑定器时框架直接调 @InitBinder 方法，参数由上面那些解析器给出；方法有返回值或加了模型属性也会抛异常。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+      87,
+      100
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "编译期一道：这里的参数类型只收 Sync 解析器。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/SyncInvocableHandlerMethod.java",
+      51,
+      53
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "运行时一道：调用返回时结果必须已经完成，否则抛异常，不会去等。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/SyncInvocableHandlerMethod.java",
+      92,
+      98
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "解析器判断参数类型时，类型对得上但外面套了响应式包装，就抛异常说明不支持。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/HandlerMethodArgumentResolverSupport.java",
+      75,
+      89
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "同步场合由装配时选定的解析器列表和调用器决定，没有写进线程或请求的运行期状态，没有东西要清。"
+    }
+   ]
+  },
+  {
+   "id": "Z29-23",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "祖先标签开始时先备好收参数的列表，之后子标签往里加。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/UrlTag.java",
+      215,
+      220
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "select 走嵌套 option 写法时，把绑定状态放进 PageContext 给里面的 option 读。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/SelectTag.java",
+      420,
+      423
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "子标签沿父链找实现了 ParamAware 的标签，找到就把参数交上去，找不到抛 JspException。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/ParamTag.java",
+      88,
+      96
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "祖先这一头只要实现接口方法，把收到的参数存起来。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/UrlTag.java",
+      209,
+      212
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "渲染时才查：argument 外面没有 ArgumentAware 祖先就抛异常，JSP 编译期不拦。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/ArgumentTag.java",
+      73,
+      77
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "option 用现成的断言要求祖先里必须有 SelectTag。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/OptionTag.java",
+      366,
+      368
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "select 标签结束后（出错也走）丢掉写出器，并从 PageContext 移除绑定状态。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/SelectTag.java",
+      496,
+      501
+     ]
+    }
+   ],
+   "outside": "标签的嵌套父链和各回调的调用时机由 JSP 容器维护。",
+   "missing": []
+  },
+  {
+   "id": "Z06-21",
+   "steps": [
+    {
+     "ring": "期望存在哪",
+     "say": "期望状态就是配置进来的触发器列表（作业、日历也各有一个同类属性），只存在内存里。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+      141,
+      143
+     ]
+    },
+    {
+     "ring": "读现状",
+     "say": "登记作业时先向调度器查同名作业；不存在或开了覆盖才 addJob。开了覆盖时连查都不查。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+      262,
+      270
+     ]
+    },
+    {
+     "ring": "读现状",
+     "say": "触发器只查存在与否、不比内容；已存在又没开覆盖就直接返回，改过的配置不生效且无提示。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+      281,
+      284
+     ]
+    },
+    {
+     "ring": "算差并只做差的部分",
+     "say": "日历不做比较：第三、四个参数写死 true，每次启动都覆盖，不受覆盖开关控制。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+      214,
+      220
+     ]
+    },
+    {
+     "ring": "算差并只做差的部分",
+     "say": "存在的 reschedule，不存在的 schedule；集群里别的节点抢先登记引发的异常会忽略。配置里删掉的项没有任何清理。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+      288,
+      324
+     ]
+    },
+    {
+     "ring": "再来一次或失败时",
+     "say": "任一步出错就回滚（仅当配了事务管理器），再统一包成 SchedulerException 抛出。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java",
+      230,
+      251
+     ]
+    },
+    {
+     "ring": "再来一次或失败时",
+     "say": "SchedulerFactoryBean 收到异常后关掉刚建好的调度器再抛出；重启时整套流程从头再走一遍。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerFactoryBean.java",
+      481,
+      493
+     ]
+    }
+   ],
+   "outside": "作业和触发器的持久化、集群间的唯一性由 Quartz 的 JobStore 负责。",
+   "missing": []
+  },
+  {
+   "id": "Z04-11",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "每个阶段的期限：单独设过的用单独值，否则用统一值（默认 10 秒）。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      244,
+      247
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "停止每个 SmartLifecycle 时给它一个回调，回调只做倒数和删名字。实现者忘了调，就只能等到超时。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      473,
+      486
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "停机线程自己阻塞在闭锁上等本阶段全部回调，最多等这么久；超时只打一条 info 日志列出没停完的 bean。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      664,
+      677
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "没有中止或回调实现者的动作：这个阶段的 stop 返回后，照常按 phase 降序停下一组。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      441,
+      443
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "why": "结果只由 await 返回值定一次；迟到的回调仍会倒数和删名字，但到点没有别的处置与它争，没有 CAS 之类的裁决。"
+    }
+   ]
+  },
+  {
+   "id": "Z16-14",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "开事务时算出超时秒数（事务定义没给就用管理器默认值），有超时才记到连接持有者上。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java",
+      292,
+      295
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "记下的是一个绝对截止时刻，这里不启动任何定时器。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSupport.java",
+      90,
+      92
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "只有资源代码来问剩余时间时才比较时钟；没人问，过期了也发现不了。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSupport.java",
+      115,
+      134
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "JDBC 执行语句前会问一次，并把剩余秒数设成语句的 queryTimeout，覆盖传进来的值。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+      348,
+      362
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "发现过期：先把持有者标成 rollback-only，再抛 TransactionTimedOutException。没有业务回调。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSupport.java",
+      140,
+      145
+     ]
+    }
+   ],
+   "outside": "单条语句执行中的超时由 JDBC 驱动按 queryTimeout 计时；JTA 路线把超时交给 UserTransaction，由事务服务器计时。",
+   "missing": [
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "why": "没有定时器与提交竞争：提交时不再比对截止时刻，过了期限但没人再取剩余时间的事务照常提交。"
+    }
+   ]
+  },
+  {
+   "id": "Z20-11",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "带回执号的操作一创建就登记到表里，并排一个期限到时触发的定时任务；没配 TaskScheduler 直接断言失败。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      554,
+      559
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "丢失处置可以事后补登记：结果已定且是丢失就立即执行。这里不查回执号，没有回执号时回调永远不会执行。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      586,
+      598
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "TaskScheduler 到点调这个方法，以「没收到」进入统一入口。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      604,
+      606
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "逐个执行登记的丢失回调；单个回调抛的异常直接吞掉，连日志都没有。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      626,
+      633
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "回执帧到达时按回执号查表，查到就以「收到」进入同一个入口；查不到只记日志。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      430,
+      438
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "入口在同步块里：结果已经有了就直接返回，先到的那个定结果。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      610,
+      614
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "定完结果后摘掉登记、撤掉定时任务。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      635,
+      638
+     ]
+    }
+   ],
+   "outside": "定时由使用者配置的 TaskScheduler 执行。",
+   "missing": []
+  },
+  {
+   "id": "Z22-22",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "设了读超时才建超时处理器：发出请求后立刻开始计时，一个期限覆盖等响应和读响应体。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+      108,
+      113
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "用一个到时自动完成的空 future 当定时器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+      275,
+      276
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "到点先置超时标志，再取消响应 future；响应已经回来、取消不成时，改为关掉响应体。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+      278,
+      289
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "等响应阶段被取消时，靠标志区分超时和普通取消，超时才转成 HttpTimeoutException。读响应体阶段没有这步转换。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+      307,
+      311
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "读完关流时撤掉定时器，之后不会再触发；到点与正常返回撞上时，靠上面 cancel 是否成功分两条路。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+      292,
+      305
+     ]
+    }
+   ],
+   "outside": "计时由 JDK 的 CompletableFuture.completeOnTimeout 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z20-10",
+   "steps": [
+    {
+     "ring": "有效期怎么定",
+     "say": "客户端收到 CONNECTED 后两边取较大值，读期限再乘 3，向连接登记写闲置和读闲置两个任务；任一方是 0 就不登记。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      478,
+      494
+     ]
+    },
+    {
+     "ring": "有效期怎么定",
+     "say": "中继的系统会话同样算法，处置写成 lambda：写闲置发心跳，读闲置按连接失败处理。转发客户端的连接不登记。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+      996,
+      1014
+     ]
+    },
+    {
+     "ring": "有动静就刷新",
+     "say": "WebSocket 适配器里，收到任何 WebSocket 消息就刷新最后读取时间。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/WebSocketStompClient.java",
+      345,
+      359
+     ]
+    },
+    {
+     "ring": "有动静就刷新",
+     "say": "每次发送前后都刷新最后写入时间，所以有正常流量时不会额外发心跳。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/WebSocketStompClient.java",
+      404,
+      409
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "WebSocket 这一路自己计时：每半个期限跑一次，超过期限没读到就执行登记的任务。任务抛异常只记 debug。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/WebSocketStompClient.java",
+      412,
+      428
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "写闲置的处置：发一个心跳帧；发送失败就断开并按连接丢失处理。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      699,
+      717
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "读闲置的处置：直接断开连接，并向会话处理器报连接丢失。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+      720,
+      732
+     ]
+    }
+   ],
+   "outside": "TCP 连接的空闲检测在 Reactor Netty 里（onReadIdle、onWriteIdle），Spring 只把期限和任务交过去。",
+   "missing": []
+  },
+  {
+   "id": "Z20-15",
+   "steps": [
+    {
+     "ring": "有效期怎么定",
+     "say": "会话登记时记下自己的创建时刻；期限是全局的 timeToFirstMessage。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      555,
+      558
+     ]
+    },
+    {
+     "ring": "有动静就刷新",
+     "say": "处理完客户端发来的消息后打一个「处理过消息」记号。这是一次性的，之后不再按时间续期。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      336,
+      347
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "没有定时器：只在新连接建立时顺带调一次检查，然后才登记这个新会话。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      318,
+      331
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "距上次检查不到期限的一半就直接返回。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      491,
+      495
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "遍历全部会话：处理过消息的跳过，创建时间还没超过期限的跳过，剩下的算过期。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      500,
+      506
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "按 SESSION_NOT_RELIABLE 关闭会话并计入统计；单个关闭失败只记 warn，继续下一个。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      507,
+      520
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-18",
+   "steps": [
+    {
+     "ring": "有效期怎么定",
+     "say": "收到远端快照时，用接收方自己的时钟加接收方配置的期限算出到期时刻。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+      232,
+      237
+     ]
+    },
+    {
+     "ring": "有动静就刷新",
+     "say": "按服务器 id 存放快照，同一台的新广播整个换掉旧的，到期时刻随之更新；自己发的忽略。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+      159,
+      165
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "代理可用时按期限一半的周期起定时任务，代理不可用就取消，此时也不再清理。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserRegistryMessageHandler.java",
+      101,
+      114
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "每轮先广播本机快照，再在 finally 里清过期项，广播失败也照样清。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserRegistryMessageHandler.java",
+      125,
+      137
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "当前时间超过到期时刻即过期。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+      228,
+      230
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "直接从表里删掉这台的快照，没有任何回调或日志。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+      167,
+      170
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-33",
+   "steps": [
+    {
+     "ring": "有效期怎么定",
+     "say": "会话多久算过期：还是新建状态按创建时刻算；活动中记 0；不活动时从最后活动时刻算起。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+      197,
+      204
+     ]
+    },
+    {
+     "ring": "有效期怎么定",
+     "say": "心跳这一头：协商出 STOMP 心跳时关掉 SockJS 自己的心跳，免得发两份。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      634,
+      640
+     ]
+    },
+    {
+     "ring": "有动静就刷新",
+     "say": "HTTP 传输的当前请求结束时记下最后活动时刻，断线计时从这里开始。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+      307,
+      324
+     ]
+    },
+    {
+     "ring": "有动静就刷新",
+     "say": "发数据或写完心跳后重新排下一次心跳：先撤旧任务，会话不活动就不排。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+      228,
+      244
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "建第一个会话时才启动清扫任务，周期就是 disconnectDelay。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+      402,
+      407
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "定时遍历全部会话，不活动超过 disconnectDelay 的摘掉并关闭；单个关闭出错记 debug 继续。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+      416,
+      434
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "空闲满一个心跳间隔时：会话仍活动且没禁用才发心跳帧，再排下一次。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+      219,
+      226
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "清扫任务调的 close 最终到这里：置为已关闭，取消心跳、断开传输，finally 里通知 WebSocketHandler。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+      171,
+      192
+     ]
+    }
+   ],
+   "outside": "定时由配置的 TaskScheduler 执行。",
+   "missing": []
+  },
+  {
+   "id": "Z23-28",
+   "steps": [
+    {
+     "ring": "有效期怎么定",
+     "say": "新会话的最后访问时间就是创建时间，空闲上限取存储的默认值，单个会话可再改。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      201,
+      205
+     ]
+    },
+    {
+     "ring": "有动静就刷新",
+     "say": "按 id 取会话时先顺带检查清扫；本会话过期就删掉返回空，否则刷新最后访问时间。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      139,
+      155
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "没有定时器：创建和读取会话时才看是否到了下次清扫时刻。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      357,
+      361
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "tryLock 保证只有一个清扫者；遍历全部会话，过期的移除并作废。下次时刻在一分钟后。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      363,
+      383
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "过期判据：已启动、空闲上限非负、且超过上限没访问。没启动的会话永远不算过期。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      337,
+      340
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "作废：置为过期、清空属性、从存储里移除。没有业务回调。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      313,
+      318
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

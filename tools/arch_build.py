@@ -4,7 +4,8 @@
   python3 -I tools/arch_build.py spring          写 data/final.json 和 x1/ … x17/README.md、out.md
   python3 -I tools/arch_build.py spring --check  只检查合成得了没有，不写文件
 
-优先级：data/rulings.json 高于 data/review/，高于 data/zones/。
+优先级：data/audit/ 高于 data/rulings.json，高于 data/review/，高于 data/zones/。
+卡片里「框架固定的流程」一节来自 data/flow/，环节名单在 archs/rings.json。
 README.md 里 <!-- gen:名字 --> 与 <!-- /gen --> 之间的内容由本脚本覆盖。
 """
 import glob
@@ -13,6 +14,10 @@ import os
 import re
 import sys
 from collections import Counter
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+from arch_view import strip  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAT = json.load(open(os.path.join(ROOT, 'shapes/catalog.json'), encoding='utf-8'))
@@ -253,19 +258,70 @@ def table(ms, part):
         esc(m['name']), m['id'], *(esc(m[k]) for k in ('what', 'fixed', 'slot', 'check')), where(m)) for m in ms)
 
 
+WEB = ''      # 源码在网上的地址（带提交号），main 里按 zones.json 填
 LANG = {'java': 'java', 'kt': 'kotlin', 'aj': 'java', 'groovy': 'groovy', 'xml': 'xml'}
 
 
+def halved(text):
+    """这段代码的括号是不是没配平：从方法中间截的，读的人要知道前后还有。"""
+    t = re.sub(r'"(\\.|[^"\\\n])*"|\'(\\.|[^\'\\\n])\'', '', text)
+    d = low = 0
+    for ch in t:
+        d += (ch in '{(') - (ch in '})')
+        low = min(low, d)
+    return low < 0 or d > low
+
+
 def excerpt(root, c):
-    ls = open(os.path.join(root, c[0]), encoding='utf-8', errors='replace').read().split('\n')[c[1] - 1:c[2]]
+    raw = open(os.path.join(root, c[0]), encoding='utf-8', errors='replace').read()
+    ls = raw.split('\n')[c[1] - 1:c[2]]
     ind = [len(l) - len(l.lstrip('\t')) for l in ls if l.strip()]
     cut = min(ind) if ind else 0
     body = '\n'.join(l[cut:] if l.strip() else '' for l in ls)
-    return '<!-- src: %s:%d-%d -->\n```%s\n%s\n```\n' % (c[0], c[1], c[2], LANG.get(c[0].rsplit('.', 1)[-1], 'text'), body)
+    name = '`%s` 第 %d 到 %d 行' % (c[0].rsplit('/', 1)[-1], c[1], c[2])
+    if WEB:
+        name = '[%s](%s/%s#L%d-L%d)' % (name, WEB, c[0], c[1], c[2])
+    test = '（取自框架的测试代码，主代码里没有实现）' if '/src/test/' in c[0] else ''
+    part = '（从方法中间截的，前后还有代码）' if halved('\n'.join(strip(raw).split('\n')[c[1] - 1:c[2]])) else ''
+    return '%s%s\n\n<!-- src: %s:%d-%d -->\n```%s\n%s\n```\n' % (
+        name, test + part, c[0], c[1], c[2], LANG.get(c[0].rsplit('.', 1)[-1], 'text'), body)
 
 
 def tag(m):
     return '/'.join(filter(None, (m['shape'], m['variant']))) or 'OUT'
+
+
+def flows(d, keep, bad):
+    """data/flow/W*.json：每条实例的固定流程，按环节一步一段源码。环节的名单在 archs/rings.json。"""
+    for f in sorted(glob.glob(d + '/data/flow/W*.json')):
+        for r in load(f)['results']:
+            m = keep.get(r['id'])
+            if m is None:
+                bad.append('%s 里的 %s 不在留下的条目里' % (os.path.basename(f), r['id']))
+                continue
+            m['flow'] = {k: r.get(k) or v for k, v in (('steps', []), ('missing', []), ('outside', ''))}
+            for k in ('slot', 'check'):
+                if r.get(k):
+                    m['cite'][k] = r[k]
+
+
+def flow_part(m, root):
+    """「框架固定的流程」一节：总述一句，再按环节逐段贴源码。返回正文和（引用, 第几步）的对照。"""
+    w = m['flow']
+    o, seen, n, last = ['\n%s\n' % m['fixed']], [], 0, None
+    if w['outside']:
+        o.append('\n**不在这个框架里的部分**：%s\n' % w['outside'])
+    if w['steps']:
+        o.append('\n下面按运行时的先后一步一步看。\n')
+    for st in w['steps']:
+        if st['ring'] != last:
+            n, last = n + 1, st['ring']
+            o.append('\n### %d. %s\n' % (n, last))
+        o.append('\n%s\n\n%s' % (st['say'], excerpt(root, st['cite'])))
+        seen.append((st['cite'], n))
+    if w['missing']:
+        o.append('\n### 这个实例没有的环节\n\n' + ''.join('- **%s**：%s\n' % (x['ring'], x['why']) for x in w['missing']))
+    return ''.join(o), seen
 
 
 def case_page(m, x, s, vt, root, ex, row, here):
@@ -273,16 +329,24 @@ def case_page(m, x, s, vt, root, ex, row, here):
     c = m.get('cite') or {}
     o = ['# %s\n' % m['name'],
          '\n[← %s %s](../README.md) · [%s](../%s.md) · 实例 `%s` · **%s**\n' % (x, s['name'], vt, m['variant'], m['id'], m['fit']),
-         '\n> 由 `tools/arch_build.py` 生成，不要手改。代码块逐字取自固定版本的源码，行号在每块上方。\n',
+         '\n> 由 `tools/arch_build.py` 生成，不要手改。代码块逐字取自固定版本的源码，出处在每块上方，点开是 GitHub 上的原文件。\n',
          '\n**解决什么**：%s\n' % m['what']]
     if row:
         o.append('\n**属于哪种写法**：%s。%s\n' % (row['name'], row.get('when') or ''))
     if m.get('gap'):
         o.append('\n**和标准写法差在哪**：%s\n' % m['gap'])
+    seen = []
     for k, t, none in (('fixed', '框架固定的流程', ''), ('slot', '你填什么', ''),
                        ('check', '写错了谁来拦', '这一条没有可以引用的拦截代码：只靠编译器检查签名，或者只是约定。')):
+        if k == 'fixed' and m.get('flow'):
+            body, seen = flow_part(m, root)
+            o.append('\n## %s\n%s' % (t, body))
+            continue
         o.append('\n## %s\n\n%s\n' % (t, m[k]))
-        if c.get(k):
+        at = [n for q, n in seen if c.get(k) and q[0] == c[k][0] and q[1] <= c[k][1] and c[k][2] <= q[2]]
+        if at:
+            o.append('\n代码已经在上面第 %d 步里，第 %d 到 %d 行。\n' % (at[0], c[k][1], c[k][2]))
+        elif c.get(k):
             o.append('\n' + excerpt(root, c[k]))
         elif none:
             o.append('\n%s\n' % none)
@@ -553,12 +617,15 @@ def empty(d):
 
 
 def main(argv):
+    global WEB
     d = os.path.join(ROOT, 'archs', argv[0])
     meta = load(d + '/data/zones.json')
     s = meta['source']
+    WEB = '%s/blob/%s' % (s['url'], s['commit']) if s.get('url') else ''
     src = {'name': s.get('name', argv[0]), 'ref': '%s @ %s' % (s.get('version', s.get('tag', '')), s['commit'][:12]),
            'root': os.path.normpath(os.path.join(ROOT, s['dir']))}
     keep, gone, into, refs, bad = fold(d)
+    flows(d, keep, bad)
     for m in keep.values():
         tidy(m, src['root'])
     if '--check' in argv:

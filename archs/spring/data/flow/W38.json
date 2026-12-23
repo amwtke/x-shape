@@ -1,0 +1,1121 @@
+{
+ "unit": "W38",
+ "results": [
+  {
+   "id": "R22+1",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "匹配某一段路径时按模式串查并发表。开关没设置过（null）或为 true 才查；被关掉后每次都当没命中。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/AntPathMatcher.java",
+      447,
+      451
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "另一张表 tokenizedPatternCache 走同样的查与放；它没命中时的“取”就是按分隔符切开模式串。匹配器那张表则当场 new 一个。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/AntPathMatcher.java",
+      417,
+      419
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "开关没显式设置且表已满 65536 条时，清表关缓存，这一个也不放；否则才 put。new 抛异常则什么都不留。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/AntPathMatcher.java",
+      454,
+      463
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "停用是单向的：把开关置为 false 并清空两张表，之后不会自己再打开。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/AntPathMatcher.java",
+      152,
+      156
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有单飞也没有加锁：并发未命中的线程各自 new 一个匹配器再 put，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-01",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "取 Bean 的入口先不抢锁查一次单例缓存；命中且没带构造参数就直接用。没命中才走后面带工厂的创建流程。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      246,
+      258
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "进了创建流程，先按线程身份决定要不要抢单例锁；这里只是 tryLock，抢不到也不停，接着再查一次缓存，查到就返回。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      247,
+      250
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没查到又没抢到锁：明确允许宽松创建的线程记个名后绕开锁继续；没有指示的线程阻塞等锁，拿到后再查一次。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      255,
+      287
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "发现同名正在创建（登记“创建中”时抛错）就到这里等。同一线程重入或互相等待则把异常抛出；对方不在宽松创建名单里就不再等。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      304,
+      327
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "再查一次缓存，仍没有才调使用者给的 ObjectFactory，期间记下是哪个线程在造。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      356,
+      366
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "只有本次真造出来的才登记。登记撞上已有对象时，若就是同一个实例则忽略，否则照抛。造的过程抛异常走不到这里，不缓存失败。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      391,
+      402
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "放进单例表用 putIfAbsent，重复注册报错；同时清掉早期引用和单例工厂，再跑登记过的回调。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      148,
+      162
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "不管成败都撤掉“宽松创建中”的记号并唤醒全部等待者；失败时等的人醒来查不到，会自己再往下走。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      410,
+      419
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "先不加锁查合并结果表；命中且没被标记过期（stale）就直接返回。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1365,
+      1372
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没命中后整个合并过程锁住这张表，进锁先复查一次，保证顶层 bean 只用同一份。内部 bean（containingBd 非空）不查表。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1406,
+      1409
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没有或已过期才现做：无父定义就复制一份；有父定义先递归取父的合并结果，再用子定义覆盖。父找不到直接抛错。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1413,
+      1448
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "内部 bean 或不允许缓存元数据时不入表。合并过程抛错则走不到这里，什么都不放。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1465,
+      1467
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "有过期旧副本时，把旧副本上已解析好的类型信息搬到新副本上，再返回。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1469,
+      1472
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "真正写表只有这一行，子类可以覆盖它在放入时顺带做事。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1503,
+      1505
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-13",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "没有显式传参时，先在锁内读 bean 定义上记着的构造器和参数：已解析好的直接用，需要重算的取出描述符。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      139,
+      148
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存没有时逐个候选构造器配参数、打分，留差距最小的；并列最小的记下来，之后可能报歧义。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      252,
+      268
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "匹配成功且不是显式传参才写缓存。匹配不到在前面就抛异常，不记失败。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      292,
+      294
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "写缓存时锁住定义对象：记下构造器；参数能固定的存值，依赖别的 bean 的只存“待解析”形式。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      1367,
+      1378
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "用缓存的描述符取依赖失败时不报错：清掉快捷 bean 名重新解析，取到了再记新的快捷名。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+      827,
+      843
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有单飞：constructorArgumentLock 只护住读写缓存字段，匹配在锁外做，并发未命中各算各的，后写覆盖先写。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-15",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "拿 Bean 时如果手头没有定义信息，会先走这个不加锁的查询，产品已缓存就直接用。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+      95,
+      97
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没有缓存结果时进取产品的流程，先决定单例锁：没有指示的线程阻塞等锁，允许加锁的只 tryLock。随后对工厂对象加锁，锁内再查一次产品表。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+      112,
+      120
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "真正调的是使用者实现的 getObject。抛异常就包一层抛出去，产品表里不留任何东西。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+      190,
+      199
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "造完再查一次：造的过程中可能因循环引用已经放过了，用已有的那个。否则后处理，且工厂仍是单例 bean 时才放入。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+      141,
+      152
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "单例被移除时产品缓存一起删掉。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+      271,
+      274
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-06",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按类查，先查强引用表，再查软引用表，任一命中就返回。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "两张都没有就当场构造一个，构造函数里做 JavaBeans 内省；抛异常则不缓存。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+      141,
+      142
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "不加锁，并发时可能各内省一次；putIfAbsent 保证只认先放进去的那份，后来者拿别人的结果。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+      155,
+      156
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "放哪张表看类加载器：安全的或被 acceptClassLoader 认可的进强表，否则进软表。这一步在 putIfAbsent 之前。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+      144,
+      153
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "清除按类加载器做，应用上下文刷新结束和关闭时会调到。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+      116,
+      123
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-19",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "键由“注解所在元素”和表达式文本拼成，getExpression 拿它去查表。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/expression/CachedExpressionEvaluator.java",
+      87,
+      89
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "查表、没有就解析、放入合在 computeIfAbsent 一步里，同一键并发时只解析一次。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/expression/CachedExpressionEvaluator.java",
+      74,
+      75
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时用 SpEL 解析器解析文本。语法错在这里抛出，表里不会留下条目。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/expression/CachedExpressionEvaluator.java",
+      83,
+      85
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "表由子类自己持有，这里是事件监听条件用的那张；没有上限，也没有清除。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/EventExpressionEvaluator.java",
+      32,
+      38
+     ]
+    }
+   ],
+   "outside": "“只算一次、抛异常不留条目”由 JDK 的 ConcurrentHashMap.computeIfAbsent 保证，Spring 里没有对应代码。",
+   "missing": []
+  },
+  {
+   "id": "Z04-23",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按代码从资源包取消息时，依次按资源包、代码、地区三层查表，查到就返回。非 JVM 地区在前面就绕开了缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/ResourceBundleMessageSource.java",
+      307,
+      317
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "默认文本这条路只给 JVM 认识的地区做缓存，用 computeIfAbsent：查和建合在一步，同一文本同一地区只解析一次。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+      118,
+      120
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时默认就是 new MessageFormat，子类可覆盖。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+      163,
+      165
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "解析失败且没开 alwaysUseMessageFormat 时返回“坏格式”哨兵，哨兵会被缓存，以后原样返回原文；开了就抛出，不缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+      142,
+      155
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "按代码从资源包取的那条路不同：先解析再 put，不保证只解析一次，坏格式直接抛出、不记哨兵。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/ResourceBundleMessageSource.java",
+      327,
+      329
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "wrong": "流程总述“按（文本或代码, 地区）computeIfAbsent”只对默认文本路径成立；按代码取的两条路径对格式实例是 get 后 put，依据 ResourceBundleMessageSource.java:309-328、ReloadableResourceBundleMessageSource.java:729-730。"
+  },
+  {
+   "id": "Z05-03",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "sync=true 且 condition 通过时，切面算出键、取第一个（也是唯一的）缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      423,
+      424
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "切面自己不查表，把键和“去执行原方法”的回调交给缓存。缓存自身出错且错误处理器不抛时，直接执行原方法返回。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheInvoker.java",
+      83,
+      99
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "内置实现用 computeIfAbsent：查、装载、放入是一个原子操作，同键的其他调用等这一次的结果。装载抛错则包装抛出，不放入。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCache.java",
+      135,
+      144
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "Caffeine 版同样把装载函数交给缓存库的原子 get，单次装载由库保证。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/cache/caffeine/CaffeineCache.java",
+      123,
+      125
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "原方法抛的异常在这里拆掉包装原样抛给调用方，缓存里什么也没留下。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      464,
+      468
+     ]
+    }
+   ],
+   "outside": "CompletableFuture 和响应式返回值走 retrieve；“只装载一次”由缓存库或 JDK 的并发表保证。",
+   "missing": []
+  },
+  {
+   "id": "Z05-04",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按名字先查并发表，查到直接返回。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+      80,
+      84
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没查到就问子类的 getMissingCache 能不能现建；基类默认返回 null，即没有。这一步在锁外做。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+      170,
+      172
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "现建出来后锁表复查，仍没有才装饰并放入；并发时可能各建一个，但只登记先到的那个，其余丢弃。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+      90,
+      97
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "另一类写法：直接实现 CacheManager 的并发表版本用 computeIfAbsent，同名只建一次；给了固定名单就不现建。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCacheManager.java",
+      158,
+      162
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "放入后同步换一份新的名字集合。getMissingCache 返回 null 时什么都不记，下次还会再问。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+      138,
+      142
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z05-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按（方法, 类）查表。查到“没有注解”的占位标记时返回 null，不再重新解析。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractFallbackCacheOperationSource.java",
+      91,
+      96
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时先问子类：目标类上的方法有没有注解，没有再看声明它的类。后面还会退回原接口方法和接口。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractFallbackCacheOperationSource.java",
+      138,
+      148
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "解析到就放入；解析为空且 cacheNull 为真时放占位标记。解析抛异常则两样都不放。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractFallbackCacheOperationSource.java",
+      99,
+      108
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "先 get 后 put，没有锁也没有单飞：并发未命中各自解析一遍，结果相同，后放覆盖先放。"
+    }
+   ]
+  },
+  {
+   "id": "Z05-11",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "不带 sync 时先执行要求“方法前”的清除，再查缓存；是异步占位结果就直接返回，否则进 evaluate。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      407,
+      416
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "逐个缓存查同一个键，第一个命中就停。读缓存出错且错误处理器不抛时，当作没命中。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      537,
+      540
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "命中且没有 @CachePut 就直接用缓存值；否则调原方法，有 @CachePut 时即使命中也照调。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      556,
+      565
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "没命中的 @Cacheable 和所有 @CachePut 在这里回填。原方法抛异常时走不到这里，不缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      568,
+      582
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "默认路径不做任何合并，同键并发未命中会各执行一次原方法；要单次装载得写 sync=true，走另一条路（见 Z05-03）。"
+    }
+   ]
+  },
+  {
+   "id": "Z05-13",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "没设 skipGet 时先查结果缓存，命中就返回；没命中接着查异常缓存。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+      45,
+      51
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "异常缓存里有记录就改写调用栈后直接抛出，原方法不再执行。没配异常缓存则跳过。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+      68,
+      78
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "两张都没有才调原方法，成功的结果放进结果缓存。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+      54,
+      56
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "原方法抛错时先按异常类型决定要不要记，再照样抛给调用方。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+      59,
+      61
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "只有配了异常缓存且类型匹配过滤条件时，异常对象才被放进去；存多久由底层缓存决定。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+      80,
+      87
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "先查后放，不合并并发调用：同键同时未命中会各自执行原方法。"
+    }
+   ]
+  },
+  {
+   "id": "Z07-05",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "格式化带注解的字段时，用（注解实例, 字段类型）做键查表。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+      261,
+      262
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "取什么由注解格式化器工厂决定，例如数字格式这个实现按注解内容配出一个 Printer。解析方向的 Parser 同样。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/format/number/NumberFormatAnnotationFormatterFactory.java",
+      37,
+      39
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "未命中时的整块：造出、包成转换器、放入，不清除。工厂抛异常时走不到 put，下次重试。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+      263,
+      268
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "先 get 后 put，没有锁也没有 putIfAbsent：并发未命中各造一个，后放覆盖先放。"
+    }
+   ]
+  },
+  {
+   "id": "Z08-13",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "取目标对象时分两种配置：启动时就查过或不缓存的，有缓存对象就用它，否则每次现查。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jndi/JndiObjectTargetSource.java",
+      120,
+      122
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "现查就是按配置的 JNDI 名和期望类型去查一次。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jndi/JndiObjectLocator.java",
+      98,
+      100
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "启动不查且要缓存的配置：锁住自己再判空，首次使用时只查一次，其他线程等这次结果。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jndi/JndiObjectTargetSource.java",
+      124,
+      129
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "查找失败转成 JndiLookupFailureException 抛出；缓存字段仍为空，下次调用会重查。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jndi/JndiObjectTargetSource.java",
+      132,
+      134
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "启动即查的配置在初始化时就查好：要缓存就存下对象，不缓存只记下它的类型。此处失败会让启动报错。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jndi/JndiObjectTargetSource.java",
+      87,
+      95
+     ]
+    }
+   ],
+   "outside": "实际的名字查找由 JNDI 服务完成。",
+   "missing": []
+  },
+  {
+   "id": "Z09-16",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "以（切点表达式, 目标方法）为键查全局匹配表。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java",
+      455,
+      456
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没命中后锁住这个切点表达式对象，进锁再查一次，避免重复匹配。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java",
+      460,
+      463
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "仍没有才让 AspectJ 做匹配；目标类内省不了时换用它自己的类加载器再试。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java",
+      467,
+      482
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "匹配不出或出错时也记一个“永不匹配”，以后不再重算。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java",
+      513,
+      520
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "用 putIfAbsent 放入，已有别人放的就用别人的。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/aspectj/ShadowMatchUtils.java",
+      44,
+      47
+     ]
+    }
+   ],
+   "outside": "匹配本身由 AspectJ 库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z10-06",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "以注解类型映射这一处缓存为例：按注解类型查软引用并发表。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+      295,
+      298
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就现场建立映射。建的过程抛异常则什么都不放。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+      304,
+      309
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "不加锁，并发时可能各建一份；putIfAbsent 让先放进去的那份生效。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+      300,
+      301
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "放进去后不过期，靠这个入口整体清空：清单是手写的五行，应用上下文刷新时会调到。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/annotation/AnnotationUtils.java",
+      1332,
+      1338
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-core/src/main/java/org/springframework/core/annotation/AnnotationUtils.java",
+    1332,
+    1338
+   ]
+  },
+  {
+   "id": "Z10-12",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "只有非 Class 类型才缓存：先造一个只用来当键的实例去查表。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+      1539,
+      1540
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就带上算好的哈希再造一个（构造时完成解析），键和值都是它。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+      1541,
+      1544
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "返回的不是缓存里那个实例，而是刚造的键对象，只把解析结果抄过来。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+      1545,
+      1546
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "清空时连类型代理缓存一起清。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+      1553,
+      1556
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "先 get 后 put，没有单飞：并发未命中各解析一次，后放覆盖先放。"
+    }
+   ]
+  },
+  {
+   "id": "Z10-19",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "缓存是并发表（共享资源缓存）时不加锁：直接按 Resource 查，没有就读、放入。读取抛 IOException 时不放。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+      114,
+      119
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "真正的读取交给被包装的工厂，例如这个默认实现每次都重新读 class 文件。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/type/classreading/SimpleMetadataReaderFactory.java",
+      49,
+      51
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "缓存是本地 LRU（LinkedHashMap）时，查、读、放全程锁住它，同一文件只读一次；并发表那一支则可能重复读。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+      122,
+      129
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "本地 LRU 超过容量时自动挤掉最久没用的。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+      171,
+      173
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "清除时本地缓存清空；共享缓存不清，而是换成一个新的本地 LRU。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+      139,
+      149
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z11-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "扫描通配路径时先按根目录查根目录缓存，查不到还会找可复用的父目录条目。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+      680,
+      681
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "扫 jar 时再按 jar 文件地址查条目名表，命中就直接在内存里匹配，不重新打开。缓存里找不到对应前缀时仍会往下重扫。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+      865,
+      890
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "根目录没缓存就向类加载器要这个目录的所有位置；useCaches 没设或为 true 才记下。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+      736,
+      742
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "jar 没缓存就打开它，把全部条目名读进有序集合。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+      949,
+      951
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "jar 条目表同样受 useCaches 控制。打开 jar 就失败的会返回空结果，不写缓存。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+      962,
+      965
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "整体清空的入口，上下文刷新完会调用；没调就一直用旧结果。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+      392,
+      396
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "先查后放，没有锁和单飞：并发扫描同一位置会各扫一遍，后放覆盖先放。"
+    }
+   ]
+  },
+  {
+   "id": "Z11-12",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "先按类加载器取它自己的那张子表。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+      311,
+      312
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "表内先不加锁找一次，找到直接返回。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentReferenceHashMap.java",
+      374,
+      378
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "再按资源位置取；没有才执行读文件的函数。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+      313,
+      314
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "读取类路径上所有同名声明文件并合并。任何一个读失败就抛异常。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+      320,
+      336
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "进入分段锁内再看一次：别的线程已经放好就用它的，不重复读。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentReferenceHashMap.java",
+      383,
+      385
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "锁内执行函数，结果非空才放入；函数抛异常则不留条目，下次重读。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentReferenceHashMap.java",
+      386,
+      392
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+    292,
+    294
+   ]
+  }
+ ]
+}

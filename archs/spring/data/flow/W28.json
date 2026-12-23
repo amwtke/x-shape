@@ -1,0 +1,619 @@
+{
+ "unit": "W28",
+ "results": [
+  {
+   "id": "Z01-20",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "后台 bean 先在主线程把 dependsOn 和工厂 bean 建好，再把实例化丢给 bootstrapExecutor。没有请求对象，拿到的 future 就是凭据。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1153,
+      1167
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "同时登记一个早期工厂：这个 bean 还在建时别人来取早期引用，就在这里 join 等它。返回值 future 不是给人用的。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1168,
+      1177
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "后台线程建好后走这里登记成品：用 putIfAbsent，同名再登记直接抛错；同时撤掉早期工厂，之后取到的都是这一个实例。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      148,
+      162
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "后台线程里实例化失败只记 warn 再原样抛出，异常落进 future。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1197,
+      1211
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "主线程在这里汇总：join 不带超时，任一后台任务失败就把原因重抛，启动失败。lazyInit 的 future 不在这个列表里。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1123,
+      1130
+     ]
+    }
+   ],
+   "outside": "future 只完成一次、join 的阻塞等待由 JDK 的 CompletableFuture 保证；线程池由使用者提供。",
+   "missing": []
+  },
+  {
+   "id": "Z09-20",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "代理拦下调用：选执行器（没有就抛错；AspectJ 版则原地执行），把原方法包成任务提交。方法返回的 Future 在任务线程里先 get 拆一层。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionInterceptor.java",
+      89,
+      117
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "按声明的返回类型决定给调用方什么：CompletableFuture、Future，或 void 时给 null（没人等结果）。别的类型在这里才抛错。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+      267,
+      282
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "返回 CompletableFuture 时，执行器默认的提交方法走到这里：正常返回值完成 future，抛出的 Exception 用 CompletionException 包住交进去。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/concurrent/FutureUtils.java",
+      60,
+      71
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "任务抛错时分两路：返回 Future 的原样抛出，进 future；其他（void）交给未捕获异常处理器，处理器自己再抛只记 warn。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+      296,
+      310
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "默认的未捕获异常处理器只打 error 日志。整条链没有超时，也不主动取消。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/SimpleAsyncUncaughtExceptionHandler.java",
+      26,
+      31
+     ]
+    }
+   ],
+   "outside": "任务排队和运行在执行器里；future 只完成一次由 JDK 的 CompletableFuture、FutureTask 保证。",
+   "missing": []
+  },
+  {
+   "id": "Z18-16",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "没给应答队列时，现建一个临时队列收这一次的回复，用完无论成败都删掉。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      926,
+      935
+     ]
+    },
+    {
+     "ring": "提交或登记请求",
+     "say": "造请求消息、设 JMSReplyTo 后发出。用临时队列时消费者在发送之前就建好。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      952,
+      961
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "给了固定应答队列时，发完才按关联号（没有就用消息号）建带选择器的消费者；然后在调用线程上收回复。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      962,
+      970
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "只调一次 receive，所以最多拿一条；之后消费者就关掉，多出的回复框架不处理。超时值 0 表示无限等，而默认正是 0。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/destination/JmsDestinationAccessor.java",
+      118,
+      128
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "整个过程包在自建的非事务会话里：JMSException 翻译成 Spring 异常抛给调用方；超时不抛异常，receive 返回 null 原样交回。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      987,
+      1007
+     ]
+    }
+   ],
+   "outside": "超时计时和消息投递在 JMS 提供方里。",
+   "missing": []
+  },
+  {
+   "id": "Z19-12",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "为这次请求造一次性通道，同时填进回复头和错误头再发送。发送抛错时先记下「发送失败」，之后到的回复按异常情况处理。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+      213,
+      225
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "发送线程在这个通道上等回复；拿到后把原来的回复头、错误头还原，再返回给调用方。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+      227,
+      235
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "处理方往回复头里的通道发消息时走这里：先存下回复，再放开闩锁叫醒等的人。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+      321,
+      324
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "迟到、已收过、发送已失败的回复记 warn，开了开关才抛错。注意上面是先无条件覆盖 replyMessage，等的人没醒时来第二条不会被发现。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+      326,
+      347
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "按超时等闩；等不到就标记超时、返回 null。负数表示一直等（默认 -1）；被中断只恢复中断标志。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+      294,
+      313
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "wrong": "流程总述「迟到、第二次回复……一律记警告」不准：第二次回复只有在等待方已置 hasReceived 后才会记警告；此前到达的会直接覆盖 replyMessage 且无日志，依据 GenericMessagingTemplate.java:322-332"
+  },
+  {
+   "id": "Z19-19",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "调完处理方法，若返回值是异步值，就转成 future 并挂回调，当前线程直接返回。转换结果为 null 时什么都不做。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+      549,
+      562
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "响应式返回值只有单值且有值的类型才走这条路，转成一个 CompletableFuture，所以回调只有一次；CompletionStage 返回值本来就只完成一次。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/ReactiveReturnValueHandler.java",
+      43,
+      56
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "future 完成时回调：有值就按实际值类型再走一遍返回值处理链。值为 null 且没异常时静默结束。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+      698,
+      712
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "异步异常或处理结果时抛错都汇到这里，非 Exception 的先包一层。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+      714,
+      718
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "找 @MessageExceptionHandler 方法处理并发送它的返回值；找不到或处理时又抛错都只记 error。整条链没有超时和取消。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+      574,
+      598
+     ]
+    }
+   ],
+   "outside": "future 只完成一次、回调只触发一次由 JDK 的 CompletableFuture 保证。",
+   "missing": []
+  },
+  {
+   "id": "Z23-19",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "开启异步后建一个共享的完成标志，订阅者和容器监听器都拿着它；然后订阅处理链，结果以信号形式回来。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+      180,
+      186
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "处理链正常结束时，经同一个守门方法调 asyncContext.complete。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+      387,
+      392
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "所有收尾都过这一关：容器仍在异步中且 CAS 抢到标志才执行。IllegalStateException 被静默忽略。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+      218,
+      228
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "处理链出错：响应已提交就带着异常 dispatch 回容器线程抛出；未提交则置 500 后直接结束。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+      363,
+      384
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "容器报超时或错误：先取消订阅，再结束异步。超时已设成 -1，正常不会走到超时。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+      321,
+      331
+     ]
+    }
+   ],
+   "outside": "超时和连接错误由 Servlet 容器发现并回调监听器。",
+   "missing": []
+  },
+  {
+   "id": "Z23-20",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "SockJS 会话收到请求时取出控制对象并开启异步，超时传 -1；处理方法返回后响应仍开着。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+      201,
+      209
+     ]
+    },
+    {
+     "ring": "提交或登记请求",
+     "say": "start 的实现：已完成则抛错，已开启则静默返回；只有显式给了超时值才设置。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+      75,
+      91
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "之后别的线程推消息时先进缓存队列；响应正开着才取消心跳并刷出去，否则留在队列里。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+      273,
+      292
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "只有开过且未完成才真正结束。这是先查再做，没有原子操作。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+      93,
+      98
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "容器回报完成后才置完成标志，之后 isCompleted 为真、不能再 start。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+      117,
+      121
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "超时和出错回调都是空的：这个类不做任何处置，也不通知使用方。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+      109,
+      115
+     ]
+    }
+   ],
+   "outside": "超时、连接错误和异步结束通知由 Servlet 容器负责。",
+   "missing": []
+  },
+  {
+   "id": "Z25-08",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "回调挂好后才 startAsync，再把任务提交给执行器；任务结果或异常都交给同一个收口方法。提交本身失败也走这里。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+      347,
+      369
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "收口处用 CAS 把状态从处理中改成已有结果，只有第一个成功，后来的记 debug 日志后丢掉。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+      483,
+      489
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "存下结果；请求还没结束就 dispatch 回容器，让请求重新走一遍处理流程。已结束则只存不派发。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+      491,
+      506
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "二次派发进来时发现已有结果：取出并清掉状态，把结果包成一个处理方法，像普通返回值一样处理。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+      914,
+      925
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "容器超时或出错时问拦截器链要结果，同样进收口方法；出错时没人给结果就用异常本身。请求结束另有完成回调。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+      321,
+      345
+     ]
+    }
+   ],
+   "outside": "超时计时、连接错误检测和异步派发由 Servlet 容器完成。",
+   "missing": []
+  },
+  {
+   "id": "Z25-09",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "框架挂结果处理器：结果还没到就存下处理器，已经到了就在锁外立刻处理。请求已过期则直接忽略。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+      186,
+      214
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "应用在任意线程交结果：已设过或已过期返回 false，不抛错。处理器在场就取走置空再调用，否则只存结果返回 true。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+      227,
+      255
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "框架挂上的处理器：过一遍拦截器后置处理，交给 WebAsyncManager 存结果并派发回容器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+      456,
+      459
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "超时时先跑应用的 onTimeout，构造时给了默认超时值就用它当结果，不再问后面的拦截器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+      292,
+      313
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "连接出错时先跑 onError，再把异常本身设为结果。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+      315,
+      331
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "请求无论为何结束都置为过期，之后的 setResult 一律返回 false。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+      333,
+      339
+     ]
+    }
+   ],
+   "outside": "超时计时和连接错误检测在 Servlet 容器里。",
+   "missing": []
+  },
+  {
+   "id": "Z27-18",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "建一个 DeferredResult 开启异步（给了超时才带超时值），再把写出器交给使用者的回调。回调返回后连接仍开着。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+      69,
+      84
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "数据不经 DeferredResult：拼好的事件直接写进响应并 flush。IO 失败先记 sendFailed 再抛给调用者。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+      124,
+      137
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "结束靠使用者调 complete：之前发送失败过就什么都不做，否则 flush 后给 DeferredResult 设 null。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+      232,
+      243
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "「只算一次」来自这里：已设过或已过期的结果返回 false，后面的 complete、error 不起作用。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+      227,
+      255
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "使用者调 error 时把异常设为结果；发送已失败则忽略。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+      224,
+      230
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "超时、出错、结束的回调都是转挂到 DeferredResult 上。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+      245,
+      261
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "没人给超时结果时，链尾默认拦截器把超时异常设为错误结果。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/TimeoutDeferredResultProcessingInterceptor.java",
+      27,
+      35
+     ]
+    }
+   ],
+   "outside": "超时计时和连接断开检测在 Servlet 容器里。",
+   "missing": []
+  },
+  {
+   "id": "Z31-16",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "处理请求前挂两个拦截器，异步结果产生时顺手记进 MvcResult。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/TestDispatcherServlet.java",
+      85,
+      103
+     ]
+    },
+    {
+     "ring": "提交或登记请求",
+     "say": "请求处理完若开了异步，建一个计数 1 的闩锁，登记「派发时放闩」。派发若已发生，登记时会立刻执行。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/TestDispatcherServlet.java",
+      79,
+      81
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "控制器结果就绪后框架调 dispatch，模拟实现只记路径并执行登记的回调，于是放开闩锁。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/mock/web/MockAsyncContext.java",
+      91,
+      97
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "测试调 asyncDispatch：先等到结果，再把原请求改成 ASYNC 分派类型，留给下一次 perform 执行。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/request/MockMvcRequestBuilders.java",
+      260,
+      271
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "限时等闩锁，默认用请求的异步超时，没设超时就几乎无限等；超时或没记到结果抛 IllegalStateException。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/DefaultMvcResult.java",
+      121,
+      134
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "交给等的人，只交一次",
+     "why": "结果存在 AtomicReference 里，可覆盖、可反复读取，代码里没有只交一次的判定；CountDownLatch 只是放行等待。"
+    }
+   ]
+  }
+ ]
+}

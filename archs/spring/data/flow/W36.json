@@ -1,0 +1,796 @@
+{
+ "unit": "W36",
+ "results": [
+  {
+   "id": "R18+1",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "会话一建立就给它单独配一个解码器，上限取 messageSizeLimit（默认 64K），之后这个会话一直用它。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      649,
+      656
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "每收到一段先入队、累加字节数并立刻检查；帧没拼完的剩余部分放回队列继续计数，同时记下它声明的 content-length。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/BufferingStompDecoder.java",
+      94,
+      119
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "两种超限都抛异常。content-length 是上一段解析时记下的，所以它超限要到下一段数据到达时才发现。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/BufferingStompDecoder.java",
+      139,
+      150
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "调用方接住解码异常：记错误日志，走 handleError，这条消息不再往下发。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      272,
+      279
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "没配 errorHandler 时发一帧 STOMP ERROR，发不出去也照样以 PROTOCOL_ERROR 关掉会话。配了的话由它决定回什么，这段关闭逻辑不会走。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      393,
+      414
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "帧拼齐、交去解码前把队列清空、字节数归零、content-length 清掉，所以上限只针对还没拼完的部分。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/BufferingStompDecoder.java",
+      121,
+      137
+     ]
+    }
+   ],
+   "outside": "WebSocket 单帧怎么接收由容器负责，Spring 这里只管把多帧拼成 STOMP 消息时的缓冲。",
+   "missing": [],
+   "slot": [
+    "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebSocketTransportRegistration.java",
+    43,
+    46
+   ]
+  },
+  {
+   "id": "R18+2",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "DataBinder 建绑定结果时，把自动增长上限（默认 256）和路径深度上限交给属性访问器。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+      400,
+      403
+     ]
+    },
+    {
+     "ring": "上限在哪定",
+     "say": "给访问器的深度取配置值和默认值 100 里大的那个；调小的上限靠绑定前对字段名的检查来执行。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+      455,
+      457
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "解析属性路径时每结束一段就拿已有段数和上限比，超了立即抛异常，没超才把这一段加进去。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/PropertyPath.java",
+      366,
+      386
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "绑定前检查字段名：超深且开头确是目标对象的属性才抛异常；否则按未知字段处理，默认从列表里删掉，只记 debug 日志。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+      1440,
+      1460
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "按下标写 List：下标小于自动增长上限才用 null 补位扩容；超了不扩，抛下标越界的属性异常。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/AbstractNestablePropertyAccessor.java",
+      324,
+      349
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "构造器绑定建 List 时，先拿请求里最大的下标和上限比，超了直接拒绝，根本不分配。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+      1170,
+      1182
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "名额归还或计数清零",
+     "why": "深度和下标都是单次解析、单次绑定内的比较，没有跨请求占用的名额，也就没有归还。"
+    }
+   ]
+  },
+  {
+   "id": "Z11-18",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "把 Publisher 当 InputStream 读时，预取个数定队列容量，续订线定在它的四分之三。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/SubscriberInputStream.java",
+      87,
+      92
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "写 OutputStream 这一侧：下游每次 request 把额度累加上去；原来额度为 0 时顺手唤醒写线程。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/OutputStreamPublisher.java",
+      237,
+      258
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "每次写出前检查额度：已发数等于额度就结算，仍为 0 则挂起写线程；订阅已取消或结束时抛 IOException。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/OutputStreamPublisher.java",
+      166,
+      194
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "读文件通道：只有下游还有需求且当前空闲时才读下一块。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferUtils.java",
+      692,
+      696
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "读侧队列满了装不下时，丢掉这块缓冲并记下 Buffer overflow 错误，读到末尾时才抛给读的人。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/SubscriberInputStream.java",
+      115,
+      119
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "读的线程每取出一块计一次数，到续订线就清零并向上游再要这么多。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/SubscriberInputStream.java",
+      312,
+      321
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "写通道这一侧一次只要一个：写完当前这块才再 request(1)。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferUtils.java",
+      808,
+      826
+     ]
+    }
+   ],
+   "outside": "阻塞的写回调跑在使用者给的 Executor 上，Spring 只负责按额度挂起和唤醒它。",
+   "missing": []
+  },
+  {
+   "id": "Z12-10",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "拦截器构造时定并发上限，不给参数就是 1。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/ConcurrencyThrottleInterceptor.java",
+      40,
+      51
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "拦截器在目标方法前调 beforeAccess、放在 finally 里调 afterAccess，抛异常也会归还。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/ConcurrencyThrottleInterceptor.java",
+      54,
+      63
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "进门：上限为 0 直接拒绝，小于 0 不限也不计数；否则加锁看计数，满了先走 onLimitReached，再加一。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrencyThrottleSupport.java",
+      126,
+      145
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "满了的默认做法是在条件变量上等。超时设为 0 立即拒绝；默认 -1 一直等；被中断且仍满则拒绝。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrencyThrottleSupport.java",
+      155,
+      191
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "拒绝就是抛 IllegalStateException，子类可以覆盖。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrencyThrottleSupport.java",
+      204,
+      206
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "出门：计数减一，唤醒一个等待者。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrencyThrottleSupport.java",
+      212,
+      227
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-13",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "构建解析器配置时定操作次数上限：没显式设就读系统属性，再没有用默认 10000。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/SpelParserConfiguration.java",
+      708,
+      716
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "节点自己每做一步调一次 trackOperation，这里是投影遍历里每个元素记一次；漏调的节点不计数。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/ast/Projection.java",
+      127,
+      142
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "计数先加一再比，达到上限（大于等于）就抛异常，整次求值中止。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+      249,
+      254
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "每次解释执行都新建一个 ExpressionState，计数从 0 开始，不需要归还。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+      140,
+      143
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-14",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "各项上限在配置构造时校验并固定下来；数组元素数、拼接和重复文本长度等则是节点里的常量。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/SpelParserConfiguration.java",
+      416,
+      431
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "解析时进一层嵌套计数加一，超过上限在解析阶段就抛错。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/standard/InternalSpelExpressionParser.java",
+      1077,
+      1083
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "表达式长度在切词之前就比，超长直接抛 SpelEvaluationException。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/standard/InternalSpelExpressionParser.java",
+      148,
+      153
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "重复文本在分配之前先用 long 算出结果长度，负次数或超长都抛专门的错误码。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/ast/OpMultiply.java",
+      116,
+      126
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "建数组前先查元素个数，达到常量上限就拒绝。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/ast/ConstructorReference.java",
+      357,
+      362
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "按下标自动扩集合：下标达到 maximumAutoGrowSize 就拒绝扩容，通过后逐个补元素。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/ast/Indexer.java",
+      901,
+      907
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "嵌套深度用完要退：进一层加一，finally 里减回去。其余几项是单次比较，不占名额。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/standard/InternalSpelExpressionParser.java",
+      371,
+      379
+     ]
+    }
+   ],
+   "outside": "正则匹配、大数幂等其他单项上限在各自节点里写，这里只挑代表。",
+   "missing": [],
+   "slot": [
+    "spring-expression/src/main/java/org/springframework/expression/spel/SpelParserConfiguration.java",
+    649,
+    653
+   ]
+  },
+  {
+   "id": "Z20-14",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "每个会话在进来时被包上装饰器，发送时限和缓冲上限取处理器的配置；这里没传溢出策略，即默认 TERMINATE。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      424,
+      426
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "发送先入队并累加字节，再尝试抢锁冲刷；抢不到说明别的线程正在发，这时才检查是否超限。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+      145,
+      170
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "发送超时或 TERMINATE 下缓冲超限就抛异常；DROP 只从队头丢旧消息。超时只在别的线程来发或关闭时才会查到。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+      199,
+      233
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "上层接住超限异常：计数，先清掉会话状态再关连接，因为对端可能没响应。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      375,
+      390
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "抢到锁的线程逐条取出，扣掉字节数，记下开始时间，发完清零。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+      176,
+      197
+     ]
+    }
+   ],
+   "outside": "真正把字节写到网络上、阻塞多久由容器的 WebSocket 实现决定。",
+   "missing": []
+  },
+  {
+   "id": "Z22-08",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "使用者设的公共 maxInMemorySize 在装配编解码器时下发；没设就用各解码器自己的默认值（多为 256K）。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+      532,
+      534
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "整体攒齐再解码的走这里：缓冲收进一个限长列表，取消时丢弃的缓冲会释放。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferUtils.java",
+      581,
+      585
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "限长列表每加一块就累加字节；上限为负表示不限。超过就抛 DataBufferLimitException。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/LimitedDataBufferList.java",
+      71,
+      84
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "SSE 按事件计数：遇到空行表示一个事件结束，计数归零，否则累加行长度。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/ServerSentEventHttpMessageReader.java",
+      244,
+      260
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "multipart 部分数超限走另一条：放掉缓冲，抛的是 DecodingException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/multipart/DefaultPartHttpMessageReader.java",
+      195,
+      204
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "缓冲列表清空时字节数归零；releaseAndClear 逐个释放再清空，单个释放失败被忽略。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/LimitedDataBufferList.java",
+      123,
+      142
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+    397,
+    402
+   ]
+  },
+  {
+   "id": "Z22-25",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "每个文件部分创建时拿到内存线和磁盘线两个阈值。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/multipart/DefaultPartHttpMessageReader.java",
+      206,
+      208
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "内存阶段逐块累加字节：没过线就存内存，刚越线的那一块触发转磁盘。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+      351,
+      365
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "越内存线不拒绝：先查磁盘线，没超就建临时文件，把已收的缓冲带过去。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+      372,
+      393
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "落盘后继续累加，超磁盘线就关通道、删临时文件、抛 DataBufferLimitException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+      549,
+      572
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "普通表单字段不转盘，达到内存线直接报错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+      286,
+      298
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "状态切换或取消时按标志关通道、删文件；计数跟着部分走，下一个部分用新状态从零计。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+      582,
+      589
+     ]
+    }
+   ],
+   "outside": "部分个数上限在读取器里另查；临时文件目录和写盘线程池由读取器提供。",
+   "missing": [],
+   "slot": [
+    "spring-web/src/main/java/org/springframework/http/codec/multipart/DefaultPartHttpMessageReader.java",
+    104,
+    106
+   ]
+  },
+  {
+   "id": "Z23-29",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "会话数上限默认 10000，用这个方法改。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      60,
+      62
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "保存会话时先查上限，通过后才放进表里，计数就是表的大小。检查和放入不在同一把全局锁里。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      251,
+      280
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "达到上限先清一遍过期会话；仍然满且本会话不在表里才抛异常，已在册的照常保存。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      282,
+      289
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "取会话时发现过期就当场从表里删掉。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      139,
+      155
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "批量清扫：抢不到锁就直接跳过；过期的移除并作废，做完把下次检查时间推后一分钟。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      363,
+      383
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z25-40",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "上限是写死的常量，一百万次字符访问，使用者改不了。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/pattern/MaxAttemptsCharSequence.java",
+      18,
+      21
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "路径匹配时把待匹配文本包一层再交给正则引擎，不包就没有保护。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/pattern/RegexPathElement.java",
+      119,
+      121
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "取子串时带着同一个计数器，切开匹配也逃不掉计数。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/pattern/MaxAttemptsCharSequence.java",
+      55,
+      58
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "每读一个字符计一次，超过上限抛 IllegalStateException，匹配就此中断。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/pattern/MaxAttemptsCharSequence.java",
+      41,
+      48
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "外面每包一次就新建计数器（私有构造只给子串复用），所以额度只管单次匹配，不归还。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/pattern/MaxAttemptsCharSequence.java",
+      26,
+      33
+     ]
+    }
+   ],
+   "outside": "回溯本身发生在 JDK 的正则引擎里，Spring 只能从它读字符这一点上计数。",
+   "missing": []
+  },
+  {
+   "id": "Z27-14",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "能暂停接收的实现直接按需求推；不能暂停的套一个 8192 条的缓冲。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+      100,
+      105
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "按订阅方给的需求数读待发消息，发一条减一；读不到数据返回 true 表示还有需求。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerReadPublisher.java",
+      180,
+      208
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "需求用完时调 readingPaused，会话在这里落到 suspendReceiving。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+      256,
+      259
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "Tomcat 版用标志位保证只暂停一次，再调容器会话的 suspend。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/TomcatWebSocketSession.java",
+      51,
+      56
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "发送方向：发文本前先置「未就绪」，下一条要等回调。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketSession.java",
+      65,
+      91
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "订阅方又要数据时恢复接收，积压的消息接着发。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+      244,
+      254
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "发送成功的回调把就绪置回并触发下一次写；失败则取消发送。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketSession.java",
+      111,
+      123
+     ]
+    }
+   ],
+   "outside": "暂停和恢复底层读取由 Tomcat 的 WsSession 完成。Jetty 版不走这个基类，按需求量逐条调 demand()。",
+   "missing": []
+  },
+  {
+   "id": "Z30-16",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "从系统属性读上限，空缺或解析出错都静默用默认值 32。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/ContextCacheUtils.java",
+      77,
+      90
+     ]
+    },
+    {
+     "ring": "上限在哪定",
+     "say": "上限进缓存时断言必须为正。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      143,
+      148
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "缓存是按访问顺序排的链表映射：计数就是它的大小，读一次就把该项挪到最后。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      60,
+      61
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "放新上下文之前（加载之前）先查：已满就取排在最前、即最久未用的键移除，不看它是否还在用。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      213,
+      222
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "移除时先递归移掉子上下文，再从映射里删掉并关闭上下文，名额就空出来了。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      336,
+      360
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

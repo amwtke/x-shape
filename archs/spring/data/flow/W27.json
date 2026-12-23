@@ -1,0 +1,1138 @@
+{
+ "unit": "W27",
+ "results": [
+  {
+   "id": "M10+1",
+   "steps": [
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 进来先把 running 置为 true，然后才调 openConnection：组件对外显示“在运行”时，连接还没建。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+      115,
+      123
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "真正的建连是异步的：execute 立刻返回 future，连上之后才把会话记进字段；失败只记日志，running 仍是 true。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/client/WebSocketConnectionManager.java",
+      139,
+      150
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "应用不从管理器取会话。底层握手打开后，适配器把会话推给你构造时传入的处理器；处理器抛异常就带错误关掉会话。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/adapter/standard/StandardWebSocketHandlerAdapter.java",
+      91,
+      96
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "stop 在同一把锁里做：已经不在运行就忽略；关闭出错只记日志，finally 里一定把 running 置回 false。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+      126,
+      143
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "默认的 stopInternal 只在 isConnected 为真时关会话；建连还没完成时这里什么都不关，之后连上的会话会留下。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+      153,
+      157
+     ]
+    }
+   ],
+   "outside": "握手和收发由 Jakarta WebSocket 容器完成（标准客户端经 connectToServer），由它回调适配器的 onOpen。",
+   "missing": []
+  },
+  {
+   "id": "Z04-02",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "刷新时先把单例全部建好，之后才进入收尾发布。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      611,
+      614
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "收尾时启动生命周期组件，再发 ContextRefreshedEvent。注意 getBean 看的是 active 标志，它在刷新一开始就置真了。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1000,
+      1006
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "使用者经 getBean 取对象，每次先检查 active；关闭后抛“已关闭”。已经拿到手的引用不再受这道检查管。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1270,
+      1290
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "建失败时：已启动的组件停掉、已建的单例销毁、撤销刷新状态，再把异常抛出去。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      617,
+      641
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "关机钩子是另一条关闭入口：拿得到启停锁才执行 doClose，拿不到就直接返回。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1061,
+      1075
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "显式 close 和钩子都进 doClose，外层用 closed 的 CAS 保证只做一次。这里先发关闭事件、停组件（出错只记 warn），再销毁 bean、关工厂。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1178,
+      1203
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-04",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "bean 属性设好后执行：定线程名和工厂，由子类建出线程池，再套上暂停恢复代理。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+      287,
+      298
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "以 ThreadPoolTaskExecutor 为例：池建完（含可选的预启动核心线程）最后才赋给字段，此后 getThreadPoolExecutor 才不报未初始化。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+      300,
+      301
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "提交任务时经 getThreadPoolExecutor 拿池；池拒绝时换成 TaskRejectedException 抛给调用方。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+      371,
+      379
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "收到本上下文的关闭事件先走这里：需要继续收任务就只标记推迟，否则放开暂停中的线程并尝试提前停收。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+      496,
+      509
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "destroy 调到 shutdown：按配置温和关闭，或强停并对没开跑的任务逐个取消。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+      353,
+      371
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "只有等待时长大于 0 才真的等；默认是 0，不等。超时或被中断只记警告。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+      391,
+      409
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-05",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "没有池要建。唯一的预备是按配置决定要不要记录活动线程：超时和取消两项都没配就不记，关闭时也就无从等待。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+      286,
+      289
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "调用方直接 execute。关闭后在这里抛拒绝异常；要记录线程时任务会被包一层跟踪器再起新线程。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+      314,
+      339
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "新线程进场时先在锁内查是否已取消，没取消才登记自己；跑完摘掉自己，关闭中且集合空了就唤醒等待者。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+      488,
+      515
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "close 用 CAS 只做一次：按配置先打断，再限时等活动线程清空，最后打断剩下的。没记录线程时只置 closed。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+      405,
+      436
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "发布：从哪一刻起可见",
+     "why": "执行器没有单独的发布时刻：closed 初值为 false，构造出来就能收任务，没有“建好后放行”的一步。"
+    }
+   ]
+  },
+  {
+   "id": "Z08-02",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "每个对象先定名，再判断能否直接当 MBean：本身是 MBean，或能适配成 MBean。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+      671,
+      682
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "登记进 MBeanServer 的那一刻对外可见。组装 ModelMBean 的分支里，通知发布器是登记之后才注入的。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+      683,
+      698
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "启动时登记中途抛运行时异常，就把监听器和已登记的 MBean 全撤掉再抛；销毁时走同样两步。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+      430,
+      454
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "逐个撤销：只撤自己记账过的名字；MBean 已不在或撤销出错只记日志。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/jmx/support/MBeanRegistrationSupport.java",
+      191,
+      212
+     ]
+    }
+   ],
+   "outside": "MBeanServer 由 JDK 或应用服务器提供，查询和调用 MBean 的请求由它接收。",
+   "missing": [
+    {
+     "ring": "使用者怎么拿到",
+     "why": "取用方是 JMX 客户端，按 ObjectName 向 MBeanServer 访问，导出器里没有取对象的入口。"
+    }
+   ]
+  },
+  {
+   "id": "Z11-16",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "以 Netty 为例：分配器给出池化 ByteBuf（引用计数由 Netty 管），再包成 DataBuffer 交给调用方。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/NettyDataBufferFactory.java",
+      60,
+      63
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "要再给一方持有就先 retain：Netty 实现把底层计数加一，返回一个新的包装对象。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/NettyDataBuffer.java",
+      342,
+      345
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "切分也算多一个持有者：Jetty 实现 split 时给底层 chunk 加一，两块缓冲共用它。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/JettyDataBuffer.java",
+      58,
+      63
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "使用者统一经这里归还：池化的只在仍分配着时 release，重复释放的异常只记 debug；可关闭的缓冲调 close。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/DataBuffers.java",
+      60,
+      87
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "实现层减一，底层 chunk 计数归零才真正回收。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/buffer/JettyDataBuffer.java",
+      44,
+      48
+     ]
+    }
+   ],
+   "outside": "实际的引用计数和内存回收在 Netty 的 ByteBuf、Jetty 的 Content.Chunk 里。",
+   "missing": [
+    {
+     "ring": "发布：从哪一刻起可见",
+     "why": "缓冲是按引用直接传给下一方的值，没有注册表或开关，不存在一个“从此可见”的时刻。"
+    }
+   ]
+  },
+  {
+   "id": "Z15-18",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "compile 只做一次：缺 sql 直接报错，初始化 JdbcTemplate，再调 compileInternal。任何一步抛异常都走不到置标志那句。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+      328,
+      339
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "compileInternal 用解析出的 SQL 和已声明参数造出语句工厂，再给子类一个 onCompileInternal 钩子。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/object/SqlOperation.java",
+      47,
+      57
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "最后才置 compiled，之后执行和检查都认这个标志。compile 不加锁。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+      340,
+      344
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "执行前的参数校验会先走到这里：没编译就自动编译。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+      364,
+      369
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "编译后想再加参数会被拒；但 setSql 这类 setter 不做这个检查。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+      275,
+      280
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "why": "编译出的操作对象没有销毁方法；编译失败只是 compiled 仍为 false 并抛异常，没有要释放的资源。"
+    }
+   ]
+  },
+  {
+   "id": "Z15-25",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "先定配置器（默认 HSQL）、写连接属性、拿到 DataSource。字段此时已赋值，脚本还没灌。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+      176,
+      181
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "经 FactoryBean 使用时，容器在 afterPropertiesSet 里建完库之后，才从 getObject 拿到数据源。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactoryBean.java",
+      52,
+      60
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "编程方式走 getDatabase：没有数据源才初始化，返回一个包装代理。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+      152,
+      157
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "灌脚本抛运行时异常就先关库再抛，不留半个库。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+      194,
+      203
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "容器销毁时先跑清理脚本，再关库。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactoryBean.java",
+      73,
+      80
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "关库交给配置器，之后把 dataSource 置空。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+      212,
+      228
+     ]
+    }
+   ],
+   "outside": "数据库引擎本身（HSQL、H2、Derby）及其关闭动作在各自的库里，由配置器调用。",
+   "missing": []
+  },
+  {
+   "id": "Z17-04",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "配了 bootstrapExecutor 就把建工厂提交到后台、拿 Future；没配就当场建好。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      400,
+      406
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "不等后台建完就造出工厂代理和共享 EntityManager 对外提供。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      412,
+      417
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "代理真正要用底层工厂时走到这里：没建好就阻塞在 Future.get，构建异常在这里解包抛出。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      575,
+      598
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "单例全部实例化后强制等齐，让构建失败在启动期就暴露。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      421,
+      424
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "销毁时直接关工厂，没有摘入口，也不等在用的使用者。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      683,
+      690
+     ]
+    }
+   ],
+   "outside": "工厂本身由 JPA 提供方（如 Hibernate）构建和关闭。",
+   "missing": []
+  },
+  {
+   "id": "Z18-01",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "initialize 先把 active 置真，再调子类的 doInitialize；JMS 异常时释放共享连接。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+      188,
+      204
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "以 SimpleMessageListenerContainer 为例：不是惰性连接就先建连接、注册消费者；连不上只记 debug，留到以后。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java",
+      205,
+      216
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 时先建共享连接，再置 running、补跑挂起任务，最后启动连接，消息从这时开始投递。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+      285,
+      306
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "使用者的监听器挂在每个消费者上，消息到了由框架回调；配了 taskExecutor 就转到线程池里处理。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java",
+      319,
+      324
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "shutdown 先清 running 和 active，停连接，再调 doShutdown，finally 里释放连接。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+      214,
+      248
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "子类的 doShutdown 关掉消费者和会话。这里不数在处理中的消息。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java",
+      360,
+      379
+     ]
+    }
+   ],
+   "outside": "消息由 JMS 提供方投递；连接 stop 时对在途回调的处理也由提供方决定。",
+   "missing": []
+  },
+  {
+   "id": "Z18-23",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "登记前先用工厂造出容器、做完初始化并核对 phase，任何一步失败容器都不会入表。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+      158,
+      178
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "在锁内查重，放进表里，需要时立刻启动。放进表就能被按 id 查到，此时还没启动。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+      128,
+      137
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "使用者按 id 取容器，拿到的是本体引用，没有进入和归还的手续。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+      87,
+      90
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "stop(callback) 把同一个聚合回调交给所有容器，数到零才回调外面。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+      204,
+      210
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "destroy 逐个销毁，单个失败只记 warn，不影响其余。容器不从表里摘掉。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+      234,
+      245
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-01",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "可变期里经访问器写头：只读头拒写、类型要过校验，值真的变了才写并打“改过”标记。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+      281,
+      300
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "取出消息头时默认先冻结再交出，除非事先设了 leaveMutable。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+      239,
+      244
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "冻结时按需补 id 和时间戳，然后关掉可变标志；重复调用直接返回。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+      652,
+      673
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "想接着改要经这里拿访问器：原访问器还可变就复用，已冻结就另建一个（基于副本）。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+      623,
+      629
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "拿到 MessageHeaders 的一方只能读，直接改一律抛异常。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/MessageHeaders.java",
+      254,
+      257
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "why": "消息头是随消息传递的值对象，没有撤下或释放动作，用完由垃圾回收处理。"
+    }
+   ]
+  },
+  {
+   "id": "Z22-21",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "启动时缺什么建什么，并记下哪些是自己建的；外部传入的不记。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+      265,
+      272
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 在资源齐了之后才置 running，客户端经 isRunning 读这个标志，判断能不能拿资源来用。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+      317,
+      320
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "客户端在资源工厂已运行时，用它的事件循环和连接池造 HttpClient；阶段排在工厂之后。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpConnector.java",
+      202,
+      216
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停时客户端先丢掉自己的 HttpClient，不关任何资源。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpConnector.java",
+      219,
+      226
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "Reactor 工厂只释放自己建的连接池和事件循环；全局资源则整体释放，带静默期和超时。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+      281,
+      315
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "对照 Jetty 工厂：不记所有权，destroy 时外部传入的执行器只要可停也一起停。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/JettyResourceFactory.java",
+      133,
+      140
+     ]
+    }
+   ],
+   "outside": "事件循环和连接池的实际回收在 Reactor Netty、Jetty 里。",
+   "missing": []
+  },
+  {
+   "id": "Z25-12",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "构造异步请求对象时就把原始响应包一层守卫，再让守卫回指请求以读取状态。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+      79,
+      84
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "startAsync 把状态改成 ASYNC 并登记监听。此后写响应才需要拿锁。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+      140,
+      151
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "应用照常 write：先尝试取锁，写完放锁；IO 异常会把状态标成 ERROR。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+      382,
+      393
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "尝试进入：未进异步不用锁；ASYNC 时每 500 毫秒试一次锁，拿到后再查状态；其它状态返回 -1 拒绝。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+      208,
+      232
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "完成时在同一把锁里改状态，所以会等正在写的线程写完；之后永不重开。出错的 onError 同理。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+      189,
+      200
+     ]
+    }
+   ],
+   "outside": "onComplete、onError 由 Servlet 容器回调。",
+   "missing": []
+  },
+  {
+   "id": "Z25-14",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "建实例、设父上下文、配置并 refresh，这段时间 ServletContext 上还看不到它。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+      248,
+      261
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "refresh 成功后才放进 ServletContext，并按类加载器登记。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+      262,
+      270
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "查找方按属性名取：没有返回 null；放的是异常就原样重抛；类型不对抛错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/WebApplicationContextUtils.java",
+      100,
+      116
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "建失败时把异常放到同一个属性上再抛，让以后来查的人看到原因。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+      279,
+      283
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "关闭时先 close 上下文，finally 里才清登记、摘属性；不等在途请求。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+      493,
+      507
+     ]
+    }
+   ],
+   "outside": "启停时机由 Servlet 容器经 ContextLoaderListener 触发。",
+   "missing": []
+  },
+  {
+   "id": "Z28-14",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "依次尝试注入的、按属性名查到的、新建的上下文；没收到刷新事件就在锁内补调 onRefresh 装配策略。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      564,
+      583
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "装配完才放进 ServletContext（publishContext 为真时）。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      585,
+      589
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "别处按属性名从 ServletContext 读出来用。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/WebApplicationContextUtils.java",
+      98,
+      117
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "初始化失败只记日志并重抛，这里不关闭已建的上下文。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      514,
+      521
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "销毁时只要上下文不是注入进来的就关，按属性名查到的别处建的也会被关。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      845,
+      848
+     ]
+    }
+   ],
+   "outside": "Servlet 何时开始接请求、何时停止接请求并销毁，由 Servlet 容器决定。",
+   "missing": []
+  },
+  {
+   "id": "Z04-12",
+   "steps": [
+    {
+     "ring": "关闸",
+     "say": "JVM 做检查点前由 CRaC 回调：先起一个非守护线程拦住进程退出，再停组件。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      733,
+      740
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "停之前开一个名单，之后实际停掉的 bean 都记进去。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      338,
+      344
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "逐个停时（依赖它的先停）：暂停模式下 isPauseable 为假的直接放过，其余调 pause 或 stop 并给一个回调。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      467,
+      492
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "每个阶段用倒数门闩等组件回调，超过该阶段时限只记 info，接着停下一阶段。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      664,
+      677
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "恢复后只启动名单里的 bean，然后清掉名单。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      346,
+      352
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "restart 是另一个入口：先按暂停模式停，再按 autoStartup 启动。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+      307,
+      314
+     ]
+    }
+   ],
+   "outside": "检查点的做法和回调时机在 CRaC 运行时里。",
+   "missing": [
+    {
+     "ring": "进入和计数",
+     "why": "容器层只管组件启停，不记录谁正在使用组件，也没有使用前的进入动作；在途计数在各组件自己手里。"
+    }
+   ]
+  },
+  {
+   "id": "Z06-06",
+   "steps": [
+    {
+     "ring": "进入和计数",
+     "say": "接线方式：线程池在每个任务前后回调代理。自定义池漏接这两个钩子就不暂停也不计数。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/SimpleAsyncTaskScheduler.java",
+      185,
+      196
+     ]
+    },
+    {
+     "ring": "进入和计数",
+     "say": "任务开跑前：暂停中就在条件变量上等；放行后才把在跑计数加一，所以被拦住的线程不计数。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+      106,
+      120
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "stop(callback) 置 paused。没有在跑的就当场回调，否则记下回调。提交入口照常收任务。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+      73,
+      88
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "每个任务结束减一，减到零时执行记下的回调。这里没有时限。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+      122,
+      137
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "start 清掉 paused 并唤醒全部等待的线程。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+      48,
+      58
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "要关池时走 markShutdown：唤醒被拦住的线程放行，免得关不掉。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+      95,
+      104
+     ]
+    }
+   ],
+   "outside": "阶段级的停机超时在 DefaultLifecycleProcessor 里；线程与任务队列在 JDK 线程池里。",
+   "missing": []
+  },
+  {
+   "id": "Z18-03",
+   "steps": [
+    {
+     "ring": "进入和计数",
+     "say": "每个调用者线程开工时在锁里把活跃计数加一。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1325,
+      1333
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "stop(callback) 在锁里记下回调（没在运行或已有回调就直接回调），再调 stop 把 running 清掉。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      803,
+      816
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "停下后仍到达的消息，在不接收模式下回滚并抛异常拒收。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      712,
+      719
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "长驻调用者发现已停就减计数并原地等重启；重启后再加回来。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1454,
+      1474
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "减到零时：容器已停就清资源、放连接，再执行停机回调。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1505,
+      1518
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "shutdown 路径则在这里等归零。仅当停时不收消息才有时限：超时先打断线程，再醒来仍不归零就放弃。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      733,
+      762
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "再次 start 先丢掉旧的停机回调，再走父类启动，置回 running 并唤醒等待者。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      777,
+      786
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z28-12",
+   "steps": [
+    {
+     "ring": "进入和计数",
+     "say": "每个请求查映射时先拿读锁，查完在 finally 里放掉。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+      361,
+      371
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "运行中改表先拿写锁，此后新的查找被挡在读锁外。这是注销的全过程：加锁、删主表和索引、finally 里放锁。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+      655,
+      681
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "拿写锁要等持读锁的查找全部放手，读者放锁就是这里。等待没有时限。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+      585,
+      587
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "注册走同一把写锁（上一行加锁）。锁内依次校验冲突、填路径和名称索引、CORS、主表。冲突会抛异常。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+      592,
+      619
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "finally 里放写锁，被挡住的查找继续。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+      621,
+      623
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

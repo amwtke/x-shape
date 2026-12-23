@@ -1,0 +1,830 @@
+{
+ "unit": "W19",
+ "results": [
+  {
+   "id": "R08+1",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序就是清单的登记次序：setPopulators 先清空再装，addPopulators 追加在末尾。没有排序，也不查重。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/CompositeDatabasePopulator.java",
+      64,
+      76
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "JDBC 版在同一个 Connection 上按清单逐个调用，步骤之间只共享这个连接；某一步抛异常，循环直接中断。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/CompositeDatabasePopulator.java",
+      78,
+      84
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "R2DBC 版同一件事用 concatMap 写：上一个的 Mono 完成了才订阅下一个，出错则后面的不再订阅。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/init/CompositeDatabasePopulator.java",
+      79,
+      84
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "清单里的一步由实现 populate 的对象来做。框架自带的这个实现自己又按顺序跑一组脚本，是否遇错继续由 continueOnError 决定。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/ResourceDatabasePopulator.java",
+      238,
+      246
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "经 execute 调用时：只有整条清单跑完才提交（非自动提交且不在事务里）；中途出错不提交、也没有显式回滚，只释放连接并包装异常。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/init/DatabasePopulatorUtils.java",
+      40,
+      57
+     ]
+    }
+   ],
+   "outside": "直接调 populate 时，连接的取得、提交和释放都归调用方。",
+   "missing": []
+  },
+  {
+   "id": "R08+2",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序写死在 doGetBean 里。第一步转换名字、查单例缓存；命中且没带构造参数就直接用缓存里的对象，下面各步全部跳过。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      242,
+      258
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "缓存没有时：原型正在创建中就判为循环引用；本工厂没有这个定义就整个交给父工厂，从这里返回。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      263,
+      286
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "建实例之前先把 dependsOn 里的 bean 逐个取出来，并登记依赖关系；成环或缺依赖在这一步就失败。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      302,
+      329
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "自定义作用域在这里插手：框架只给一个创建回调，要不要新建由 Scope.get 决定。没注册的作用域名直接抛 IllegalStateException。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      361,
+      385
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "单例创建抛 BeansException 时，先销毁已提前放进缓存的半成品，连同拿到过它引用的 bean，再原样抛出。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      333,
+      344
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "整段外面还有一层清理，只接 BeansException：撤掉「已创建过」的标记后原样抛出。作用域没注册那类 IllegalStateException 不走这里。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      387,
+      392
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-03",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "真正造对象之前先给后处理器一个短路机会：返回非空就直接当成品返回。之后各步的次序写死在 doCreateBean 里。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      499,
+      509
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "造实例这一步认使用者给的东西：没传参数时先看 InstanceSupplier，再看工厂方法名，都没有才走构造器。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      1171,
+      1180
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "实例有了之后跑合并定义后处理器。同一个定义只跑一次，靠锁和 postProcessed 标记。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      561,
+      572
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "单例且允许循环引用时，填属性之前先登记一个早期引用工厂，让互相依赖的 bean 能拿到半成品。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      576,
+      584
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "先填属性再初始化。任何异常都包成带 bean 名的 BeanCreationException，本来就是这个 bean 的则原样抛。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      587,
+      597
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "最后登记销毁回调。顺序在初始化之后，所以初始化失败的对象不会登记销毁。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      627,
+      635
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "createBean 这一层兜底：没包装过的异常统一包成 BeanCreationException。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      511,
+      526
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "失败后撤掉「已创建过」的标记。单例半成品的销毁由外层 doGetBean 调 destroySingleton 完成，没有逐步撤销。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1791,
+      1795
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-04",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序全写在这一个方法里：Aware 回调、初始化前后处理器、初始化方法、初始化后处理器。synthetic 定义跳过前后两道处理器。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      1799,
+      1823
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第一步按固定顺序回调三种 Aware：bean 名、类加载器、工厂。不实现接口就没有回调，也没有提示。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      1826,
+      1840
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第三步先调 afterPropertiesSet，再调定义里登记的 init 方法；同名的 afterPropertiesSet 不会调两遍。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      1859,
+      1878
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "前置处理器逐个改写对象。某个返回 null 时链条停下，沿用上一个结果，不会把 bean 变成 null。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      411,
+      419
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "指定的 init 方法找不到时：enforceInitMethod 为真才抛异常，否则只记 trace 日志就跳过。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+      1899,
+      1912
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-17",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "bean 创建完时决定要不要登记销毁：原型永远不登记；单例交给工厂在关闭时执行，自定义作用域交给 Scope 决定何时执行。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1925,
+      1942
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "销毁次序写死：先跑 DestructionAware 后处理器，这一段没有 try；再调 DisposableBean.destroy，异常只记 warn 日志、继续往下。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DisposableBeanAdapter.java",
+      186,
+      212
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "然后三选一：AutoCloseable 的 close，或构造时认定好的销毁方法，或按方法名现查。close 抛错同样只记日志。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DisposableBeanAdapter.java",
+      214,
+      247
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者最简单的插手方式是实现 DisposableBean。这是框架自带的一个短实现：关掉 CacheManager。",
+     "cite": [
+      "spring-context-support/src/main/java/org/springframework/cache/jcache/JCacheManagerFactoryBean.java",
+      88,
+      95
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "自定义销毁方法返回 Future 会一直等它完成；抛出的异常全部只记日志，不影响下一个方法。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DisposableBeanAdapter.java",
+      299,
+      327
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "后处理器抛的异常会让适配器里后面的步骤不跑；经容器销毁时，外层在这里接住只记 warn，接着销毁别的 bean。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      782,
+      791
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-24",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "模板写死三步：合并属性、转换属性值、交给子类处理。读文件的 IOException 统一包成 BeanInitializationException。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyResourceConfigurer.java",
+      66,
+      80
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第二步逐个属性过一遍转换钩子，只有值变了才写回。默认的钩子原样返回。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyResourceConfigurer.java",
+      90,
+      100
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第三步交给子类。占位符这一支最后走到这里：遍历除自己以外的全部定义做替换，再处理别名，最后把解析器挂进工厂供注解值使用。某个定义出错立即抛出，带 bean 名。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/config/PlaceholderConfigurerSupport.java",
+      230,
+      251
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "遍历中每个占位符都回到这个可覆盖的方法取值。默认先查合并出的属性，查不到再查系统属性和环境变量；OVERRIDE 模式则反过来。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyPlaceholderConfigurer.java",
+      148,
+      160
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "覆盖这一支逐个键处理：键格式错或改不了时默认抛异常中止；开了 ignoreInvalidKeys 就只记 debug 日志，继续下一个。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyOverrideConfigurer.java",
+      96,
+      110
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-25",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序就是登记次序：解析器按 add 的先后进清单，没有优先级可声明。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      943,
+      947
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "逐个改写同一个字符串，上一个的输出给下一个。任何一个返回 null 立即结束，整体结果就是 null。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      954,
+      967
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "框架自带的一步：替换占位符，按需去空格；结果等于配置的 nullValue 时返回 null，于是后面的解析器都不再执行。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/config/PropertyPlaceholderConfigurer.java",
+      231,
+      238
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "注解值走到这里：链条返回 null 时连 SpEL 也不再求值。链上抛出的异常没有人接，直接传给调用方。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/config/EmbeddedValueResolver.java",
+      41,
+      48
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-08",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "扫描类层次时每一层都插到清单最前面，所以最终父类在前；同一层里字段排在方法前面。次序不能由使用者声明。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      589,
+      590
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "按清单顺序逐个调用 element.inject。元素之间不传话，某个抛异常后面的就不再执行。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+      129,
+      138
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "单个元素的默认做法：先问要不要注入，字段直接赋值，方法反射调用，目标异常原样抛出。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+      250,
+      271
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "插手点是覆盖 getResourceToInject，只回答「注入什么」。这是 JPA 注解的实现；@Autowired 的元素则整个覆盖了 inject。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/support/PersistenceAnnotationBeanPostProcessor.java",
+      746,
+      760
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "方法注入可以被静默跳过：定义里已经给了同名属性值时，以定义为准，这个元素什么也不做。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+      278,
+      305
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "@Autowired 这一路的出错处理：非 BeanCreationException 的异常统一包成带 bean 名的 BeanCreationException，没有撤销。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      480,
+      490
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-17",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "parse 是 final，次序在这里定死：先让子类解析；只有顶层标签才接着定 id、别名、登记、发事件，嵌套标签全部跳过。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/xml/AbstractBeanDefinitionParser.java",
+      51,
+      82
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "单定义版把 parseInternal 再切成固定几步：父名、类、来源、继承外层作用域、默认懒加载，最后才调 doParse。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/xml/AbstractSingleBeanDefinitionParser.java",
+      51,
+      78
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者填的主要是 doParse：这个框架自带实现只把标签属性逐个搬到定义上。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/config/AbstractPropertyLoadingBeanDefinitionParser.java",
+      31,
+      62
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "缺 id 或登记冲突时，parse 调 ReaderContext.error；默认的报告器在这里直接抛异常，整个装载中止。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/parsing/FailFastProblemReporter.java",
+      58,
+      61
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-18",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序由 XML 决定：先这个元素的全部属性，再按文档顺序过子元素，上一步返回的定义传给下一步。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/xml/BeanDefinitionParserDelegate.java",
+      1391,
+      1408
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "每个节点只处理非默认命名空间的。缺处理器时，只有 springframework.org/schema 开头的报错，其他只记 debug 日志后忽略。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/xml/BeanDefinitionParserDelegate.java",
+      1422,
+      1442
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "插手的实现可以整个换掉定义：这里建一个作用域代理定义返回，原定义改用目标名另行登记。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/config/ScopedProxyBeanDefinitionDecorator.java",
+      31,
+      46
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "命名空间有处理器但没有登记对应的装饰器时记 fatal，默认直接抛异常；decorate 返回 null 则沿用原定义，不算错。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/xml/NamespaceHandlerSupport.java",
+      96,
+      114
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z03-08",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "解析一个配置类就是反复调 doProcessConfigurationClass：它返回父类就接着处理父类，返回 null 才结束。内部各步次序写死。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+      271,
+      283
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "开头几步：成员类先递归处理，再装 @PropertySource，然后找 @ComponentScan（直接标注优先于元注解）。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+      298,
+      326
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "扫描立即执行，扫出来的配置类当场递归解析；随后处理 @Import。扫描不能和 REGISTER_BEAN 阶段的条件同用。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+      328,
+      353
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "后面几步：记下 @ImportResource、@Bean 方法、接口默认方法，这时只进模型不登记定义；最后决定要不要返回父类。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+      356,
+      393
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "一轮解析和登记之后，如果注册表里冒出新的配置类，放进候选再跑一轮，直到没有新的为止。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassPostProcessor.java",
+      461,
+      478
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者用 ImportSelector 插手：返回要导入的类名，再递归当作 @Import 处理。延迟型的先存起来，等本批候选都解析完再执行。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+      586,
+      600
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "processImports 开头用它查循环导入：当前类已在自己的导入链上，就交给 ProblemReporter 报错，中止解析。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+      643,
+      655
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-01",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序写死在 refresh 里。前三步在 try 之外：这里出错直接抛出，不做任何清理。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      579,
+      585
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "从这里起按固定顺序：两类后处理器、消息源、广播器、onRefresh、监听者、建单例、收尾。任一步抛错都跳到下面的清理。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      589,
+      614
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类靠覆盖钩子插手。这个 Web 版在建完容器后登记 Servlet 相关的处理器和作用域。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/AbstractRefreshableWebApplicationContext.java",
+      138,
+      146
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "统一清理：停掉已启动的 Lifecycle（停的异常只记日志）、销毁单例、cancelRefresh，再把原异常抛出。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      617,
+      640
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "cancelRefresh 默认只把活动标记置回、清公共缓存。钩子里另外申请的资源要自己覆盖这个方法归还。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1014,
+      1018
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-04",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "可重刷型的次序：有旧工厂先销毁关闭，再新建、定制、装载，成功了才赋给字段。装载失败时旧工厂已经没了。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractRefreshableApplicationContext.java",
+      108,
+      124
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "XML 版把装载这一步再分开：建读取器、设环境和资源加载器、初始化读取器、读定义。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractXmlApplicationContext.java",
+      72,
+      86
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类通过这两个钩子给出配置来源：先读 Resource 数组，再读路径字符串，没给的那一路跳过。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractXmlApplicationContext.java",
+      113,
+      122
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "一次性型没有重建：工厂在构造时就有，这一步只用 CAS 保证只刷一次，第二次直接抛异常。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/GenericApplicationContext.java",
+      285,
+      291
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "两种装载都发生在 obtainFreshBeanFactory 里，它在 refresh 的 try 之外，所以装载出错不会走统一清理。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      579,
+      585
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-18",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序写死在 processEvent：取参数、判条件、反射调用、处理返回值。返回 null 就到此为止。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+      256,
+      267
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "取参数：事件类型对不上返回 null，方法就不会被调用；方法要的是负载类型时，从事件里拆出负载传进去。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+      298,
+      315
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者用 condition 表达式决定要不要调用。没写条件就一律通过。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+      280,
+      290
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "返回值会当新事件再发布。响应式类型和 CompletionStage 要等完成后才发，异步出错交给 handleAsyncError。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+      317,
+      336
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "监听方法抛的运行时异常原样抛出；受检异常包成 UndeclaredThrowableException。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/ApplicationListenerMethodAdapter.java",
+      390,
+      400
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "同步异常最后到广播器：配了 ErrorHandler 就交给它，否则一路抛给发布事件的人。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/SimpleApplicationEventMulticaster.java",
+      151,
+      163
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-28",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "次序就是登记次序：addTransformer 只往清单末尾追加。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/instrument/classloading/WeavingTransformer.java",
+      51,
+      54
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "哪些类要进这条链在这里决定：类加载器自己和排除名单里的不处理，子类可覆盖 isEligibleForShadowing。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/instrument/classloading/ShadowingClassLoader.java",
+      120,
+      134
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "按清单逐个改字节码，上一个的输出给下一个；返回 null 表示不改。只有格式异常被包成 IllegalStateException。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/instrument/classloading/WeavingTransformer.java",
+      80,
+      94
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "另一处同样的链：格式异常让这个类的转换整个失败，不会退回原始字节继续加载。其他运行时异常原样上抛。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/instrument/classloading/ShadowingClassLoader.java",
+      163,
+      175
+     ]
+    }
+   ],
+   "outside": "链上每一步是 JDK 的 ClassFileTransformer 接口，具体改什么字节码由实现者决定。",
+   "missing": []
+  }
+ ]
+}

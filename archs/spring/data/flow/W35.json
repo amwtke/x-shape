@@ -1,0 +1,846 @@
+{
+ "unit": "W35",
+ "results": [
+  {
+   "id": "Z23-01",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "用 Spring 的 Servlet 初始化器时，启动阶段按 getServletFilters() 返回的数组顺序，逐个把过滤器注册进容器。默认返回 null，即不加任何过滤器。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractDispatcherServletInitializer.java",
+      89,
+      94
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "注册时只挂到 DispatcherServlet 这个名字上。第二个参数 false 表示排在部署描述里声明的过滤器映射之前。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractDispatcherServletInitializer.java",
+      189,
+      191
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "容器每次调用都从这里进：非 HTTP 请求直接抛异常；然后查请求属性上有没有本过滤器的「已过滤」记号。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+      81,
+      86
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "第一次经过才走这里：打记号，调子类的 doFilterInternal，finally 里去掉记号。记号只在本层执行期间存在，不是整个请求期间。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+      103,
+      110
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "子类示例：交给下一层要自己调 filterChain.doFilter，还可以换一个包装过的请求传下去，后面各层看到的就是新方法名。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/HiddenHttpMethodFilter.java",
+      70,
+      80
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "跳过的分派和已过滤过的请求，不执行本层逻辑，原样传给下一层；嵌套的错误分派另走 doFilterNestedErrorDispatch 钩子。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+      88,
+      100
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "不往里传的子类示例：CORS 校验不通过或是预检请求就直接 return，不调 doFilter，后面各层和 Servlet 都不会执行。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CorsFilter.java",
+      75,
+      80
+     ]
+    }
+   ],
+   "outside": "过滤器链本身在 Servlet 容器里：逐层调用、链尾调到 Servlet 都由容器实现，本类只是其中一层的模板。",
+   "missing": []
+  },
+  {
+   "id": "Z23-04",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "次序就是传进来的列表顺序，这里复制一份保存，之后改原列表不影响。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+      37,
+      39
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "容器把它当一个普通 Filter 调用。每次请求都新建一条虚拟链，记着原链和过滤器列表，所以游标不在请求间共享。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+      60,
+      64
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "游标先加一，再取出对应过滤器，把虚拟链自己当 chain 传给它。下一层调 chain.doFilter 就回到这个方法。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+      123,
+      125
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "列表走完，接回容器原来的链。某一层不调 chain.doFilter，后面的层和原链就静默地都不执行，这里没有任何检查。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+      119,
+      121
+     ]
+    }
+   ],
+   "outside": "外层的过滤器链和最终的 Servlet 调用由 Servlet 容器实现。",
+   "missing": []
+  },
+  {
+   "id": "Z23-05",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "从应用上下文装配时，按 bean 的排序取出全部 WebFilter，这个顺序就是从外到里的层序。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+      168,
+      172
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "从后往前建链：先造一个空的链尾，再让每个节点持有一个过滤器和下一节点。建好后不再改变。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/handler/DefaultWebFilterChain.java",
+      60,
+      67
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "请求进来时，这个 WebHandler 直接把交换对象交给链头，所有请求用同一条链。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/handler/FilteringWebHandler.java",
+      47,
+      49
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "订阅时才执行：有过滤器就调它，并把下一节点当 chain 传进去；没有了才调目标 WebHandler。过滤器须订阅 chain.filter 返回值才会往下走。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/handler/DefaultWebFilterChain.java",
+      92,
+      101
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "不往里传的例子：CORS 校验不通过或是预检请求就返回空的 Mono，不调 chain.filter，链在这一层结束。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/cors/reactive/CorsWebFilter.java",
+      68,
+      72
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z23-10",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "装配时把所有 HttpHandlerDecoratorFactory bean 按排序逐个登记。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+      180,
+      182
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "组合方式是「新来的先套，已有的套在它外面」，所以先登记的在最外层。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+      274,
+      276
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "构建的最后一步：把组合好的装饰函数套在适配器外面，返回值交给服务器，它就是整条链最外层的入口。没有装饰就直接返回适配器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+      445,
+      447
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "最里层是适配器。它先应用转发头改写，失败就回 400 直接结束，不创建交换对象，里面的过滤器都不会执行。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/HttpWebHandlerAdapter.java",
+      283,
+      295
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "正常情况下由适配器交给里面的 WebHandler（异常处理、过滤器链），没处理掉的错误在这里兜底，最后结束响应。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/HttpWebHandlerAdapter.java",
+      310,
+      315
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "一层怎么交给下一层",
+     "why": "框架只提供函数类型 HttpHandler→HttpHandler，主代码里没有任何实现；往下传是使用者返回的 HttpHandler 自己调用被包的 handle。"
+    }
+   ]
+  },
+  {
+   "id": "Z23-13",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "服务器适配器遇到 HEAD 请求，先给响应套一层装饰，再交给处理链。它是最先套上的，位于最里面。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ReactorHttpHandlerAdapter.java",
+      50,
+      54
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "过滤器用 mutate() 改请求或响应时，build 出一个包住原交换对象的新对象。越往后套的越在外层。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/DefaultServerWebExchangeBuilder.java",
+      67,
+      69
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "下游拿到的是最外层对象：取请求或响应时，本层换过就给新的，没换过向里一层要。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/DefaultServerWebExchangeBuilder.java",
+      93,
+      101
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "装饰基类默认把写出和结束原样转给被包对象。子类只覆盖关心的方法，没覆盖的自动穿过。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServerHttpResponseDecorator.java",
+      92,
+      105
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "不往里传的例子：HEAD 装饰层不把正文交给里层写出，只释放缓冲区；正文是单个 Mono 且没有长度相关的头时顺便填 Content-Length。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/HttpHeadResponseDecorator.java",
+      38,
+      55
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "要取服务器原生对象时沿装饰链一层层剥，剥到 AbstractServerHttpResponse 为止；遇到别的实现就抛异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServerHttpResponseDecorator.java",
+      117,
+      126
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-14",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "用 andThen 累积装饰函数：先登记的先套，所以后登记的在更外层。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+      170,
+      171
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "build 时一次套好，工厂拿到的是套完的适配器。之后生成的代理都用它。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+      235,
+      239
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "为每个接口方法生成执行函数时捕获适配器；调用代理方法时，这里调到的就是最外层装饰。按返回类型不同调不同的 exchange 方法。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+      433,
+      437
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "装饰基类默认原样转给被包的适配器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpExchangeAdapterDecorator.java",
+      53,
+      56
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "内置示例：照常调下一层，只把 404 异常换成 null。其他异常不拦。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/support/NotFoundRestClientAdapterDecorator.java",
+      35,
+      43
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "最里层是真正的适配器（这里以 RestClient 版为例）：把请求值转成 RestClient 调用发出去。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/support/RestClientAdapter.java",
+      63,
+      66
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z25-20",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "包装关系在构造时定下：传入的处理器成为本层里面的下一个。不传构造参数时这里就没有下一个。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+      43,
+      45
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "JSF 调用标准入口。方法是 final 的，它把构造时传入的处理器作为 originalNavigationHandler 带进子类实现的抽象方法。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+      63,
+      65
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "子类调 callNextHandlerInChain 时：下一个若也是装饰器，走四参数方法，原始处理器继续往里带。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+      122,
+      128
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "下一个若是普通 NavigationHandler，只能按标准接口调用，原始处理器传不过去，它无法再转回原始处理器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+      129,
+      134
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "构造时没给下一个，就调原始处理器，链到此结束。两者都没有时什么也不做；子类不调这个方法则链就此中断。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+      135,
+      139
+     ]
+    }
+   ],
+   "outside": "JSF 调哪个导航处理器、faces-config 里多个处理器怎么排层、原始处理器从哪来，都在 JSF 实现里。",
+   "missing": []
+  },
+  {
+   "id": "Z27-05",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "filter 按调用顺序追加到列表；before、after 也只是包成过滤器走这里。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctionBuilder.java",
+      331,
+      333
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "build 时过滤器在前、错误处理器在后串成一个：列表靠前的在外层，所以 onError 处理器比所有过滤器都靠里。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctionBuilder.java",
+      407,
+      416
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "套在路由上而不是立即执行：只有匹配到处理函数时，才用过滤器把它包起来；没匹配到就什么都不做。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+      1254,
+      1257
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "包出来的是一个新的处理函数，调用它就是先进过滤器，原处理函数作为 next 传入。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/HandlerFilterFunction.java",
+      59,
+      62
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "两个过滤器串联：外层拿到的 next 并不是处理函数，而是「先进下一个过滤器」的函数。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/HandlerFilterFunction.java",
+      48,
+      51
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "最里层是错误处理器（后登记的插在前面，反而更靠外）。它只接得住处理函数和更里层的错，过滤器自己抛的接不住。过滤器不调 next 即拦截。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctionBuilder.java",
+      373,
+      374
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z27-06",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "build 时定下最里层（默认调连接器，也可整个替换），再把过滤器按登记顺序串成一个，先登记的在外层。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClientBuilder.java",
+      291,
+      297
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "每次请求时把观测过滤器接在所有用户过滤器后面，即最里层。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+      439,
+      442
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "订阅时把串好的过滤器套到交换函数上发起调用。整条链一个响应都不给时，报 IllegalStateException。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+      450,
+      456
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "串联方式：外层拿到的 next 是「先过下一个过滤器」的函数。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFilterFunction.java",
+      50,
+      51
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "内置过滤器示例：请求对象不可变，复制一份加上认证头，再交给 next。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFilterFunctions.java",
+      100,
+      103
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "最里层：调 ClientHttpConnector 真正连接并写出请求。过滤器不调 next 而自己给出响应，就到不了这里。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFunctions.java",
+      91,
+      92
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z28-18",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "次序就是 addResolver 的顺序（开缓存时缓存解析器已排第一）。没登记 PathResourceResolver 就在末尾补上，WebJars 可用时补在它前面。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/ResourceChainRegistration.java",
+      103,
+      111
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "从后往前串成链：先造空链尾，每个节点持有一个解析器和下一节点。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceResolverChain.java",
+      40,
+      45
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "按请求取资源时从链头进入。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHttpRequestHandler.java",
+      587,
+      589
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "反方向的入口：生成对外 URL 时用同一组解析器新建链，走 resolveUrlPath。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceUrlProvider.java",
+      248,
+      249
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "调当前解析器，并把下一节点交给它，往不往下传由它决定。走到空链尾返回 null。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceResolverChain.java",
+      60,
+      61
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "示例：先让里层找到原始资源，回来后再看能否换成压缩版。没找到或客户端不接受压缩就原样返回。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/EncodedResourceResolver.java",
+      127,
+      135
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "缓存命中直接返回，里层一个都不执行；未命中才往下传。只缓存找到的结果。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceResolver.java",
+      99,
+      114
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "末端解析器直接在各个位置里查文件，不碰 chain，所以排在它后面的解析器永远调不到。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/PathResourceResolver.java",
+      133,
+      138
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z28-19",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "次序是 addTransformer 的顺序。有版本解析器又没登记 CSS 改写器时自动插一个，排在缓存改写器之后、其他之前。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/ResourceChainRegistration.java",
+      115,
+      122
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "从后往前串成链，空链尾不带改写器。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceTransformerChain.java",
+      49,
+      54
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "解析链找到资源之后才进改写链；找不到就不进。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHttpRequestHandler.java",
+      595,
+      598
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "调当前改写器并传入下一节点；到链尾原样返回资源。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceTransformerChain.java",
+      76,
+      77
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "示例：先让里层改完，再处理返回的结果，所以实际改写顺序是由里向外。不是 CSS 或是压缩资源就原样返回。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CssLinkResourceTransformer.java",
+      46,
+      52
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "缓存命中直接返回改写结果，里层改写器都不执行。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceTransformer.java",
+      61,
+      70
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z30-30",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "从调用测试方法的语句起逐层往外包，写在后面的在外层：超时最外，其次重复，执行前回调最贴近测试方法。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit4/SpringJUnit4ClassRunner.java",
+      290,
+      299
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "改用 SpringMethodRule 时层序在这里定：同样后包的在外，profile 检查是最外层。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit4/rules/SpringMethodRule.java",
+      133,
+      140
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "每个测试方法先判断是否忽略；否则组装语句链，交给 JUnit 执行最外层。组装时抛错就换成一个直接失败的语句。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit4/SpringJUnit4ClassRunner.java",
+      233,
+      246
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "每层持有 next。重复层把里面整条链执行多遍，某一遍抛异常就直接结束。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit4/statements/SpringRepeat.java",
+      72,
+      78
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "回调层：先做自己的事再调 next；回调抛异常就到不了里层。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit4/statements/RunBeforeTestExecutionCallbacks.java",
+      68,
+      69
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "规则写法里的不往里传：当前环境未启用该测试时抛假设不成立，里层一层都不执行。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit4/statements/ProfileValueChecker.java",
+      78,
+      96
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "runner 写法里创建测试实例失败时，不再包任何层，直接返回失败语句。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit4/SpringJUnit4ClassRunner.java",
+      278,
+      288
+     ]
+    }
+   ],
+   "outside": "最里层真正反射调用测试方法的语句（methodInvoker）和执行语句链的 runLeaf 在 JUnit 4 里。",
+   "missing": []
+  },
+  {
+   "id": "Z31-07",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "按调用顺序收进列表，就是层序。带 URL 模式时先包一层装饰，用来做匹配。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/setup/AbstractMockMvcBuilder.java",
+      85,
+      89
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "链构造时把 Servlet 包成过滤器接在列表末尾。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+      81,
+      82
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "每次 perform 新建一条链，从这里进入第一个过滤器。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+      188,
+      189
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "每次取下一个过滤器并把链自身传给它。请求和响应在下层返回后才记下，之后再调本链就报「已经调用过」。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+      108,
+      120
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "装饰层：分派类型和路径都匹配才执行真过滤器，否则直接跳到下一个。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/setup/MockMvcFilterDecorator.java",
+      145,
+      153
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "最里层：调 Servlet 的 service，不再调 chain。某个过滤器不调 chain.doFilter 则到不了这里，链不会报错。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+      146,
+      150
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z31-15",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "客户端构造时写死套上录制层，再用它创建交换函数。只有这一层，没有登记和排序。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/reactive/server/DefaultWebTestClient.java",
+      114,
+      115
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "发请求时先进录制层：把请求包一下再交给写请求的回调；响应回来后按请求 ID 头把两边记录存起来。缺 ID 头会报错。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+      63,
+      79
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "写请求体时换成带旁路记录的数据流，再交给被包的真实请求，内容照常流过。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+      242,
+      245
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "RestTestClient 一侧是请求拦截器：按请求 ID 记下请求体，再调 execution 往下传。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClient.java",
+      521,
+      525
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "最里层是被套的连接器。以这个实现为例：请求写完时直接调 HttpHandler，不经过网络。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/reactive/server/HttpHandlerConnector.java",
+      102,
+      111
+     ]
+    }
+   ],
+   "outside": "被套的连接器若走真实网络，实际收发在 Reactor Netty、JDK 等客户端库里。",
+   "missing": []
+  }
+ ]
+}

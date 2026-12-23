@@ -1,0 +1,1072 @@
+{
+ "unit": "W40",
+ "results": [
+  {
+   "id": "R23+1",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "按类型找编辑器时，直接登记表没有，就翻派生缓存；再没有才遍历可赋值关系，把匹配结果记进缓存。没有单独的依赖登记，缓存就是登记表的派生结果。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+      430,
+      461
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "使用者按类型登记编辑器，从这个公开入口进来，转给带属性路径的重载。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+      302,
+      304
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "只有按类型登记（不带属性路径）这一支会把整张派生缓存置空；按路径登记不碰缓存。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/PropertyEditorRegistrySupport.java",
+      307,
+      324
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "缓存是普通 HashMap，读写和置空都没有锁、版本号或其他并发保护"
+    }
+   ]
+  },
+  {
+   "id": "Z01-08",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "源列表和派生缓存并排声明。列表从一开始就是自定义子类，「改列表要清缓存」这层关系写死在类型里，没有别人能来登记。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      142,
+      146
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "常用入口：加一个后处理器，先移掉旧位置再追加到末尾，两步都走下面那个列表子类。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      969,
+      978
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "列表子类覆盖写方法，改完立刻清缓存。这里只示范 add；clear、sort、addIfAbsent、addAllAbsent 没有被覆盖，改了不会清。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      2018,
+      2023
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "作废就是把整个分组缓存置空，不做局部修补。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1038,
+      1042
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "重建和作废锁的是同一个列表对象；下一次有人要用时才在锁里按当前列表重新分组。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1013,
+      1036
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-11",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "创建和注入 bean 的过程中记下「谁依赖谁」，以后销毁一个，就知道还要连带销毁哪些。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      588,
+      604
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "注册定义时，如果是覆盖旧定义或同名单例已经存在，就走级联重置；否则冻结后只清按类型缓存。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1317,
+      1322
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "删除定义是另一个入口，删完无条件走同一个级联重置。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1392,
+      1394
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "依次处理合并定义、单例、primary 记号，通知各后处理器，再按父子关系递归。子定义没有登记表，是现场遍历全部定义找出来的。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1408,
+      1435
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "销毁单例时，先取走依赖它的名单并逐个销毁，然后才销毁它自己。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+      766,
+      779
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "持有派生缓存的后处理器在通知里删掉自己那一份。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      284,
+      288
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "合并定义不直接删，只打过期记号。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1525,
+      1530
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "下次取用时见到过期记号就不用旧对象，转去重新合并（合并过程在 mergedBeanDefinitions 锁里）。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1365,
+      1372
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+    284,
+    288
+   ]
+  },
+  {
+   "id": "Z01-12",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "按类型查名字时先看缓存，没有才扫描并记下，键就是要查的类型。特意不用 computeIfAbsent，因为类型匹配可能触发建 bean，持锁会死锁。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      602,
+      613
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "注册或覆盖定义时：影响到已有定义或单例就走级联重置，否则只在配置已冻结时整表清。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1317,
+      1322
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "手工注册单例后，只删掉键为 Object 的那一项（其余由 addSingleton 处理）。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1487,
+      1494
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "销毁单个或全部单例，也会把两张类型缓存整表清掉。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1496,
+      1508
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "新单例入库时，只删掉能匹配这个实例的类型键；键是 Object 的那项这里特意不删。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1468,
+      1485
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "整表清：两张缓存一起丢。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+      1542,
+      1545
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "读缓存、扫描、写回之间没有锁也没有版本号，扫描期间发生的清空挡不住旧结果写回"
+    }
+   ]
+  },
+  {
+   "id": "Z04-14",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "发布事件时按（事件类型, 来源类型）查缓存；未命中先放一个空占位，再去算。类加载器不安全的类型不放占位，也就不缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+      177,
+      212
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "单例监听者 bean 初始化完成时，由探测器顺手登记进应用上下文，这会改变监听者集合。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/ApplicationListenerDetector.java",
+      63,
+      84
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "广播器的增删方法改完监听者后，在同一把锁里清掉整张缓存，不分事件类型。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+      93,
+      105
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "计算时先在那把锁里复制一份监听者名单，之后在锁外过滤。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+      229,
+      234
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "结果只写进先前那个占位对象。期间若缓存被清过，这个占位已不在表里，旧结果就不会被后来的查询读到。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/event/AbstractApplicationEventMulticaster.java",
+      304,
+      315
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z05-12",
+   "steps": [
+    {
+     "ring": "源头变了从哪触发",
+     "say": "目标方法执行前，先处理标了 beforeInvocation 的清除。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      407,
+      409
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "目标方法执行后（回写缓存之后），再处理其余的清除。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      584,
+      589
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "挑出时机相符的清除声明；返回 CompletableFuture 时要等它完成且没有异常才清，异常完成则不清。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      631,
+      659
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "逐个声明看 condition，条件通过才清：allEntries 清整个缓存，否则按键清一项。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+      661,
+      681
+     ]
+    }
+   ],
+   "outside": "真正删键、清空的动作在所选缓存实现（Cache 接口的提供方）里，切面只负责决定什么时候调、调哪个键。",
+   "missing": [
+    {
+     "ring": "记住谁依赖源头",
+     "why": "缓存项不记录自己依赖哪些数据；清哪个键完全靠改数据的方法自己在注解里写"
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "why": "清除和并发读方的重新加载之间，切面没有版本号或锁，晚写回的旧值挡不住"
+    }
+   ]
+  },
+  {
+   "id": "Z07-02",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "按（源类型, 目标类型）查缓存；没有才查登记表和兜底转换器并记下，连「找不到」也用 NO_MATCH 占位记住。缓存就是登记表的派生表。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+      213,
+      232
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "登记转换器后立即作废缓存；其他登记方法最后都转到这里。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+      93,
+      96
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "移除转换器是第二个触发点。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+      113,
+      116
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "整张清空，不挑受影响的键。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/convert/support/GenericConversionService.java",
+      263,
+      265
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "查缓存、查表、写回之间没有锁或版本号，期间的清空挡不住旧结果写回"
+    }
+   ]
+  },
+  {
+   "id": "Z09-06",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "每个方法的拦截链第一次用到时才建，建好记住。有切点类通知时按方法缓存，否则全部方法共用一份。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+      505,
+      527
+     ]
+    },
+    {
+     "ring": "记住谁依赖源头",
+     "say": "想在配置改动时得到通知的一方，在这里登记自己。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/ProxyCreatorSupport.java",
+      71,
+      74
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "增删通知的入口：先看是否冻结，冻结就抛异常；改完列表立刻调 adviceChanged。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+      392,
+      403
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "丢掉几份缓存；还有切点类通知时换一张新的按方法缓存表。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+      532,
+      545
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "子层在父层清完后再通知登记过的监听者，代理还没激活过就不通知。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/ProxyCreatorSupport.java",
+      113,
+      122
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "另一种接收方式：子类覆盖该方法，把自己缓存的单例代理丢掉。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java",
+      557,
+      565
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "建链和写缓存不加锁也不比版本，并发改配置时，先算好的旧链可能写进新缓存表"
+    }
+   ]
+  },
+  {
+   "id": "Z11-08",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "加载器按值类型发一张以 Resource 为键的并发表，谁要谁拿，加载器并不知道里面缓存了什么。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/DefaultResourceLoader.java",
+      129,
+      131
+     ]
+    },
+    {
+     "ring": "记住谁依赖源头",
+     "say": "使用方举例：元数据读取器构造时向加载器要一张表当自己的缓存。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+      68,
+      77
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "触发点是上下文刷新收尾这个固定时刻，不是资源内容变了；目的是释放扫描期间攒下的缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      993,
+      997
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "应用上下文先让父类清，再顺带清路径匹配解析器自己的缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1039,
+      1044
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "加载器这层直接把所有类型的表整体丢掉。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/core/io/DefaultResourceLoader.java",
+      138,
+      140
+     ]
+    }
+   ],
+   "outside": "测试框架的 CommonCachesTestExecutionListener 也会调 clearResourceCaches，本卡只贴应用上下文这一路。",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "清空和并发写入之间没有任何同步约定或版本号，已拿到旧表的使用方仍可继续往里写"
+    }
+   ]
+  },
+  {
+   "id": "Z20-08",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "发消息按目的地查缓存；未命中时用 computeIfAbsent 现算匹配的订阅并记下，之后检查容量上限。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+      256,
+      269
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "新订阅：先记进会话注册表，再去修补缓存。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+      145,
+      154
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "会话结束：先从注册表摘掉，再按它原有的订阅逐个修补缓存；单个退订走同样的修补方法。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+      191,
+      197
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "新订阅只改受影响的目的地项，不整表作废；通配订阅要扫一遍已缓存的目的地。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+      319,
+      330
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "退订同理：只从匹配的缓存项里摘掉这个订阅号。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+      340,
+      353
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "修补用 computeIfPresent 并先克隆再改：和同一键的现算互相排队，正在读旧对象的人不受影响；没缓存的键什么也不做。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/DefaultSubscriptionRegistry.java",
+      332,
+      338
+     ]
+    }
+   ],
+   "outside": "同一个键上 computeIfAbsent 与 computeIfPresent 的原子性由 JDK 的 ConcurrentHashMap 保证。",
+   "missing": []
+  },
+  {
+   "id": "Z30-19",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "上下文进缓存时，顺着父链记下「哪些子上下文挂在这个父下面」，作废父级时靠它找到子级。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      224,
+      236
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "监听器在测试方法前后检查注解，时机和模式对得上才作废。漏标注解没有任何检查。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/support/AbstractDirtiesContextTestExecutionListener.java",
+      111,
+      114
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "作废之外还在测试上下文上置一个记号，让下一个测试方法重新做依赖注入。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/support/AbstractDirtiesContextTestExecutionListener.java",
+      58,
+      61
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "EXHAUSTIVE 先爬到根再往下清整棵树，否则只清本级和子级；最后抹掉层级表里的残留引用。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      307,
+      334
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "先递归清子级，再从缓存移除本级并关闭上下文。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      336,
+      360
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "移除是在 contextCache 这把锁里做的；加载上下文（loadContext）拿的是同一把锁，不会边关边建。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      195,
+      200
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "M16+1",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "过滤器先把响应包一层缓冲，放行整条链；异步还没结束或被要求关掉缓冲时，后面什么都不做。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+      88,
+      101
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "应用自己设过 ETag 头就用它的；没有才按缓冲到的正文算一个并写进响应头。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+      110,
+      114
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "默认算法是对整个正文做 MD5，所以版本号要等响应全部生成后才有；子类可覆盖。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+      160,
+      170
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "交给通用的条件请求判定；返回「没变」就直接返回，缓冲的正文丢弃不发。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+      115,
+      117
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "比对本身：请求带来的任一 ETag 匹配上就返回 false（外层取反即「没变」）；这里 If-None-Match 用弱比较。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java",
+      235,
+      253
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "对不上或不够格时，过滤器调这个方法把缓冲的正文写给客户端；服务端没有缓存项可刷新。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ContentCachingResponseWrapper.java",
+      284,
+      301
+     ]
+    }
+   ],
+   "outside": "客户端那份副本由浏览器或代理保存，下次带着 If-None-Match 回来。",
+   "missing": []
+  },
+  {
+   "id": "Z02-11",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "缓存项里没有版本号，只记下这份注入清单是按哪个类扫出来的。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+      76,
+      79
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "比对只看记下的类和当前类是不是同一个对象。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+      108,
+      110
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "没有缓存项也算需要刷新。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/InjectionMetadata.java",
+      176,
+      178
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "过期就加锁后再判一次，清掉旧清单的属性跳过记录，重新扫描并覆盖缓存。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      516,
+      534
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "另一条路：容器重置 bean 定义时直接删掉缓存项，下次当作没有。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      284,
+      288
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-12",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "第一次注入后记下解析结果的线索：唯一匹配时换成「bean 名 + 依赖类型」的快捷描述符。没有版本号，也没有期限。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      758,
+      778
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "下次注入时不重找候选，按记下的名字和要求的类型向容器取，取得到就算对得上。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      908,
+      911
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "取不到就抛 BeansException，这里只记 debug 日志、撤销缓存标记，当场完整解析一遍。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+      725,
+      738
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-22",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "有效期是使用者设的秒数；默认 -1 表示永久缓存。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractResourceBasedMessageSource.java",
+      236,
+      238
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "先按时间判断：永久缓存或还没过期就直接用，不碰文件。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+      429,
+      435
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "过期后再比文件修改时间，没变只续期不重读；取修改时间抛异常时记成 -1，照样往下重读。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+      482,
+      501
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "过期时只让一个线程去刷新：开了 concurrentRefresh 且手上有旧内容的线程拿不到锁就直接用旧的。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+      445,
+      465
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "变了就重读，连同新时间戳存进缓存项；解析失败只记 warn，换成一个空项。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/ReloadableResourceBundleMessageSource.java",
+      502,
+      512
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-15",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "读脚本内容时记下当时的文件修改时间。时间先记、内容后读。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scripting/support/ResourceScriptSource.java",
+      88,
+      94
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "每次取目标对象时检查：过了检查间隔且确认改过，或还没有对象，才重建。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/target/dynamic/AbstractRefreshableTargetSource.java",
+      65,
+      70
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "间隔为负表示从不检查；到点就先把上次检查时间刷新，再返回要检查。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/target/dynamic/AbstractRefreshableTargetSource.java",
+      95,
+      110
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "Groovy 工厂的回答：脚本改过，或类型探测时已发现改过。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scripting/groovy/GroovyScriptFactory.java",
+      283,
+      287
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "脚本源的判断：现在的修改时间比记下的新。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/scripting/support/ResourceScriptSource.java",
+      97,
+      101
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "重建出新对象后才替换旧引用；若创建抛异常，赋值不会发生，异常抛给这次调用者。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/target/dynamic/AbstractRefreshableTargetSource.java",
+      74,
+      82
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-09",
+   "steps": [
+    {
+     "ring": "用之前比对",
+     "say": "用记住的访问器前只核对它还在上下文的列表里；执行抛异常也不上报，丢掉缓存往下走。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/ast/PropertyOrFieldReference.java",
+      217,
+      230
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "重新逐个问访问器，认领的那个记到节点上供下次用；这一轮再出错才向外抛。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/ast/PropertyOrFieldReference.java",
+      232,
+      269
+     ]
+    }
+   ],
+   "outside": "这张卡以属性节点为代表；下标、方法、构造器节点各自比的东西不同。",
+   "missing": [
+    {
+     "ring": "版本或期限从哪来",
+     "why": "缓存的只是上次认领的访问器，节点上不记版本号，也没有期限"
+    }
+   ]
+  },
+  {
+   "id": "Z14-12",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "没有版本号和期限，决定何时生成编译版的是解释次数：IMMEDIATE 超过 1 次，MIXED 超过阈值 100 次。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+      468,
+      487
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "有编译版就直接跑，事先不比对；抛错时 MIXED 丢掉它、计数清零并落到下面解释重跑，IMMEDIATE 直接抛给调用方。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+      122,
+      143
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "重新编译有上限：失败次数超过 100 就不再尝试。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelExpression.java",
+      501,
+      504
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "用之前比对",
+     "why": "用编译版之前只看它是否存在、上下文是否允许编译，不核对它是否仍适用，靠执行失败发现"
+    }
+   ]
+  },
+  {
+   "id": "Z18-28",
+   "steps": [
+    {
+     "ring": "用之前比对",
+     "say": "缓存里有就用，但先核对类型是 Queue 还是 Topic，不符直接抛异常；没有才查 JNDI 并放入缓存。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/destination/JndiDestinationResolver.java",
+      98,
+      123
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "监听器没能建立起来时进入恢复流程，先刷新目的地，再重连。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1118,
+      1128
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "只有解析器实现了缓存接口才清这个名字，别的自带缓存不会被碰。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1204,
+      1212
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "JNDI 解析器的清除就是删掉这一项，下次重新查。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/destination/JndiDestinationResolver.java",
+      146,
+      149
+     ]
+    }
+   ],
+   "outside": "目的地对象由 JNDI 或消息服务器提供，它们变了不会通知这里。",
+   "missing": [
+    {
+     "ring": "版本或期限从哪来",
+     "why": "缓存项没有版本号或存活时间，只能等使用时出故障再清"
+    }
+   ]
+  },
+  {
+   "id": "Z25-07",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "版本号由处理方给出：静态资源处理器用配置的 ETag 生成器和文件修改时间，没开启就分别是 null 和 -1。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHttpRequestHandler.java",
+      531,
+      532
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "固定次序比对请求头：If-Match、If-Unmodified-Since、If-None-Match，最后才是 If-Modified-Since。状态码已不是 200 时直接不判。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java",
+      184,
+      212
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "ETag 的逐个比较：任一匹配或（非安全方法上的）通配符返回 false。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java",
+      235,
+      253
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "没变时 GET、HEAD 回 304，其他方法回 412；不管变没变，GET、HEAD 这类安全方法都会补上缓存相关响应头。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java",
+      287,
+      296
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "调用方看到 true 就返回、不写正文；这一步靠调用方自觉，对不上则继续往下生成内容。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/ResourceHttpRequestHandler.java",
+      533,
+      538
+     ]
+    }
+   ],
+   "outside": "缓存副本在客户端或中间代理那里，框架只做比对。",
+   "missing": []
+  }
+ ]
+}

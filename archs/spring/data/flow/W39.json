@@ -1,0 +1,1056 @@
+{
+ "unit": "W39",
+ "results": [
+  {
+   "id": "Z12-07",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "要某个类的方法清单时，以类对象为键先查静态表。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ReflectionUtils.java",
+      450,
+      451
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没有就现场反射扫描，连接口默认方法一起拼好再放进表；一个都没有也放一个空数组占位。扫描抛错则包装后抛出，不放进表。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ReflectionUtils.java",
+      453,
+      473
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "ReflectionUtils 那张表不管并发；ClassUtils 的接口方法表用 computeIfAbsent，同一键在锁内只算一次。算出 null 时这张表不记。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ClassUtils.java",
+      1446,
+      1447
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "放进去的条目靠这里清：上下文刷新完成、刷新失败、关闭时各调一次。清单是手写的，ClassUtils 的表不在其中。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+      1031,
+      1036
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z12-08",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "调用方按键取值。容量为 0 时直接现算现返，不查也不存；否则查 ConcurrentHashMap。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      89,
+      93
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就在调用方线程里直接调生成函数，这一步没有锁。生成函数抛异常时什么都不存，下次重算。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      94,
+      98
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "多个线程可能各算了一遍，这里用 putIfAbsent 只留先到的节点。后到的不进表，但它的调用方仍拿到自己算的值。空值在这里被拒。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      103,
+      115
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "新节点记进淘汰队列后检查条数，超过容量就从队头摘掉最久没用的。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      290,
+      299
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z12-09",
+   "steps": [
+    {
+     "ring": "没命中时去取",
+     "say": "取什么由使用方在构造时交进来：可以给现成实例，再给一个默认 Supplier 兜底。这时还什么都不创建。",
+     "cite": [
+      "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+      85,
+      86
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "第一次用到时走这里：非空直接返回；否则加锁、复查，只调一次 Supplier，得 null 再调默认的。null 也记为已初始化；抛异常则不记，下次重试。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/function/SingletonSupplier.java",
+      92,
+      116
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "要求必须有值的调用方用 obtain()：取到 null 就抛 IllegalStateException。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/function/SingletonSupplier.java",
+      124,
+      128
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "按键查",
+     "why": "没有键：一个 SingletonSupplier 只装一个值，所谓查只是看字段是否非空，就在下一步开头。"
+    }
+   ]
+  },
+  {
+   "id": "Z14-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "问某个属性能不能读时，用（类、属性名、是否静态访问）拼键查 getter 表。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/support/ReflectivePropertyAccessor.java",
+      132,
+      135
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没有就反射找 getter，找不到再找字段，找到哪个就放进表。两样都没有时返回 false，不记，下次重新扫。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/support/ReflectivePropertyAccessor.java",
+      137,
+      158
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "类型名查找是另一张表：加载到了才放，可热重载的类故意不放；加载不到就抛异常，也不记。",
+     "cite": [
+      "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardTypeLocator.java",
+      111,
+      118
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查和放之间不加锁，也不用 computeIfAbsent；同时未命中会各扫一遍，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z15-14",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "要某个数据源的错误码表时，先不加锁查一次。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+      214,
+      220
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没有才对整张表加锁并复查，仍没有就在锁内连库读产品名、登记。读不到或名字为空返回 null，不缓存；异常只记 warn。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+      221,
+      240
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "读产品名要真的取一个连接拿元数据。事务里绑定的连接拿不到时，换一个新连接再试一次。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+      319,
+      350
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "按产品名换出错误码表，以数据源为键放进表。使用者也可以直接调它预先登记。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/support/SQLErrorCodesFactory.java",
+      257,
+      265
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z15-15",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "每次执行命名参数 SQL，先用整句 SQL 当键向缓存要解析结果。子类可以覆盖这个方法。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/NamedParameterJdbcTemplate.java",
+      477,
+      480
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存在模板构造时建好，没命中时调的解析函数固定为 parseSqlStatement。",
+     "cite": [
+      "spring-jdbc/src/main/java/org/springframework/jdbc/core/namedparam/NamedParameterJdbcTemplate.java",
+      99,
+      100
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就在当前线程解析。语法有问题时异常直接抛给调用方，缓存里不留东西。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      94,
+      98
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "同一句 SQL 可能被几个线程同时解析，这里只让先到的结果进表，没有「让后来者等着」的机制。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      103,
+      115
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "条数超过上限时从队头淘汰最久没用的语句。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      290,
+      299
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z16-08",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "方法被拦截时以（方法、目标类）查表。查到「空」占位就返回 null，表示查过、没有事务属性。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java",
+      105,
+      110
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没查过才解析：先看目标类上的这个方法，再看它所在的类；实际找注解的是子类实现的 findTransactionAttribute。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java",
+      165,
+      174
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "解析到就补全描述和占位符后放进表；解析不到，只在 cacheNull 为真时放「空」占位。解析抛异常则什么都不记。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java",
+      113,
+      126
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查和放之间不加锁；同时未命中会各解析一遍，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z18-05",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "每次接收消息之前先补齐资源：本任务手里已经有的直接拿来用。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1492,
+      1493
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缺哪层建哪层，建不建看缓存级别：够 SESSION 级才留会话，够 CONSUMER 级才留消费者。级别在 CACHE_AUTO 时按有无事务管理器决定。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1525,
+      1539
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "接收出错时、任务彻底退出时都调这里关掉会话和消费者，下一次接收会重新建。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      1561,
+      1574
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有并发问题要处理：Session 和 Consumer 是每个消费任务对象的私有字段，不跨任务共享。"
+    }
+   ]
+  },
+  {
+   "id": "Z18-13",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "会话代理拦到 createConsumer 一类调用时，用目的地、selector、noLocal、订阅名、durable 拼键查本会话的表。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      436,
+      437
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "createProducer 走另一张表，键只有目的地。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      415,
+      416
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "生产者没命中就向真会话创建并记下。创建抛错时不会执行到 put。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      423,
+      427
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "消费者没命中时，按是不是 Topic、durable、是否给了 noLocal 选对应的 JMS 创建方法。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      444,
+      458
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "会话归还时，带订阅名的消费者真正关掉并移出表；其余留给下次用。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      474,
+      480
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "会话真关时逐个关闭缓存的生产者、消费者并清空两张表。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      500,
+      513
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "表是普通 HashMap，不加锁；每个缓存会话一份，依靠 JMS 会话单线程使用的约定。"
+    }
+   ]
+  },
+  {
+   "id": "Z19-11",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "发送方只给目的地名字时，模板向解析器要对象；解析器可以是这层缓存代理。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractDestinationResolvingMessagingTemplate.java",
+      58,
+      60
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存没有时由被包装的解析器去取，这里是按名字找 Bean。找不到抛异常，代理不记。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/BeanFactoryMessageChannelDestinationResolver.java",
+      58,
+      64
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "代理的全部逻辑：先查表，没有才调上一步，拿到后放进表。查和放分开做，没有清空入口。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/CachingDestinationResolverProxy.java",
+      81,
+      87
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查和放之间不加锁，同时未命中会各解析一次，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z20-35",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "建连接前先用 /info 的地址查表。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+      282,
+      283
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没有就发一次 HTTP 请求问服务端。状态码不是 200 就抛异常。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/AbstractXhrTransport.java",
+      117,
+      124
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "记下请求耗时并放进表，这个耗时以后用来算回退超时。上一步抛异常时走不到 put，失败不记。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+      285,
+      289
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "条目不过期，服务端能力变了要靠使用者调这里手动清空。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+      341,
+      343
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查和放之间不加锁，同时连同一地址会各问一次，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z21-15",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "读 XML 要建 Unmarshaller 时，先按类取 JAXBContext。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractJaxb2HttpMessageConverter.java",
+      73,
+      74
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "查、建、放都在这一句 computeIfAbsent 里：同一类只建一次，别的线程等结果。创建失败抛异常，表里不留，下次重试。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractJaxb2HttpMessageConverter.java",
+      101,
+      109
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "进缓存的只有 JAXBContext；Unmarshaller 每次新建，交出去前过一遍 customize 钩子。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractJaxb2HttpMessageConverter.java",
+      75,
+      76
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有单独的一段代码：并发靠上一步那句 ConcurrentHashMap.computeIfAbsent 本身保证。"
+    }
+   ]
+  },
+  {
+   "id": "Z21-18",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "判断能否读写、实际读写时，按目标类型查序列化器表（带 KType 提示时查另一张）。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/AbstractKotlinSerializationHttpMessageConverter.java",
+      177,
+      178
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没有就现场向 SerializersModule 要；不支持的类型抛的 IllegalArgumentException 被静默忽略。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/AbstractKotlinSerializationHttpMessageConverter.java",
+      180,
+      184
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "拿到了才放进表；拿不到返回 null，不记，下次重查。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/AbstractKotlinSerializationHttpMessageConverter.java",
+      185,
+      187
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "protobuf 一侧同样先查后放 newBuilder 方法；找不到方法或调用失败抛 HttpMessageConversionException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/protobuf/ProtobufHttpMessageConverter.java",
+      242,
+      253
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "不加锁；同时未命中会各查一次，结果等价，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z24-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "发起 HTTP 调用、处理一个参数时，先要它的命名值信息；拿不到就表示这个解析器不管。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+      69,
+      72
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存里没有时由子类解析注解；参数上没有对应注解返回 null。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/RequestHeaderArgumentResolver.java",
+      51,
+      55
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "按参数查表，没有就调上一步、补全后放进表。返回 null 时直接走掉，不记，下次再解析。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+      93,
+      104
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "补全时注解没给名字就取参数名；编译时没保留参数名则抛异常，什么都不放。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/AbstractNamedValueArgumentResolver.java",
+      124,
+      133
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查和放之间不加锁，同时未命中会各解析一次，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z25-04",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "取请求或会话作用域的 Bean 时，按名字查当前请求绑定的属性。线程上没有请求会直接抛异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributesScope.java",
+      32,
+      33
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "Bean 工厂把「怎么造这个 Bean」当作 ObjectFactory 交给作用域，只有没查到时才会被调用。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      371,
+      379
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "只有会话作用域加锁：在会话互斥对象上包住整个查、造、放。请求作用域没有这层。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/SessionScope.java",
+      44,
+      49
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "应用作用域另有实现，查、造、放之间没有锁，放完也不回读。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/ServletContextScope.java",
+      57,
+      64
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "造好放进属性后再读一次，以实际存下的对象为准；造的时候抛异常则什么都不放。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributesScope.java",
+      34,
+      46
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z25-22",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按方法参数查是哪个解析器认领；没查过就按顺序问 supportsParameter，有人认领才放进表。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodArgumentResolverComposite.java",
+      118,
+      130
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "命名值类解析器还缓存注解解析结果；没查到时调子类实现的这个方法解析注解。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/RequestHeaderMethodArgumentResolver.java",
+      59,
+      63
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "第二张表：按参数查命名值信息，没有就解析、补全、放进表。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractNamedValueMethodArgumentResolver.java",
+      144,
+      152
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "没有解析器认领时抛 IllegalArgumentException；认领不到这件事不缓存，下次重新问一遍。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/support/HandlerMethodArgumentResolverComposite.java",
+      106,
+      111
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "注解没给名字又读不到参数名，补全时抛异常，命名值信息不进表。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/AbstractNamedValueMethodArgumentResolver.java",
+      167,
+      175
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "两张表都是先查后放，不加锁；同时未命中会各算一次，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z25-34",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "出异常时用（异常类型、媒体类型）向缓存要处理方法；拿到哨兵对象就当作没有。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+      210,
+      213
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存容量固定为 24，没命中时调的函数在声明缓存时就写死。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+      73,
+      74
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "匹配函数：挑出类型和媒体类型都对得上的登记项，排序取第一个；一个都没有返回哨兵，而不是 null。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+      219,
+      235
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "并发时可能重复匹配，这里用 putIfAbsent 只让先到的结果进表。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      103,
+      115
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "算出来就放进缓存，哨兵也一样放，所以「没有处理方法」下次直接命中。",
+     "cite": [
+      "spring-core/src/main/java/org/springframework/util/ConcurrentLruCache.java",
+      94,
+      98
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z26-25",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "参数级缓存：按方法参数查解析器，没有就挨个问 supportsParameter，认领到才放。这张表不加锁。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/HandlerMethodArgumentResolverComposite.java",
+      115,
+      127
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "请求级缓存：Accept 头解析结果存在 exchange 属性里，一次请求只解析一次。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/ProducesRequestCondition.java",
+      267,
+      274
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "控制器级缓存：按控制器类用 computeIfAbsent 扫描 @ModelAttribute 方法，扫过的类直接用。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+      375,
+      381
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "异常处理器解析器同样用 computeIfAbsent，同一控制器类只构造一个，其他线程等它建好。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+      418,
+      420
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "命名值信息补全时读不到参数名就抛异常，不进缓存。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/AbstractNamedValueArgumentResolver.java",
+      140,
+      153
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "请求级的 Accept 结果在映射结束时删掉；控制器和参数级缓存没有清空。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/result/condition/ProducesRequestCondition.java",
+      327,
+      329
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z28-21",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "处理静态资源请求时，用请求路径、查找位置和可接受编码拼键查缓存。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceResolver.java",
+      99,
+      100
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "命中直接返回；否则交给链上后面的解析器去找，所以这个缓存要放在链首。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceResolver.java",
+      102,
+      109
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "只有找到了才写回缓存；返回 null 不记，下次同样的请求再走一遍链。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceResolver.java",
+      110,
+      114
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "改写结果的缓存同理，但以资源对象为键，写回前不判空；后续链抛异常则不写。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CachingResourceTransformer.java",
+      61,
+      70
+     ]
+    }
+   ],
+   "outside": "缓存本体是传进来的 Spring Cache，淘汰和过期由所选实现决定。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "直接用 Cache 的 get 和 put，没用带加载函数的 get；同时未命中会各解析一次，后放的覆盖。"
+    }
+   ]
+  },
+  {
+   "id": "Z29-16",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按视图名加语言拼键，先不加锁查快表。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+      164,
+      165
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没有才锁住创建表、复查、建视图，同一键只建一次。建不出来时记占位对象（可关）；过滤器不放行的不存。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+      167,
+      180
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "真正造视图的是子类的 loadView；资源不存在就返回 null。抛异常时什么都不缓存。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/UrlBasedViewResolver.java",
+      522,
+      526
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "写进创建表时超过上限就丢掉最老的一条，并同步从快表删掉。命中快表不刷新顺序。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+      72,
+      80
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "资源改了要靠手工移除：在同一把锁里从两张表一起删。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractCachingViewResolver.java",
+      222,
+      225
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z29-20",
+   "steps": [
+    {
+     "ring": "同时来的怎么办",
+     "say": "非共享模式下每个线程有自己的一张引擎表，线程之间互不相见，所以不加锁。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+      262,
+      266
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "键是引擎名加脚本列表，在本线程的表里查。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+      267,
+      269
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "配了引擎名时：按名字找脚本引擎，加载脚本后返回。这条路径不检查是否实现 Invocable。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+      289,
+      297
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "配了 engineSupplier 时：向它要引擎；需要调用渲染函数而引擎不支持就断言失败。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+      301,
+      308
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "建好才放进本线程的表；创建或加载脚本抛异常时不放，下次重来。没有清除。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/script/ScriptTemplateView.java",
+      270,
+      278
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z30-15",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "测试要上下文时，以合并后的配置为键查缓存，命中就直接给。这段在缓存对象的锁里执行。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "查、加载、移除都锁同一个缓存对象（loadContext 整段也在这把锁里），所以同键只加载一次，不同配置也要排队。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      197,
+      199
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时的加载函数最终走到这里，由配置指定的 ContextLoader 启动上下文。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      234,
+      245
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "缓存满了先淘汰最久没用的，再调加载函数，成功拿到非空上下文才放进去。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+      201,
+      206
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "加载失败会按键累计次数；到阈值（默认 1）后，下次直接抛错，不再尝试加载。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      141,
+      147
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

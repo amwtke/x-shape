@@ -1,0 +1,929 @@
+{
+ "unit": "W18",
+ "results": [
+  {
+   "id": "Z17-23",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示就是 spring-tx 的 DataAccessException 层级：都是运行期异常，带一句说明，原始的驱动异常作为 cause 留在里面。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/dao/DataAccessException.java",
+      46,
+      48
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "DatabaseClient 执行回调的地方有两道拦截：同步抛出的和流里发出的 R2dbcException 都当场换掉。其它类型的异常原样通过。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+      110,
+      124
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "换的规则是一条写死的 instanceof 链：先分瞬时和非瞬时两支，再按子类细分；SQLState 40001 和重复键单独挑出来。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionFactoryUtils.java",
+      215,
+      246
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "事务管理器在提交时也走同一套（回滚同样处理）；它调的是可覆盖的 translateException，默认仍转给上面那条链。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+      285,
+      295
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "链上一个都没对上，归到 UncategorizedR2dbcException：仍是同一层级的异常，带着 SQL 和原异常，不会丢。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/ConnectionFactoryUtils.java",
+      247,
+      248
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "去向只读中间表示",
+     "why": "框架里没有按这套异常类型分支处理的下游；看到 DataAccessException 并按子类捕获的是业务代码。"
+    }
+   ]
+  },
+  {
+   "id": "Z18-26",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 spring-messaging 的 Message：一个载荷加一组头。没有载荷直接抛错；载荷本身已是 Message 时沿用它，映射来的头只补缺的。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/converter/MessagingMessageConverter.java",
+      104,
+      115
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "监听端用的是子类：fromMessage 不马上转换，只包一层 LazyResolutionMessage，体和头到第一次读取时才取。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      448,
+      451
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "取头时，JMS 属性逐个读进头里。某个属性读失败只记 debug 日志并跳过，其余照常。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/SimpleJmsHeaderMapper.java",
+      196,
+      211
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "监听方法这一侧：拿到的是 Message，由它解析方法参数；原始 JMS 消息和 Session 也一并传入。有返回值就走回复。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessagingMessageListenerAdapter.java",
+      66,
+      79
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "发送方向：只从 Message 里读载荷、头和转换提示，造出 JMS 消息后再把头映射回属性。传进来的不是 Message 就拒绝。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/converter/MessagingMessageConverter.java",
+      91,
+      102
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "延迟取体时才发现没有消息体：抛 MessageConversionException。所以监听端的报错发生在读载荷时，不是收到消息时。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      519,
+      529
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "出向映射头时，单个属性设不进去只记日志（JMSX 开头的保留头只记 trace）；类型不在支持名单里的值根本不会尝试设置。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/SimpleJmsHeaderMapper.java",
+      83,
+      105
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z18-29",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中立配置是 JmsActivationSpecConfig，不带任何厂商的属性名。设持久或共享订阅时，会顺手把目的地类型改成发布订阅。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/JmsActivationSpecConfig.java",
+      111,
+      127
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "JCA 端点装配时，把监听端点上的目的地、订阅名、选择器、并发数抄进中立配置；没设的项不覆盖。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerEndpoint.java",
+      188,
+      207
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "并发字符串只取上限：写 \"3-5\" 时 3 被丢掉，只留 5。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/JmsActivationSpecConfig.java",
+      217,
+      233
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "生成时只看中立配置：定类、实例化、套默认属性，再把配置填进厂商的 ActivationSpec 对象。类名推不出来就抛错。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/StandardJmsActivationSpecFactory.java",
+      93,
+      110
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "通用属性的填法：目的地、订阅名等直接写；持久订阅先看对方有没有这个属性；最后交给应答模式处理。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/StandardJmsActivationSpecFactory.java",
+      132,
+      171
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "标准 JCA 表达不了的应答模式直接抛 IllegalArgumentException。Dups-ok 只有在对方没有 acknowledgeMode 属性时才抛。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/StandardJmsActivationSpecFactory.java",
+      187,
+      204
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "并发数和预取数按几个厂商的属性名挨个试；一个都不可写就什么也不做，没有 else，也不记日志。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/endpoint/DefaultJmsActivationSpecFactory.java",
+      134,
+      161
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z18-30",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是运行期的 JmsException 层级。原 JMSException 作为 cause 保留，厂商错误码仍能从这里读出来。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/JmsException.java",
+      60,
+      66
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "JmsTemplate 执行任何会话回调都包在这一层里：受检的 JMSException 在这里换成运行期异常。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      532,
+      534
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "翻译本身是按 JMS 标准子类型一对一换成同名的 Spring 异常。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/JmsUtils.java",
+      259,
+      294
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "上层的 JmsMessagingTemplate 只认 JmsException 这套类型，再换成 spring-messaging 的异常，不碰 JMSException。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsMessagingTemplate.java",
+      535,
+      545
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "认不出的子类（包括厂商自定义的）一律包成 UncategorizedJmsException。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/JmsUtils.java",
+      297,
+      298
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-24",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 Message：载荷是缓冲区，头里放帧的信息。没有回复的帧走这里造出 Message 交给处理器，事后按引用计数释放缓冲区。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      135,
+      146
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "帧的元数据变成头：路由解析成查找目的地，另加内容类型、帧类型、requester；需要回复时再放一个接响应流的引用。出错先释放载荷。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      177,
+      214
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "下游只从头里取东西：方法要 RSocketRequester 时，解析器读 rsocketRequester 这个头，缺了或类型不对就断言失败。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketRequesterMethodArgumentResolver.java",
+      39,
+      57
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "建连时就把翻不了的挡掉：数据类型和元数据类型缺失且无默认值，或数据类型没有编码器支持，连接直接失败。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketMessageHandler.java",
+      423,
+      436
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "需要回复的帧处理完后，头里的引用仍是空的，就向对端返回 Expected response 错误。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      154,
+      171
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-31",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 Message：STOMP 头先补成通用的 simp 头，再和字节载荷一起装进 Message。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompDecoder.java",
+      144,
+      146
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "基类固定缓冲区的转换：子类从 NIO 缓冲区里解，解完按实际读掉的字节数推进 Netty 缓冲区的读指针。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/AbstractNioBufferReactorNettyCodec.java",
+      26,
+      33
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "入向：解出的对象只按 Message 交给连接处理器，处理器不接触原始字节。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+      302,
+      308
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "出向：发送时由同一个编解码器把 Message 编回字节。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpConnection.java",
+      48,
+      55
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "不允许带体的命令带了体，抛 StompConversionException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompDecoder.java",
+      137,
+      143
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "半帧：decodeMessage 返回 null 就停下，已解出的照常返回；没读掉的字节靠指针不前进留到下次。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompDecoder.java",
+      99,
+      113
+     ]
+    }
+   ],
+   "outside": "半帧字节的累积和下一次重新调用解码，由 Netty 的 ByteToMessageDecoder 完成。TcpMessageCodec 接口在框架里没有流程调用它。",
+   "missing": []
+  },
+  {
+   "id": "Z20-02",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是带 simp 头的 Message。访问器一创建就必须给出消息类型，这是代理和控制器分派的依据。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpMessageHeaderAccessor.java",
+      87,
+      94
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "解码时把 STOMP 原生头抄成通用头：destination、content-type，订阅号按命令从 subscription 或 id 里取；连接帧的口令被遮住。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompHeaderAccessor.java",
+      128,
+      156
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "发上入站通道之前补齐协议帧里没有的东西：会话号、会话属性、用户、心跳设置。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      305,
+      312
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "订阅注册表只读通用头：消息类型和目的地，不知道有 STOMP。类型不是 MESSAGE 就抛错，没有目的地只记日志返回空。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractSubscriptionRegistry.java",
+      100,
+      117
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "出去时翻回来：不是 STOMP 访问器的消息按 simp 消息类型改写，例如 CONNECT_ACK 变 CONNECTED，DISCONNECT_ACK 变 RECEIPT 或 ERROR。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      542,
+      572
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "客户端发来的字节在这里解码。半帧先返回等后续数据；解不出来就记错误日志、给客户端发 STOMP ERROR，不再往下走。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      241,
+      279
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "出站消息的载荷不是 byte[]：记日志后直接丢弃，发送方不会收到异常。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      450,
+      455
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-23",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 WebSocketMessage：载荷加「是不是最后一段」。文本、二进制、Ping、Pong 各是一个子类。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/AbstractWebSocketMessage.java",
+      43,
+      47
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Jetty 适配器把原生的文本回调包成 TextMessage 交给处理器，处理完才向 Jetty 要下一条。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/adapter/jetty/JettyWebSocketHandlerAdapter.java",
+      63,
+      74
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Jakarta 适配器做同样的事；处理器抛异常时就地带错误关闭会话。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/adapter/standard/StandardWebSocketHandlerAdapter.java",
+      99,
+      107
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "处理器基类只按中立的消息子类分派，看不到容器类型；默认的三个 handle 方法什么也不做。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/AbstractWebSocketHandler.java",
+      29,
+      43
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "发送方向同样只认这几个子类，再分到各容器会话要实现的四个钩子。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/adapter/AbstractWebSocketSession.java",
+      88,
+      111
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "Jetty 回调里出了异常：会话还开着就带错误码关闭，已经关了就直接断开。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/adapter/jetty/JettyWebSocketHandlerAdapter.java",
+      129,
+      139
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z21-07",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示的头是 HttpHeaders：它不自己存数据，直接包住传进来的 MultiValueMap；传进来的本身是 HttpHeaders 时先解开一层。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/HttpHeaders.java",
+      454,
+      457
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Netty 的原生头实现成 MultiValueMap，读写直接落在原生容器上；值为 null 的写入被忽略。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/support/Netty4HeadersAdapter.java",
+      46,
+      56
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Servlet 请求头同样是用适配器包住、第一次用时才建；只有缺 Content-Length 时才用请求属性补一个。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpRequest.java",
+      143,
+      158
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "消息转换器写响应时只通过 HttpHeaders 读写内容类型，不知道底下是哪个服务器或客户端库。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+      233,
+      253
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "给内容类型补字符集时解析不了原值，就吞掉异常，原样返回。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/ServletRequestHeadersAdapter.java",
+      80,
+      96
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "wrong": "流程总述「Servlet 请求默认是复制进新的 HttpHeaders」（差在依据同）不对：7.1.1 里是用只读的 ServletRequestHeadersAdapter 包住原请求头，读穿透、写抛错，并没有逐个复制。依据 ServletServerHttpRequest.java:143-158、ServletRequestHeadersAdapter.java:98-121。"
+  },
+  {
+   "id": "Z23-11",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 ServerHttpRequest 和 ServerHttpResponse。请求基类构造时就定下方法、URI、上下文路径，请求头包成只读。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpRequest.java",
+      72,
+      83
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "入口适配器的最小形状（Jetty Core）：原生请求、响应各包一层，调 HttpHandler，完成或失败交回服务器的回调。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/JettyCoreHttpHandlerAdapter.java",
+      42,
+      48
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "上层只拿统一的请求和响应，组装成交换对象往下传，不知道底下是哪个服务器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/HttpWebHandlerAdapter.java",
+      318,
+      321
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "Servlet 入口翻不出请求（URI 不合法）时，直接回 400 并结束异步上下文，HttpHandler 不会被调用。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+      158,
+      170
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z23-32",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "两种头解析出的结果统一是 ForwardedInfo：一个 URI 构造器加来源和接收地址，要 URI 时从这里生成。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ForwardedHeaderUtils.java",
+      500,
+      509
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "指定用标准头时走这里（不指定的旧构造器走另一套正则解析）：只取第一段里的 proto、host、for、by，没有这个头则 URI 保持原样。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ForwardedHeaderUtils.java",
+      94,
+      119
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "X-Forwarded-* 的读法：协议、主机、端口、客户端地址各读一个头，有多个值取最左边。端口不是数字就抛错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/util/ForwardedHeaderUtils.java",
+      306,
+      327
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "响应式这份只用解析结果改写请求的 URI、前缀和地址；之后无论是否只删不用，都把转发头去掉。没有转发头则原样返回。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/ForwardedHeaderTransformer.java",
+      142,
+      178
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "Servlet 这份从同样的结果里取出协议、主机、端口和地址，存进请求包装对象。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/ForwardedHeaderFilter.java",
+      322,
+      335
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "响应式：转换抛任何异常都回 400，只记 debug 日志，请求不再往下处理。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/adapter/HttpWebHandlerAdapter.java",
+      283,
+      294
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "Servlet：包装请求时抛异常同样回 400，过滤器链不再执行。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/ForwardedHeaderFilter.java",
+      193,
+      207
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-13",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 HttpRequestValues：方法、URI 或模板、头、cookie、属性、体，和具体客户端无关。URI 和模板都没有就断言失败。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpRequestValues.java",
+      76,
+      96
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "代理方法被调用时：先放方法级默认值，再按参数填，过一遍处理器，最后 build 出请求值交给响应函数。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+      121,
+      126
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "某个参数没有任何解析器认领（含适配器不支持请求属性的情况），直接抛错，请求不会发出。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+      128,
+      144
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "组装时自相矛盾的组合（体和部件并存、表单请求又带体）断言失败。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/service/invoker/HttpRequestValues.java",
+      525,
+      549
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "适配器只读请求值，翻成 RestClient 的链式调用。缺 HTTP 方法在这里才报错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/support/RestClientAdapter.java",
+      84,
+      97
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-25",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间形状有两个：属性绑定用 PropertyValues，构造器绑定用 ValueResolver。这是响应式的 ValueResolver：从一张扁平表里按名取值。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/bind/support/WebExchangeDataBinder.java",
+      161,
+      168
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Servlet 版把请求参数和上传部件收进 PropertyValues，留一个 addBindValues 给子类追加，然后进统一的 doBind。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/bind/ServletRequestDataBinder.java",
+      142,
+      159
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "响应式版把查询参数、表单、multipart 合成一张按名字排序的表；后放的同名键覆盖先放的。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/bind/support/WebExchangeDataBinder.java",
+      123,
+      136
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "Web 层在这里只改 PropertyValues：默认值前缀、复选框标记、空下标后缀，然后交给父类，不再碰请求对象。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/bind/WebDataBinder.java",
+      249,
+      255
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "父类固定三步：查允许的字段、查必填字段、写进目标对象。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+      1394,
+      1398
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "路径解析不了或超深时按配置移除或抛错；不在允许名单的字段移除并记为被压制，不报错。",
+     "cite": [
+      "spring-context/src/main/java/org/springframework/validation/DataBinder.java",
+      1435,
+      1470
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-29",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 ErrorResponse 的三样：状态码、响应头、ProblemDetail 体。这个异常自己实现它，体在构造时建好。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/HttpRequestMethodNotSupportedException.java",
+      104,
+      122
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "任意异常先归一：本身就是 ErrorResponse 直接用；客户端断开、ResponseStatus 注解另有转法。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ProblemDetailExceptionHandler.java",
+      115,
+      125
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "框架里不实现该接口的标准异常，在这里用 builder 包成同样的表示，各配状态码和说明。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ProblemDetailExceptionHandler.java",
+      129,
+      151
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "渲染返回值时只从 ErrorResponse 取体、头、状态码拼成 ResponseEntity，不看原异常类型。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/HttpEntityMethodProcessor.java",
+      186,
+      195
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "哪条都没对上：按 500 包一个没有细节说明的 ErrorResponse，异常信息不进响应体。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ProblemDetailExceptionHandler.java",
+      152,
+      153
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z27-13",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 WebSocketMessage：类型、DataBuffer 载荷，可选地带着容器的原生消息。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/WebSocketMessage.java",
+      54,
+      60
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Jakarta 适配器按回调对象的 Java 类型定出消息类型和缓冲区；认不出就抛 IllegalArgumentException。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketHandlerAdapter.java",
+      82,
+      100
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Jetty 适配器在每种回调里直接构造消息，这是文本的那一个。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/JettyWebSocketHandlerAdapter.java",
+      66,
+      73
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "发回 Netty 时按中立类型造帧；但消息带着原生帧时直接原样使用，不看类型和载荷。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/NettyWebSocketSessionSupport.java",
+      83,
+      103
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "Netty 入向按帧的类查表，表里没有的帧类型断言失败。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/NettyWebSocketSessionSupport.java",
+      76,
+      81
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z30-29",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中间表示是 TestContext 里的当前状态：测试实例、测试方法、异常。核心在每个回调开头用适配器传来的值更新它。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+      583,
+      591
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Jupiter：从 ExtensionContext 里取出实例、方法和执行异常，转给 TestContextManager 的固定回调。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/junit/jupiter/SpringExtension.java",
+      343,
+      350
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "TestNG：自己围着测试方法调前后两个回调，并把反射包装的异常剥开后传过去。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/testng/AbstractTestNGSpringContextTests.java",
+      127,
+      159
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "核心把 TestContext 交给每个监听器，监听器拿不到宿主框架的对象；监听器抛异常时统一处理。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+      346,
+      363
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "翻不了时怎么办",
+     "why": "适配器只是转传实例、方法、异常，没有「翻不了」的分支；漏调某个回调也无人检查。"
+    }
+   ]
+  }
+ ]
+}

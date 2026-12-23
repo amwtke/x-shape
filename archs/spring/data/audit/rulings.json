@@ -51,6 +51,57 @@
   "Z22-17": {
    "fixed": "AbstractClientHttpResponse 基类把 body 包一层，第二次订阅直接 onError（JDK、Jetty、HttpComponents 的响应实现继承它）。ReactorClientHttpResponse 不继承这个基类：它用状态位记录已订阅或已释放，只在响应体已因取消而释放后再订阅时报错，取消且未订阅时自己排空；第二次订阅 Spring 这一层不拦。",
    "check": "运行时抛 IllegalStateException：继承基类的实现在第二次订阅时抛；Reactor 实现只在已释放后再订阅时抛。"
+  },
+  "Z23-22": {
+   "fixed": "无配置放行；加 Vary；非跨域或已有允许头则放行；依次校验来源、方法、请求头：来源、方法不过回 403，请求头不过只在预检请求时回 403，实际请求照样放行；全过写 CORS 头；预检请求到此为止不进下游。"
+  },
+  "Z20-01": {
+   "check": "登记时（addProtocolHandler，一般在装配阶段）：同一协议名登记两个不同处理器抛 IllegalStateException；处理器没声明任何协议名只记 error 日志、不登记。start 时一个处理器都没有则断言失败。收发时：协商出的协议名查不到，或没协商出协议且无法确定唯一处理器，抛 IllegalStateException；往客户端发消息时这个异常会被吞掉，只记 debug 日志。"
+  },
+  "Z03-06": {
+   "check": "启动时：上下文级的生成器是 ConfigurationBeanNameGenerator、后处理器上又另设了一个时抛 IllegalStateException；上下文级是别的生成器时不报错，静默以后处理器上设的为准；构造型名字互相矛盾抛 IllegalStateException。"
+  },
+  "Z09-10": {
+   "fixed": "按顺序问每个 TargetSourceCreator，第一个返回非空的胜出；都不认领时，有匹配的通知才用单例目标源建代理，没有就原样返回 bean。"
+  },
+  "Z19-18": {
+   "fixed": "Composite 按顺序取第一个 supportsReturnType 的处理器（web 版遇到异步返回值时只在异步处理器里选）；没有即报错。messaging 里使用者没给处理器（列表为空）时才装默认的一套。"
+  },
+  "Z09-15": {
+   "fixed": "先按 order 值（PriorityOrdered 在前）；打平且属于同一切面时按声明顺序定：两者有一个是 after 类通知，则后声明的优先，否则先声明的优先。声明顺序只在 XML 配置里有效：@Aspect 类的方法声明序一律记 0，同一切面内按通知种类和方法名排。AspectJ 自动代理对结果做一次偏序排序，排不出时退回只按 order 排。"
+  },
+  "Z10-14": {
+   "fixed": "代理、增强方先判断类加载器是否实现该接口，实现了就按它的回答走，否则按默认做法。定义类这一路例外：cglib 的 ReflectUtils 不看接口，按方法名反射找 publicDefineClass。"
+  },
+  "Z16-09": {
+   "fixed": "AnnotationTransactionAttributeSource 按固定顺序问各解析器（用可变参数构造器自己传多个时放进 Set.of，顺序不固定），第一个返回非空的算数，再补上默认回滚规则。"
+  },
+  "Z21-07": {
+   "fixed": "上层只面对 HttpInputMessage/HttpOutputMessage/HttpRequest（响应式另一组）和 HttpHeaders；HttpHeaders 委托给一个 MultiValueMap，Netty、Jetty、HttpComponents、Tomcat 的原生容器由适配器实现它、读写穿透；Servlet 请求头用只读适配器包住，读穿透，不逐个复制。只读场景换 ReadOnlyHttpHeaders，写即抛错。"
+  },
+  "Z18-06": {
+   "check": "启动时：没设目的地在 validateConfiguration 抛 IllegalArgumentException。运行时：监听器异常把事务标成只能回滚并交给 handleListenerException，只有 JMSException 再抛给调用循环，运行时异常到此为止；接收阶段抛出的异常回滚后原样抛出；提交阶段抛 TransactionException 只原样抛出、不再回滚，抛其他运行时异常交给 handleListenerException、不再抛。"
+  },
+  "Z21-14": {
+   "fixed": "内存态 dispose 归还攒着的缓冲，写文件态 dispose 关流并删掉半成品临时文件；出错时 deleteParts 先处置当前状态，再对已收集的每个 Part 调 delete。部件数超过 maxParts 时抛的 HttpMessageConversionException 不走这条清理路径，已收的部件和临时文件不删。解析成功后部件归调用方，由调用方删除（别的分区）。"
+  },
+  "Z18-08": {
+   "check": "运行时：连接恢复的退避耗尽记 error 并停容器；单个监听任务自己的退避耗尽只记 warn、该任务退出，不停容器；所有任务挂起时记 error，要求人工 start()。"
+  },
+  "Z19-12": {
+   "fixed": "每次请求换上一次性回复通道（同时作错误通道）→ 发送 → 按超时等闩 → 还原原来的回复/错误头；迟到、等的人已取走后的第二次回复、发送已失败后的回复记警告，可配置为抛异常；第二次回复若赶在等的人取走之前到，会直接盖掉第一次，没有日志。"
+  },
+  "Z19-02": {
+   "fixed": "simp 与 websocket 的各组件新建消息头访问器后、生成消息之前，若设了初始化器就调一次 initHeaders（多数在写业务头之前，SimpleBroker 的断开确认和心跳是写完才调）。"
+  },
+  "Z15-09": {
+   "fixed": "基类把方法转给 targetDataSource（getParentLogger 不转；unwrap、isWrapperFor 先看自己），启动时要求目标非空；套层深度决定连接同步的次序；DSTM 会自动剥掉事务感知层。"
+  },
+  "Z04-23": {
+   "fixed": "按（文本或代码, 地区）缓存：默认文本用 computeIfAbsent，按代码取的两条是先 get 后 put，并发时可能各建一份；默认文本和 ResourceBundle 两条路径只缓存 JVM 已知地区以防任意地区撑爆（Reloadable 的缓存项不做这个限制）；默认文本解析失败记哨兵值以后原样返回；格式化时对实例加锁。"
+  },
+  "Z02-10": {
+   "fixed": "从子类往父类逐层扫描字段和方法，每层插到清单最前面（所以父类的先注入）→解析依赖→记录依赖关系；构造器按 required 规则挑选；AOT 时把同一清单生成为直接调用的代码。"
   }
  },
  "retag": {

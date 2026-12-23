@@ -1,0 +1,198 @@
+{
+ "unit": "W30",
+ "results": [
+  {
+   "id": "R15+1",
+   "steps": [
+    {
+     "ring": "登记事件并唤醒",
+     "say": "任何线程发消息都先入队、累加缓冲字节数，再调发送前回调。会话已超限或正在关闭时直接返回，消息静默丢掉。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+      147,
+      156
+     ]
+    },
+    {
+     "ring": "保证只有一个在处理",
+     "say": "没有专门的发送线程：谁发消息谁试着当冲刷者。抢不到锁就检查限额后走人；抢到的放锁后若队列又有货，再抢一次。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+      158,
+      169
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "拿到锁的线程逐条取出，交给底层会话发送，并记下发送开始时间供超时判断。中途超限或关闭就停。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+      176,
+      197
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "关闭只置一个标志再关底层会话，不排空队列：冲刷循环见到标志就停。超限过的会话，关闭状态会改成 SESSION_NOT_RELIABLE。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+      241,
+      255
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "服务端向客户端推消息时，超限异常在这里接住：先清掉会话记录，再关连接。其他发送异常只记调试日志。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+      372,
+      396
+     ]
+    }
+   ],
+   "outside": "真正把字节写到网络的是被包装的底层 session，由 WebSocket 容器实现。",
+   "missing": [],
+   "slot": [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    424,
+    426
+   ]
+  },
+  {
+   "id": "Z20-13",
+   "steps": [
+    {
+     "ring": "登记事件并唤醒",
+     "say": "发送只是把消息放进本会话的队列，然后尝试启动发送；永远返回 true，超时参数不起作用。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+      63,
+      67
+     ]
+    },
+    {
+     "ring": "保证只有一个在处理",
+     "say": "用一个原子布尔抢「在途」资格：抢到的才去发下一条，抢不到就什么都不做。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+      69,
+      78
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "给队首消息塞一个完成任务后发出去，发成功就返回等回调，不移出队列。发失败或抛错则丢掉它发下一条；队列空了交还资格并复查。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+      80,
+      103
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "入站和出站通道装的拦截器：订阅者处理完一条，就取出消息头里的完成任务执行。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+      196,
+      204
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "出站时另有一路：把完成任务挂成会话装饰器的发送前回调，消息一进发送缓冲就触发，并不代表已经发完。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      497,
+      501
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "完成任务：有多个订阅者时等全部报到，然后移出队首、发下一条。重复触发不会多移。信号一直不来，队列就一直停着，没有超时。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+      183,
+      190
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "停机",
+     "why": "整个类没有停止、清空或超时方法，连接结束时也没有针对队列的处理；剩下的消息随装饰器对象一起丢弃。"
+    }
+   ]
+  },
+  {
+   "id": "Z29-13",
+   "steps": [
+    {
+     "ring": "登记事件并唤醒",
+     "say": "订阅时给发射器挂超时和错误回调，再向上游要第一个元素。注意错误回调只结束发射器，这里不取消订阅。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+      281,
+      292
+     ]
+    },
+    {
+     "ring": "登记事件并唤醒",
+     "say": "元素、出错、完成三种信号都只写进字段，然后请求调度；元素只有一个槽位，靠每次只要一个来保证不被覆盖。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+      295,
+      311
+     ]
+    },
+    {
+     "ring": "保证只有一个在处理",
+     "say": "计数从 0 变 1 的那次才提交发送任务，其余只加计数。执行器拒绝任务时取消订阅，但不结束发射器。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+      313,
+      332
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "发送任务先读终止标志、再取元素；发成功才向上游要下一个。发送抛异常就取消订阅并带错误结束发射器。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+      336,
+      367
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "处理期间又来过信号（计数没归零），就再提交一次任务；一次任务只处理一轮。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+      402,
+      404
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "见到终止标志时结束发射器：有错误带错误结束，没有则正常完成；这一步自身的异常只记调试日志。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+      369,
+      400
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "提前停止（超时、发送失败、执行器拒绝）走这里：标记结束并取消上游订阅。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+      409,
+      414
+     ]
+    }
+   ],
+   "outside": "超时由 Servlet 容器计时回调；发送任务跑在 MVC 配置的 TaskExecutor 上；元素何时到由响应式库决定。",
+   "missing": []
+  }
+ ]
+}

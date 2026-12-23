@@ -1,0 +1,1023 @@
+{
+ "unit": "W21",
+ "results": [
+  {
+   "id": "Z18-06",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "外层次序写死在这里：有事务管理器就先开事务，收和处理完再提交；抛异常先回滚再抛出。注意提交时的 RuntimeException 只交给监听异常处理，不再抛。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+      228,
+      258
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "依次备齐会话和消费者：先找事务里已有的会话，没有才建连接和会话；本次临时建的记在 ToClose 变量里，然后阻塞接收一条。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+      278,
+      303
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "收到消息后先调 messageReceived 钩子，按需把会话绑到当前线程，再进入监听器执行。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+      315,
+      320
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "DMLC 覆盖两个钩子：收到消息就标为忙并视情况增开接收任务，没收到就标为闲。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+      944,
+      956
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "监听器抛异常：事务只标记为只能回滚，异常交给 handleListenerException；只有 JMSException 继续往外抛，运行时异常到此为止。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+      322,
+      341
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "不管走哪条路，最后按消费者、会话、连接的顺序关掉本次临时建的资源。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+      366,
+      370
+     ]
+    }
+   ],
+   "outside": "消息投递、阻塞接收和事务的实际提交由 JMS 提供方与事务管理器完成。",
+   "missing": [],
+   "wrong": "「谁来拦」里“事务管理器或接收本身抛出的异常回滚后原样抛出”对提交阶段不成立：commit 抛 TransactionException 只原样抛出、不调 rollback，抛其他 RuntimeException 则交给 handleListenerException 且不再抛，依据 AbstractPollingMessageListenerContainer.java:239-250（开事务 getTransaction 出错也不回滚，:230）。"
+  },
+  {
+   "id": "Z18-07",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "固定次序：容器已停就先拒收并回滚；否则调监听器，抛异常就回滚后再抛，成功才走提交或确认。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      711,
+      729
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者的监听器在这里被调。默认把收消息的会话交给它；设成不暴露时另建会话，该会话在监听器返回后单独提交、最后关掉。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      770,
+      803
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "监听器正常返回后：事务会话只在本地事务时提交；否则只有 CLIENT_ACKNOWLEDGE 模式才手动确认，其他模式这里什么都不做。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      824,
+      836
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "监听器抛异常时按会话模式撤销：本地事务回滚，CLIENT_ACKNOWLEDGE 则 recover；会话已关只记 debug。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      861,
+      883
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "异常归口：停机拒收的直接忽略；JMSException 先给 ExceptionListener；容器还活着才交 ErrorHandler，否则只记 debug。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      940,
+      958
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "没设 ErrorHandler 时只记一条 warn，异常不会再往外抛。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      978,
+      986
+     ]
+    }
+   ],
+   "outside": "消息由 JMS 提供方投递；接收线程由具体容器（Simple 或轮询式容器）安排。",
+   "missing": []
+  },
+  {
+   "id": "Z18-17",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "应答固定四步：组装消息、后处理、定目的地、发送。次序就写在这四行里。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      262,
+      265
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "组装：先过 preProcessResponse，再用转换器转成 JMS 消息；没配转换器时返回值本身必须是 JMS Message。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      289,
+      308
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类覆盖 preProcessResponse 的例子：把返回值包成 Spring 消息，并带上返回类型作为转换提示。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessagingMessageListenerAdapter.java",
+      119,
+      127
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "postProcessResponse 默认把请求的关联号（没有就用消息号）设到应答上，可覆盖。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      331,
+      337
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "定目的地可覆盖：先看请求的 JMSReplyTo，再看默认应答目的地，都没有就抛异常。返回 JmsResponse 自带目的地时优先用它，不走这里。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      368,
+      380
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "发送：建生产者，发之前留 postProcessProducer 钩子，按设置的 QoS 发出，最后关生产者。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      412,
+      428
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "四步中任何异常都包成 ReplyFailureException 抛出，已做的步骤不撤销。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      267,
+      269
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "没有 Session 时根本不生成应答，只记一条 warn。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      274,
+      277
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z18-18",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "固定次序：delegate 自己就是监听器接口时直接转交，不转换也不应答；否则转换、定方法名、拼实参、反射调用，非空返回值进应答流程。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+      193,
+      218
+     ]
+    },
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "另一个适配器的同一套次序：转成 Spring 消息、调处理方法、非空返回值进应答流程。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessagingMessageListenerAdapter.java",
+      67,
+      79
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第一步转换：有转换器就用它取出内容，没有就原样传 JMS 消息；JMSException 包成转换异常。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      230,
+      241
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "定调哪个方法：默认返回配置的默认方法名，子类可按消息内容改。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+      244,
+      246
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "拼实参：默认只传转换后的那一个对象，子类可改成多个参数。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+      265,
+      267
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "按名字反射调用。目标方法抛的 JMSException 原样抛，其他异常以及方法找不到、实参不匹配都包成 ListenerExecutionFailedException。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+      279,
+      302
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "注解监听方法这条路同样把调用失败统一包成 ListenerExecutionFailedException。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessagingMessageListenerAdapter.java",
+      96,
+      106
+     ]
+    }
+   ],
+   "outside": "消息由 JMS 提供方经监听容器投递进来。",
+   "missing": [],
+   "slot": [
+    "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+    244,
+    246
+   ]
+  },
+  {
+   "id": "Z18-24",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "解析骨架固定：先读公共属性和专有属性，有 factory-id 就登记工厂（子类返回 null 则不登记），再逐个处理 listener 子元素。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractListenerContainerParser.java",
+      99,
+      121
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "每个 listener 先拼一个 MessageListenerAdapter 定义，ref 指向使用者的对象；ref 为空就报错。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractListenerContainerParser.java",
+      130,
+      141
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "再让子类造容器定义，把适配器定义装进它的 messageListener 属性。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractListenerContainerParser.java",
+      157,
+      159
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类实现造容器这一步：container-class 优先，否则按 container-type 选 default 或 simple，最后回调公共方法读目的地等配置。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerContainerParser.java",
+      78,
+      102
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "缺 destination 时经 ReaderContext.error 报告，让启动失败。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractListenerContainerParser.java",
+      187,
+      192
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "destination-type 取值不认识时同样当场报错。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractListenerContainerParser.java",
+      248,
+      251
+     ]
+    }
+   ],
+   "outside": "XML 读取、错误上报后的处理和定义变成对象，由 spring-beans 的解析框架负责。",
+   "missing": []
+  },
+  {
+   "id": "Z19-08",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "入口是 final，次序固定：能不能转、子类转换、定 contentType、组装消息。任一关过不去就返回 null，已有 contentType 头不覆盖。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractMessageConverter.java",
+      177,
+      208
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第一步的判断：类型支持且内容类型匹配。没声明支持类型时一律放行；消息没带类型时，只有严格匹配模式才拒绝。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractMessageConverter.java",
+      215,
+      233
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类实现真正的转换：按目标是 byte[] 还是 String 写 JSON，失败包成 MessageConversionException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractJsonMessageConverter.java",
+      76,
+      93
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "默认实现返回 null，子类忘了覆盖时编译不报错，上一层只会得到“转不了”的 null。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/converter/AbstractMessageConverter.java",
+      288,
+      292
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "调用方是消息模板时，发送侧拿到 null 就抛 MessageConversionException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+      176,
+      181
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-09",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "发送固定两步：先转换加后处理，再发。其余 convertAndSend 重载最后都汇到这里。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+      144,
+      149
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "转换：先过 processHeadersToSend 整理消息头，再交转换器，带上转换提示。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+      164,
+      175
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "转换成功后、发送前，执行调用者传入的 MessagePostProcessor。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+      182,
+      185
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类实现 doSend：清掉内部超时头，发到通道；返回 false 就抛 MessageDeliveryException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+      158,
+      182
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "发送侧转换器返回 null 时抛 MessageConversionException，消息不会发出。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessageSendingTemplate.java",
+      176,
+      181
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "请求回复不同：回程直接调 fromMessage，转不出返回 null，和没收到回复分不开。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractMessagingTemplate.java",
+      90,
+      92
+     ]
+    }
+   ],
+   "outside": "实际投递由 MessageChannel 或协议客户端完成。",
+   "missing": []
+  },
+  {
+   "id": "Z19-17",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "开头固定：取缓存的名字信息，解析占位符和表达式得到真正的名字，再让子类按名字取原值。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/AbstractNamedValueMethodArgumentResolver.java",
+      81,
+      90
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "取不到值时依次：用默认值，否则必填就报缺失，再处理基本类型的空值；取到空串且有默认值也换成默认值。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/AbstractNamedValueMethodArgumentResolver.java",
+      91,
+      102
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "类型不匹配时做转换；转换后变成 null 会再走一次默认值和必填检查。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/AbstractNamedValueMethodArgumentResolver.java",
+      104,
+      117
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类实现取原值：顶层消息头优先，没有再找原生头；两边都有只记 debug。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/HeaderMethodArgumentResolver.java",
+      63,
+      74
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "缺必填值时由子类决定怎么报，这里抛 MessageHandlingException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/HeaderMethodArgumentResolver.java",
+      95,
+      98
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "注解没写名字又拿不到参数名（编译没加 -parameters）时抛 IllegalArgumentException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/annotation/support/AbstractNamedValueMethodArgumentResolver.java",
+      148,
+      161
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-20",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "固定次序：null 走 handleNoContent；否则先编码成缓冲区流，再用 ChannelSendOperator 包住子类的写出动作。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractEncoderMethodReturnValueHandler.java",
+      98,
+      111
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "按元素类型和内容类型挑一个编码器，逐个元素编码；void 类型不编码。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractEncoderMethodReturnValueHandler.java",
+      137,
+      143
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "写出动作被推迟：收到第一个元素时才调用它；写出函数自己抛错就转成错误信号。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/ChannelSendOperator.java",
+      171,
+      200
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类实现写出：RSocket 这个只把缓冲区映射成 Payload，放进消息头里的引用。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/RSocketPayloadReturnValueHandler.java",
+      49,
+      56
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "逐个元素再找一次编码器，还是没有就抛 MessagingException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/AbstractEncoderMethodReturnValueHandler.java",
+      174,
+      181
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "第一个信号就是错误时，直接走错误通道，写出函数根本不会被调用；已经开始写之后的错误交给写出方。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/reactive/ChannelSendOperator.java",
+      208,
+      226
+     ]
+    }
+   ],
+   "outside": "订阅与背压的驱动来自 Reactor，实际网络写出由协议库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z19-27",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "建连固定次序：取策略、定两个 MIME 类型、建连接器、连接。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+      149,
+      157
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "取策略时应用使用者的 strategies 配置回调。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+      212,
+      220
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "新建 RSocketConnector 后，依次应用使用者的 RSocketConnectorConfigurer。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+      299,
+      300
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "配置器之后框架再设解码器、两个 MIME 和建连载荷，会盖掉配置器的同名设置。310 行拿 Mono 与 Payload 比较，恒为不等，所以载荷总会被设。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+      302,
+      314
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "请求侧最后一步：之前 data 给的是多值流就用 requestChannel，否则 requestStream。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequester.java",
+      300,
+      302
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "编码器或解码器为空，当场断言失败。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+      221,
+      222
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "从解码器推不出数据 MIME 类型时抛 IllegalArgumentException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequesterBuilder.java",
+      237,
+      242
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "data 给了多值流却要单个响应或只发送时，这里断言失败；没给数据则发空载荷。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/DefaultRSocketRequester.java",
+      314,
+      315
+     ]
+    }
+   ],
+   "outside": "连接与收发帧由 rsocket-java 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z20-32",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "每个 HTTP 请求进来按会话状态分四路：新会话、已关闭回关闭帧、空闲则接力、已有连接占着则回“另一个连接开着”。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/handler/AbstractHttpSendingTransportHandler.java",
+      62,
+      85
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "首次请求：记下响应、开异步且不设超时、通知连接建立，再交给子类，最后才置为可发送。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+      199,
+      209
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "后续请求：换成新的响应对象、重新开异步，同样交给子类处理。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+      240,
+      247
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "业务发消息时先入有界队列；当前有请求可写才停心跳并冲刷，否则留到下一个请求。队列满时 add 抛异常。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+      274,
+      291
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "轮询子类：首次写打开帧；后续有积压就发，没有就排一个心跳，挂着请求等。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/PollingSockJsSession.java",
+      38,
+      46
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "流式子类逐条写出，累计超过字节上限就结束本次请求等客户端重连，写完排下一次心跳。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/StreamingSockJsSession.java",
+      60,
+      78
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "处理请求出任何错：按传输错误关闭会话，再抛 SockJsTransportFailureException。首次请求同样处理。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+      249,
+      252
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "关闭分两步：先通知 handler 出错，再关会话；两步各自吞掉异常只记 debug。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+      390,
+      407
+     ]
+    }
+   ],
+   "outside": "异步请求的挂起和完成由 Servlet 容器提供。",
+   "missing": []
+  },
+  {
+   "id": "Z21-02",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "write 是 final：先补默认响应头，再看是否流式输出；流式的把写体推迟成回调，否则直接写并 flush。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+      193,
+      224
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "补头：已设 Content-Type 就不动，通配类型换默认值，缺 charset 补默认字符集；长度算得出才设。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+      233,
+      260
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类只填几样：认哪个类型、怎么读、长度多少、怎么写。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/ByteArrayHttpMessageConverter.java",
+      37,
+      57
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "XML 子模板再套一层读取：IO 与转换异常原样抛，其他第三方异常翻成 HttpMessageNotReadableException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractXmlHttpMessageConverter.java",
+      59,
+      69
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "写出同理，第三方异常翻成 HttpMessageNotWritableException；已写出的字节收不回。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/AbstractXmlHttpMessageConverter.java",
+      76,
+      84
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z23-06",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "前半段：只有首次分派且要记正文时包缓存；该记日志且是首次分派才调 beforeRequest。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+      292,
+      302
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "拼消息从前缀、方法名和 URI 起，后面按开关追加查询串、客户端、头和正文。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+      338,
+      341
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类填钩子：只在 debug 级别开启时记，前后两条都打 debug 日志。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CommonsRequestLoggingFilter.java",
+      26,
+      45
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "放行放在 try 里，下游抛异常也会记后置日志；若请求转成异步，这次不记，留给异步分派那次。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+      303,
+      310
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "取正文时字符编码不支持，只在日志里写 [unknown]，不影响请求。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+      420,
+      425
+     ]
+    }
+   ],
+   "outside": "过滤器链的调用和异步分派由 Servlet 容器驱动；只执行一次的控制在父类 OncePerRequestFilter。",
+   "missing": []
+  },
+  {
+   "id": "Z24-01",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "固定次序前半：拼 URI（插版本号）、合并 cookie 和默认头、建请求，然后开启观测。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      540,
+      557
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "写请求体、执行、把响应交给调用方的函数。结果本身是流时改为不在这里关响应。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      558,
+      571
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "建请求时插手：有拦截器就换成带拦截的工厂，造出请求后逐个跑 requestInitializer。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      683,
+      706
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "RestTemplate 的同款次序：requestCallback 改请求、执行、错误处理器检查、extractor 取结果。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+      743,
+      749
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "这一段里的 IOException 包成 ResourceAccessException，其他异常原样抛，两者都记进观测。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      573,
+      585
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "最后总会关观测；只有 close 仍为真时才关响应。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      586,
+      596
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "读应答体时的 IO 异常走另一条路，包成 RestClientException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      223,
+      233
+     ]
+    }
+   ],
+   "outside": "实际的网络收发由所选 ClientHttpRequestFactory 背后的 HTTP 库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z24-20",
+   "steps": [
+    {
+     "ring": "逐步执行",
+     "say": "MVC 在找处理器之前先做版本处理。出错先不抛，存进请求属性里。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+      582,
+      598
+     ]
+    },
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "默认方法里定次序：取版本，没有就用默认值，有则解析，最后校验。解析失败包成 InvalidApiVersionException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/accept/ApiVersionStrategy.java",
+      60,
+      76
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "取版本这步由使用者给的多个 resolver 依次尝试，第一个非 null 生效。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+      145,
+      151
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "解析这步由注入的 parser 完成：跳过前导非数字，缺的次版本和修订号补 0。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/accept/SemanticApiVersionParser.java",
+      32,
+      44
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "处理器选定后经拦截器走到这里；没配弃用处理器就什么都不做。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+      179,
+      181
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "校验：缺版本且要求必填，或版本不受支持，分别抛异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+      163,
+      172
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "找到处理器后才把存下的错误抛出；没有处理器就直接返回 null，错误分派时也不抛。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+      541,
+      543
+     ]
+    }
+   ],
+   "outside": "WebFlux 有平行的一套接口，这里只列 MVC 这条链。",
+   "missing": []
+  },
+  {
+   "id": "Z24-24",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "创建次序固定：造实例、设名字解析和目标类型、全局初始化器、子类钩子，最后按需排除重复校验。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/bind/support/DefaultDataBinderFactory.java",
+      83,
+      102
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "全局初始化器一步：把配置好的选项逐个装到 binder 上，校验器只在支持目标类型时才设。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/bind/support/ConfigurableWebBindingInitializer.java",
+      221,
+      252
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "@InitBinder 接在子类钩子上：注解没写名字的对所有对象生效，写了名字的只匹配同名对象，不匹配静默跳过。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/InitBinderDataBinderFactory.java",
+      73,
+      76
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "逐个调用匹配的方法；方法有返回值就抛 IllegalStateException，绑定器不会交出去。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/InitBinderDataBinderFactory.java",
+      55,
+      65
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

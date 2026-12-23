@@ -1,0 +1,1179 @@
+{
+ "unit": "W24",
+ "results": [
+  {
+   "id": "Z17-12",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "请求进来时线程上已有绑定就只记下“参与”；否则新建 EntityManager 绑到线程，同时登记异步拦截器。异步派发回来时改为重新绑定原来那个。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewFilter.java",
+      146,
+      167
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "放行过滤链，控制器和视图在这期间从线程上拿到同一个 EntityManager。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewFilter.java",
+      169,
+      171
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "换到异步工作线程时，拦截器在任务开始前把同一个 EntityManager 绑过去，任务结束后只解绑、不关闭。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/support/AsyncRequestInterceptor.java",
+      53,
+      67
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "finally 里只有绑定者才解绑；已经转为异步的请求这里不关，要等异步派发那一趟走到这里再关。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewFilter.java",
+      173,
+      182
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "异步超时或出错时只打个标记，照样让别的拦截器处理；到完成回调时见到标记才关闭。正常完成不在这里关。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/support/AsyncRequestInterceptor.java",
+      69,
+      91
+     ]
+    }
+   ],
+   "outside": "异步请求的超时、出错和完成通知来自 Servlet 容器，经 WebAsyncManager 转给这些拦截器。",
+   "missing": [],
+   "slot": [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewFilter.java",
+    231,
+    233
+   ]
+  },
+  {
+   "id": "Z17-17",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "取连接，并当场把它和归还动作 closeConnection 包进一个 holder。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+      107,
+      108
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "回调拿到的是代理连接：调 close 不会真关，只返回一个带 UnsupportedOperationException 的 Mono（订阅了才看得到错误）。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+      519,
+      538
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "归还时先用原子标记抢一次，保证归还动作只执行一遍。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+      558,
+      565
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "真正的归还：只有查事务上下文抛异常（不在事务里）时才直接 close；线程上下文里有该工厂的事务连接时这里什么也不做，留给事务。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+      161,
+      164
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "回调被套在 usingWhen 里：完成、出错、取消三条路分别指向 holder 的 close；回调同步抛出的 R2dbcException 先翻译成 Spring 异常。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+      110,
+      124
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultFetchSpec.java",
+    70,
+    73
+   ]
+  },
+  {
+   "id": "Z17-24",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "开始事务时，如果是 NESTED 且已在事务中，不取新连接，只走建保存点这条路。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+      177,
+      180
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "名字由连接持有者的计数器生成，记在本层事务对象上，之后靠它决定回滚和释放。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+      524,
+      529
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "内层业务在 usingWhen 里执行：完成走 commit，出错走 rollbackOnException，取消走 rollback。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/reactive/TransactionalOperatorImpl.java",
+      65,
+      74
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "提交时本层有保存点就什么都不做，改动留给外层事务一起提交。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+      540,
+      543
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "收尾时只释放保存点就返回，不解绑、不归还连接。回滚之后的收尾也走这里。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+      330,
+      333
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "出错时只回滚到本层保存点，外层事务不受影响。",
+     "cite": [
+      "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+      545,
+      551
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z18-12",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "按应答模式找缓存队列，有空闲会话就拿走；没有才新建，并套上拦截 close 的代理。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      235,
+      255
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "使用者对共享连接调 createSession 时，代理在这里换算应答模式并借出缓存会话。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+      718,
+      730
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "使用者调 close 时并不真关：缓存没满就做“逻辑关闭”后直接返回；缓存已满、正在重置或逻辑关闭失败才真关。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      316,
+      333
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "逻辑关闭：有未结的本地事务先回滚，关掉持久订阅的消费者，再把会话放回队尾；重复 close 不会放两次。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      467,
+      492
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "连接出错触发重置（本类默认开启 reconnectOnException）：先停止借出，关掉队列里全部缓存会话，再重置连接。借出中的会话不在队列里。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      201,
+      224
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "真关会话时先关缓存的生产者和消费者；即使其中一个抛异常，finally 里仍清缓存并关掉会话。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+      494,
+      514
+     ]
+    }
+   ],
+   "outside": "忘记调 close 的会话没有任何回收机制。连接异常由 JMS 提供方通过 ExceptionListener 通知过来。",
+   "missing": [],
+   "slot": [
+    "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+    131,
+    134
+   ]
+  },
+  {
+   "id": "Z18-14",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "线程上还没有时，取或建连接和会话，边拿边记进 holder；中途抛异常就当场关掉会话和连接再抛出，这时还没登记同步。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+      298,
+      330
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "新建的 holder 登记事务同步（释放动作就挂在这上面），并按连接工厂绑到线程上。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+      331,
+      337
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "同一事务里再来取时，直接返回 holder 里的会话；holder 被冻结又取不到匹配会话时返回 null。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+      276,
+      290
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "事务完成前先解绑；不做本地事务同步（非 transacted）的，这时就直接释放。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSynchronization.java",
+      63,
+      71
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "允许同步本地事务时，主事务提交成功后才提交 JMS 会话；失败抛 SynchedLocalTransactionFailedException。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+      412,
+      420
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "释放动作：逐个关会话（失败只记 debug），再逐个释放连接，最后清空。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/connection/JmsResourceHolder.java",
+      264,
+      279
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "事务结束回调不论成败都会来。回滚时不会提交 JMS 会话；transacted 的会话在这里才释放。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSynchronization.java",
+      81,
+      98
+     ]
+    }
+   ],
+   "outside": "事务同步回调由事务管理器触发；未提交的 JMS 本地事务在会话关闭时如何处理由 JMS 提供方决定。",
+   "missing": []
+  },
+  {
+   "id": "Z18-15",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "先要事务里的会话；没有才自己建连接和会话，并记在 conToClose、sessionToClose 上。事务会话不记，所以这里不会关它。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      514,
+      523
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "把会话交给使用者的回调。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      524,
+      530
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "生产者回调又套一层：框架建生产者、调回调、finally 关生产者。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      555,
+      563
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "finally 只关自己建的那份：先关会话，再释放连接；两个变量为 null 时什么都不做。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      535,
+      538
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "出错也走同一个 finally。关会话本身抛错只记 trace，不会盖掉原来的异常。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/JmsUtils.java",
+      92,
+      105
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    599,
+    602
+   ]
+  },
+  {
+   "id": "Z19-26",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "把数据部分 retain 出来包成 DataBuffer，原 Payload 在 finally 里立即释放。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/PayloadUtils.java",
+      41,
+      54
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "交给处理器之前记下这块缓冲此刻的引用计数。非 Netty 缓冲固定按 1 算。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      137,
+      139
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "流式请求只做惰性映射：处理代码订阅时才逐帧转成 DataBuffer，并记下“已订阅”。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      159,
+      160
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "单帧请求：处理流程任何方式结束时，引用计数没变才由框架释放；变了说明别人动过（释放或 retain），框架不再碰。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      140,
+      145
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "流式请求：处理结束时若请求流从未被订阅，由框架释放首帧。订阅过的，这里不再管。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      162,
+      171
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "解析元数据、建消息头时抛异常（看末尾 catch），引用计数还大于 0 就先释放原始 Payload 再抛出。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+      180,
+      213
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-19",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "在会话锁内把销毁回调存进会话属性表（带前缀的键）；会话已结束还来登记就抛异常。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributes.java",
+      103,
+      110
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "websocket 作用域的 bean 第一次用到时在会话锁内创建并放进属性表，之后直接取同一个。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpSessionScope.java",
+      27,
+      39
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "处理消息前把会话属性绑到线程，finally 里解绑；作用域靠它找到当前会话。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/annotation/support/SimpAnnotationMethodMessageHandler.java",
+      533,
+      539
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "会话结束时调用：在会话锁内执行全部回调，再打上已结束标记；重复调用不会执行第二遍。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributes.java",
+      148,
+      155
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "WebSocket 会话以任何状态结束都走这里：发事件或发断开消息抛错，finally 里仍然调 sessionCompleted。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      664,
+      676
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "逐个执行回调，一个抛异常只记 error，后面的继续；顺序是 forEach 的遍历顺序。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributes.java",
+      157,
+      168
+     ]
+    }
+   ],
+   "outside": "会话结束的通知来自 WebSocket 容器。",
+   "missing": []
+  },
+  {
+   "id": "Z21-14",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "收到的缓冲先攒在内存队列里；超过内存上限就改走写文件。队列里的缓冲归当前状态对象负责。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+      286,
+      296
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "写文件状态一建立就建好临时文件和输出流，文件路径记在状态对象上。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+      366,
+      370
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "解析在 read 里同步跑完，收集到的 Part 整个返回给调用方，之后由调用方负责 delete。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartHttpMessageConverter.java",
+      347,
+      353
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "内存部件收齐时，把各缓冲拷进一个字节数组，随拷随释放，再生成 Part。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+      324,
+      336
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "文件部件收齐时生成指向临时文件的 Part 并关掉输出流；文件留着，归 Part 的使用者。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+      410,
+      417
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "处理正文抛异常时，先清理再往外抛。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+      93,
+      101
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "先让当前状态 dispose，再对已收集的每个 Part 调 delete；删除失败静默忽略。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+      103,
+      115
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "写到一半的文件状态：关流并删掉半成品临时文件。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+      447,
+      455
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "wrong": "“解析中途失败时，已占的 DataBuffer 和已落盘的临时文件要全部收回 / 出错时 deleteParts”并不覆盖全部失败路径：PartGenerator.onHeaders 和收尾的 onComplete 没有 try，里面抛 HttpMessageConversionException（如超过 maxParts）时，MultipartParser.handleException 对这类异常直接重抛、不调 onError，已收集的 Part 和临时文件不会删。依据 PartGenerator.java:75-84、130-133，MultipartParser.java:85-93、319-320、349-355，MultipartHttpMessageConverter.java:350-353"
+  },
+  {
+   "id": "Z25-01",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "Bean 工厂创建请求作用域对象时，发现它需要销毁，就向作用域登记一个回调。",
+     "cite": [
+      "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+      1939,
+      1940
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "请求级回调按名字放进一张有序表；同名再登记会覆盖。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java",
+      54,
+      60
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "取请求作用域对象：属性里没有就创建（创建途中完成上面的登记），存进请求属性后返回。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributesScope.java",
+      32,
+      46
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "请求结束：先执行销毁回调，再回写用过的会话属性，最后标记请求不再活跃。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java",
+      35,
+      39
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "按登记顺序逐个执行后清空。循环里没有 try，一个抛错后面的都不执行。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java",
+      77,
+      84
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "处理请求抛异常时，finally 照样还原线程绑定并调用 requestCompleted。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      989,
+      1008
+     ]
+    }
+   ],
+   "outside": "不经过 DispatcherServlet 的请求由 RequestContextFilter 或 RequestContextListener 调用 requestCompleted。",
+   "missing": []
+  },
+  {
+   "id": "Z25-02",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "把回调包成会话绑定监听器，用固定前缀加名字存进 HttpSession。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+      304,
+      308
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "取会话作用域对象时先锁住会话互斥量，再走“没有就创建”的通用逻辑。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/SessionScope.java",
+      44,
+      49
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "主动移除属性时，先移除监听对象，再移除对象本身。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+      182,
+      193
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "监听对象从会话里解绑时执行回调，这里没有捕获异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/request/DestructionCallbackBindingListener.java",
+      42,
+      45
+     ]
+    }
+   ],
+   "outside": "会话失效、超时以及解绑时调用 valueUnbound，都由 Servlet 容器按 Servlet 规范完成。",
+   "missing": [
+    {
+     "ring": "出错时释放",
+     "why": "回调只挂在会话属性的解绑上，与某次请求是否出错无关，代码里没有单独的出错释放分支。"
+    }
+   ]
+  },
+  {
+   "id": "Z25-03",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "注册作用域时，把应用作用域对象本身放进 ServletContext 属性（键以 org.springframework. 开头），好让监听器关停时找到它。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/WebApplicationContextUtils.java",
+      174,
+      179
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "单个对象的销毁回调记在作用域自己的有序表里。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/ServletContextScope.java",
+      81,
+      86
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "取应用作用域对象：ServletContext 属性里没有就创建并放进去。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/ServletContextScope.java",
+      56,
+      64
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "应用关停时容器通知监听器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/ContextCleanupListener.java",
+      39,
+      42
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "作用域销毁时按登记顺序执行回调后清空；循环里没有 try，一个抛错后面的不执行。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/support/ServletContextScope.java",
+      93,
+      101
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "监听器扫描 org.springframework. 前缀的属性逐个调 destroy，某个失败只记 warn，继续下一个。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/context/ContextCleanupListener.java",
+      51,
+      70
+     ]
+    }
+   ],
+   "outside": "应用关停通知由 Servlet 容器发出；需要在应用里注册 ContextCleanupListener 才会触发清理。",
+   "missing": []
+  },
+  {
+   "id": "Z25-37",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "进分发器先尝试包装成 multipart 请求，用前后对象是否相同记下“是我解析的”，只有这样才由自己清理。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      936,
+      937
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "处理器拿到的是包装后的请求，从它上面读上传内容。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      951,
+      956
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "finally 里：转为异步就只记下标记、先不清；否则清理（本次或前一次派发解析过的）。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      979,
+      991
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "标准解析器的清理：逐个删除 Part；延迟解析且从没解析过就跳过；删除失败只记 warn。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/multipart/support/StandardServletMultipartResolver.java",
+      105,
+      118
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "MultipartFilter 这条路用 try/finally，过滤链抛异常也清理；它不判断异步。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/multipart/support/MultipartFilter.java",
+      113,
+      120
+     ]
+    }
+   ],
+   "outside": "上传临时文件本身由 Servlet 容器创建，Part.delete 的实现也在容器里。",
+   "missing": []
+  },
+  {
+   "id": "Z27-09",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "响应一到就包成 ClientResponse 交出去，此时响应体还没读，连接等着被消费或释放。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFunctions.java",
+      98,
+      107
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "先调使用者的处理函数，在它的结果后面接上释放：有值、空、出错、直接抛异常各接一条。没有取消分支。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+      404,
+      414
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "正常路径的释放：调 releaseBody，它自身出错被忽略。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+      187,
+      189
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "出错路径：先释放，再把原异常抛给调用方。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+      191,
+      193
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "releaseBody 做的事：订阅响应体，把每块缓冲释放掉。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultClientResponse.java",
+      160,
+      162
+     ]
+    }
+   ],
+   "outside": "连接的实际回收由底层 HTTP 客户端（Reactor Netty 等）完成。",
+   "missing": []
+  },
+  {
+   "id": "Z27-15",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "连接打开时框架建出会话对象，使用者不负责创建。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketHandlerAdapter.java",
+      60,
+      61
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "调用 handle，并让会话对象自己订阅返回的 Mono：这就是登记“结束时关连接”。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/StandardWebSocketHandlerAdapter.java",
+      77,
+      79
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "业务在 handle 里通过 receive 读消息；只要返回的 Mono 没结束，连接就保持。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+      101,
+      105
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "处理流程正常结束：通知等待方，然后以正常状态关闭。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+      222,
+      228
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "处理流程出错：把错误发给等待方，记日志，以 SERVER_ERROR 关闭。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+      207,
+      219
+     ]
+    }
+   ],
+   "outside": "这里引的是 Jakarta（Standard）适配器；Jetty 等适配器在各自类里做同样的事。真正断开连接由底层容器完成。",
+   "missing": []
+  },
+  {
+   "id": "Z28-08",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "先记下线程上原有的 Locale 和请求属性，建好新的再绑上去。旧值就是之后要还原的东西。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      978,
+      987
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "把应用上下文、LocaleResolver、flash 属性放进请求属性，处理器和视图从这里取。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      835,
+      846
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "线程绑定还原成进入前的旧值。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      1055,
+      1060
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "include 请求处理完，按快照还原请求属性；转为异步时先不还原。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      854,
+      867
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "无论正常返回还是抛异常，finally 都还原绑定并调 requestCompleted。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+      989,
+      1008
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z29-24",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "开始标签先记下原来的 nestedPath，再写入拼接后的新值（请求作用域）。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/NestedPathTag.java",
+      94,
+      98
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "里层的 bind 标签读这个值，拼到自己的路径前面。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/BindTag.java",
+      135,
+      143
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "结束标签时写回旧值；原来没有就删掉。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/NestedPathTag.java",
+      107,
+      118
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "NestedPathTag 的 doFinally 只清字段、不写回，标签体抛异常时变量停在新值。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/NestedPathTag.java",
+      125,
+      128
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "对比 FormTag：还原写在 doFinally 里，出错也会执行。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/FormTag.java",
+      689,
+      703
+     ]
+    }
+   ],
+   "outside": "doStartTag、doEndTag、doFinally 的调用时机由 JSP 容器按标签生命周期决定。",
+   "missing": []
+  },
+  {
+   "id": "Z30-05",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "装上模拟请求到线程，并在 TestContext 上记下“是我装的”。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/web/ServletTestExecutionListener.java",
+      208,
+      215
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "观测注册表的做法：先存旧值，再换成测试上下文里的。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/observation/MicrometerObservationRegistryTestExecutionListener.java",
+      141,
+      143
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "把响应和 ServletWebRequest 登记成可注入依赖，测试类可以直接拿到。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/web/ServletTestExecutionListener.java",
+      217,
+      221
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "只有记号为真才清掉线程绑定，并要求下个测试重新注入；两个记号最后都移除。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/web/ServletTestExecutionListener.java",
+      159,
+      173
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "取出并移除旧注册表，非空就写回。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/observation/MicrometerObservationRegistryTestExecutionListener.java",
+      155,
+      165
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "后置回调按注册的反序逐个调用，一个抛异常不影响其余监听器还原，最后抛出第一个异常。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+      475,
+      492
+     ]
+    }
+   ],
+   "outside": "何时调用 beforeTestMethod、afterTestMethod 由测试框架（JUnit、TestNG）决定。",
+   "missing": []
+  },
+  {
+   "id": "Z30-24",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "建模拟时把复位时机挂在它的调用监听器上；时机为 NONE 就什么都不挂。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockReset.java",
+      82,
+      88
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "创建出覆盖实例后立刻登记跟踪；Mockito 的实现把它加进 MockBeans 清单。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideHandler.java",
+      293,
+      295
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "模拟对象作为单例注册进容器，被测代码注入的就是它。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideBeanFactoryPostProcessor.java",
+      227,
+      230
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "测试方法前后各扫一次，分别复位标了 BEFORE 和 AFTER 的模拟。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoResetTestExecutionListener.java",
+      82,
+      94
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "扫已实例化的单例和 MockBeans 清单，时机匹配才 reset，再递归父上下文。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoResetTestExecutionListener.java",
+      103,
+      126
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "后置回调逐个调用，前面监听器抛异常不会让复位被跳过。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/TestContextManager.java",
+      475,
+      488
+     ]
+    }
+   ],
+   "outside": "测试方法失败后仍调用 afterTestMethod，是测试框架一侧的约定。",
+   "missing": []
+  },
+  {
+   "id": "Z30-25",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "先记下默认回滚标志并跑 @BeforeTransaction，再开事务、存到当前线程。前置方法抛错就不会开事务。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+      231,
+      236
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "开事务时把回滚标志重置为默认值；上一个事务没结束就再开，断言失败。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionContext.java",
+      85,
+      90
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "测试代码通过 TestTransaction 改提交/回滚标志，或提前结束、重新开始。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/transaction/TestTransaction.java",
+      97,
+      125
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "测试方法之后取走上下文，事务还没完成才结束它；@AfterTransaction 放在 finally 里。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+      251,
+      264
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "结束事务只看回滚标志，不看测试是否失败：标了提交的测试即使失败也会提交。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionContext.java",
+      117,
+      127
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

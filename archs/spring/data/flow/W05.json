@@ -1,0 +1,1145 @@
+{
+ "unit": "W05",
+ "results": [
+  {
+   "id": "Z22-14",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "换底层库只要实现这一个方法，没有默认实现。第三个参数是「怎么写请求」的回调，由连接器决定什么时候调它。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/ClientHttpConnector.java",
+      37,
+      38
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "构建 WebClient 时定下连接器：调过 clientConnector 就用它，否则框架自己挑一个，交给交换函数。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClientBuilder.java",
+      288,
+      293
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "没指定时按类路径探测，先后固定：Reactor Netty、Jetty、HttpComponents，都没有才用 JDK 自带的。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClientBuilder.java",
+      312,
+      325
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "发请求时只调 connect。传进去的回调就是让 ClientRequest 把头、Cookie、请求体写到连接器给的请求对象上。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFunctions.java",
+      91,
+      92
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "JDK 的做法：回调返回的 Mono 完成后才真正发送。方法和请求头要等提交时才写进请求，回调两个提交方法都没调也不报错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/JdkClientHttpConnector.java",
+      124,
+      132
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "Reactor Netty 不同：回调里一调 writeWith 就经 outbound.send 往外发了，所以「回调完成后才发」不是通则。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpRequest.java",
+      80,
+      93
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "返回的响应 Mono 回到交换函数：传输层异常包成 WebClientRequestException，成功则包成 ClientResponse。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFunctions.java",
+      98,
+      107
+     ]
+    }
+   ],
+   "outside": "真正的网络收发在 JDK HttpClient、Reactor Netty 等底层库里，Spring 只做适配。",
+   "missing": []
+  },
+  {
+   "id": "Z23-22",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "裁决器只有这一个方法，必须实现。返回 false 表示请求已经被拒绝，调用方不该再往下走。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/cors/CorsProcessor.java",
+      38,
+      39
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "过滤器默认用 DefaultCorsProcessor（字段初值），要换裁决就调这个方法；传 null 直接断言失败。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CorsFilter.java",
+      65,
+      68
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "过滤器这条路：按请求取配置交给裁决器。被拒绝、或是预检请求，都到此为止，不进后面的过滤链。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/CorsFilter.java",
+      75,
+      80
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "MVC 这条路：选中处理器后把全局配置和处理器上的配置合并，先校验危险组合，再把 CORS 拦截器插进执行链。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+      566,
+      577
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "插进链里的拦截器在处理器之前调同一个裁决器。异步结果回来的那次再分派直接放行，不重复裁决。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+      764,
+      774
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "没有任何配置时直接返回 true 放行，只在是跨域请求时记一条 debug 日志。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/cors/DefaultCorsProcessor.java",
+      64,
+      69
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "依次查来源、方法、请求头。来源或方法不过就拒绝；请求头不过只在预检请求时拒绝。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/cors/DefaultCorsProcessor.java",
+      119,
+      143
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "拒绝的样子固定：403 加一句 Invalid CORS request，立即 flush。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/cors/DefaultCorsProcessor.java",
+      107,
+      111
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "wrong": "流程总述「依次校验来源、方法、请求头，任一不过回 403」不准：请求头校验不过只在预检请求时回 403，实际请求照样放行，依据 DefaultCorsProcessor.java:139-143"
+  },
+  {
+   "id": "Z23-23",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有 handlePreFlight 一个方法，没有默认实现。框架在映射层里的这个实现只是把请求交给 CORS 裁决器。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+      796,
+      799
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "处理器从构造器传进过滤器，不能为 null。过滤器本身要使用者注册到容器里，放在鉴权过滤器之前才有用。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/PreFlightRequestFilter.java",
+      34,
+      37
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "不是预检就照常放行；是预检就只调处理器，不再走后面的过滤链。非 IO、Servlet 异常会包成 ServletException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/filter/PreFlightRequestFilter.java",
+      45,
+      58
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "MVC 自带实现逐个问 HandlerMapping，拿到的处理器必须也实现这个接口；一个都没匹配到抛 NoHandlerFoundException。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/DefaultPreFlightRequestHandler.java",
+      127,
+      146
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "预检请求时映射层把处理器换成专门的预检处理器，上一步才能认出它。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+      738,
+      742
+     ]
+    }
+   ],
+   "outside": "过滤链的顺序和过滤器注册在 Servlet 容器或使用者的配置里。",
+   "missing": []
+  },
+  {
+   "id": "Z23-26",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口四个方法都必须实现，没有默认。下面两个在内存实现里有代码，但会话管理器并不调用它们。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      157,
+      170
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "默认字段就是内存实现，要换存储调 setSessionStore；传 null 直接报错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+      60,
+      63
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "取会话：先按请求带的 id 找，找不到才新建；同时挂一个「响应提交前保存」的回调。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+      74,
+      78
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "请求里可能带多个 id，按顺序逐个问存储，第一个有结果的生效。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+      88,
+      92
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "存储用空 Mono 表示「没有」。内存实现里过期的会话当场删掉并返回空，上游就会新建一个。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+      139,
+      155
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "提交前：没启动或已过期就不保存（带了 id 的还让客户端作废它）；否则按需写回 id，再调会话自己的 save。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+      94,
+      113
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-03",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "handleError 是空的默认方法，hasError 必须实现。只写 hasError 不覆盖 handleError，出错响应会被静默放过。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/ResponseErrorHandler.java",
+      48,
+      49
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "RestTemplate 默认用 DefaultResponseErrorHandler，这里整体替换；传 null 断言失败。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+      192,
+      196
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "拿到响应后、解析响应体之前先做错误处理。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+      746,
+      749
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "固定两段：先问 hasError，为真才调 handleError。中间的状态码读取只为打日志，读失败不影响流程。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+      786,
+      801
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "默认实现的判定：状态码是 4xx 或 5xx 才算错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultResponseErrorHandler.java",
+      87,
+      89
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "默认实现按 4xx、5xx、其他抛不同异常。handleError 正常返回的话，流程会继续去解析响应体。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultResponseErrorHandler.java",
+      134,
+      149
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-06",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "两个方法都有默认实现。URI 版默认原样返回传入的地址。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/ApiVersionInserter.java",
+      41,
+      43
+     ]
+    },
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "请求头版默认什么都不做。两个都没覆盖的话，版本号会静默丢掉。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/ApiVersionInserter.java",
+      51,
+      52
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "在客户端构建器上传入实现，默认是 null。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClientBuilder.java",
+      268,
+      271
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "组地址时调 URI 版。有版本号却没配插入器，抛 IllegalStateException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      599,
+      607
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "组请求头时再调请求头版，时机在默认头和本次请求头合并之后。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      675,
+      678
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "版本取本次请求的，没设就用客户端默认值；显式设成 NO_VERSION 则本次不带版本，插入器不会被调用。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+      609,
+      619
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "内置实现：没配查询参数和路径段时原样返回地址；否则按配置插入，路径段下标超出范围时报错。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/DefaultApiVersionInserter.java",
+      57,
+      74
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-26",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口的存、取、删三个方法都必须实现，没有默认。默认实现就是给属性名加个可选前缀，放进会话作用域。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/bind/support/DefaultSessionAttributeStore.java",
+      39,
+      54
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "在处理器适配器上替换存储实现。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+      465,
+      467
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "每个控制器类第一次处理请求时建一个 SessionAttributesHandler，带上当时的存储，之后缓存复用。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerAdapter.java",
+      866,
+      870
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "控制器方法执行前：把已存的会话属性取出来并进模型。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+      98,
+      99
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "执行后：调过 setComplete 就清除本控制器的会话属性，否则把模型里符合 @SessionAttributes 的存回去。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+      190,
+      195
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "存储返回 null 就跳过这个属性，不放进结果。按类型声明的属性，名字清单本身也存在存储里。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/SessionAttributesHandler.java",
+      138,
+      156
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "方法参数要求某个会话属性而模型和存储里都没有时，抛 IllegalStateException。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+      102,
+      110
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-33",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "只有 handleRequest 一个方法，必须实现。返回类型是 void，响应要自己写。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/HttpRequestHandler.java",
+      59,
+      60
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "框架的 MVC 配置注册对应的适配器，认得这种处理器。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurationSupport.java",
+      953,
+      956
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "派发器为选中的处理器找适配器，再通过适配器调用。没有适配器支持时抛 ServletException。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      951,
+      952
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "适配器用 instanceof 认出这个接口，强转后直接调 handleRequest。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/HttpRequestHandlerAdapter.java",
+      30,
+      41
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "适配器固定返回 null，派发器据此不渲染任何视图，只记一条 trace 日志。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      1030,
+      1041
+     ]
+    }
+   ],
+   "outside": "处理器映射到哪个 URL 由使用者在 HandlerMapping 里配置，本卡不展开。",
+   "missing": []
+  },
+  {
+   "id": "Z25-31",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "其余回调都是抽象方法，编译器强制实现；只有这一个是空默认方法，不覆盖时落到它的请求体错误被静默丢掉。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+      225,
+      226
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "框架在方法参数校验失败时抛出这个异常，并把判断模型对象、请求参数的两个谓词带进去。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidator.java",
+      100,
+      101
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "使用者拿到异常后调 visitResults。每条结果按固定次序认注解，命中一种就 continue：Cookie、矩阵变量、模型对象。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+      117,
+      131
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "接着认请求体：结果带字段级错误走 requestBody，否则走那个空默认方法。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+      137,
+      146
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "最后认请求部件，什么都没认出来就交给 other，不会漏掉结果。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+      157,
+      162
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "模型对象和请求部件要求结果是 ParameterErrors，不是就断言失败。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+      166,
+      169
+     ]
+    }
+   ],
+   "outside": "visitResults 在框架内没有调用方，要使用者在自己的异常处理代码里调。",
+   "missing": [
+    {
+     "ring": "装上实现（登记或传入）",
+     "why": "没有单独的登记步骤：访问者是使用者调 visitResults 时直接当参数传入的"
+    }
+   ]
+  },
+  {
+   "id": "Z25-36",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "三个方法都必须实现，没有默认。自带实现只凭 Content-Type 前缀判断，解析结果包成一个新请求对象。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/multipart/support/StandardServletMultipartResolver.java",
+      93,
+      102
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "派发器启动时按固定名字 multipartResolver 找 Bean，找不到就置空，不报错。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      446,
+      464
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "每个请求进来先走这里：是 multipart 且还没被解析过，才调 resolveMultipart 换成包装请求。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      1078,
+      1106
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "请求收尾时，只要本次解析过就清理。异步请求开始时只做记号，等最后一次分派再清。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+      988,
+      990
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "默认立即解析，失败时顺着异常原因链按消息关键字判断是否超限，归一成两种 Multipart 异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/multipart/support/StandardMultipartHttpServletRequest.java",
+      104,
+      123
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "清理就是删掉临时部件；延迟解析且从没解析过的不删。清理出错只记 warn。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/multipart/support/StandardServletMultipartResolver.java",
+      104,
+      118
+     ]
+    }
+   ],
+   "outside": "请求体的实际拆分由 Servlet 容器的 getParts 完成，大小限制也在容器配置里。",
+   "missing": []
+  },
+  {
+   "id": "Z26-30",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "四个方法都要实现，没有默认。注意取额外隐藏字段的方法允许返回 null。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestDataValueProcessor.java",
+      48,
+      55
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "按固定 Bean 名取唯一的一个实现；没注册就保持 null。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestContext.java",
+      224,
+      227
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "表单标签渲染 action 时过一道 processAction；没有实现就原样返回。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/FormTag.java",
+      644,
+      651
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "渲染表单字段值时过一道 processFormFieldValue。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractDataBoundFormElementTag.java",
+      221,
+      228
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "重定向时过一道 processUrl，这里是直接从容器里取 Bean。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/view/RedirectView.java",
+      576,
+      582
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "表单结束前取额外隐藏字段写进页面，插令牌就靠这一步。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/FormTag.java",
+      657,
+      667
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z27-04",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "访问者的方法全部必须实现，用不到的也得写空方法，比如换解析器的访问者对资源和属性节点什么都不做。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/ChangePathPatternParserVisitor.java",
+      49,
+      55
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "启动时框架自己造访问者遍历整棵路由树：先换路径解析器，需要探测版本号时再走一遍。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/support/RouterFunctionMapping.java",
+      97,
+      104
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "叶子节点回调 route，把谓词和处理函数交给访问者。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+      1298,
+      1301
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "嵌套节点固定顺序：startNested、递归子路由、endNested。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+      1344,
+      1349
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "自写的 RouterFunction 不覆盖 accept，默认只回调 unknown。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunction.java",
+      147,
+      149
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "换解析器的访问者对 unknown 什么都不做，不是 Target 的谓词也直接跳过，都没有任何提示。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/ChangePathPatternParserVisitor.java",
+      57,
+      65
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z27-10",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "插入器接口只有 insert 一个方法，必须实现，现成实现往往就是一个 lambda。提取器的 extract 同理。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyInserters.java",
+      357,
+      362
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "构造请求时只把插入器存起来，此刻什么都不写。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultClientRequestBuilder.java",
+      154,
+      157
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "服务端响应同样先把插入器装进响应对象。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/DefaultServerResponseBuilder.java",
+      247,
+      250
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "请求真正写出时，头和 Cookie 拷完之后才调 insert，编解码器和提示从 Context 取。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultClientRequestBuilder.java",
+      262,
+      275
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "响应写出时同样调 insert。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/DefaultServerResponseBuilder.java",
+      386,
+      402
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "读响应体时调提取器；返回的是 Mono 或 Flux 就加一个检查点标明来源，否则原样返回。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultClientResponse.java",
+      123,
+      135
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "通用插入器按顺序找第一个能写的编解码器，找不到就返回错误信号，订阅时才报 UnsupportedMediaTypeException。",
+     "cite": [
+      "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyInserters.java",
+      421,
+      428
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z29-01",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "条件的 combine、匹配、比较三个方法都必须实现。包装自定义条件的持有者把匹配转给它，返回 null 表示不匹配。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/condition/RequestConditionHolder.java",
+      99,
+      106
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "自定义条件靠覆盖钩子挂上来：方法级是这个，类级另有 getCustomTypeCondition。默认返回 null，表示没有。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+      321,
+      323
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "启动登记映射时，类级条件和方法级条件先合并。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+      194,
+      197
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "请求进来时逐个条件过滤，任何一个返回 null 整条映射就不匹配。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfo.java",
+      411,
+      434
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "多个都匹配时按固定先后比较，前面分出胜负就不再往后比。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfo.java",
+      474,
+      485
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "匹配返回 null 的映射直接不进候选列表。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+      427,
+      432
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "排序后前两名比不出高下（预检请求除外），抛 IllegalStateException 报映射有歧义。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+      406,
+      413
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "两个自定义条件类型不同时无法合并或比较，抛 ClassCastException。",
+     "cite": [
+      "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/condition/RequestConditionHolder.java",
+      86,
+      92
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z30-11",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "新接口继承旧接口，并给旧方法配了默认实现：一调就抛异常。processContextConfiguration 和 loadContext 要自己写。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/SmartContextLoader.java",
+      146,
+      152
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "用哪个加载器：注解上显式写的优先，没写用引导器的默认值，反射创建实例。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+      504,
+      512
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "构造测试上下文配置时，先让加载器补全默认的资源位置或配置类。旧式加载器走另一个方法。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+      305,
+      313
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "缓存里没有时才加载。是 SmartContextLoader 就传整份合并配置；旧式加载器退回只传资源位置的老方法，位置为 null 时断言失败。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      234,
+      245
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "加载抛异常时先记一次失败（超过阈值后不再重试），交给失败处理器（它们自己抛的异常只记日志），再包成 IllegalStateException。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      168,
+      184
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "AOT 运行时要求加载器是 AotContextLoader 且造出 GenericApplicationContext，否则抛异常。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+      265,
+      275
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z31-04",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有 createResponse 一个方法，必须实现。自带的这个实现把匹配到的请求转给真实请求工厂。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/client/response/ExecutingResponseCreator.java",
+      53,
+      61
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "在期望上用 andRespond 传入，存在字段里。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java",
+      66,
+      70
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "被测代码执行模拟请求时，请求对象把自己交给期望管理器。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/client/MockRestServiceServer.java",
+      341,
+      346
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "管理器在锁内匹配期望并记录请求，出锁后才调生成器，所以生成应答不占锁。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+      75,
+      91
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "生成器的返回值原样交回调用方；没调过 andRespond 时这里断言失败。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java",
+      85,
+      90
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z31-11",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "compare 必须实现；assertIsMatch 有默认实现，不匹配就抛 AssertionError。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/JsonComparator.java",
+      40,
+      45
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "自定义比较器直接当参数传给断言方法。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+      231,
+      234
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "AssertJ 断言直接调 compare，不经过 assertIsMatch。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+      479,
+      481
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "不传比较器、只给比较模式时按类路径挑库，JsonUnit 优先；两个库都没有则抛 IllegalStateException。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/JsonComparatorUtils.java",
+      45,
+      53
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "断言自己看结果：和要求的匹配与否不一致就失败，并带上比较器给的说明。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+      491,
+      496
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z31-12",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "read 和 map 两个方法都必须实现。响应式这份的 read 用解码器解出对象，解出 null 就断言失败。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/reactive/server/JsonEncoderDecoder.java",
+      121,
+      128
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "MockMvc 侧：把消息转换器包成委托传给测试器。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/web/servlet/assertj/MockMvcTester.java",
+      223,
+      225
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "断言对象从实际内容上取委托；实际内容为 null 时委托也是 null。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+      76,
+      81
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "整段文本要转类型时调 read。没有委托先抛异常；转换失败包装成断言失败。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+      115,
+      129
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "单个已解析出的值要转类型时调 map。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/AbstractJsonValueAssert.java",
+      186,
+      198
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "消息转换器那份按顺序找第一个能读的；一个都不行就抛 IllegalStateException。",
+     "cite": [
+      "spring-test/src/main/java/org/springframework/test/json/DefaultJsonConverterDelegate.java",
+      69,
+      90
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

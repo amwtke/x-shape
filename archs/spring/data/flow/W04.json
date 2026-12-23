@@ -1,0 +1,1067 @@
+{
+ "unit": "W04",
+ "results": [
+  {
+   "id": "Z16-01",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "doBegin、doCommit 等抽象方法必须写；这个方法带默认值可以不写，默认认为没有已存在的事务，不覆盖就走不到加入、挂起那些分支。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      1105,
+      1107
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "声明式事务这样找管理器：方法或类上的限定名优先，其次是配置的默认 bean 名，再次是直接设进来的实例，都没有就按类型从容器取。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+      491,
+      522
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "final 的 getTransaction 先让实现交出事务对象，再问它是不是已有事务：是，走传播行为分支；否，往下准备新建。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      368,
+      374
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "需要新事务时调实现的 doBegin，前后通知监听器；doBegin 抛错也先通知监听器再往外抛。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      516,
+      529
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "提交时按固定次序：准备回调、提交前同步回调，然后有保存点就释放，是新事务才调 doCommit；只是参与者则不提交。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      762,
+      787
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "参与已有事务时要打「只回滚」标记，这个钩子默认直接抛异常。所以 isExistingTransaction 返回真的实现必须一起覆盖它。",
+     "cite": [
+      "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+      1264,
+      1268
+     ]
+    }
+   ],
+   "outside": "真正的 begin、commit 由各实现交给 JDBC 驱动、JTA 等外部资源去做。",
+   "missing": []
+  },
+  {
+   "id": "Z17-01",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "整个接口只有 getPersistenceProvider 必填，其余都有默认，例如这里的方言默认返回 null。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/JpaVendorAdapter.java",
+      89,
+      91
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "使用者把适配器交给工厂 Bean。不设也能用，下面的步骤会整段跳过。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      280,
+      282
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "工厂 Bean 初始化时向适配器要提供方、属性、接口和方言。只补没填的项，属性里已有的键不覆盖；厂商接口对类加载器不可见就退回标准 JPA 接口。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      363,
+      398
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "原生工厂建好后，立即交给适配器做后处理。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      451,
+      454
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "取回的接口被拼进工厂代理。接口之间冲突时启动直接失败，并提示去改哪个属性。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+      483,
+      498
+     ]
+    }
+   ],
+   "outside": "原生 EntityManagerFactory 由 Hibernate、EclipseLink 等提供方创建。",
+   "missing": []
+  },
+  {
+   "id": "Z17-02",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "JpaDialect 接口方法都要实现；通常继承默认实现。默认实现拿不到 JDBC 连接，直接返回 null。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/DefaultJpaDialect.java",
+      134,
+      139
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "直接设方言时，传 null 会退回默认实现。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java",
+      275,
+      277
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "事务管理器初始化时，若工厂带着方言（通常来自厂商适配器），就用它覆盖当前方言。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java",
+      323,
+      337
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "开启事务时依次调方言的 beginTransaction 和 getJdbcConnection。拿到连接才暴露给 JDBC 代码；返回 null 只记 debug 日志，事务照常进行。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java",
+      398,
+      430
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "事务结束后先释放借来的连接（失败只记错误日志），再把 begin 时返回的数据交给 cleanupTransaction。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/JpaTransactionManager.java",
+      609,
+      625
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "默认实现的清理只认自己产出的刷新模式数据；begin 返回 null（非只读等情况）时什么都不做。",
+     "cite": [
+      "spring-orm/src/main/java/org/springframework/orm/jpa/DefaultJpaDialect.java",
+      123,
+      128
+     ]
+    }
+   ],
+   "outside": "事务的实际开启与提交由 JPA 提供方完成。",
+   "missing": []
+  },
+  {
+   "id": "Z17-13",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有两个必填方法：回答支持哪些类型，以及写出。读入是另一个 Unmarshaller 接口，可以不给。",
+     "cite": [
+      "spring-oxm/src/main/java/org/springframework/oxm/Marshaller.java",
+      25,
+      44
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "构造时传入；同一个对象如果也实现了 Unmarshaller 就顺带用于读，否则这个转换器只能写。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/MarshallingHttpMessageConverter.java",
+      57,
+      65
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "HTTP 转换器在挑选阶段先问 supports。这一步由调用方决定，spring-jms 的同名转换器就不问、直接调。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/MarshallingHttpMessageConverter.java",
+      101,
+      104
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "选中后把对象和 Result 交给 marshal。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/MarshallingHttpMessageConverter.java",
+      127,
+      131
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "自带实现基类按 Result 的种类分派到不同写法；不认识的种类抛 IllegalArgumentException。",
+     "cite": [
+      "spring-oxm/src/main/java/org/springframework/oxm/support/AbstractMarshaller.java",
+      258,
+      275
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "读回来的结果类型不是要的类型时抛 TypeMismatchException；没配 unmarshaller 则断言失败。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/converter/xml/MarshallingHttpMessageConverter.java",
+      117,
+      125
+     ]
+    }
+   ],
+   "outside": "XML 与对象的实际转换由 JAXB、XStream 等库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z18-19",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有一个方法，没有默认实现；实现这个接口本身是可选的。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/SubscriptionNameProvider.java",
+      20,
+      27
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "不用单独登记：监听器被设到容器上时顺便取名。已经显式配过订阅名就不再问监听器。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      280,
+      286
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "监听器实现了接口就用它给的名字，没实现就用类名。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      321,
+      328
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "适配器包着真正的对象时，转问里面那个；里面的也不实现，就用它的类名而不是适配器类名。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/MessageListenerAdapter.java",
+      221,
+      230
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "取到的名字在建消费者时交给 JMS，只有共享订阅和持久订阅用得上。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+      910,
+      929
+     ]
+    }
+   ],
+   "outside": "订阅名对应的持久订阅保存在 JMS 服务端。",
+   "missing": []
+  },
+  {
+   "id": "Z18-21",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "子类唯一必须写的方法：为指定容器造出监听器。其余配置项都可以留空；造出后由下面这个私有方法装到容器上。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerEndpoint.java",
+      149,
+      153
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "容器工厂建好并初始化容器后，把容器交给端点描述去配置。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerContainerFactory.java",
+      252,
+      255
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "按容器种类分两条路：普通监听容器走 JMS 配置，其他的交给 JCA 配置器。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerEndpoint.java",
+      116,
+      124
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "只套用填过的项，最后装上监听器，也就是在这里调子类的 createMessageListener。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerEndpoint.java",
+      126,
+      143
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "既不是监听容器也不是 JCA 端点管理器时抛 IllegalArgumentException。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/AbstractJmsListenerEndpoint.java",
+      177,
+      186
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "简单端点没设监听器时断言失败。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/config/SimpleJmsListenerEndpoint.java",
+      43,
+      48
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z18-25",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "基本接口的 toMessage、fromMessage 都必填；这个子接口多一个带转换提示的版本，实现它是可选的。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/converter/SmartMessageConverter.java",
+      38,
+      39
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "监听适配器默认带 SimpleMessageConverter，可换掉，也可以设成 null。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      131,
+      133
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "收到消息后经转换器取出载荷；转换器为 null 时原样交出 JMS Message。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      230,
+      241
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "应答是 Spring 的 Message 时经这里变回 JMS 消息：是 SmartMessageConverter 就多传提示，转换器为 null 则抛异常。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/listener/adapter/AbstractAdaptableMessageListener.java",
+      473,
+      482
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "自带的简单转换器只认 Message、字符串、字节数组、Map、Serializable，别的类型抛 MessageConversionException。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/converter/SimpleMessageConverter.java",
+      55,
+      77
+     ]
+    }
+   ],
+   "outside": "消息对象由 JMS 提供方的 Session 创建。",
+   "missing": []
+  },
+  {
+   "id": "Z18-27",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "唯一的方法，必须实现：名字加是否主题，换成目的地。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/destination/DestinationResolver.java",
+      45,
+      46
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "默认是 SimpleDestinationResolver，换别的用这个方法，不能设 null。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/destination/JmsDestinationAccessor.java",
+      60,
+      63
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "按名字发送时，在拿到 Session 之后、建生产者之前解析。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+      569,
+      578
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "公共基类把调用转给解析器，是否主题取自模板自身的设置。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/destination/JmsDestinationAccessor.java",
+      103,
+      105
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "按 bean 名查的实现：查不到抛 DestinationResolutionException，不会返回 null。",
+     "cite": [
+      "spring-jms/src/main/java/org/springframework/jms/support/destination/BeanFactoryDestinationResolver.java",
+      62,
+      74
+     ]
+    }
+   ],
+   "outside": "默认的动态解析最终由 JMS 提供方按名字创建 Queue 或 Topic。",
+   "missing": []
+  },
+  {
+   "id": "Z19-10",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "只有一个方法，必须实现，约定不返回 null。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/DestinationResolver.java",
+      17,
+      28
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "在模板上设解析器；这里允许传 null。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractDestinationResolvingMessagingTemplate.java",
+      46,
+      48
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "带字符串名字的收发方法先解析，再走按目的地对象发送的原流程。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractDestinationResolvingMessagingTemplate.java",
+      64,
+      68
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "解析入口：到这时才检查有没有设解析器，没设就断言失败。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/AbstractDestinationResolvingMessagingTemplate.java",
+      57,
+      61
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "按 bean 名查通道的实现：查不到抛 DestinationResolutionException。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/core/BeanFactoryMessageChannelDestinationResolver.java",
+      55,
+      65
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-15",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "匹配和比较两个方法都没有默认实现，上面的 combine 也一样；不匹配时约定返回 null。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/MessageCondition.java",
+      33,
+      48
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "不是登记进容器，而是扫描注解方法时直接构造条件对象，装进映射信息里。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/annotation/support/SimpAnnotationMethodMessageHandler.java",
+      442,
+      446
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "方法级和类级都有注解时，用 combine 合并，类级在左。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/annotation/support/SimpAnnotationMethodMessageHandler.java",
+      416,
+      422
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "消息到来时，逐个映射问是否匹配，返回非 null 的才进候选。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+      506,
+      515
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "候选按 compareTo 排序取第一个；前两名比不出高下时抛异常说映射有歧义。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+      486,
+      503
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "组合条件里任何一维不匹配就整体返回 null，后面的维度不再问。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/CompositeMessageCondition.java",
+      72,
+      83
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "没有任何映射匹配时走 handleNoMatch 然后直接返回。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+      481,
+      484
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-30",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "连接回调接口的五个方法全部必填，没有默认实现：连上、连不上、收到消息、出错、关闭。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/tcp/TcpConnectionHandler.java",
+      18,
+      49
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "中继启动时把处理器随 connectAsync 传给客户端，并给出 5 秒一次的重连策略。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+      454,
+      458
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "发起连接：连不上回调 afterConnectFailure，断开后按策略重连。停机中则不去连。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+      196,
+      217
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "连上后在调度器上回调 afterConnected，之后收到的消息、出错、关闭分别对应三个回调。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+      296,
+      310
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "回调都没有返回值。停机中直接回调 afterConnectFailure，并返回一个已失败的 future。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+      220,
+      224
+     ]
+    }
+   ],
+   "outside": "实际的网络连接和读写在 Reactor Netty 里。",
+   "missing": []
+  },
+  {
+   "id": "Z20-07",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "基类留三个必须实现的钩子：增、删、查订阅；公开的入口方法是 final。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractSubscriptionRegistry.java",
+      120,
+      127
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "内存代理默认带一个注册表，可整个换掉；换完会再套用路径匹配器等设置（那些只对默认实现生效）。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+      91,
+      97
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "收到订阅、退订消息时调注册表。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+      331,
+      338
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "广播消息时先问注册表谁订阅了，再逐个会话发送。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+      381,
+      384
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "登记入口：消息类型不对抛异常；缺会话号、订阅号或目的地只记错误日志就返回，钩子不会被调。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractSubscriptionRegistry.java",
+      36,
+      69
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "查询缺目的地时返回空表，广播自然一个也不发。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/AbstractSubscriptionRegistry.java",
+      100,
+      117
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-17",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口四个方法都要实现，没有默认；查单个用户是主流程用的那个，不在线返回 null。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/SimpUserRegistry.java",
+      18,
+      48
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "本地实现由子类提供，WebSocket 配置给的是 DefaultSimpUserRegistry。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebSocketMessageBrokerConfigurationSupport.java",
+      73,
+      80
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "建 bean 时：配了用户表广播，就在本地实现外包一层多机版。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/config/AbstractMessageBrokerConfiguration.java",
+      564,
+      567
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "解析用户目的地时按用户名查。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/DefaultUserDestinationResolver.java",
+      199,
+      200
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "多机版先查各台远端的快照，都没有才查本地。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/MultiServerUserRegistry.java",
+      110,
+      119
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "查到就取指定会话或全部会话号；返回 null 时得到空集合，不抛异常。",
+     "cite": [
+      "spring-messaging/src/main/java/org/springframework/messaging/simp/user/DefaultUserDestinationResolver.java",
+      201,
+      216
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-22",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "三个方法都必填：支持的版本、支持的扩展，以及这个执行升级的方法。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/server/RequestUpgradeStrategy.java",
+      55,
+      58
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "不传时按类路径里有没有 Jetty 来选实现；也可以构造时自己传。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/server/support/DefaultHandshakeHandler.java",
+      33,
+      39
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "握手时先向策略要支持的版本，客户端版本不在其中就回 426。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+      251,
+      253
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "前面的检查都过了，问支持的扩展、筛一遍，再调 upgrade；返回 true 表示握手完成。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+      209,
+      219
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "upgrade 没有返回值，失败要抛 HandshakeFailureException；Jetty 实现把底层异常包成它。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/server/jetty/JettyRequestUpgradeStrategy.java",
+      104,
+      112
+     ]
+    }
+   ],
+   "outside": "协议升级本身由 Servlet 容器（Jetty 或 Jakarta WebSocket 实现）完成。",
+   "missing": []
+  },
+  {
+   "id": "Z20-36",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口的编码和两个解码方法都没有默认实现；继承公共基类后只剩字符串转义和两个解码要写。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/frame/SockJsMessageCodec.java",
+      24,
+      52
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "服务端构造时按类路径挑默认编解码器；两种 Jackson 都没有就留空，这里不报错。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+      116,
+      121
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "WebSocket 收到文本时解码；解码抛错记日志并按坏数据关闭连接，解出 null 则静默忽略。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/WebSocketServerSockJsSession.java",
+      172,
+      183
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "发送时先经编解码器生成消息帧。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/frame/SockJsFrame.java",
+      157,
+      160
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "基类固定拼 a[...] 外壳，对每条消息做转义，再处理 SockJS 特殊字符。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/frame/AbstractSockJsMessageCodec.java",
+      22,
+      37
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "到真正取用时才检查有没有编解码器，没有就断言失败。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+      141,
+      143
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "HTTP 传输方式下解出 null 时，回 500 和「Payload expected.」。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/handler/AbstractHttpReceivingTransportHandler.java",
+      71,
+      74
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-39",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口的两个方法都没有默认实现；实际可继承的 StompSubProtocolErrorHandler 已经给了两个默认写法。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolErrorHandler.java",
+      19,
+      47
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "经端点登记处传入。参数类型是具体类，只实现接口的对象传不进去。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebMvcStompEndpointRegistry.java",
+      136,
+      139
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "处理客户端消息出错时调它；返回 null 就什么都不发。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      374,
+      386
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "向客户端发 ERROR 帧前再调一次；这里返回 null 表示不改，原消息照发。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      487,
+      495
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "根本没设处理器时，走内置做法：用异常信息拼一个 ERROR 帧。",
+     "cite": [
+      "spring-websocket/src/main/java/org/springframework/web/socket/messaging/StompSubProtocolHandler.java",
+      394,
+      397
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-05",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "流式媒体类型清单是必填的；写出提示有默认实现，返回空。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/HttpMessageEncoder.java",
+      48,
+      52
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "不另行登记：编码器包进写出器时传入，之后靠 instanceof 看它有没有这个附加接口。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+      61,
+      67
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "服务端写出时先收集提示，与已有提示合并后再编码。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+      200,
+      203
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "收集提示：只有实现了该接口的编码器才被问到。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+      214,
+      217
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "读请求体时对解码器做同样的探测。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/DecoderHttpMessageReader.java",
+      154,
+      157
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "判断是否流式：没实现接口直接算否，实现了就拿清单逐个比对媒体类型。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+      169,
+      179
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "流式就每条数据冲刷一次，否则整体写出。单个值（Mono）在更前面就处理完了，不走这里。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+      130,
+      140
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-13",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "工厂只有这一个方法，必须实现。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/ClientHttpRequestFactory.java",
+      20,
+      34
+     ]
+    },
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "请求类通常继承抽象基类，写请求体和真正发请求的两个钩子必填。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+      88,
+      95
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "把自己的工厂设到客户端上，不能为 null。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/support/HttpAccessor.java",
+      69,
+      72
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "发请求前向工厂要请求对象，再过一遍初始化器。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/support/HttpAccessor.java",
+      140,
+      147
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "写头和体的回调、execute、错误处理、读结果，依次进行。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+      743,
+      749
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "execute 是 final：同一个请求对象只能执行一次，第二次抛异常。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+      66,
+      72
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "无论成败，只要拿到了响应就在 finally 里 close，排空和释放连接由实现负责。",
+     "cite": [
+      "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+      761,
+      764
+     ]
+    }
+   ],
+   "outside": "网络收发由 JDK、HttpComponents、Jetty、Reactor Netty 等底层库完成。",
+   "missing": []
+  }
+ ]
+}
