@@ -21,7 +21,6 @@
 | X05 | P01 | Koa `app.use((ctx, next) => …)`、Express `app.use()` | 中间件成栈，每个靠 `next()` 把请求交给下游。 | [文档](https://github.com/koajs/koa/blob/master/docs/guide.md)、[文档](https://expressjs.com/en/guide/using-middleware.html) |
 | X05 | P01 | npm 脚本 `preinstall`、`install`、`postinstall` | 安装流程里固定顺序的步骤，每一步可以有也可以没有。 | [文档](https://github.com/npm/cli/blob/latest/docs/lib/content/using-npm/scripts.md) |
 | X05 | S08 | Knex 迁移文件的 `exports.up`、`exports.down` | 每个迁移一对做与撤销的函数，`migrate:rollback` 撤销最近一批。 | [文档](https://knexjs.org/guide/migrations.html) |
-| X05 | S08 | Koa 中间件里 `await next()` 之后的代码 | 请求依次进入下游，响应再沿原路返回，先进的后出。 | [文档](https://github.com/koajs/koa/blob/master/docs/guide.md) |
 | X05 | S09 | Node 核心 `stream.pipeline()` | 出错时对其余尚未结束的流调用 `destroy(err)`，不留下没关的流。 | [文档](https://nodejs.org/api/stream.html) |
 | X05 | S09 | `using` 声明与 `Symbol.dispose`（Node 24.0.0 起） | 离开作用域时，按声明的相反顺序调用各资源的释放方法。 | [文档](https://nodejs.org/en/blog/release/v24.0.0)、[文档](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/using) |
 | X06 | S11 | React 的 render 阶段与 commit 阶段 | 部分对应：render 只做纯计算，算出的差异要到 commit 阶段才去改 DOM。 | [文档](https://react.dev/learn/render-and-commit) |
@@ -70,3 +69,5 @@
 候选 48 行，保留 46 行（其中改写 17 行），删除 2 行，新增 1 行（把 `p-retry` 与 `async-retry` 拆成两行）。
 
 2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 5 行，由另一位核对者逐行打开出处核对后保留 5 行（其中改写 0 行），删除 0 行。
+
+2026-12-23 删除 1 行：「Koa 中间件里 `await next()` 之后的代码」原来挂在 X05 的 S08 下。这段代码在里面那一层正常返回后执行，不是失败了才撤销；X12 的 S41 下已经有 Koa 的 `await next()` 一行，不另挂。

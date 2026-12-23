@@ -415,7 +415,7 @@ class CallPayoutGatewayStep implements Step<PayoutContext> {
 | [Python 生态](compare/python.md) | 标准库 `contextlib.ExitStack` | 边做边登记清理回调，离开 `with` 块时按登记的相反顺序全部执行。 | S09 |
 
 <details>
-<summary>全部 31 处对照：Spring 5、Spring Boot 2、Redis 1、Kafka 2、MySQL 4、Node.js 6、Python 5、Spark 3、Elasticsearch 3（点开看）</summary>
+<summary>全部 30 处对照：Spring 5、Spring Boot 2、Redis 1、Kafka 2、MySQL 4、Node.js 5、Python 5、Spark 3、Elasticsearch 3（点开看）</summary>
 
 写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
 
@@ -438,7 +438,6 @@ class CallPayoutGatewayStep implements Step<PayoutContext> {
 | [Node.js 生态](compare/nodejs.md) | Koa `app.use((ctx, next) => …)`、Express `app.use()` | 中间件成栈，每个靠 `next()` 把请求交给下游。 | P01 |
 | [Node.js 生态](compare/nodejs.md) | npm 脚本 `preinstall`、`install`、`postinstall` | 安装流程里固定顺序的步骤，每一步可以有也可以没有。 | P01 |
 | [Node.js 生态](compare/nodejs.md) | Knex 迁移文件的 `exports.up`、`exports.down` | 每个迁移一对做与撤销的函数，`migrate:rollback` 撤销最近一批。 | S08 |
-| [Node.js 生态](compare/nodejs.md) | Koa 中间件里 `await next()` 之后的代码 | 请求依次进入下游，响应再沿原路返回，先进的后出。 | S08 |
 | [Node.js 生态](compare/nodejs.md) | Node 核心 `stream.pipeline()` | 出错时对其余尚未结束的流调用 `destroy(err)`，不留下没关的流。 | S09 |
 | [Node.js 生态](compare/nodejs.md) | `using` 声明与 `Symbol.dispose`（Node 24.0.0 起） | 离开作用域时，按声明的相反顺序调用各资源的释放方法。 | S09 |
 | [Python 生态](compare/python.md) | scikit-learn `Pipeline(steps)` | `steps` 是（名字，估计器）的列表，数据按这个顺序依次经过每一步。 | P01 |
