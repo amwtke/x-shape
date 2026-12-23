@@ -186,7 +186,7 @@
 |  | S31 | 用类型标出哪些插件能用在受限场合 | 1 | [S31-sync-only-type](x14/S31-sync-only-type.md) |
 |  | S31 | 进门绑好上下文，用时取不到就报错 | 5 | [S31-bound-context](x14/S31-bound-context.md) |
 |  | S31 | 对象状态不对就拒绝调用 | 3 | [S31-state-guard](x14/S31-state-guard.md) |
-| [X15 恢复与对账](x15/README.md) | S33 | S33 意图日志与重放 | — | 没有，照规格卡 |
+| [X15 恢复与对账](x15/README.md) | S33 | S33 意图日志与重放 | — | 没有，借 [own 的例子页](../own/x15/S33-bank-payout.md) |
 |  | S34 | S34 待办标记与重做 | — | 没有，照规格卡 |
 |  | S35 | S35 期望状态对账 | 1 | [S35-scheduler-registration](x15/S35-scheduler-registration.md) |
 | [X16 期限与心跳](x16/README.md) | S36 | 到点主动出面，完成和超时只认先到的 | 3 | [S36-async-timeout](x16/S36-async-timeout.md) |

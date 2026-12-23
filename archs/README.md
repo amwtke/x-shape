@@ -25,4 +25,4 @@
 | 4 | Spring Boot，第 2 部分 | `spring-boot/` | 未开始 |
 | 之后 | [spring.io/projects](https://spring.io/projects) 上的其余项目，顺序待定 | | 未开始 |
 
-排期之外：[`pipeliner/`](pipeliner/README.md) 只借了一页，给 Spring 里没有实例的 X09 数据流图当例子，没有做全量清点。
+排期之外：[`pipeliner/`](pipeliner/README.md) 只借了一页，给 Spring 里没有实例的 X09 数据流图当例子，没有做全量清点。[`own/`](own/README.md) 是照规格卡自己写的例子，填框架里没有实例的空，不算证据；目前一页：S33 批量打款中途宕机后的恢复。

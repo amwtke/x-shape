@@ -475,7 +475,7 @@ def pages(d, x, keep, refs, src, bad):
             kind = '%s 下的新写法，规格卡里还没有' % x if v == 'NEW' else ('' if r['name'].startswith(v) else '属于 %s %s' % (v, card(v)[0]))
             inst = '[%d 处](%s.md#%s)' % (len(g), v, anchor_id(r['name'])) if g else '没有'
         page = '[%s](%s)' % (title(r['page']), r['page']) if r.get('page') else (
-            ('这个框架里没有实例，照 [%s 的例子页](../../../%s) 写' % (borrowed(r['fallback']), r['fallback']) if borrowed(r.get('fallback'))
+            ('这个框架里没有实例，照 [%s](../../../%s) 写' % ('自己写的例子页' if borrowed(r['fallback']) == 'own' else borrowed(r['fallback']) + ' 的例子页', r['fallback']) if borrowed(r.get('fallback'))
              else '这个框架里没有可照的例子，照 [规格卡](../../../%s) 写' % r['fallback']) if r.get('fallback') else '—')
         more = [p for p in r.get('more') or [] if os.path.isfile('%s/%s/%s' % (d, k, p))]
         page += ''.join('<br>另见 [%s](%s)' % (title(p), p) for p in more)
@@ -547,7 +547,7 @@ def route(d, keep, bad):
             if r.get('page'):
                 page = '[%s](%s)' % (esc(r['name']), os.path.normpath('%s/%s' % (k, r['page'])))
             else:
-                page = ('[%s](../../%s)（取自 %s）' % (esc(r['name']), r['fallback'], borrowed(r['fallback'])) if borrowed(r.get('fallback'))
+                page = ('[%s](../../%s)（%s）' % (esc(r['name']), r['fallback'], '自己写的例子' if borrowed(r['fallback']) == 'own' else '取自 ' + borrowed(r['fallback'])) if borrowed(r.get('fallback'))
                         else '%s：没有例子，照 [规格卡](../../%s)' % (esc(r['name']), r['fallback']) if r.get('fallback') else esc(r['name']))
             o.append('| %s | %s |\n' % (esc(r['signal']), page))
     return ''.join(o)
