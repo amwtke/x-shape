@@ -8,7 +8,7 @@
 
 | 你的情况 | 写法 | 例子页 |
 |---|---|---|
-| 步骤会随需求增减，来自多个模块 | 步骤登记成清单逐个跑 | [listed-steps](P01-listed-steps.md) |
+| 步骤会随需求增减，或来自多个模块；或要按单跳过某几步、好几处会提前得出结论、要统一记录每步的结果 | 步骤登记成清单逐个跑 | [listed-steps](P01-listed-steps.md) |
 | 步骤稳定，少数几步按子类型不同 | 步骤写死，子类覆盖 | [fixed-steps-with-overrides](P01-fixed-steps-with-overrides.md) |
 | 步骤稳定，差异由每次调用或装配时给，几种差异要自由组合 | 步骤写死，注入策略或回调 | [fixed-steps-with-callback](P01-fixed-steps-with-callback.md) |
 

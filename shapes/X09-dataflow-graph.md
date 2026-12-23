@@ -186,7 +186,7 @@
 
 场景是对账：读支付流水和银行流水，按订单号关联，找出金额不一致和单边缺失的记录，写入差异表。按仓库现有 API 写的示意（`PipelineGraph.builder`、`.pipeline`、`.source`、`.row`、`.sink`、`.gate`）。一个节点只有一个数据源，所以两路流水先各自落到同一张暂存表，闸门等两路都落完，再由第三个节点按订单号汇总比较。
 
-下面是示意，没有编译过，类名和方法名都不是定稿。
+下面是示意，没有编译过，类名和方法名都不是定稿。要能照抄、实际跑过的骨架，看 [数据分批流过几道工序](../archs/pipeliner/x9/P03-batch-graph.md)。
 
 ```java
 public PipelineGraph reconGraph() {

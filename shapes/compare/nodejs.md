@@ -27,8 +27,8 @@
 | X06 | S11 | React 的 render 阶段与 commit 阶段 | 部分对应：render 只做纯计算，算出的差异要到 commit 阶段才去改 DOM。 | [文档](https://react.dev/learn/render-and-commit) |
 | X06 | S11 | npm 的 `write-file-atomic` | 先写临时文件，写完再用 `rename` 换成目标文件。 | [源码](https://github.com/npm/write-file-atomic/blob/main/lib/index.js) |
 | X06 | S11 | Sequelize `sequelize.transaction(async t => …)` | 回调正常返回就提交，抛出错误就整体回滚。 | [文档](https://sequelize.org/docs/v6/other-topics/transactions/) |
-| X07 | S13 | `p-retry` 的 `pRetry(fn, { retries })` | 重试循环在库里，业务只给一个可以重做的函数。 | [文档](https://github.com/sindresorhus/p-retry/blob/main/readme.md) |
-| X07 | S13 | `async-retry` 的 `retry(fn, { retries })` | 函数抛错就由库重试，想放弃时调用 `bail`。 | [文档](https://github.com/vercel/async-retry) |
+| X07 | S13 | `p-retry` 的 `pRetry(fn, { retries })` | 部分对应：重试循环在库里，业务只给一个可以重做的函数；触发的是失败，不是冲突，不要照 S13 写。 | [文档](https://github.com/sindresorhus/p-retry/blob/main/readme.md) |
+| X07 | S13 | `async-retry` 的 `retry(fn, { retries })` | 部分对应：函数抛错就由库重试，想放弃时调用 `bail`；触发的是失败，不是冲突，不要照 S13 写。 | [文档](https://github.com/vercel/async-retry) |
 | X07 | S13 | MongoDB Node 驱动 `session.withTransaction()` | 回调或提交带 `TransientTransactionError` 标签时，驱动重新执行整个回调。 | [源码](https://github.com/mongodb/node-mongodb-native/blob/main/src/sessions.ts) |
 | X07 | S12 | PM2 的 `kill_timeout`、`exp_backoff_restart_delay` | 先发 SIGINT，超过 `kill_timeout` 再 SIGKILL；崩溃重启的间隔每次乘 1.5。 | [文档](https://pm2.keymetrics.io/docs/usage/signals-clean-restart/)、[文档](https://pm2.keymetrics.io/docs/usage/restart-strategies/) |
 | X08 | P02 | Promise 的三种状态 | 只有 pending、fulfilled、rejected 三态，落定后不能再改。 | [文档](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise) |
@@ -44,7 +44,7 @@
 | X11 | S21 | DataLoader `new DataLoader(batchFn)` | 同一个执行帧内的多次 `load(key)` 合并成一次批量加载。 | [文档](https://github.com/graphql/dataloader) |
 | X11 | S21 | React 18 的自动批处理 | 把多次状态更新合并成一次重新渲染，Promise 和定时器里的更新也合并。 | [文档](https://react.dev/blog/2022/03/29/react-v18) |
 | X12 | S20 | Node 核心 `EventEmitter`、`diagnostics_channel` | 发布方只管触发，订阅者各自登记，触发时按登记顺序同步调用。 | [文档](https://nodejs.org/api/events.html)、[文档](https://nodejs.org/api/diagnostics_channel.html) |
-| X12 | S22 | Express 中间件的 `next()` | 中间件不结束响应也不调 `next()`，请求就卡在那里。 | [文档](https://expressjs.com/en/guide/using-middleware.html) |
+| X12 | S41 | Express 中间件的 `next()` | 部分对应：每个中间件自己决定调不调 `next()`，但一般不在它返回后再做事；不结束响应也不调 `next()`，请求就卡在那里。 | [文档](https://expressjs.com/en/guide/using-middleware.html) |
 | X12 | S22 | Fastify `fastify.addHook()` 的请求钩子 | 固定顺序是 onRequest、preParsing、preValidation、preHandler、preSerialization、onSend、onResponse。 | [文档](https://github.com/fastify/fastify/blob/main/docs/Reference/Lifecycle.md)、[文档](https://github.com/fastify/fastify/blob/main/docs/Reference/Hooks.md) |
 | X12 | S22 | webpack 依赖的 tapable：`SyncBailHook`、`SyncWaterfallHook` | 钩子类名定合并规则：Bail 有返回值就停，Waterfall 把返回值传给下一个。 | [文档](https://github.com/webpack/tapable) |
 | X12 | S41 | Koa 的 `await next()` | 每个中间件手里只有下一层，`next()` 之前的代码先跑、之后的代码在回来时跑，调不调 `next()` 由这一层自己定。 | [文档](https://github.com/koajs/koa/blob/master/docs/guide.md) |

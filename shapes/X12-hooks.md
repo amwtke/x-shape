@@ -56,7 +56,7 @@
 - **停用商户前各业务线表态（S20）**。需求里写「停用商户前，结算、营销、订单各业务线都有权说不行，有人说不行，已经同意并做了准备的要撤回」。不用它时，停用接口里写一串 if，撤回逻辑各处自己补，漏撤就留下半截状态。用了之后，事前事件可以被否决，框架在被否决时把回滚事件发给已经同意的前缀；业务只写「我同意或拒绝」和「撤回准备」两件事。以后加一条业务线，加一个订阅者。
 - **配置变更通知（S20）**。需求里写「运维改了限流配置，网关、任务调度、监控都要在变更生效后知道」。不用它时，配置中心要认识每个使用方，使用方上下线就要改它。用了之后，配置模块只发「已变更」这个事实事件，谁关心谁订阅，事实事件不能被否决。以后多一个使用方，只多一个订阅者。
 - **下单前的风控与合规检查（S22）**。需求里写「下单前要过黑名单、风控、限购、合规，任一拒绝即拒单，这些检查由不同团队各自开发」。不用它时，下单方法里一长串检查，谁先谁后靠代码位置，新增一项要改主流程。用了之后，钩子点定死位置、裁决枚举和「任一拒绝即停」的合并规则，没人挂时的缺省结果写在钩子点上；业务只写各自的检查者，返回放行或拒绝。以后加一项检查，只新写一个检查者并给个顺序号。Spring 里的 `HandlerInterceptor.preHandle()` 就是这个做法。
-- **开放平台的请求入口（S22）**。需求里写「第三方请求进来要先验签、查限流、校权限，任一不过就直接拒绝并说明原因」。不用它时，每个接口各写一遍校验，漏掉一个就是安全漏洞。用了之后，入口只有一个钩子点，每个检查者给出放行或拒绝，被谁拦下由框架记录；业务只写各项检查。以后加一道校验，加一个检查者。Spring 里的 `FilterChainProxy`、`SecurityFilterChain` 就是这类做法。
+- **开放平台的请求入口（S22）**。需求里写「第三方请求进来要先验签、查限流、校权限，任一不过就直接拒绝并说明原因」。不用它时，每个接口各写一遍校验，漏掉一个就是安全漏洞。用了之后，入口只有一个钩子点，每个检查者给出放行或拒绝，被谁拦下由框架记录；业务只写各项检查。以后加一道校验，加一个检查者。Spring MVC 的 `HandlerInterceptor.preHandle()` 就是这类做法。Spring Security 的过滤器链也能拦下请求，但每个过滤器自己调下一个，归 S41。
 - **发布前的检查关卡（S22）**。需求里写「上线前必须通过测试通过、变更审批、停服窗口三道检查，任一不过不能发」。不用它时，发布脚本里写死三道检查，换一个团队就复制一份改。用了之后，「发布前」是一个钩子点，每道检查是一个检查者，转人工审批可以返回「接管」；以后加一道检查不改发布流程。
 - **数据导出前的脱敏与审批（S22、S20）**。需求里写「导出含手机号的报表要先审批、再脱敏，导出完成后记审计」。不用它时，导出代码里到处是判断，审计靠开发自觉。用了之后，导出前是裁决点，导出后是通知点，审计只是一个订阅者。以后加一条脱敏规则，加一个检查者。
 - **给第三方客户端统一加打点、重试、限速（S41）**。需求里写「调用支付渠道要打点、重试、限流，三件事彼此独立，还要能按渠道分别开关」。不用它时，每个调用点自己写一遍计时、重试和限速，渠道一多就各写各的，改一处漏三处。用了之后，每件事是一层，和渠道客户端实现同一个接口，只覆盖要拦的方法，其余原样往下传；层的先后顺序只在一个地方定。以后加一件事（比如熔断），只新写一层并登记。Spring 里的 `MethodInterceptor`、`DelegatingDataSource` 就是这个做法。
@@ -80,8 +80,8 @@
 |---|---|---|---|
 | [Spring](compare/spring.md) | `ApplicationEventPublisher.publishEvent()`、`@EventListener`、`ApplicationListener` | 发布方只宣布事件，不知道谁在听；`ApplicationListener` 的 Javadoc 自称基于观察者模式，监听器可用 `@Order` 定次序。 | S20 |
 | [Spring](compare/spring.md) | `HandlerInterceptor.preHandle()` | `preHandle` 返回 false 就中止，后面的拦截器和处理器都不再执行。 | S22 |
-| [Spring](compare/spring.md) | `FilterChainProxy`、`SecurityFilterChain` | 部分对应：按匹配的 `SecurityFilterChain` 里的过滤器列表依次执行，哪个不放行请求就停在哪个。 | S22 |
-| [Node.js 生态](compare/nodejs.md) | Express 中间件的 `next()` | 中间件不结束响应也不调 `next()`，请求就卡在那里。 | S22 |
+| [Spring](compare/spring.md) | `FilterChainProxy`、`SecurityFilterChain` | 按匹配的 `SecurityFilterChain` 里的过滤器列表依次执行，每个过滤器自己调下一个，不调就停在这里。 | S41 |
+| [Node.js 生态](compare/nodejs.md) | Express 中间件的 `next()` | 部分对应：每个中间件自己决定调不调 `next()`，但一般不在它返回后再做事；不结束响应也不调 `next()`，请求就卡在那里。 | S41 |
 | [Python 生态](compare/python.md) | Django 信号（`post_save`、`request_finished`、`@receiver`） | 发送方只管发信号，接收方用 `@receiver` 各自登记，发送方不知道谁在听。 | S20 |
 | [MySQL](compare/mysql.md) | `BEFORE INSERT` 触发器与 `SIGNAL` | BEFORE 触发器失败则这一行不执行，整条语句失败；SIGNAL 是主动报错的办法。 | S22 |
 | [Spring](compare/spring.md) | `MethodInterceptor`、`invoke(MethodInvocation)` | 拦截器套在目标前面，自己在 `invoke` 里决定调不调 `proceed()`，调用前后都能做事。 | S41 |
@@ -95,7 +95,7 @@
 | 软件 | 在哪里 | 怎么对上的 | 变体 |
 |---|---|---|---|
 | [Spring](compare/spring.md) | `ApplicationEventPublisher.publishEvent()`、`@EventListener`、`ApplicationListener` | 发布方只宣布事件，不知道谁在听；`ApplicationListener` 的 Javadoc 自称基于观察者模式，监听器可用 `@Order` 定次序。 | S20 |
-| [Spring](compare/spring.md) | `FilterChainProxy`、`SecurityFilterChain` | 部分对应：按匹配的 `SecurityFilterChain` 里的过滤器列表依次执行，哪个不放行请求就停在哪个。 | S22 |
+| [Spring](compare/spring.md) | `FilterChainProxy`、`SecurityFilterChain` | 按匹配的 `SecurityFilterChain` 里的过滤器列表依次执行，每个过滤器自己调下一个，不调就停在这里。 | S41 |
 | [Spring](compare/spring.md) | `HandlerInterceptor.preHandle()` | `preHandle` 返回 false 就中止，后面的拦截器和处理器都不再执行。 | S22 |
 | [Spring](compare/spring.md) | `AuthorizationManagers.anyOf()`、`allOf()` | 部分对应：把多个 `AuthorizationManager` 合成一个，两个方法是任一同意与全部同意两种合并规则。 | S22 |
 | [Spring](compare/spring.md) | 旧版 `AccessDecisionManager` 及 `AffirmativeBased` 等三个实现 | 各投票者表态，三种实现对应三种合并规则；6.0 起弃用，7.0 起移入 `spring-security-access` 模块，尚未删除。 | S22 |
@@ -115,7 +115,7 @@
 | [MySQL](compare/mysql.md) | `Trans_observer`（`before_commit`、`after_commit` 等） | 插件登记这组事务回调挂进提交流程，组复制插件用 `register_trans_observer()` 登记。 | S20 |
 | [MySQL](compare/mysql.md) | `AFTER` 触发器 | 只有 BEFORE 触发器和行操作都成功之后才执行。 | S20 |
 | [Node.js 生态](compare/nodejs.md) | Node 核心 `EventEmitter`、`diagnostics_channel` | 发布方只管触发，订阅者各自登记，触发时按登记顺序同步调用。 | S20 |
-| [Node.js 生态](compare/nodejs.md) | Express 中间件的 `next()` | 中间件不结束响应也不调 `next()`，请求就卡在那里。 | S22 |
+| [Node.js 生态](compare/nodejs.md) | Express 中间件的 `next()` | 部分对应：每个中间件自己决定调不调 `next()`，但一般不在它返回后再做事；不结束响应也不调 `next()`，请求就卡在那里。 | S41 |
 | [Node.js 生态](compare/nodejs.md) | Fastify `fastify.addHook()` 的请求钩子 | 固定顺序是 onRequest、preParsing、preValidation、preHandler、preSerialization、onSend、onResponse。 | S22 |
 | [Node.js 生态](compare/nodejs.md) | webpack 依赖的 tapable：`SyncBailHook`、`SyncWaterfallHook` | 钩子类名定合并规则：Bail 有返回值就停，Waterfall 把返回值传给下一个。 | S22 |
 | [Node.js 生态](compare/nodejs.md) | Koa 的 `await next()` | 每个中间件手里只有下一层，`next()` 之前的代码先跑、之后的代码在回来时跑，调不调 `next()` 由这一层自己定。 | S41 |
@@ -129,7 +129,7 @@
 | [Spark](compare/spark.md) | `StreamingQueryListener`、`QueryExecutionListener` | 流查询开始、进展、结束，批查询成功或失败，都会回调登记的监听器。 | S20 |
 | [Spark](compare/spark.md) | `SparkSessionExtensions.injectCheckRule()` | 注入的检查规则在分析阶段之后执行，发现问题就抛异常，否决这条查询。 | S22 |
 | [Elasticsearch](compare/elasticsearch.md) | `AllocationDeciders`、`Decision.Type`（`NO`、`THROTTLE`、`YES`） | 问遍所有 decider 取最不利的一个，遇到 NO 立刻停；THROTTLE 比 YES 更不利。 | S22 |
-| [Elasticsearch](compare/elasticsearch.md) | `ActionFilter`（`order()`、`apply`） | 部分对应：action 执行前按 order 从小到大过一遍过滤器链，每个过滤器决定放不放行。 | S22 |
+| [Elasticsearch](compare/elasticsearch.md) | `ActionFilter`（`order()`、`apply`） | action 执行前按 order 从小到大过一遍过滤器链，每个过滤器自己调 `chain.proceed` 才往下走，不调就停在这里。 | S41 |
 | [Elasticsearch](compare/elasticsearch.md) | `ClusterStateListener.clusterChanged`、`ClusterStateApplier.applyClusterState` | 集群状态变化时通知登记的监听者；applier 在状态对外可见之前被调用。 | S20 |
 | [Elasticsearch](compare/elasticsearch.md) | `IndexEventListener`、`SearchOperationListener` | 分片创建、启动、关闭和搜索各阶段都有 default 空方法，登记的监听者按需覆盖。 | S20 |
 
@@ -205,7 +205,7 @@ S41 的另外几家（块设备、中断域、i2c 复用器、clk）见 [S41 规
 | 模式 | 关系 | 说明 | 业界软件里的例证 |
 |---|---|---|---|
 | 观察者 Observer | 直接 | S20 就是观察者。 | [Spring](compare/spring.md)：`ApplicationEventPublisher.publishEvent()`、`@EventListener`、`ApplicationListener`<br>[Spring Boot](compare/spring-boot.md)：`ApplicationStartingEvent` 到 `ApplicationReadyEvent`、`ApplicationFailedEvent`<br>[Node.js](compare/nodejs.md)：Node 核心 `EventEmitter`、`diagnostics_channel`<br>[Python](compare/python.md)：Django 信号（`post_save`、`request_finished`、`@receiver`） |
-| 责任链 | 直接 | S22 是责任链的过滤器形态：每一环都能放行或拦下。 | [Spring](compare/spring.md)：`HandlerInterceptor.preHandle()`<br>[Spring](compare/spring.md)：`FilterChainProxy`、`SecurityFilterChain`<br>[Node.js](compare/nodejs.md)：Express 中间件的 `next()` |
+| 责任链 | 直接 | S22 和 S41 都是责任链的过滤器形态，每一环都能放行或拦下：S22 的每一环只交结论，由框架决定往不往下走；S41 的每一环自己调下一环。 | [Spring](compare/spring.md)：`HandlerInterceptor.preHandle()`<br>[Spring](compare/spring.md)：`FilterChainProxy`、`SecurityFilterChain`<br>[Node.js](compare/nodejs.md)：Express 中间件的 `next()` |
 | 装饰器 Decorator | 直接 | S41 就是装饰器：包一层同样的接口，调用前后各做一点事，再决定要不要往里传。S20、S22 不包裹主流程，只在固定的点上被调用。 | [Spring](compare/spring.md)：`DelegatingDataSource`<br>[Node.js](compare/nodejs.md)：Koa 的 `await next()`<br>[Python](compare/python.md)：Django 中间件 |
 | 中介者 Mediator | 相关 | 发布方和订阅方互不认识，中间隔着框架。 |  |
 
@@ -218,7 +218,8 @@ S41 的另外几家（块设备、中断域、i2c 复用器、clk）见 [S41 规
 - 和 X01 的认领链（S04）：认领链找到一个处理者就停；拦截链是每个都要过，除非有人拦下。
 - 和 X03 的规则表（S23）：规则是数据用规则表，检查者是代码用钩子。
 - 和 X13 的约束聚合（S25）：钩子是每次请求现场问一遍；约束聚合是各方把要求长期挂着，框架维护一个生效值。
-- S22 和 S41：S22 是框架拿着一串检查者挨个问，检查者互相看不到；S41 是一层包一层，外层能改里层的入参和结果，也能干脆不往里传。只要一个「过不过」的结论，用 S22。
+- S22 和 S41：看谁决定往不往下走。S22 的检查者只交一个结论，由框架决定；S41 的每一层自己调下一步，能改入参和结果，也能干脆不往里传。整串由谁保管不算数：过滤器链由框架保管，但每层自己调下一步，是 S41。只要一个「过不过」的结论，用 S22。
+- S20 和 S22：事前表决默认用 S22，一票否决也是；事后通知用 S20。只有检查者本来就是事件的订阅方，当场做了准备、有人否决后要靠事件通知撤回，才用 S20 的事前事件配回滚事件。占了东西、做完由框架统一收尾的，还是 S22。
 <!-- gen:confuse:end -->
 
 ## 最小示意

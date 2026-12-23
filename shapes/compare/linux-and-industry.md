@@ -34,7 +34,7 @@ CPU 核心的上线与下线由 CPU 热插拔框架管理。`enum cpuhp_state`�
 
 netfilter 在协议栈的固定几个点调用 `nf_hook_slow`（`net/netfilter/core.c:616`）。它按优先级顺序（`struct nf_hook_ops` 的 `priority` 字段，`include/linux/netfilter.h:110`）逐个调用登记的钩子，每个钩子返回一个裁决：`NF_ACCEPT`（`include/uapi/linux/netfilter.h:12`）表示放行并交给下一个，`NF_DROP` 表示丢弃并立刻结束，`NF_STOLEN` 和 `NF_QUEUE` 表示接管。这对应 X12 的 S22 钩子点与裁决栈。
 
-Spring Security 的 [`FilterChainProxy`](https://docs.spring.io/spring-security/reference/servlet/architecture.html) 把一串 `Filter` 按固定顺序排好，官方文档写明某个 `Filter` 可以阻止下游的 `Filter` 和 `Servlet` 被调用，结构与 `nf_hook_slow` 的循环相同。
+Spring Security 的 [`FilterChainProxy`](https://docs.spring.io/spring-security/reference/servlet/architecture.html) 把一串 `Filter` 按固定顺序排好，官方文档写明某个 `Filter` 可以阻止下游的 `Filter` 和 `Servlet` 被调用。效果和 netfilter 一样，写法不同：netfilter 的钩子只交裁决，往不往下走由 `nf_hook_slow` 的循环决定（S22）；这里每个 `Filter` 自己调下一个（S41）。
 
 再往下一层：nftables 的规则表由 `nft_do_chain`（`net/netfilter/nf_tables_core.c:250`）逐条求值，每条规则是一行「条件到动作」的数据，对应 X03 的 S23 规则表。Spring Security 里与它对应的是 `authorizeHttpRequests` 配出来的授权规则，同一份文档说它加入的是 `AuthorizationFilter`。
 

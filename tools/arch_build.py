@@ -535,21 +535,19 @@ def pages(d, x, keep, refs, src, bad):
 
 
 def route(d, keep, bad):
-    """总览里的路由表：按构形分组，每行一种写法：需求里出现什么 → 照哪一页写。"""
-    o = []
+    """总览里的路由表（第一级）：每个构形一行，指到它的选型页；选型页是第二级，写着每种写法的需求说法和例子页。
+    说法来自选型行文件里的 say，写法的名字来自各选型行。"""
+    o = ['| 需求里在说什么 | 打开哪一页 | 那一页里有哪些写法 |\n|---|---|---|\n']
     for x, s in SHAPES.items():
         k = 'x%d' % int(x[1:])
-        ask, rows, _, _ = picks(d, x, keep, [])
-        o.append('\n### %s %s\n\n%s 拿不准选哪行就看 [选型页](%s/README.md)。\n\n| 需求里出现什么 | 照着写 |\n|---|---|\n' % (x, s['name'], s['question'], k))
-        for r in rows:
-            if r.get('auto') and not r.get('page'):
-                continue
-            if r.get('page'):
-                page = '[%s](%s)' % (esc(r['name']), os.path.normpath('%s/%s' % (k, r['page'])))
-            else:
-                page = ('[%s](../../%s)（%s）' % (esc(r['name']), r['fallback'], '自己写的例子' if borrowed(r['fallback']) == 'own' else '取自 ' + borrowed(r['fallback'])) if borrowed(r.get('fallback'))
-                        else '%s：没有例子，照 [规格卡](../../%s)' % (esc(r['name']), r['fallback']) if r.get('fallback') else esc(r['name']))
-            o.append('| %s | %s |\n' % (esc(r['signal']), page))
+        _, rows, _, _ = picks(d, x, keep, [])
+        fs = [load(f) for f in sorted(glob.glob('%s/data/pick/%s*.json' % (d, k)))
+              if re.match(r'%s([.-].*)?\.json$' % k, os.path.basename(f))]
+        say = ''.join(f.get('say', '') for f in fs)
+        if fs and not say:
+            bad.append('%s 的选型行文件里没有 say（路由表第一级要用的需求说法）' % x)
+        o.append('| %s | [%s %s](%s/README.md) | %s |\n' % (
+            esc(say or s['question']), x, s['name'], k, '；'.join(esc(re.sub(r'^S\d\d ', '', r['name'])) for r in rows)))
     return ''.join(o)
 
 

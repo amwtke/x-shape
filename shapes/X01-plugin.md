@@ -232,7 +232,7 @@
 下面是示意，没有编译过，类名和方法名都不是定稿。
 
 ```java
-public enum PayChannel { ALIPAY, WECHAT, UNIONPAY }
+public enum PayChannel { ALIPAY, WECHAT, UNIONPAY }          // 渠道固定三家时；渠道不断接新、编码由外面带进来的，键改用字符串，见 S02 第 7 节
 public enum Op { PAY, QUERY, REFUND, SPLIT }                 // 接口里有哪几个方法
 public enum Verdict { DONE, RETRY_LATER, ABORT }
 

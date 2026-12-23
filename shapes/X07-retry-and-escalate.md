@@ -61,11 +61,11 @@
 
 - **告警逐级上报（S12）**。需求写「告警先通知值班，十分钟没人确认升级给主管，再不行升级给负责人」。不用它时，用定时任务加一堆标志位，每加一级就多一个字段，谁也说不清现在在第几级。用了之后，级别顺序、每级的等待时限和总预算由框架定，每一级之后重新检查「是否已有人确认」，业务只写每一级通知谁。以后加一级「电话呼叫」，在阶梯里加一行。
 
-- **开放平台的回调推送（S13）**。需求写「给商户推送支付结果，对方暂时不可用就稍后再发同一条」。不用它时，每个对接渠道各写一套 `while` 加 `sleep`，次数和间隔五花八门。用了之后，重试循环由模板持有（Spring Retry 的 `RetryTemplate` 就是这个做法），业务只写「发一次」，并保证对方重复收到结果一样。以后接一个新渠道，只写它自己的「发一次」。
+- **开放平台的回调推送（隔一会儿重发同一件事，没有规格卡）**。需求写「给商户推送支付结果，对方暂时不可用就稍后再发同一条」。不用它时，每个对接渠道各写一套 `while` 加 `sleep`，次数和间隔五花八门。用了之后，重试循环由模板持有（Spring Retry 的 `RetryTemplate` 就是这个做法），业务只写「发一次」，并带上幂等键，保证对方重复收到结果一样。以后接一个新渠道，只写它自己的「发一次」。它不是 S13：没有版本号这类凭据，失败原因也不是被别人改了；写法见 [退避重试](../archs/spring/x7/NEW-retry-with-backoff.md)。
 
 - **风控审核的人工升级（S12）**。需求写「先机器规则判断，拿不准转一线审核，再拿不准转专家，最后允许拒绝并留痕」。不用它时，各级的流转写在审核服务里，哪些单子允许跳过哪一级，要靠读代码才知道。用了之后，调用方只声明自己允许走到哪一类手段，框架从最轻的一级试起并检查每级结果，业务只写每一级的处理和收尾动作。以后加一级「二次复核」，只加一行，不会有人绕过前面的级别。
 
-- **数据平台的任务重跑（S13）**。需求写「夜间汇总任务偶尔因为节点抖动失败，要自动重跑，不要人盯」。不用它时，调度脚本里到处是 `for i in 1..3`，重跑的还是半截的中间结果。用了之后，重跑由调度器统一负责并设上限（Spark 的 `spark.task.maxFailures` 就是这个做法），业务只写「算一个分片」，并保证重算不会重复写入。以后加一张报表，只写它的分片计算。
+- **数据平台的任务重跑（隔一会儿重做同一件事，没有规格卡）**。需求写「夜间汇总任务偶尔因为节点抖动失败，要自动重跑，不要人盯」。不用它时，调度脚本里到处是 `for i in 1..3`，重跑的还是半截的中间结果。用了之后，重跑由调度器统一负责并设上限（Spark 的 `spark.task.maxFailures` 就是这个做法），业务只写「算一个分片」，并保证重算不会重复写入。以后加一张报表，只写它的分片计算。
 
 - **设备异常的逐级恢复（S12）**。需求写「设备失联后先远程重启服务，不行重启整机，再不行下线并报修」。不用它时，每种设备型号各写一份恢复脚本，顺序和等待时间互不相同。用了之后，由框架从最轻的一级试起，每级之后重新检查设备是否回报心跳，业务只写每一级怎么做。以后加一种新设备，只填它自己的几个回调。
 
@@ -85,12 +85,12 @@
 
 | 软件 | 在哪里 | 怎么对上的 | 变体 |
 |---|---|---|---|
-| [Spring](compare/spring.md) | Spring Retry：`RetryTemplate.execute()`、`@Retryable` | 重试循环由模板持有，业务只写「做一次」的 `RetryCallback`，次数和间隔由策略定。 | S13 |
+| [Spring](compare/spring.md) | Spring Retry：`RetryTemplate.execute()`、`@Retryable` | 部分对应：重试循环由模板持有，业务只写「做一次」的 `RetryCallback`，次数和间隔由策略定；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
 | [Spring](compare/spring.md) | JPA `@Version`、`JpaOptimisticLockingFailureException` | 提交时版本对不上，JPA 的 `OptimisticLockException` 被转成该异常，由调用方重读重做。 | S13 |
 | [Redis](compare/redis.md) | `WATCH`、`MULTI`、`EXEC` | 被监视的键在 `EXEC` 前被改过，`EXEC` 回 nil，不执行任何命令，由客户端整段重做。 | S13 |
 | [MySQL](compare/mysql.md) | 错误 1213 `ER_LOCK_DEADLOCK` | 死锁时事务被回滚并返回此错误，手册要求应用随时准备把整个事务重发。 | S13 |
 | [Spring](compare/spring.md) | Spring Kafka：`DefaultErrorHandler`、`DeadLetterPublishingRecoverer` | 先按 `BackOff` 重试，用尽后交给 recoverer，后者把失败记录发到死信主题。 | S12 |
-| [Spark](compare/spark.md) | `spark.task.maxFailures` | 任务失败由调度器自动重试，同一任务失败到上限次数才让整个作业失败。 | S13 |
+| [Spark](compare/spark.md) | `spark.task.maxFailures` | 部分对应：任务失败由调度器自动重试，同一任务失败到上限次数才让整个作业失败；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
 
 <details>
 <summary>全部 27 处对照：Spring 5、Redis 2、Kafka 2、MySQL 4、Node.js 4、Python 4、Spark 3、Elasticsearch 3（点开看）</summary>
@@ -99,28 +99,28 @@
 
 | 软件 | 在哪里 | 怎么对上的 | 变体 |
 |---|---|---|---|
-| [Spring](compare/spring.md) | Spring Retry：`RetryTemplate.execute()`、`@Retryable` | 重试循环由模板持有，业务只写「做一次」的 `RetryCallback`，次数和间隔由策略定。 | S13 |
+| [Spring](compare/spring.md) | Spring Retry：`RetryTemplate.execute()`、`@Retryable` | 部分对应：重试循环由模板持有，业务只写「做一次」的 `RetryCallback`，次数和间隔由策略定；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
 | [Spring](compare/spring.md) | JPA `@Version`、`JpaOptimisticLockingFailureException` | 提交时版本对不上，JPA 的 `OptimisticLockException` 被转成该异常，由调用方重读重做。 | S13 |
 | [Spring](compare/spring.md) | Spring Retry：`@Retryable(recover=…)` 与 `@Recover` | 部分对应：先重试，仍失败就转给 `@Recover` 方法兜底，只有一级兜底，没有多级阶梯。 | S12 |
 | [Spring](compare/spring.md) | Spring Kafka：`DefaultErrorHandler`、`DeadLetterPublishingRecoverer` | 先按 `BackOff` 重试，用尽后交给 recoverer，后者把失败记录发到死信主题。 | S12 |
 | [Spring](compare/spring.md) | Spring Kafka：`@RetryableTopic` | 为监听器建重试主题和死信主题，尝试满 `attempts` 次后消息才进死信主题。 | S12 |
 | [Redis](compare/redis.md) | `WATCH`、`MULTI`、`EXEC` | 被监视的键在 `EXEC` 前被改过，`EXEC` 回 nil，不执行任何命令，由客户端整段重做。 | S13 |
 | [Redis](compare/redis.md) | Sentinel 的 SDOWN、ODOWN、选 leader、故障转移 | 部分对应：判断一步比一步重，主观下线、客观下线、选出 leader 之后才开始故障转移。 | S12 |
-| [Kafka](compare/kafka.md) | 生产者 `retries`、`delivery.timeout.ms`；`RetriableException` | 部分对应：重试循环由客户端库持有，异常分可重试与不可重试，业务代码不写重试。 | S13 |
+| [Kafka](compare/kafka.md) | 生产者 `retries`、`delivery.timeout.ms`；`RetriableException` | 部分对应：重试循环由客户端库持有，异常分可重试与不可重试，业务代码不写重试；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
 | [Kafka](compare/kafka.md) | Connect 的 `errors.retry.timeout`、`errors.tolerance` | 先按时限重试，再按容忍度决定跳过还是失败；sink 连接器还能把坏记录送进死信主题。 | S12 |
 | [MySQL](compare/mysql.md) | 错误 1213 `ER_LOCK_DEADLOCK` | 死锁时事务被回滚并返回此错误，手册要求应用随时准备把整个事务重发。 | S13 |
 | [MySQL](compare/mysql.md) | `replica_transaction_retries` | 复制应用线程遇到死锁等暂时性错误，自己把事务重试若干次（默认 10）再放弃；旧名 `slave_transaction_retries` 是已弃用别名。 | S13 |
 | [MySQL](compare/mysql.md) | `btr_cur_optimistic_insert()`、`btr_cur_pessimistic_insert()` | 部分对应：B 树插入先走轻的乐观路径，返回 DB_FAIL 才升级到重的悲观路径。 | S12 |
 | [MySQL](compare/mysql.md) | `innodb_force_recovery` | 取值 1 到 6，大值包含小值的功能，手册要求从 1 起逐级加大。 | S12 |
-| [Node.js 生态](compare/nodejs.md) | `p-retry` 的 `pRetry(fn, { retries })` | 重试循环在库里，业务只给一个可以重做的函数。 | S13 |
-| [Node.js 生态](compare/nodejs.md) | `async-retry` 的 `retry(fn, { retries })` | 函数抛错就由库重试，想放弃时调用 `bail`。 | S13 |
+| [Node.js 生态](compare/nodejs.md) | `p-retry` 的 `pRetry(fn, { retries })` | 部分对应：重试循环在库里，业务只给一个可以重做的函数；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
+| [Node.js 生态](compare/nodejs.md) | `async-retry` 的 `retry(fn, { retries })` | 部分对应：函数抛错就由库重试，想放弃时调用 `bail`；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
 | [Node.js 生态](compare/nodejs.md) | MongoDB Node 驱动 `session.withTransaction()` | 回调或提交带 `TransientTransactionError` 标签时，驱动重新执行整个回调。 | S13 |
 | [Node.js 生态](compare/nodejs.md) | PM2 的 `kill_timeout`、`exp_backoff_restart_delay` | 先发 SIGINT，超过 `kill_timeout` 再 SIGKILL；崩溃重启的间隔每次乘 1.5。 | S12 |
-| [Python 生态](compare/python.md) | `tenacity` 的 `@retry(stop=stop_after_attempt(7))`、`wait_exponential` | 部分对应：重试循环在库里，次数和间隔是声明；触发的是失败，不是冲突检测。 | S13 |
-| [Python 生态](compare/python.md) | urllib3 的 `urllib3.util.Retry` | 部分对应：总次数、退避系数、可重试的状态码都是参数，循环在库里；触发的是失败，不是冲突。 | S13 |
-| [Python 生态](compare/python.md) | Celery 任务的 `autoretry_for`、`retry_backoff`、`max_retries` | 部分对应：任务抛出指定异常就由框架自动重试，次数和退避是声明；触发的是失败，不是冲突。 | S13 |
+| [Python 生态](compare/python.md) | `tenacity` 的 `@retry(stop=stop_after_attempt(7))`、`wait_exponential` | 部分对应：重试循环在库里，次数和间隔是声明；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
+| [Python 生态](compare/python.md) | urllib3 的 `urllib3.util.Retry` | 部分对应：总次数、退避系数、可重试的状态码都是参数，循环在库里；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
+| [Python 生态](compare/python.md) | Celery 任务的 `autoretry_for`、`retry_backoff`、`max_retries` | 部分对应：任务抛出指定异常就由框架自动重试，次数和退避是声明；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
 | [Python 生态](compare/python.md) | Celery worker 的 warm shutdown、soft shutdown、cold shutdown | 先 warm 等任务做完；开了 `worker_soft_shutdown_timeout` 则限时等，超时升级为 cold 强停任务。 | S12 |
-| [Spark](compare/spark.md) | `spark.task.maxFailures` | 任务失败由调度器自动重试，同一任务失败到上限次数才让整个作业失败。 | S13 |
+| [Spark](compare/spark.md) | `spark.task.maxFailures` | 部分对应：任务失败由调度器自动重试，同一任务失败到上限次数才让整个作业失败；触发的是失败，不是冲突，不要照 S13 写。 | S13 |
 | [Spark](compare/spark.md) | `spark.stage.maxConsecutiveAttempts`、`FetchFailed` | 上游 shuffle 输出丢失（FetchFailed）时调度器重提上游 stage，连续尝试超过上限才中止。 | S12 |
 | [Spark](compare/spark.md) | `spark.excludeOnFailure.enabled` 等 | 某个 executor 或节点因任务失败过多被排除，调度器不再往它上面派任务（3.1.0 起，旧名 blacklist）。 | S12 |
 | [Elasticsearch](compare/elasticsearch.md) | `if_seq_no` 与 `if_primary_term`；update API 的 `retry_on_conflict` | 写入带上读到的序号，对不上就拒绝；update 冲突时由服务端按次数重试。 | S13 |
@@ -175,6 +175,11 @@
 | <img src="figures/S12-escalation-ladder.svg" alt="S12 升级阶梯" width="120"> | **S12 升级阶梯** | 要换手段：轻的办法不管用，换更重、影响面更大的办法。 | 处理故障的手段按「由轻到重、影响面由小到大」排成阶梯；框架从最轻的一级试起，不行再升一级，每级有次数和时限。 | [规格卡](S12-escalation-ladder.md) · [源码走读](examples/S12-escalation-ladder.md) |
 <!-- gen:variants:end -->
 
+**还有一种常见的不在表里：对方暂时不可用，隔一会儿再发同一个请求。** 它不是 S13：S13 要有凭据证明「被别人改了」，循环体也不能有外部副作用；这里请求已经发出去了，对方可能做了、也可能没做。保证不做两遍靠的是幂等键和先查结果。内核这边没有总结出规格卡，照例子页写：
+
+- 有人等结果：[退避重试](../archs/spring/x7/NEW-retry-with-backoff.md)
+- 没人等结果，断了就一直连：[断线重连](../archs/spring/x7/NEW-reconnect-loop.md)
+
 ## Linux 内核里
 
 升级阶梯在内核里有 6 个互相独立的子系统在用（内存分配、SCSI 错误恢复、PCI 错误恢复、USB 枚举、路径查找、io_uring 执行），乐观重试环也是 6 个（序号锁、DRM 加锁、netfilter 批处理、NFS 客户端、路径查找、缺页处理），两者都是内核里的常见写法。
@@ -208,6 +213,7 @@
 - 和 X05 步骤链与撤销：撤销是往回走，重试和升级是继续往前试。
 - 和 X04 的能力协商（S06）：S06 是事先知道不支持，S12 是试过失败了。
 - 和 X16 期限与心跳：发现「超时了、没动静了」是 X16；发现以后再试几次、换什么手段，是 X07。
+- S13 和「隔一会儿重发」：S13 是被别人改了（有版本号这类凭据），马上重读重算；对方暂时不可用、过一会儿再发同一个请求不是 S13，靠的是幂等键和先查结果，还没有规格卡。
 <!-- gen:confuse:end -->
 
 ## 最小示意

@@ -3,6 +3,8 @@
 > 仓库：https://github.com/amwtke/pipeliner｜实例：仓库自带的净需求示例（`pipeliner-example` 里的 `NetDemandGraphConfig`）
 > 下面的代码块逐字摘自所标位置，只统一去掉了缩进；块与块之间跳过的行没有贴出来。
 
+> **要照着写代码**：看 [数据分批流过几道工序](../../archs/pipeliner/x9/P03-batch-graph.md)，那一页有规则、能运行的单进程骨架和边界情况。本页是源码走读，讲框架内部怎么做。需要多进程、断点续跑到批、等人工审批的，直接用 pipeliner，不要自己写。
+
 ## 这个构形是什么
 
 把 BA 画的数据流图还原成由 pipeline 组成的有向图：节点只回答「一批行进来，出去什么行」，框架负责缓冲、并行、重试和背压。
@@ -236,6 +238,6 @@ if (highWatermark < lowWatermark) bad.add("highWatermark (" + highWatermark + ")
 
 - 内核里没有与它整体对应的东西，只有零散的片段，分「图」和「引擎持有循环与流控」两类，见 [existing-shapes-in-kernel.md 第 3 章](../existing-shapes-in-kernel.md)。
 - 图一侧：media controller 的 entity、pad、link 在 `media_pipeline_start` 时才逐 pad 校验；DAPM 的 route 用字符串声明，名字在运行时才查；该文档 3.1 节列了这些。这里是在定义时用 `build()` 加 `plan()` 校验。
-- 流控一侧：发送队列的停与醒、页回收的三水位，都是「高水位停、低水位醒」一类的做法（该文档 3.2 节）；对应规格卡 [S27 双水位背压](../S27-watermark-backpressure.md)。
+- 流控一侧：发送队列的停与醒、页回收的三水位，都是「高水位停、低水位醒」一类的做法（该文档 3.2 节）；对应规格卡 [S27 双水位背压](../S27-watermark-backpressure.md) 里「两条线」的那一种：按积压计，没有后台工作者。
 - 引擎持有循环、节点只回答局部问题，在内核里是 iomap、seq_file、页表遍历一类（该文档 3.2 节）。
 - 该文档写明，pipeliner 的主体是分布式运行时，构形只是最上面一层。

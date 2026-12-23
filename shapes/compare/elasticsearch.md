@@ -40,7 +40,7 @@
 | X11 | S21 | `MasterService`（线程 `masterService#updateTask`） | 部分对应：状态更新任务按优先级排队，单个线程取出一批交给同一个 executor 处理。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/cluster/service/MasterService.java) |
 | X11 | S21 | `BatchedRerouteService` | 多个 reroute 请求合并成一次执行，各请求的监听器一起收到结果。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/cluster/routing/BatchedRerouteService.java) |
 | X12 | S22 | `AllocationDeciders`、`Decision.Type`（`NO`、`THROTTLE`、`YES`） | 问遍所有 decider 取最不利的一个，遇到 NO 立刻停；THROTTLE 比 YES 更不利。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/cluster/routing/allocation/decider/AllocationDeciders.java) [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/cluster/routing/allocation/decider/Decision.java) |
-| X12 | S22 | `ActionFilter`（`order()`、`apply`） | 部分对应：action 执行前按 order 从小到大过一遍过滤器链，每个过滤器决定放不放行。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/action/support/ActionFilter.java) |
+| X12 | S41 | `ActionFilter`（`order()`、`apply`） | action 执行前按 order 从小到大过一遍过滤器链，每个过滤器自己调 `chain.proceed` 才往下走，不调就停在这里。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/action/support/ActionFilter.java) |
 | X12 | S20 | `ClusterStateListener.clusterChanged`、`ClusterStateApplier.applyClusterState` | 集群状态变化时通知登记的监听者；applier 在状态对外可见之前被调用。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/cluster/ClusterStateListener.java) [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/cluster/ClusterStateApplier.java) |
 | X12 | S20 | `IndexEventListener`、`SearchOperationListener` | 分片创建、启动、关闭和搜索各阶段都有 default 空方法，登记的监听者按需覆盖。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/index/shard/IndexEventListener.java) [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/index/shard/SearchOperationListener.java) |
 | X13 | S26 | `HierarchyCircuitBreakerService`、`ChildMemoryCircuitBreaker`、`indices.breaker.total.limit` | 子熔断器先查自己再查父级 `checkParentLimit`，父级超限就把子级刚记的退回并抛异常。 | [源码](https://github.com/elastic/elasticsearch/blob/main/server/src/main/java/org/elasticsearch/common/breaker/ChildMemoryCircuitBreaker.java) [文档](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/circuit-breaker-settings) |
@@ -62,7 +62,7 @@
 - X03 的 S23（规则表）：ILM 策略和角色定义这两条候选没能在文档里核实到说法，已删除，所以这个变体没有对应物。
 - 以下变体没有查到明确对应物，不硬补：X01 的 S04（认领链）、X02 的 S14 和 S17、X03 的 S05、X05 的 S08。
 - Logstash 等同门产品：只核对了 Elasticsearch 本体源码，Logstash 的管线没有查证，不在本页范围内。
-- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X17 的 S40 用时校验、X12 的 S41 同接口套层；不硬补。
+- 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X17 的 S40 用时校验；不硬补。（X12 的 S41 原来也写在这里，2026-12-23 按「谁决定往不往下走」的判据，把 `ActionFilter` 从 S22 改挂到 S41。）
 
 ## 核对记录
 

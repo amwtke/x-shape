@@ -33,9 +33,9 @@
 | X06 | S11 | Django `transaction.atomic()` | 块里的修改，成功完成就提交，抛异常就回滚。 | [文档](https://docs.djangoproject.com/en/5.2/topics/db/transactions/) |
 | X06 | S11 | SQLAlchemy `Session` | 部分对应：改动先记在会话里，查询前或提交前统一 flush，`commit()` 时一次提交。 | [文档](https://docs.sqlalchemy.org/en/20/orm/session_basics.html) |
 | X06 | S11 | 标准库 `os.replace()` | 新内容先写好临时文件，再用 `os.replace()` 一次换掉旧文件，成功时重命名是原子操作。 | [文档](https://docs.python.org/3/library/os.html) |
-| X07 | S13 | `tenacity` 的 `@retry(stop=stop_after_attempt(7))`、`wait_exponential` | 部分对应：重试循环在库里，次数和间隔是声明；触发的是失败，不是冲突检测。 | [文档](https://tenacity.readthedocs.io/en/latest/) |
-| X07 | S13 | urllib3 的 `urllib3.util.Retry` | 部分对应：总次数、退避系数、可重试的状态码都是参数，循环在库里；触发的是失败，不是冲突。 | [文档](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html) |
-| X07 | S13 | Celery 任务的 `autoretry_for`、`retry_backoff`、`max_retries` | 部分对应：任务抛出指定异常就由框架自动重试，次数和退避是声明；触发的是失败，不是冲突。 | [文档](https://docs.celeryq.dev/en/stable/userguide/tasks.html) |
+| X07 | S13 | `tenacity` 的 `@retry(stop=stop_after_attempt(7))`、`wait_exponential` | 部分对应：重试循环在库里，次数和间隔是声明；触发的是失败，不是冲突，不要照 S13 写。 | [文档](https://tenacity.readthedocs.io/en/latest/) |
+| X07 | S13 | urllib3 的 `urllib3.util.Retry` | 部分对应：总次数、退避系数、可重试的状态码都是参数，循环在库里；触发的是失败，不是冲突，不要照 S13 写。 | [文档](https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html) |
+| X07 | S13 | Celery 任务的 `autoretry_for`、`retry_backoff`、`max_retries` | 部分对应：任务抛出指定异常就由框架自动重试，次数和退避是声明；触发的是失败，不是冲突，不要照 S13 写。 | [文档](https://docs.celeryq.dev/en/stable/userguide/tasks.html) |
 | X07 | S12 | Celery worker 的 warm shutdown、soft shutdown、cold shutdown | 先 warm 等任务做完；开了 `worker_soft_shutdown_timeout` 则限时等，超时升级为 cold 强停任务。 | [文档](https://docs.celeryq.dev/en/stable/userguide/workers.html) |
 | X08 | P02 | 标准库 `asyncio.Future` | 部分对应：状态只有未完成、已完成（结果或异常）、已取消，已完成后再 `set_result()` 抛 `InvalidStateError`。 | [文档](https://docs.python.org/3/library/asyncio-future.html) |
 | X08 | P02 | `transitions` 的 `Machine`；django-fsm-2 的 `django_fsm.transition` | 状态和允许的转移声明出来，图上没有的走法被拒绝，抛 `MachineError` 或 `TransitionNotAllowed`。 | [文档](https://github.com/pytransitions/transitions/blob/master/README.md) [文档](https://raw.githubusercontent.com/django-commons/django-fsm-2/main/README.md) |
