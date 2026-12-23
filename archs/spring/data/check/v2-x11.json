@@ -1,0 +1,107 @@
+{
+ "pages": [
+  {
+   "page": "x11/S19-transactional-event-listener.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "BEFORE_COMMIT 抛错「后面的不再执行」",
+     "now": "同阶段后面的不再执行（AFTER_ROLLBACK、AFTER_COMPLETION 仍做）",
+     "proof": "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java:813-819"
+    }
+   ],
+   "skel": [
+    "基本版发送循环只接 RuntimeException，Error 会让剩下的既不发也不记",
+    "reconcile 里 store.later 抛错会中断整批",
+    "Relay 定时任务只接 RuntimeException，Error 会停掉定时器",
+    "两块调用方改为一个事务改多张订单，可靠版按单号排序加锁",
+    "契约补：commit/rollback 归还连接；save 覆盖；markRetry/markDead 只改未发的行",
+    "消费方 rollback 抛错不再盖掉原异常",
+    "边界补：基本版也会重复发；约 17 分钟后进 DEAD 需人工重放"
+   ],
+   "unsure": [
+    "作者关于 afterCommit 与注解 AFTER_COMMIT 的两条已独立核对属实（TransactionSynchronizationUtils.invokeAfterCommit 无 try，invokeAfterCompletion 有 try）"
+   ]
+  },
+  {
+   "page": "x11/S19-collect-then-process.md",
+   "claims": 16,
+   "wrong": [
+    {
+     "was": "处理某一项抛错包成 BeanDefinitionStoreException",
+     "now": "只有按条目导入时包装；组的 process/selectImports 抛错原样抛出",
+     "proof": "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java:848-867,920-926"
+    }
+   ],
+   "skel": [
+    "审计写入改为带订单号去重（原来重试会重复追加，违反规则 4）",
+    "边界补：insert 结果不明会漏重算；重试表要有人读"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x11/S19-before-commit-actions.md",
+   "claims": 0,
+   "wrong": [],
+   "skel": [
+    "超时后的后续链路原来跑在 JDK 全局定时线程上，加换线程",
+    "拿锁与 send 之间加注意事项"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x11/S18-async-return-value.md",
+   "claims": 0,
+   "wrong": [],
+   "skel": [
+    "处理方法抛 Error 时在途名额永久漏掉",
+    "超时回复原来在全局定时线程上做，改 handleAsync",
+    "回复和死信都失败原来照样确认，改为让队列重投"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x11/S18-deferred-result.md",
+   "claims": 0,
+   "wrong": [],
+   "skel": [
+    "null 单号在拿到名额后抛空指针，名额永久漏掉",
+    "定时器拒绝时清掉登记",
+    "规则 1 改准（原文与骨架里丢弃返回值矛盾）"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x11/S21-ordered-delivery.md",
+   "claims": 0,
+   "wrong": [],
+   "skel": [
+    "处理方 finally 先发 done，下一条在死信写入前就开始，违反规则 5：改为 done 带异常，引擎先写死信再放行",
+    "skip 只对已超时队列有效，原来可放行正在处理中的下一条",
+    "补装配和调用方",
+    "写明超时停住是本页选择及理由"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "订单改成已支付后给下游发消息，提交才发、回滚不发、一事务多单 → 原措辞容易停在「丢了能补回」行（页面开头会转到第二块），改后落到发件箱行、第二块骨架",
+   "提交后刷新缓存，丢了无所谓 → 事务提交后行，对",
+   "等支付回调，超时和回调谁先到算谁 → 结果晚点送来行，对",
+   "导入完成后每个客户重算一次 → 归并行，对",
+   "同一订单的消息按顺序处理 → 保序行，对",
+   "调风控最多等 3 秒 → 原地限时等回音行，对",
+   "返回前端前统一加流水号 → 响应发出前行，对",
+   "短时间改多次推一次 → 事件位行，对",
+   "抽查两行无页实例：Z18-16/Z19-12/Z31-16 规格卡「同步外观」勉强够用，补了默认无限等；Z04-16/Z06-12/Z18-02/Z15-10 的 S19 规格卡没讲缓冲上限和新到事件次序，补进 when"
+  ],
+  "moved": [],
+  "reworded": [
+   "事务提交后行 signal/when/not",
+   "发件箱行 signal/when",
+   "原地限时等回音行 when",
+   "处理方没就绪行 when"
+  ]
+ }
+}

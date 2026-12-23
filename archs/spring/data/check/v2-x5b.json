@@ -1,0 +1,124 @@
+{
+ "pages": [
+  {
+   "page": "x5/S09-template-borrow-return.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "finally 参数清理抛错会跳过关语句和还连接（按代码结构推断）",
+     "now": "属实，去掉「推断」；补：只有参数清理不吞异常，SQLException 路上抛错还会顶掉原数据库异常",
+     "proof": "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java:663-687"
+    },
+    {
+     "was": "流式结果不关 Stream 就漏连接",
+     "now": "不在事务里时连接不还；结果集和语句一直开着",
+     "proof": "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java:400-408"
+    },
+    {
+     "was": "直接 dataSource.getConnection() 拿到的不是事务里那一个",
+     "now": "补例外：包了 TransactionAwareDataSourceProxy",
+     "proof": "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/TransactionAwareDataSourceProxy.java:67"
+    }
+   ],
+   "skel": [
+    "第一块：池改为信号量+懒建。原来补建失败池永久变小且业务没有接口补齐；构造中途建连失败漏已建连接；disconnect 与 factory 同时抛会丢前者",
+    "第一块：回调自己吞掉的 charge 异常也让连接丢弃（规则 6）；open 改 AtomicBoolean；归还与补偿 catch Throwable",
+    "第二块：原来缺规则 3（句柄归还后仍可用）、规则 4，broken 标记只进日志不起作用；现在句柄失效、查惰性结果、坏连接 discard",
+    "两处长时间运行/上限的边界说明随之改"
+   ],
+   "unsure": [
+    "全页 324 行，超过任务书 300 行上限（骨架两块所致）"
+   ]
+  },
+  {
+   "page": "x5/S09-restore-previous-context.md",
+   "claims": 16,
+   "wrong": [
+    {
+     "was": "事务挂起收到一半失败就装回去",
+     "now": "只有 doSuspend 失败才装回同步回调；回调自己的 suspend 抛错没人装回",
+     "proof": "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java:599-626"
+    },
+    {
+     "was": "框架里没有登记清单",
+     "now": "限定为这几处换和还原",
+     "proof": "spring-context/src/main/java/org/springframework/context/i18n/LocaleContextThreadLocalAccessor.java"
+    },
+    {
+     "was": "换了线程就没了",
+     "now": "默认就没了；线程池可配 ContextPropagatingTaskDecorator",
+     "proof": "spring-context/src/main/java/org/springframework/context/i18n/LocaleContextHolder.java:105"
+    }
+   ],
+   "skel": [
+    "结算成功后 pool.execute 被拒会记成结算失败，重跑会结两次：单独 catch",
+    "还原循环和主异常改 catch Throwable，Error 不再打断其余项",
+    "压行使代码块回到 120 行内"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x5/S09-request-destruction-callback.md",
+   "claims": 20,
+   "wrong": [
+    {
+     "was": "对回调本身没有任何检查",
+     "now": "只查非空",
+     "proof": "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java:55-56"
+    },
+    {
+     "was": "回调里不能再去取当前请求",
+     "now": "要么取不到，要么是外层另绑的那一份（清除后再跑回调属实）",
+     "proof": "spring-web/src/main/java/org/springframework/web/filter/RequestContextFilter.java:92-96；FrameworkServlet.java:1002-1004"
+    },
+    {
+     "was": "（漏）回调抛错的后果",
+     "now": "补：在 finally 里抛，顶掉请求原异常",
+     "proof": "spring-web/src/main/java/org/springframework/web/filter/RequestContextFilter.java:88-97"
+    },
+    {
+     "was": "（漏）异步请求",
+     "now": "补：首个线程从过滤链返回就跑回调",
+     "proof": "spring-web/src/main/java/org/springframework/web/filter/RequestContextFilter.java:88-97"
+    }
+   ],
+   "skel": [
+    "lines.containsKey(null) 对 Map.of 直接抛 NPE，正常下单会失败：改查 keySet",
+    "补偿处自己抛错会打断其余归还：包一层"
+   ],
+   "unsure": [
+    "异步一条依据 OncePerRequestFilter 默认不过滤异步派发和方法结构，未运行验证"
+   ]
+  },
+  {
+   "page": "x5/S09-destroy-in-dependency-order.md",
+   "claims": 0,
+   "wrong": [],
+   "skel": [
+    "closeAll 只 catch Exception，一个 Error 让其余漏关：改 Throwable",
+    "OrderConsumer.start 与 OrderApp.start 只 catch RuntimeException，Error 时已开的不关：补上"
+   ],
+   "unsure": [
+    "前四节上一轮核过且本次未改，未重查"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "查支付会话余额、用完必须关 → 借来用一下，对",
+   "下单里扣库存和写流水用同一连接 → 多处用同一份，对",
+   "夜间逐租户结算跑完换回 → 换回原值，对",
+   "按订单商品逐个占库存、请求结束放 → 边做边登记，对",
+   "停机先停消费者再关连接池 → 常驻组件，对",
+   "加分布式锁处理订单完解锁 → 原措辞只沾到「连接/会话」，已补 signal",
+   "异步任务拿不到租户 → 换回原值，已补 signal"
+  ],
+  "moved": [],
+  "reworded": [
+   "借来用一下.signal 补加锁",
+   "借来用一下.not「看下面两行」指错行，改为点名",
+   "换身份.not 点名",
+   "换身份.signal 补异步任务"
+  ]
+ }
+}

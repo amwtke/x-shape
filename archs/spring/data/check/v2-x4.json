@@ -1,0 +1,153 @@
+{
+ "pages": [
+  {
+   "page": "x4/S07-provider-adapter.md",
+   "claims": 24,
+   "wrong": [
+    {
+     "was": "业务抛任何异常就关连接",
+     "now": "建连和收消息时抛异常才关；关闭回调只记告警",
+     "proof": "spring-websocket/src/main/java/org/springframework/web/socket/adapter/jetty/JettyWebSocketHandlerAdapter.java:103-127"
+    },
+    {
+     "was": "基类是 final 的",
+     "now": "基类的 sendMessage 是 final 的",
+     "proof": "spring-websocket/src/main/java/org/springframework/web/socket/adapter/AbstractWebSocketSession.java:89"
+    },
+    {
+     "was": "只说 TextMessage 的 isLast 丢失，且说这家「做不了」",
+     "now": "文本和二进制都丢；是适配器没接",
+     "proof": "spring-websocket/src/main/java/org/springframework/web/socket/adapter/jetty/JettyWebSocketSession.java:190-198"
+    },
+    {
+     "was": "处理器抛异常时记错误日志（无条件）",
+     "now": "Jetty 原生会话已不是打开状态时只断开、不记",
+     "proof": "spring-websocket/src/main/java/org/springframework/web/socket/adapter/jetty/JettyWebSocketHandlerAdapter.java:129-138"
+    }
+   ],
+   "skel": [
+    "适配器自身的意外异常原来回 REJECTED（回调丢失），改为 RETRY_LATER",
+    "Refund 加字段校验；原始报文 null 单独判断",
+    "边界：乱序事件挡住后要正常返回"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x10/S15-build-then-publish.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "导出和灌脚本的撤销抛 Error 时不撤",
+     "now": "两处里层都把 Throwable 包成运行时异常，Error 也会撤",
+     "proof": "MBeanExporter.java:641-644; DatabasePopulatorUtils.java:59-60"
+    },
+    {
+     "was": "FrameworkServlet 把挂到 ServletContext 放在初始化最后",
+     "now": "在建好刷新完之后挂，之后还有 initFrameworkServlet",
+     "proof": "FrameworkServlet.java:515-516,586-590"
+    },
+    {
+     "was": "registerManagedResource 没有整体撤销",
+     "now": "逐个登记，后一个失败不撤前面的",
+     "proof": "MBeanExporter.java:497-514"
+    },
+    {
+     "was": "撤销 MBean 失败只记 info",
+     "now": "只有 JMException 如此",
+     "proof": "MBeanRegistrationSupport.java doUnregister"
+    }
+   ],
+   "skel": [
+    "撤干净与否原来看 getSuppressed 长度（原异常自带 suppressed 时号永远占住，禁用 suppression 时残留却放号），改为 removeAll 返回布尔；避免自我压制"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x10/S15-executor-lifecycle.md",
+   "claims": 8,
+   "wrong": [],
+   "skel": [
+    "停机后重复订单号仍返回 true：submit 先判 isShutdown",
+    "并发同号提交，第一个被拒时第二个已拿到 true：去重和入队加锁",
+    "第二个 stop 调用者不等排空就返回：改为 synchronized",
+    "关网关抛异常会丢掉待补发名单",
+    "恢复中断标记"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x10/S16-pause-and-drain.md",
+   "claims": 18,
+   "wrong": [
+    {
+     "was": "「自定义子类……代理类是包私有的」一句重复三遍",
+     "now": "只留一遍",
+     "proof": "页面"
+    },
+    {
+     "was": "漏写坑：start 不清 stopCallback",
+     "now": "已补",
+     "proof": "ExecutorLifecycleDelegate.java:52-61,122-137"
+    }
+   ],
+   "skel": [],
+   "unsure": []
+  },
+  {
+   "page": "x4/S06-media-type-negotiation.md",
+   "claims": 3,
+   "wrong": [],
+   "skel": [
+    "规则 2「装载时拒绝」原来没有装载代码，加 ConfiguredMerchants"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x4/S06-optional-capability-interface.md",
+   "claims": 1,
+   "wrong": [],
+   "skel": [],
+   "unsure": []
+  },
+  {
+   "page": "x4/S07-exception-translator.md",
+   "claims": 2,
+   "wrong": [],
+   "skel": [
+    "翻译器自己抛异常会盖掉原异常，改为归 UNKNOWN 并挂 suppressed"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x4/S07-property-source.md",
+   "claims": 2,
+   "wrong": [],
+   "skel": [],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "多家支付回调字段不同 → 每家包一层，对",
+   "各渠道报错只想知道能否重试 → 报错翻成一套，对",
+   "租户>部门>默认 → 按顺序取，对",
+   "商户能收与我方能出 → 求交，对",
+   "有的仓库支持批量 → 快路，对",
+   "老客户端不能因加字段坏 → S29，对",
+   "发版不丢队列通知 → 停机排空，对",
+   "开通多步全好才可见 → 建好才露面，对",
+   "切费率表前等旧单完 → S16，对",
+   "运行中增删路由 → 读写锁，对",
+   "没人用时暂停轮询 → NEW，对",
+   "启动连 MQ、停止断开 → 长连接，对",
+   "配置热更新整份换 → 按 not 去 X11，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "x10 NEW：page 指 S16-pause-and-drain.md，删 fallback，not 改写",
+   "x10 长连接启停 not：停机页的停机是一次性的",
+   "x10 读写锁 not：可能抛异常的校验放在改动前（框架 register 里 CORS 校验在改索引之后，AbstractHandlerMethodMapping.java:595-611）；不要读锁升写锁",
+   "x4 按顺序取 not：只翻成定义时不抄逐层取值"
+  ]
+ }
+}

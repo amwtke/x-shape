@@ -1,0 +1,281 @@
+{
+ "unit": "M16",
+ "searches": [
+  {
+   "re": "computeIfAbsent",
+   "uncovered": 67,
+   "looked": 10,
+   "note": "超过 60，只逐个看了 none/ext 里相关的；归到别的构形的部分由下面收窄式覆盖。多为登记表和单次记忆"
+  },
+  {
+   "re": "[Cc]ache\\w*\\.(get|put)\\(",
+   "uncovered": 35,
+   "looked": 35,
+   "note": "多为已归机制的查表缓存；值得记的是 ObjectToObjectConverter 取出后校验适用性"
+  },
+  {
+   "re": "字段声明 …\\w*[Cc]ache[sd]?\\w*\\s*(=|;)",
+   "uncovered": 91,
+   "looked": 13,
+   "note": "超过 60，只看 none/ext；其余靠 cache.get、WeakHashMap、newKeySet 等收窄式覆盖"
+  },
+  {
+   "re": "volatile [^=(;]+ cached\\w+|cached[A-Z]\\w*\\s*=[^=]",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "切面名单、Advisor 名单两处一次性名单缓存，记为 also_add"
+  },
+  {
+   "re": "lastModified|getLastModified|lastRefresh|[Tt]imestamp\\w*\\s*[<>!=]=?",
+   "uncovered": 37,
+   "looked": 30,
+   "note": "多为资源接口实现和头部读写；7 个客户端构建器只看命中行。SpringTemplateLoader 只提供版本号，比较在 FreeMarker 里"
+  },
+  {
+   "re": "Soft[Rr]eference|ConcurrentReferenceHashMap|WeakHashMap",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "多为单类内部记忆；DelegatePerTarget 的 delegateMap 是按对象分实例"
+  },
+  {
+   "re": "[Ss]tale|obsolete|outdated|[Ee]xpire[sd]?|isExpired",
+   "uncovered": 20,
+   "looked": 20,
+   "note": "会话、FlashMap、Cookie 过期，不是副本作废"
+  },
+  {
+   "re": "\\breload\\w*\\(|refreshCheckDelay|requiresRefresh|isModified\\(|[Mm]odifiedSince",
+   "uncovered": 18,
+   "looked": 12,
+   "note": "头部设置方法和脚本 XML 解析，未见新的重载机制；其余只看命中行"
+  },
+  {
+   "re": "[Cc]ache(Period|Seconds|Millis)|\\b[Tt]tl\\b|[Tt]imeToLive|expir\\w+(At|Time)\\b",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "HTTP 缓存头配置与事务剩余时间，不是缓存失效"
+  },
+  {
+   "re": "\\.cache\\(\\)|toFuture\\(\\)|Mono\\.defer.*cache",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "响应式单次记忆，没有扩展点"
+  },
+  {
+   "re": "newKeySet|newSetFromMap",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "nonAnnotatedClasses 是扫描时的负缓存，属各扫描机制内部"
+  },
+  {
+   "re": "\\w*(Resolved|Introspected|Initialized)\\s*=\\s*true",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "一次性标志位"
+  },
+  {
+   "re": "CACHED\\w*|\\w+_CACHE\\w*",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "常量名，无新机制"
+  },
+  {
+   "re": "synchronized \\(this\\.\\w*([Cc]ache|[Mm]ap)\\w*\\)",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "双重检查填充：注入与生命周期元数据、JMX 签名缓存"
+  },
+  {
+   "re": "getOrDefault\\(|putIfAbsent\\(",
+   "uncovered": 40,
+   "looked": 40,
+   "note": "几乎全是 Map 取默认值，无缓存"
+  },
+  {
+   "re": "\\b(clear|reset|invalidate|evict|flush)\\w*[Cc]ache\\w*\\(",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "统一清空入口（resetCommonCaches、resetCaches、clearCaches）已由现有条目覆盖"
+  },
+  {
+   "re": "void \\w*(Changed|Updated|Registered|Removed)\\([^)]*\\)\\s*\\{",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "只有 XML 解析事件回调，与作废无关"
+  }
+ ],
+ "found": [
+  {
+   "name": "按响应内容算 ETag 的条件响应过滤器（ShallowEtagHeaderFilter）",
+   "what": "处理方法自己给不出版本号时，客户端手上那份没变就不再把响应体传一遍。",
+   "fixed": "包住响应缓冲正文→放行过滤链→异步未结束或已关缓冲则不处理→判断是否够格→没有现成 ETag 就按正文生成→交给 checkNotModified 比对，一致回 304，否则把正文写出。",
+   "slot": "子类覆盖 isEligibleForEtag（哪些响应参与）和 generateETagHeaderValue（版本号怎么算）；应用也可自己先设 ETag 头，或用 disableContentCaching 对单个请求关掉。",
+   "check": "无，仅约定（覆盖生成方法的人自己保证内容不同则 ETag 不同）",
+   "anchors": [
+    [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     88,
+     "doFilterInternal"
+    ],
+    [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     115,
+     "checkNotModified"
+    ],
+    [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     138,
+     "isEligibleForEtag"
+    ],
+    [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     160,
+     "generateETagHeaderValue"
+    ]
+   ],
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "gap": "版本号是整个响应生成完之后才按内容算的，只省传输不省计算；服务端不留缓存项，对不上时也没有单独的重新获取回调。",
+   "also": [],
+   "why": "有固定流程和两个可覆盖的位置，用客户端副本前比版本。账本把这个文件只记在 Z23-01（OncePerRequestFilter 的实现），Z25-07 只讲比对判定，没人记版本号从哪来这一段。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     88,
+     121
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     138,
+     170
+    ],
+    "check": null
+   }
+  }
+ ],
+ "also_add": [
+  {
+   "id": "Z09-11",
+   "shape": "X17",
+   "variant": "S38",
+   "why": "BeanFactoryAspectJAdvisorsBuilder.java:77-154 首次扫描后缓存切面名和 advisorsCache，之后直接取；BeanFactoryAdvisorRetrievalHelper.java:57-63 同样缓存名单。没有作废入口。"
+  },
+  {
+   "id": "Z09-20",
+   "shape": "X17",
+   "variant": "S38",
+   "why": "AsyncExecutionAspectSupport.java:158-176 按方法缓存解析出的执行器，:149 换 BeanFactory 时整表清掉；与已记的 Z16-02 同形。"
+  },
+  {
+   "id": "Z07-07",
+   "shape": "X17",
+   "variant": "S38",
+   "why": "ObjectToObjectConverter.java:126-142 按目标类缓存转换方法，取出后先用 isApplicable 对来源类型复核，不适用就重找并覆盖。"
+  },
+  {
+   "id": "Z02-04",
+   "shape": "X17",
+   "variant": "S38",
+   "why": "BeanUtils.java:542 起按约定找属性编辑器，找不到的类型记进 unknownEditorTypes，下次直接返回 null（负缓存）。"
+  },
+  {
+   "id": "Z19-21",
+   "shape": "X17",
+   "variant": "S38",
+   "why": "messaging 的 AbstractExceptionHandlerMethodResolver.java:110-116 按异常类型缓存查找结果，含「没有」占位；是 Z25-34 的消息侧同形实现。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-context/src/main/java/org/springframework/context/expression/StandardBeanExpressionResolver.java",
+    157,
+    "evaluationCache"
+   ],
+   "why_not": "按 BeanExpressionContext 缓存求值上下文并留 customizeEvaluationContext 钩子，但只是表达式求值适配器内部的记忆，解析缓存与 Z04-19 同类，不另立"
+  },
+  {
+   "at": [
+    "spring-context/src/main/java/org/springframework/jndi/support/SimpleJndiBeanFactory.java",
+    270,
+    "singletonObjects"
+   ],
+   "why_not": "只对声明为可共享的 JNDI 名做取一次缓存，是 BeanFactory 接口的一个实现，填充写死为 lookup"
+  },
+  {
+   "at": [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/DefaultJdbcClient.java",
+    228,
+    "rowMapperCache"
+   ],
+   "why_not": "按目标类缓存 RowMapper，填充写死，没有留给别人填的位置"
+  },
+  {
+   "at": [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/support/AbstractSockJsService.java",
+    640,
+    "ifNoneMatch"
+   ],
+   "why_not": "iframe 页面按内容 MD5 比 If-None-Match 回 304，内容固定、无扩展点"
+  },
+  {
+   "at": [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/view/xslt/XsltView.java",
+    225,
+    "cachedTemplates"
+   ],
+   "why_not": "样式表启动时编译一次、cacheTemplates 开关决定是否重载，单个视图类的布尔开关，没有版本比较"
+  },
+  {
+   "at": [
+    "spring-context-support/src/main/java/org/springframework/ui/freemarker/SpringTemplateLoader.java",
+    99,
+    "getLastModified"
+   ],
+   "why_not": "只向 FreeMarker 报版本号，缓存和比较都在库里"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/web/server/adapter/DefaultServerWebExchange.java",
+    286,
+    "checkNotModified"
+   ],
+   "why_not": "Z25-07 条件请求判定的响应式平行实现，流程相同，不另立"
+  },
+  {
+   "at": [
+    "spring-context/src/main/java/org/springframework/context/annotation/ContextAnnotationAutowireCandidateResolver.java",
+    126,
+    "cachedTarget"
+   ],
+   "why_not": "@Lazy 代理只在依赖全是单例时记住目标，是惰性代理里的一个条件判断"
+  },
+  {
+   "at": [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompEncoder.java",
+    155,
+    "headerKeyUpdateCache"
+   ],
+   "why_not": "帧头键的定容缓存，单个算法，填充是 getBytes"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/web/accept/AbstractMappingContentNegotiationStrategy.java",
+    97,
+    "resolveMediaTypeKey"
+   ],
+   "why_not": "查不到时经钩子补进登记表，是往注册表里填（S02），填进去的不过期"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/web/util/ContentCachingRequestWrapper.java",
+    204,
+    "handleContentOverflow"
+   ],
+   "why_not": "缓下请求体供再次读取，只有超限钩子，没有未命中填充和作废"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

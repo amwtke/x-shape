@@ -1,11 +1,11 @@
 # 各处来的配置统一成按键取值（PropertySource）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S07-neutral-ir.md) · 实例 `Z11-01`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S07-neutral-ir.md) · 实例 `Z11-01`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
 同一类数据来自好几个地方，写法各不相同，核心逻辑只想问一句「这个键是多少」。业务例子：审批流的超时时长，可能来自租户配置表、部门默认值、系统默认值，每处的键名写法都不一样。
-什么时候别用：只有一个来源时别用。要拿整份结构化对象、要做跨字段校验时也别用，这个接口一次只给一个键。
+什么时候别用：只有一个来源，或要拿整份结构化对象、做跨字段校验时（这个接口一次只给一个键）。各家是主动推报文、要收发的，改用[给每家包一层适配器](S07-provider-adapter.md)。
 
 ## 框架固定的流程
 
@@ -135,46 +135,143 @@ public void addLast(PropertySource<?> propertySource) {
 
 ## 照着写
 
+### 规则
+
 1. 核心代码只依赖「名字 + 按键取值」这一个接口。检查：核心里没有 `instanceof` 某个具体来源。
-2. 键名写法的差异在适配器里转。检查：调用方传的永远是同一种写法。
-3. 「没有」只用 `null` 表示，空串是有效值。检查：每个适配器有一条「键不存在返回 `null`」的测试。
-4. 来源名全局唯一。组装时遇到重名直接抛错，不要学框架那样静默替换或丢弃。
-5. 优先级在一个地方按固定顺序组装，不要各模块自己往里插。
+2. 键名写法的差异在来源适配器里转。检查：调用方传的永远是同一种写法。
+3. 「没有」只用 `null` 表示；空串是一个值，不往下一层落。检查：上层配了空串时报解析错误，而不是悄悄用默认值。
+4. 来源名唯一，重名直接抛错，不静默替换也不丢弃。检查：放两个同名来源，构造失败。
+5. 优先级只在装配这一处按固定顺序排好，之后不可改。检查：别处拿不到来源列表。
+6. 启动时核对每个必填键在默认层有值且能解析。检查：默认层删一个键，启动失败。
+7. 值解析不了就报错，报错里写键和来源名，不退到下一层。检查：错误信息里能看出是哪张表填错了。
+8. 来源里不放键存在而值是 `null` 的条目。检查：装载时遇到 `null` 值就失败。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+import java.util.function.Function;
+
+// 规则 1：核心只认这个接口
 interface ConfigSource {
     String name();
-    String get(String key);              // 没有就返回 null
+    String get(String key);                  // 没有返回 null
 }
+
+// 租户表：键写成大写下划线，在这里转
 final class TenantSource implements ConfigSource {
     private final Map<String, String> rows;
-    TenantSource(Map<String, String> rows) { this.rows = Objects.requireNonNull(rows); }
+    TenantSource(Map<String, String> rows) {
+        this.rows = Map.copyOf(rows);        // 规则 8：有 null 值直接抛异常
+    }
     public String name() { return "tenant"; }
-    public String get(String key) {      // 表里用大写下划线，在这里转
+    public String get(String key) {          // 规则 2
         return rows.get(key.toUpperCase(Locale.ROOT).replace('.', '_'));
     }
 }
-final class Config {
-    private final Map<String, ConfigSource> sources = new LinkedHashMap<>();
-    Config(List<ConfigSource> ordered) { // 顺序即优先级
-        for (ConfigSource s : ordered)
-            if (sources.put(s.name(), s) != null)
-                throw new IllegalStateException("来源重名: " + s.name());
+
+// 部门表和系统默认值：键就是标准写法
+final class MapSource implements ConfigSource {
+    private final String name;
+    private final Map<String, String> rows;
+    MapSource(String name, Map<String, String> rows) {
+        this.name = Objects.requireNonNull(name);
+        this.rows = Map.copyOf(rows);        // 规则 8
     }
-    String require(String key) {
-        for (ConfigSource s : sources.values()) {
+    public String name() { return name; }
+    public String get(String key) { return rows.get(key); }
+}
+
+final class Config {
+    private final List<ConfigSource> sources;    // 规则 5：私有、不可变
+
+    Config(List<ConfigSource> ordered) {         // 顺序即优先级
+        Set<String> names = new HashSet<>();
+        for (ConfigSource s : ordered)
+            if (!names.add(s.name()))            // 规则 4
+                throw new IllegalStateException("来源重名: " + s.name());
+        sources = List.copyOf(ordered);
+    }
+
+    <T> T require(String key, Function<String, T> parse) {
+        for (ConfigSource s : sources) {
             String v = s.get(key);
-            if (v != null) return v;
+            if (v == null) continue;             // 规则 3：只有 null 才往下问
+            try {
+                return parse.apply(v);
+            } catch (DateTimeParseException | IllegalArgumentException e) {
+                // 规则 7：不退到下一层
+                throw new IllegalStateException("配置 " + key + " 在来源 " + s.name() + " 里写错了: '" + v + "'", e);
+            }
         }
         throw new IllegalStateException("缺少配置: " + key);
     }
 }
+
+// 装配：固定 租户 > 部门 > 默认
+final class ConfigFactory {
+    static final String TIMEOUT = "approval.timeout";
+    private final MapSource defaults;
+
+    ConfigFactory(Map<String, String> defaultRows) {
+        defaults = new MapSource("default", defaultRows);
+        // 规则 6：启动时核对必填键
+        new Config(List.of(defaults)).require(TIMEOUT, ConfigFactory::positive);
+    }
+
+    Config forTicket(Map<String, String> tenantRows, Map<String, String> deptRows) {
+        return new Config(List.of(               // 规则 5
+                new TenantSource(tenantRows),
+                new MapSource("dept", deptRows),
+                defaults));
+    }
+
+    static Duration positive(String text) {
+        Duration d = Duration.parse(text);       // 形如 PT48H
+        if (d.isZero() || d.isNegative()) throw new IllegalArgumentException("时长必须为正");
+        return d;
+    }
+}
+
+record Ticket(String id, String tenantId, String deptId, java.time.Instant submittedAt) {}
+
+interface ConfigRows {
+    Map<String, String> tenant(String tenantId);     // 没配返回空 Map
+    Map<String, String> dept(String deptId);
+}
+
+final class ApprovalService {                        // 调用方
+    private final ConfigFactory factory;
+    private final ConfigRows rows;
+    ApprovalService(ConfigFactory factory, ConfigRows rows) {
+        this.factory = factory;
+        this.rows = rows;
+    }
+
+    // 提交审批时算出截止时间并存下来，之后改配置不影响在途单
+    java.time.Instant deadline(Ticket t) {
+        Config c = factory.forTicket(rows.tenant(t.tenantId()), rows.dept(t.deptId()));
+        return t.submittedAt().plus(c.require(ConfigFactory.TIMEOUT, ConfigFactory::positive));
+    }
+}
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 这里只有来源一侧的翻译。去向只有一个（解析器），没有多个后端。
-- 没有「表达不了就带原因拒绝」这一步。表示太薄，一个键一个值，装不下的东西适配器只能自己拼（如逗号分隔）。
-- 翻译是取值时现查的视图，不是先拷出一份中间数据。
+- 空输入或 null：某层没配就传空 `Map`；传 `null` 当场抛异常。空串当作写错了，报错。
+- 重复或重入：来源重名启动失败。取值只读，可以重入。
+- 并发：`Config` 和来源都是拷贝出来的不可变对象，可以多线程读。
+- 失败或超时后结果不明：读配置表失败由 `ConfigRows` 抛出，不退回默认值。超时设置在实现里。
+- 上限：时长只查了为正，没有查最大值；业务里要按需要加。
+- 长时间运行：`Config` 按单构造，是那一刻的快照。要缓存的话怎么失效，见 [X17](../x17/README.md)。
+
+### 和规格卡不一样的地方
+
+- 只有来源一侧的翻译，去向只有一个。业务代码听本页：没有第二个去向就不要造出口适配器。
+- 没有「表达不了就带原因拒绝」这一步。框架对写错的值在类型转换时才报错。业务代码听规格卡：报错要带键和来源。
+- 翻译是取值时现查的视图，不先拷成中间数据。规格卡要求规范对象不可变。业务代码听规格卡：骨架先把各来源的行拷成不可变快照。

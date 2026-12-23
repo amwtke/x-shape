@@ -1,6 +1,6 @@
 # 启动失败就停掉已启动的（DefaultLifecycleProcessor）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S08-reversible-step-ladder.md) · 实例 `Z04-10`，部分（主归属是 X02，这里只讲启动失败的回退）
+[← 返回](README.md) · [规格卡](../../../shapes/S08-reversible-step-ladder.md) · 实例 [`Z04-10`](../x2/cases/Z04-10.md)，部分（卡片记的贴合是按主归属 X02 说的；这里只讲启动失败的回退，没有成对的撤销表） · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -10,7 +10,7 @@
 
 ## 框架固定的流程
 
-只有容器刷新这条路有回退：启动抛错，就停掉所有在跑的，再把异常抛出去。
+只有容器刷新这条路有回退：组件启动抛错（框架包成 `ApplicationContextException`），就停掉所有在跑的，再把异常抛出去。
 
 <!-- src: spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java:293-304 -->
 ```java
@@ -112,50 +112,144 @@ catch (Throwable ex) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 自己记一张「已启动」清单，回退只走清单，不靠组件自报状态。
-2. 启动成功才入清单；`start` 内部失败自己清理干净。
-3. 回退按启动的反序。
-4. 回退中某个 `stop` 失败，记下并继续，原始启动异常照样抛出，停止异常挂在它下面。
-5. 所有启动入口走同一个方法，不要有的回退有的不回退。
+1. 自己记一张「已完成」清单，回退只走清单，不靠组件自报状态。检查：`isRunning` 写错也不漏停。
+2. 做成功才入清单；一步内部做到一半失败，自己清理干净。检查：失败那一步的撤销不会被引擎调用。
+3. 回退按完成的反序。检查：第三步失败，撤销顺序是二、一。
+4. 某个撤销失败，记下并继续，原始异常照样抛出，撤销异常挂在它下面。检查：撤销抛错时其余照撤。
+5. 所有启动入口走同一个方法。检查：`stop` 只出现在撤销动作里。
+6. 每一步必须给撤销动作，或写明「不需要撤销」的理由。检查：传 null 装配就报错。
+7. 收不回的动作（对外宣布可用、发通知）放在全部可撤销步骤之后，它失败只记录、不回退。检查：它不在步骤表里。
+8. 连 `Error` 也要回退。检查：某步抛 `Error`，已开的照样关。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-interface Component { String name(); void start(); void stop(); }
+示意，已编译，未运行（Java 21）。
 
-final class Launcher {
-    private final Deque<Component> started = new ArrayDeque<>();
+<!-- skel -->
+```java
+import java.util.*;
 
-    synchronized void startAll(List<Component> inOrder) {
-        for (Component c : inOrder) {
-            if (started.contains(c)) continue;        // 重复调用不重复启动
+enum StepId { CHANNEL, RECONCILE_CONSUMER, ENTRY_LISTENER }
+
+/** 规则 6：撤销动作和「不需要撤销的理由」二选一。 */
+record Undo(Runnable action, String notNeededBecause) {
+    Undo {
+        if ((action == null) == (notNeededBecause == null)) {
+            throw new IllegalArgumentException("撤销动作和理由必须有且只有一个");
+        }
+    }
+    static Undo by(Runnable action) { return new Undo(Objects.requireNonNull(action), null); }
+    static Undo notNeeded(String reason) { return new Undo(null, Objects.requireNonNull(reason)); }
+}
+
+// 规则 2：action 抛错时自己先收掉半成品
+record Step(StepId id, Runnable action, Undo undo) {
+    Step {
+        Objects.requireNonNull(id);
+        Objects.requireNonNull(action);
+        Objects.requireNonNull(undo);
+    }
+}
+
+final class Ladder {
+    private static final System.Logger LOG = System.getLogger("ladder");
+    private final List<Step> steps;
+    private final List<Runnable> irreversibleTail;
+    // 规则 1：已完成清单在引擎手里
+    private final Deque<Step> done = new ArrayDeque<>();
+
+    Ladder(List<Step> steps, List<Runnable> irreversibleTail) {
+        this.steps = List.copyOf(steps);
+        this.irreversibleTail = List.copyOf(irreversibleTail);
+        if (this.steps.stream().map(Step::id).distinct().count() != this.steps.size()) {
+            throw new IllegalStateException("步骤重复");
+        }
+    }
+
+    // 规则 5：唯一的启动入口
+    synchronized void start() {
+        if (!done.isEmpty()) return;
+        for (Step step : steps) {
             try {
-                c.start();
-                started.push(c);
+                step.action().run();
+                done.push(step);
+            }
+            catch (RuntimeException | Error e) {   // 规则 8
+                var failure = new IllegalStateException("启动失败: " + step.id(), e);
+                rollback().forEach(failure::addSuppressed);
+                throw failure;
+            }
+        }
+        // 规则 7：收不回的放最后，失败只记录
+        for (Runnable announce : irreversibleTail) {
+            try {
+                announce.run();
             }
             catch (RuntimeException | Error e) {
-                var failure = new IllegalStateException("启动失败: " + c.name(), e);
-                stopAll().forEach(failure::addSuppressed);
-                throw failure;
+                LOG.log(System.Logger.Level.ERROR, "启动后的通知失败", e);
             }
         }
     }
 
-    synchronized List<Throwable> stopAll() {
+    synchronized void stop() {
+        List<Throwable> errors = rollback();
+        errors.forEach(e -> LOG.log(System.Logger.Level.ERROR, "停止失败", e));
+    }
+
+    private List<Throwable> rollback() {
         List<Throwable> errors = new ArrayList<>();
-        while (!started.isEmpty()) {
-            try { started.pop().stop(); }
-            catch (Throwable e) { errors.add(e); }
+        // 规则 3：栈顶先出，即反序
+        while (!done.isEmpty()) {
+            Undo undo = done.pop().undo();
+            if (undo.action() == null) continue;
+            // 规则 4：一个撤销失败不挡其余
+            try {
+                undo.action().run();
+            }
+            catch (RuntimeException | Error e) {
+                errors.add(e);
+            }
         }
         return errors;
     }
 }
+
+interface Resource {
+    void open();
+    void close();
+}
+
+final class PaymentGatewayApp {
+    private final Ladder ladder;
+
+    PaymentGatewayApp(Resource channel, Resource consumer, Resource listener, Runnable announceReady) {
+        this.ladder = new Ladder(List.of(
+                new Step(StepId.CHANNEL, channel::open, Undo.by(channel::close)),
+                new Step(StepId.RECONCILE_CONSUMER, consumer::open, Undo.by(consumer::close)),
+                new Step(StepId.ENTRY_LISTENER, listener::open, Undo.by(listener::close))),
+                List.of(announceReady));
+    }
+
+    void boot() {
+        ladder.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(ladder::stop));
+    }
+}
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 没有一张「做/撤销」成对的步骤表，撤销就是统一调各组件的 `stop`，由阶段号决定顺序。
-- 撤销范围是所有在跑的组件，不限于本次启动的。
-- 只覆盖刷新这一个入口。
+- 空输入或 null：步骤、动作、撤销为 null 在装配时报错；空步骤表只跑末尾动作。
+- 重复或重入：已启动时再调 `start` 直接返回。`boot` 只应调一次，第二次注册同一类关闭钩子没有意义。
+- 并发：`start`、`stop` 都是 `synchronized`。
+- 失败或超时后结果不明：骨架没有单步超时。某步超时但可能已经生效时，业务里要在那一步内部查清或强制关掉，再抛错。
+- 数量或时间上限：步骤数固定。撤销卡住会卡住整个回退，撤销实现里要带超时。
+- 长时间运行：已完成清单只在内存里，进程被杀就丢了；会留下外部状态的步骤要在下次启动时能识别并清掉。
+
+### 和规格卡不一样的地方
+
+- 框架没有「做/撤销」成对的步骤表，撤销是统一调各组件的 `stop`，顺序由阶段号决定。业务代码听规格卡：成对写进一张表（骨架就是这样）。
+- 框架撤销的是所有在跑的组件，不限于本次启动的。业务代码听规格卡：只撤自己做成的。
+- 规格卡要求撤销函数不抛错、由类型签名保证，`Runnable` 挡不住非受检异常。这里照本页：引擎接住、记下、继续。

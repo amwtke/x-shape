@@ -1,0 +1,137 @@
+{
+ "pages": [
+  {
+   "page": "x14/S31-bound-context.md",
+   "claims": 16,
+   "wrong": [
+    {
+     "was": "换线程默认取不到（漏了例外）",
+     "now": "MVC 的 Callable 返回值由框架在异步线程重新绑定",
+     "proof": "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java:1181-1199"
+    }
+   ],
+   "skel": [
+    "TenantFilter 注明租户不能直接信客户端请求头",
+    "边界补：thenApplyAsync 要单独带上下文；30 秒是示意值"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x14/S31-state-guard.md",
+   "claims": 15,
+   "wrong": [
+    {
+     "was": "只讲基类用 CAS 占第一个订阅者",
+     "now": "补：ReactorClientHttpResponse 不继承基类，第二次订阅 Spring 不拦",
+     "proof": "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpResponse.java:86-96"
+    },
+    {
+     "was": "规则 2：关闭后调任何入口都抛错",
+     "now": "只有建请求、改字段、发送抛错（headers() 不查）",
+     "proof": "页内骨架"
+    }
+   ],
+   "skel": [
+    "读响应失败原来直接抛原始异常、不记为结果不明；改为返回 PENDING 并记日志",
+    "PENDING 分支原来吞掉原因，补日志",
+    "release 失败不再盖掉结果或原异常",
+    "sent=true 挪到最后一次状态检查之后",
+    "补装配类 App（start/close）"
+   ],
+   "unsure": [
+    "Reactor Netty 是否拦第二次订阅（本机无 jar）"
+   ]
+  },
+  {
+   "page": "x14/S31-sync-only-type.md",
+   "claims": 0,
+   "wrong": [],
+   "skel": [
+    "代码未改；边界补：同步段标记换线程不带过去"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x14/S31-transaction-required.md",
+   "claims": 0,
+   "wrong": [
+    {
+     "was": "启动自检能证明代理生效",
+     "now": "没套代理时 Tx.current() 同样抛 IllegalStateException，自检照样通过；改为认准错误信息",
+     "proof": "页内骨架"
+    }
+   ],
+   "skel": [
+    "规则 7 自检按错误信息判断"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x16/S36-async-timeout.md",
+   "claims": 0,
+   "wrong": [
+    {
+     "was": "按时到达的调用错误直接换成 PENDING，原始异常消失",
+     "now": "一并交给 LateSink",
+     "proof": "页内骨架"
+    }
+   ],
+   "skel": [
+    "按时错误也记录",
+    "第一块补装配类",
+    "第二块补 start() 启动巡检",
+    "边界补取值依据和时钟"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x16/S37-lazy-expiry.md",
+   "claims": 17,
+   "wrong": [
+    {
+     "was": "只能配时长和时钟",
+     "now": "还能配条数上限 setMaxSessions（默认 10000，超限先清扫再抛错）",
+     "proof": "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java:48-66"
+    }
+   ],
+   "skel": [
+    "create 原来在锁里做远程退券，清扫移到锁外",
+    "补装配类 Assembly",
+    "框架坑补查过期与续期不原子（推断）",
+    "边界补取值依据、时钟、退券超时；『只做一次』改为效果一次"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x16/S37-session-heartbeat.md",
+   "claims": 0,
+   "wrong": [],
+   "skel": [
+    "Releaser 注明要自带超时；边界补取值依据和时钟"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "扣库存必须和订单同事务 → S31 事务行，对",
+   "提交前只能用当场返回的校验 → 类型行，对",
+   "查询必须带租户 → 绑定上下文行，对",
+   "支付请求发出后不能改 → 状态行，对",
+   "订单已发货不能取消 → 原措辞会选状态行，错；已改 not",
+   "异步线程拿不到当前用户 → 绑定上下文行，原 signal 不明显，已补",
+   "超时先回审核中 → S36 到点处置，对",
+   "整个下单 3 秒 → 总时限行，对",
+   "停机等在途 30 秒 → 一批限时行，对",
+   "认领 90 秒没动静释放 → 定时巡检，对",
+   "锁要续租 → 原 signal 没有，已补",
+   "结算页放太久重来 → 用到时查过期，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "x14 绑定上下文行 signal",
+   "x14 状态行 not",
+   "x16 定时巡检行 signal"
+  ]
+ }
+}

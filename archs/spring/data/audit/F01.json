@@ -1,0 +1,293 @@
+{
+ "unit": "F01",
+ "results": [
+  {
+   "id": "D16+1",
+   "verdict": "restore",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "CoWebFilter.kt:27-31 读写交换属性，CoRouterFunctionDsl.kt:828、CoWebExceptionHandler.kt:23、InvocableHandlerMethod.java:325 各自按同一键读取，是后来代码要照守的跨组件约定；who 查不到人记过（Z23-05 只记链）。17 个构形里没有「跨边界传请求上下文」的问题，OUT 成立。",
+   "fix": {
+    "slot": "继承 CoWebFilter，在 withContext 里调 chain.filter 放入自己的上下文元素；coRouter 里还可用 context(provider) 按请求给上下文。客户端侧 CoExchangeFilterFunction.kt:27-32 用自己的请求属性键做同样的传递。",
+    "gap": "解决的是跨 Java 响应式边界传请求级上下文：S31 管调用前提并检查违例，S09 要进出成对归还（这里只写不还原），S41 的套层链已由 Z23-05 记录。没有构形的问题对得上。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/kotlin/org/springframework/web/server/CoWebFilter.kt",
+     26,
+     35
+    ],
+    "slot": [
+     "spring-webflux/src/main/kotlin/org/springframework/web/reactive/function/server/CoRouterFunctionDsl.kt",
+     731,
+     742
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "D20+1",
+   "verdict": "restore",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "DefaultRestTestClientBuilder.java:135-137、DefaultWebTestClientBuilder.java:228-230 在构造器上登记并用 andThen 累加，DefaultRestTestClient.java:357、DefaultWebTestClient.java:520 在固定点调用；接口说明（RestTestClient.java:306-311）把它定为对所有实体响应生效的全局位置，不是一次调用的回调参数。who 查无记录。",
+   "fix": {
+    "gap": "只有按登记顺序串接，没有优先级和注销，一个消费者抛错后面的不再调；RestTestClient 的 expectBody(Class)（DefaultRestTestClient.java:325-329）直接 new EntityExchangeResult，绕过了回调；返回 Flux 的路径不调。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClient.java",
+     338,
+     359
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClientBuilder.java",
+     134,
+     139
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/DefaultWebTestClientBuilder.java",
+     227,
+     232
+    ]
+   }
+  },
+  {
+   "id": "M01+1",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "AbstractBeanFactory.java:1651-1664 是固定求值流程，:859-860 的 setter 整体替换，AbstractApplicationContext.java:722 装默认实现；账本给接口记的 Z01-22 讲 BeanDefinition，内容不相干。与 Z02-22 等只带一个实现的单一策略位同判。",
+   "fix": {
+    "gap": "只有一个位置和一个自带实现；没有按名字登记和在线切换协议，可置空（原样返回），没有强制默认。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+     1651,
+     1664
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/expression/StandardBeanExpressionResolver.java",
+     150,
+     178
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z14-06",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ExpressionState.java:219-229 经唯一的 overloader 做决定，StandardEvaluationContext.java:109 有默认实现、:413-414 setter 整体替换并拒绝 null。与已记的单一可换策略（如 Z21-16，只带一个实现）是同一类，不需要认领链。",
+   "fix": {
+    "gap": "每个求值上下文一个位置，没有登记表和在线切换协议；框架只带一个「一律不接」的默认实现；内置类型的运算不问它。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+     218,
+     230
+    ],
+    "slot": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardOperatorOverloader.java",
+     20,
+     38
+    ],
+    "check": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+     225,
+     230
+    ]
+   }
+  },
+  {
+   "id": "Z04-26",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DefaultContextLoadTimeWeaver.java:62-86 按类加载器名、Java agent、反射的固定次序挑一个 LoadTimeWeaver，:95 的 protected 方法可覆盖，:83 抛统一错误；和 R03+1、Z24-34 按环境挑实现是同一做法。",
+   "fix": {
+    "fixed": "按类加载器名字认 Tomcat、GlassFish、JBoss（构造适配器出异常只记 info，继续往下）→ 有 Java agent 用 Instrumentation → 反射试 addTransformer → 都不行抛带提示的 IllegalStateException；销毁时只有用 Instrumentation 的情况才移除已挂的转换器。",
+    "gap": "候选和顺序写死在 if 链里，不能登记新的一家，只能整体覆盖服务器探测这一步；启动时定一次。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+     61,
+     87
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+     95,
+     114
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+     74,
+     86
+    ]
+   }
+  },
+  {
+   "id": "M02+1",
+   "verdict": "restore",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "ProxyFactoryBean.java:411-417 遇到 * 结尾的名字调 addGlobalAdvisors，:476-495 按类型取全部 Advisor 和 Interceptor、按前缀筛、按 Order 排序后接链；账本里该文件的四条都没讲收集。部件只需声明 bean 即被收进来。",
+   "fix": {
+    "gap": "靠 bean 名前缀认领，部件自己没有显式声明级别；前缀要在某个代理定义里手写一次；匹配为空不报错。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java",
+     475,
+     497
+    ],
+    "slot": [
+     "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java",
+     411,
+     418
+    ],
+    "check": [
+     "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java",
+     405,
+     416
+    ]
+   }
+  },
+  {
+   "id": "M03+1",
+   "verdict": "restore",
+   "shape": "X03",
+   "variant": "S23",
+   "fit": "部分",
+   "why": "WebContentInterceptor.java:210-235 先查 CacheControl 表、再查秒数表、最后用默认设置，行由 :171、:194 填入；账本只记 ext:HandlerInterceptor，Z25-07（并入的 Z28-22）不讲这张表。「路径模式→缓存策略」与 Z23-21 同类。",
+   "fix": {
+    "gap": "行的结果是一份缓存配置不是动作；两张表是 HashMap（:72、:74），:247 遍历取第一个匹配，多个模式同时命中时取哪行没有保证顺序；没有整表校验和原子替换。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/WebContentInterceptor.java",
+     200,
+     236
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/WebContentInterceptor.java",
+     165,
+     196
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/WebContentInterceptor.java",
+     165,
+     173
+    ]
+   }
+  },
+  {
+   "id": "M03+2",
+   "verdict": "restore",
+   "shape": "X03",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "SimpleMappingExceptionResolver.java:198-215 排除、查表、退默认视图，:230-238 按父类链深度和模式长度挑行，:281-284 再查状态码表；Z28-09 只记认领链。这是默认视图加按异常的特例行，与 Z24-04 同类。",
+   "fix": {
+    "slot": "setExceptionMappings（异常类名片段→视图名）、setStatusCodes / addStatusCode（视图名→状态码）、setExcludedExceptions、setDefaultErrorView；状态码表没有的视图用 setDefaultStatusCode。",
+    "gap": "行指向视图名而不是行为标志；按类名子串匹配，拼错或过宽没有任何检查；每次出异常都整表求值；表是可写的 Properties。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/SimpleMappingExceptionResolver.java",
+     226,
+     265
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/SimpleMappingExceptionResolver.java",
+     68,
+     89
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "M04+1",
+   "verdict": "restore",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "Nullness.java:77-122 把 Kotlin 反射、任意名为 Nullable 的注解（:128-134）、JSpecify（:137-169）翻成同一个枚举，MethodParameter.java:394 与 DependencyDescriptor.java:152 只认它；账本是 none:UTIL/sig。开放位置是按简单名认领任意 @Nullable。",
+   "fix": {
+    "gap": "来源写死在一个枚举类里，不能登记新的翻译器；只有按注解简单名认领这一条开放约定。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/Nullness.java",
+     77,
+     99
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/Nullness.java",
+     128,
+     135
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "M04+2",
+   "verdict": "restore",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "JdbcUtils.java:273-295 按固定次序把 Blob、Clob、Oracle 时间类型改成标准类型，SingleColumnRowMapper.java:150、173 与 BeanPropertyRowMapper.java:432 经 protected getColumnValue 调它，子类可覆盖；who 查 getResultSetValue 无记录。",
+   "fix": {
+    "fixed": "不带目标类型：取 getObject 后按固定顺序改写，Blob 转字节数组、Clob 转字符串、Oracle 时间类型转 Timestamp 或 Date。带目标类型：常见类型直接调对应 getter（基本类型和包装类最后按 wasNull 归 null）；其它类型先试 getObject(int,Class)，驱动不支持时按类型名退回旧 getter 或不带类型的版本。",
+    "gap": "归一逻辑是静态方法里写死的 if 链，新增一家驱动要改它或覆盖 getColumnValue；内部表示就是 JDK 类型。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+     267,
+     297
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/SingleColumnRowMapper.java",
+     148,
+     174
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "M10+1",
+   "verdict": "restore",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ConnectionManagerSupport.java:107-143 是 final 的加锁启停模板，:175-180 两个抽象动作加 isConnected 由 WebSocketConnectionManager、EndpointConnectionManager 等三个类实现；账本只挂 Z20-28（已删，理由是没有步骤链，但按启停看成立），与 Z18-01 同类。",
+   "fix": {
+    "gap": "先置 running 再发起异步建连（:120-121），不是建好才露面；下线不等在途消息；建连完成前调 stop 时 isConnected 为假、不关闭，之后连上的会话会留下（WebSocketConnectionManager.java:142-145）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+     106,
+     143
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/client/WebSocketConnectionManager.java",
+     128,
+     158
+    ],
+    "check": null
+   }
+  }
+ ]
+}

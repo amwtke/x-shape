@@ -1,0 +1,168 @@
+{
+ "unit": "M15",
+ "searches": [
+  {
+   "re": "[Hh]eartbeat|keepAlive|KeepAlive",
+   "uncovered": 24,
+   "looked": 24,
+   "note": "线程池 keep-alive 透传、STOMP/SockJS 心跳的编解码与配置；会话心跳已在 Z20-09/10/33"
+  },
+  {
+   "re": "[Ii]dle(Time|Timeout)|lastAccess|lastActiv|lastSend|lastRead|lastWrite",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "全是把空闲超时交给容器或对象池、或 mock 里记时间戳"
+  },
+  {
+   "re": "scheduleWithFixedDelay|scheduleAtFixedRate|[Ss]cheduler\\.schedule\\(",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "调度器实现与周期任务登记；DefaultTransportRequest 的连接超时已在 Z20-34"
+  },
+  {
+   "re": "[Ee]xpir(ed|es|ation)\\w*\\(|isExpired|removeExpired|[Ee]xpirationTime",
+   "uncovered": 13,
+   "looked": 13,
+   "note": "只有 FlashMap 是框架自己按时间清东西，其余是报头和 Cookie 字段"
+  },
+  {
+   "re": "\\.await\\([^)]+,|awaitNanos|wait\\(\\w+[\\w.]*\\)|get\\(\\w+, ?TimeUnit|poll\\([^()]*TimeUnit|tryAcquire\\([^)]*TimeUnit|tryLock\\([^)]*TimeUnit|join\\(\\w+\\)",
+   "uncovered": 18,
+   "looked": 18,
+   "note": "限时等待：并发名额（见 also_add）、停机等任务、请求回复；join 命中多是缓冲区拼接"
+  },
+  {
+   "re": "\\.timeout\\(|orTimeout|completeOnTimeout|delayElement|Mono\\.delay|SocketTimeout|setReadTimeout\\(|setSoTimeout",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "HTTP 客户端读超时透传、方法重试的总时限（Z05-18 已记 also）"
+  },
+  {
+   "re": "\\.block\\(\\w+|blockTimeout",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "阻塞代理和 WebTestClient 的限时 block，到点抛异常，没有业务处置位置"
+  },
+  {
+   "re": "currentTimeMillis\\(\\) ?- |nanoTime\\(\\) ?- |(Time|Timestamp|Millis) ?\\+ ?this\\.\\w+ ?[<>]|refreshCheckDelay",
+   "uncovered": 16,
+   "looked": 16,
+   "note": "多是耗时日志；脚本与可刷新目标源是取用时才查（X17）"
+  },
+  {
+   "re": "[Ss]tale\\b|isStale|[Ss]tuck|[Ww]atchdog",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "只有关闭钩子判启动线程卡住（Z04-02 已记 also）"
+  },
+  {
+   "re": "\\b[Ll]ease\\b|Lease[A-Z]?\\b|\\brenew|[Ll]eader(ship)?\\b",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "全框架没有租约、续约、选主"
+  },
+  {
+   "re": "setTimeoutValue|setAsyncTimeout|addTimeoutHandler|onTimeout\\(|handleTimeout",
+   "uncovered": 28,
+   "looked": 28,
+   "note": "Servlet 异步超时的监听与转交，归 Z23-19、Z25-10、Z29-12/13"
+  },
+  {
+   "re": "interrupt\\(\\)\\s*;|cancel\\(true\\)",
+   "uncovered": 26,
+   "looked": 26,
+   "note": "停机时打断在跑任务，归 X10/S15、S16"
+  },
+  {
+   "re": "recoveryInterval|reconnect|isExpired|hasExpired|checkExpired|removeExpired|Watch|[Ll]ease|[Vv]alidity",
+   "uncovered": 174,
+   "looked": 0,
+   "note": "太宽（lease 命中 release、Watch 命中 StopWatch），拆成过期、租约两条收窄式"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z12-10",
+   "shape": "X16",
+   "variant": "S36",
+   "why": "部分成立：ConcurrencyThrottleSupport.java:160-178 给等名额的请求设期限，到点调可覆盖的 onAccessRejected（SimpleAsyncTaskExecutor.java:461 覆盖）；但没有独立计时器和完成撤销，处置不是框架规定的几种结果。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/DatabaseStartupValidator.java",
+    105,
+    "deadLine"
+   ],
+   "why_not": "启动时带总期限轮询数据库，固定循环加期限都有；到点只抛异常，使用者只能填校验 SQL 和秒数，没有处置位置（第一遍 Z15-29 已删）"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/http/client/JettyClientHttpRequest.java",
+    90,
+    "responseListener"
+   ],
+   "why_not": "读超时到点固定抛 IOException，期限值透传配置；与 JDK 桥接（Z22-22）不同，这里没有框架自己的计时、撤销和区分取消"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+    475,
+    "blockTimeout"
+   ],
+   "why_not": "阻塞代理的限时 block，到点由 Reactor 抛异常，只能配时长"
+  },
+  {
+   "at": [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractFlashMapManager.java",
+    97,
+    "getExpiredFlashMaps"
+   ],
+   "why_not": "下一个请求进来时顺带清过期 FlashMap，过期是附带的；处置固定删除、没人续期，主体是一次性传值（Z28-24）"
+  },
+  {
+   "at": [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    996,
+    "idleTaskExecutionLimit"
+   ],
+   "why_not": "空闲消费者退出按空收次数算不是按时间，处置固定，属动态伸缩（Z18-04）"
+  },
+  {
+   "at": [
+    "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+    421,
+    "wait"
+   ],
+   "why_not": "关闭时限时等在跑任务，到点直接往下走，没有处置回调；归停机排空"
+  },
+  {
+   "at": [
+    "spring-aop/src/main/java/org/springframework/aop/target/dynamic/AbstractRefreshableTargetSource.java",
+    66,
+    "refreshCheckDelayElapsed"
+   ],
+   "why_not": "间隔到了也要等有人取用才检查，是 X17 用时校验"
+  },
+  {
+   "at": [
+    "spring-test/src/main/java/org/springframework/test/context/junit4/statements/SpringFailOnTimeout.java",
+    86,
+    "elapsed"
+   ],
+   "why_not": "跑完才比耗时，不能在迟迟不结束时发现；已在语句套层 Z30-30"
+  },
+  {
+   "at": [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServletServerContainerFactoryBean.java",
+    103,
+    "setDefaultMaxSessionIdleTimeout"
+   ],
+   "why_not": "空闲超时只是透传给 WebSocket 容器，检查和处置都不在框架里"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

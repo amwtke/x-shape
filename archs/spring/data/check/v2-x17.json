@@ -1,0 +1,67 @@
+{
+ "pages": [
+  {
+   "page": "x17/S38-load-and-evict.md",
+   "claims": 27,
+   "wrong": [
+    {
+     "was": "事务感知包装只推后 evict 和 clear",
+     "now": "推后 put、evict、clear",
+     "proof": "spring-context-support/src/main/java/org/springframework/cache/transaction/TransactionAwareCacheDecorator.java:94-148"
+    },
+    {
+     "was": "没开事务感知时清除与提交的先后取决于两层切面次序（推断），漏了外层事务",
+     "now": "参与外层事务时清除一定早于提交；方法自己开事务时看两层切面谁在外，默认顺序值相同",
+     "proof": "EnableCaching.java:194；EnableTransactionManagement.java:190"
+    },
+    {
+     "was": "同类自调用不经缓存（推断）",
+     "now": "默认代理模式下不经过（文档写明）",
+     "proof": "spring-context/src/main/java/org/springframework/cache/annotation/EnableCaching.java:137"
+    },
+    {
+     "was": "evict 等在途加载完再删（推断）",
+     "now": "对过 JDK 21 源码，未运行；仍注明非 Spring 保证",
+     "proof": "JDK 21 ConcurrentHashMap.replaceNode/clear"
+    },
+    {
+     "was": "sync=true 混用在第一次调用时抛",
+     "now": "调用时抛（每次都抛）",
+     "proof": "CacheAspectSupport.java:750-790"
+    }
+   ],
+   "skel": [
+    "查询抛 CompletionException（内部 join）时 CompletableFuture.get() 会剥掉外层，调用者拿到的不是原异常：异常套一层 LoadFailed，await 里拆掉"
+   ],
+   "unsure": [
+    "骨架并发行为只做了推演，未运行",
+    "绕过编译器的受检异常仍会被包成 IllegalStateException（已写在边界情况）"
+   ]
+  },
+  {
+   "page": "x17/S38-derived-table.md",
+   "claims": 17,
+   "wrong": [],
+   "skel": [
+    "补业务方法 pay（复核入队或扣款）、ReviewQueue/PayGateway 接口、create 装配；原来只有 44 行、只返回 boolean",
+    "边界情况补：漏标注解直接扣款、重复支付不归这里管；换类加载器那句加前提"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "商品详情加缓存、并发只查一次、运营改了作废、查不到别打库 → 原措辞要靠第二、三行的 not 绕回第一行；补措辞后直接到第一行 load-and-evict，对",
+   "热点过期瞬间只放一个查库（内容不改）→ 第二行，对",
+   "有人拿不存在的订单号反复查 → 查不到也记着，对",
+   "改了价格方案，子方案试算缓存也失效 → 级联作废，对",
+   "改完规则文件不重启生效 → S40 版本行，对"
+  ],
+  "moved": [
+   "Z05-04：从“读时查改时作废”挪到“不会变的东西算一次记着”（它按名字建缓存实例，没有改时作废；由 rest 收下）"
+  ],
+  "reworded": [
+   "第一行 signal、when"
+  ]
+ }
+}

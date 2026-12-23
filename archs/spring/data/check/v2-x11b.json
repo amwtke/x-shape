@@ -1,0 +1,89 @@
+{
+ "pages": [
+  {
+   "page": "x11/S18-send-and-wait.md",
+   "claims": 31,
+   "wrong": [
+    {
+     "was": "对方处理出错时，错误消息也从这里回来",
+     "now": "处理方按 errorChannel 头发回错误消息时才从这里回来；spring-messaging 不会自动把异常发过来",
+     "proof": "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java:214-218（spring-messaging 主代码里没有别处向该头发送）"
+    },
+    {
+     "was": "回音卡在超时瞬间不告警（未说回音去向）",
+     "now": "不告警，但等的一方可能仍读到回音、返回非 null（推断）",
+     "proof": "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java:68-77 对应 receive，send 在 321-326 先写 replyMessage"
+    },
+    {
+     "was": "固定回复队列时自己设好关联号",
+     "now": "关联号可不设，默认用消息号",
+     "proof": "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java:962-965"
+    },
+    {
+     "was": "迟到回音记告警后丢掉（不分情况）",
+     "now": "仅超时后到的告警；中断后到的不告警；JmsTemplate 固定队列没人取也不告警（推断）",
+     "proof": "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java:296-347"
+    }
+   ],
+   "skel": [
+    "发送抛 Error 时 waiting 里的登记项泄漏：call 里加 try/finally 摘除",
+    "边界补：等待已满抛 RejectedExecutionException；reconcile.lateReply 可能先于调用方挂起订单"
+   ],
+   "unsure": [
+    "迟到回音的竞态两条按 JMM 推断，未运行验证"
+   ]
+  },
+  {
+   "page": "x11/S19-buffer-until-ready.md",
+   "claims": 30,
+   "wrong": [
+    {
+     "was": "补发时监听者抛错即启动失败（表格与开头未带条件）",
+     "now": "默认、即没配 ErrorHandler 且同步派发时",
+     "proof": "spring-context/src/main/java/org/springframework/context/event/SimpleApplicationEventMulticaster.java:129-163"
+    }
+   ],
+   "skel": [
+    "init.call 抛 Error 时不 abandon、还取消了期限定时，缓冲永远停在 BUFFERING：改 catch Exception | Error",
+    "补做中处理器抛 Error 时剩余事件滞留不交失败处置：抽出 giveUp，交出后拒收并原样抛出",
+    "onPaymentMessage 注释与规则 8 打架，改为 true 只表示收下",
+    "边界补：被拒重投乱序；超时放弃与进程退出抢跑；失败处置抛错即丢"
+   ],
+   "unsure": [
+    "启动期多线程发布不安全：字段非 volatile、LinkedHashSet 无锁，属推断，页面已标"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "走消息问风控、最多等 3 秒、超时当结果不明 → 限时等回音，对",
+   "HTTP 接口超时 3 秒 → 原会误选限时等回音，已在 not 里排除",
+   "启动完成前到的支付消息先缓存 → 先存后补，对",
+   "短信系统没起来先记下、不许丢 → 原会误选先存后补，已在 not 里指向发件箱",
+   "等支付回调最多 30 分钟 → 结果晚点送来，对",
+   "执行器拒绝的任务恢复后重派 → 先存后补，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "发出去原地限时等回音.not",
+   "处理方还没准备好.not"
+  ]
+ },
+ "cards": [
+  {
+   "id": "Z18-02",
+   "right": "直接调 doRescheduleTask 才会把 UnsupportedOperationException 抛给调用者；框架两条路径（rescheduleTaskIfNecessary、resumePausedTasks）都 catch RuntimeException，只记 warn、任务进或留在暂停清单，前者仍返回 true",
+   "proof": "AbstractJmsListeningContainer.java:573-591,597-620,643-646"
+  },
+  {
+   "id": "Z04-16",
+   "right": "缓冲是 LinkedHashSet，相等事件只留一份；先置空再补发，补发期间新事件直接派发、会排到未补完的旧事件前",
+   "proof": "AbstractApplicationContext.java:691,918-923"
+  },
+  {
+   "id": "Z19-12",
+   "right": "超时后到的、等的一方已记下收到回复后再到的、发送已失败后的回复记 warn；等待被中断后到的不记；超时瞬间和几乎同时到的两条也可能不记",
+   "proof": "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java:296-347"
+  }
+ ]
+}

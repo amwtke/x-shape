@@ -1,6 +1,6 @@
 # 每个 jar 带一份清单，启动时合并（SpringFactoriesLoader）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S32-self-registration.md) · 实例 `Z11-11`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S32-self-registration.md) · 实例 `Z11-11`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -113,47 +113,139 @@ catch (Throwable ex) {
 
 ## 照着写
 
-规则：
+Java 自带的 `ServiceLoader` 就是这个写法：每个 jar 在 `META-INF/services/接口全名` 里列自己的实现类。业务代码用它，不用自己读文件，也不依赖 Spring。
 
-1. 清单的键用代码里的类对象取名（`PayChannel.class.getName()`），并写一个测试断言加载结果非空。
-2. 加载失败一律抛错。确实要跳过的，用 warn 级记下类名和原因。
-3. 谁先谁后有业务含义时，每个实现都显式给顺序值；兜底实现给最低优先级。
-4. 实现类用无参构造器；要传参就由加载方统一提供，拿到 `null` 要报错。
-5. 按业务键选实现时，发现两个实现认领同一个键就启动失败。
+和上面 Spring 的做法差在：
 
-示意，已编译，未运行（Java）：
+- 文件：每个接口一个文件，一行一个类名。不是一个 `spring.factories` 里放多个键。
+- 顺序：`ServiceLoader` 不看 `@Order`，要自己排（规则 4）。
+- 构造：类路径上的实现要是 `public` 类、有 `public` 无参构造。没有 `ArgumentResolver`，参数另用 `configure` 传（规则 6）。
+- 失败：抛 `ServiceConfigurationError`，没有可换的 `FailureHandler`。
 
-```text
+已经依赖 Spring、要沿用 `spring.factories` 时，用 `SpringFactoriesLoader` 读，规则 2 到 7 照样适用（它默认不查空清单和重复编码）。
+
+### 规则
+
+1. 清单按接口的类对象查（`ServiceLoader.load(PayChannel.class)`），并写一个测试断言结果非空。检查：代码里没有手写的清单文件名。
+2. 任一实现加载失败就启动失败，报出原因。检查：清单里写错一个类名，启动抛错。
+3. 一个实现都没有就启动失败。检查：去掉全部渠道 jar，启动抛错。
+4. 先后有业务含义时每个实现显式给顺序值，兜底给最大值；同值按类名排。检查：换 jar 顺序，列表顺序不变。
+5. 按业务键选实现时，两个实现认领同一个键就启动失败。检查：复制一个渠道，启动抛错。
+6. 实现用无参构造器，参数由加载方统一传入；缺参数就抛错。检查：少配密钥时启动失败。
+7. 启动时加载一次，结果不可变，请求里不再扫描。检查：业务方法里没有 `ServiceLoader`。
+
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
 interface PayChannel {
     String code();
-    int order();                       // 越小越靠前
+    int order();                                      // 展示顺序，越小越靠前
+    void configure(Map<String, String> config);       // 缺参数就抛错
+    String charge(String orderId, long cents);        // 返回渠道流水号；orderId 作幂等键
+}
+
+// 真实工程里每个实现是各自 jar 里的 public 类，并在该 jar 的 META-INF/services/ 下登记
+final class CardChannel implements PayChannel {
+    private String key;
+    public String code() { return "card"; }
+    public int order() { return 100; }
+    public void configure(Map<String, String> config) {
+        // 规则 6：参数由加载方传入，缺了报错
+        key = Objects.requireNonNull(config.get("card.key"), "缺配置 card.key");
+    }
+    public String charge(String orderId, long cents) { return "card-" + orderId; }
+}
+final class OfflineChannel implements PayChannel {
+    public String code() { return "offline"; }
+    public int order() { return Integer.MAX_VALUE; }  // 规则 4：兜底排最后
+    public void configure(Map<String, String> config) { }
+    public String charge(String orderId, long cents) { return "offline-" + orderId; }
 }
 
 final class Channels {
-    static Map<String, PayChannel> load(List<String> classNames) {
+    static Map<String, PayChannel> load(ClassLoader loader, Map<String, String> config) {
         List<PayChannel> found = new ArrayList<>();
-        for (String name : classNames) {           // 已合并、去重
-            try {
-                found.add((PayChannel) Class.forName(name)
-                        .getDeclaredConstructor().newInstance());
-            } catch (ReflectiveOperationException | ClassCastException e) {
-                throw new IllegalStateException("渠道加载失败: " + name, e);
-            }
+        try {
+            // 规则 1：按类对象查清单
+            for (PayChannel c : ServiceLoader.load(PayChannel.class, loader)) found.add(c);
+        } catch (ServiceConfigurationError e) {
+            throw new IllegalStateException("支付渠道加载失败", e);   // 规则 2
         }
-        found.sort(Comparator.comparingInt(PayChannel::order));
+        return index(found, config);
+    }
+    static Map<String, PayChannel> index(List<PayChannel> found, Map<String, String> config) {
+        if (found.isEmpty()) throw new IllegalStateException("一个支付渠道都没装");   // 规则 3
+        found = new ArrayList<>(found);               // 不改调用方的列表
+        // 规则 4：顺序值相同按类名，结果可复现
+        found.sort(Comparator.comparingInt(PayChannel::order)
+                .thenComparing(c -> c.getClass().getName()));
         Map<String, PayChannel> byCode = new LinkedHashMap<>();
         for (PayChannel c : found) {
-            if (byCode.put(c.code(), c) != null)
-                throw new IllegalStateException("渠道编码重复: " + c.code());
+            c.configure(config);
+            PayChannel old = byCode.put(Objects.requireNonNull(c.code(), "渠道编码为空"), c);
+            // 规则 5：同一个键两家认领
+            if (old != null) throw new IllegalStateException("渠道编码重复 " + c.code() + ": "
+                    + old.getClass().getName() + " / " + c.getClass().getName());
         }
-        if (byCode.isEmpty()) throw new IllegalStateException("一个渠道都没装");
-        return byCode;
+        return Collections.unmodifiableMap(byCode);   // 规则 7：不可变
+    }
+}
+
+final class PaymentService {                          // 调用方
+    record Payment(String state, String channelRef) {}
+    private final Map<String, PayChannel> channels;
+    private final Map<String, Payment> payments = new ConcurrentHashMap<>();
+    PaymentService(Map<String, PayChannel> channels) { this.channels = channels; }
+
+    List<String> options() { return List.copyOf(channels.keySet()); }
+
+    Payment pay(String orderId, String code, long cents) {
+        if (orderId == null || orderId.isBlank() || cents <= 0)
+            throw new IllegalArgumentException("订单号或金额不对");
+        PayChannel channel = code == null ? null : channels.get(code);
+        if (channel == null) throw new IllegalArgumentException("没有这个渠道: " + code);
+        Payment old = payments.putIfAbsent(orderId, new Payment("PENDING", null));
+        if (old != null) return old;                  // 同一单不扣第二次
+        Payment result = new Payment("UNKNOWN", null);   // 可能已扣款，不自动重试
+        try {
+            result = new Payment("PAID", channel.charge(orderId, cents));
+        } catch (RuntimeException e) {
+            System.err.println("扣款结果不明 " + orderId + ": " + e);
+            e.printStackTrace();
+        } finally {
+            payments.put(orderId, result);            // 抛 Error 也不停在 PENDING
+        }
+        return result;
+    }
+}
+
+final class App {                                     // 装配：启动时加载一次
+    static PaymentService boot(Map<String, String> config) {
+        Map<String, PayChannel> channels =
+                Channels.load(Thread.currentThread().getContextClassLoader(), config);
+        System.out.println("支付渠道: " + channels.keySet());
+        return new PaymentService(channels);
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 清单不是构建工具收集的，而是每个 jar 手写一份，运行时合并。加一个实现要改自己 jar 里的那份文件。
-- 没有「级别」，只有排序值。
-- 默认一个失败整批加载就抛错；规格卡主实例是忽略返回值、继续下一个。
+- 空输入或 null：订单号空、金额不为正、渠道不存在都抛错。
+- 重复支付：同一订单号返回第一次的记录，包括 `UNKNOWN`。
+- 并发：`putIfAbsent` 保证只有一个线程去扣款，另一个看到 `PENDING`。
+- 超时后结果不明：记为 `UNKNOWN`。骨架没有处理查单，业务里要定时向渠道查清再改状态。
+- 上限与长时间运行：扣款记录在内存里，重启就丢。业务里要落库，并用订单号做唯一键。
+- 运行中加 jar：不生效，要重启。
+
+### 和规格卡不一样的地方
+
+- 规格卡禁止在配置文件里写类名清单。这里每个 jar 写一份清单文件。**这里照本页**：实现分在多个 jar、又没有容器时，这份文件跟实现放在同一个 jar 里，不是总清单。实现都在一个应用内时听规格卡。
+- 规格卡要求能按名字屏蔽部件。骨架没做。**听规格卡**，需要时在 `index` 里按渠道编码过滤，并对名单里不存在的编码告警。
+- Spring 的 `FailureHandler.logging`（只记 trace 级日志后跳过）不要学。**听规格卡**：加载失败即启动失败。

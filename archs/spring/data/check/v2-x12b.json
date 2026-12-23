@@ -1,0 +1,152 @@
+{
+ "pages": [
+  {
+   "page": "x12/S41-delegating-decorator.md",
+   "claims": 17,
+   "wrong": [
+    {
+     "was": "基类每个方法原样转给目标",
+     "now": "取连接等方法原样转发，unwrap、getParentLogger 除外",
+     "proof": "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DelegatingDataSource.java:130-153"
+    },
+    {
+     "was": "createConnectionBuilder 绕过层（推断）",
+     "now": "读源码确认：直接转给目标，账号、隔离级别、事务感知层都没覆盖（没有运行）",
+     "proof": "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DelegatingDataSource.java:97-99；全仓只有 ShardingKeyDataSourceAdapter.java:115 和 AbstractRoutingDataSource.java:207 另有实现"
+    },
+    {
+     "was": "覆盖 doGetConnection 两条路都生效",
+     "now": "只对两个 getConnection 生效，builder 那条不经过",
+     "proof": "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DelegatingDataSource.java:97-99"
+    }
+   ],
+   "skel": [
+    "批量扣款中途抛错会丢掉前面已扣成功的回执：逐笔接住记 UNKNOWN，先整体拒 null 元素",
+    "装配时查每层确实套住上一层（不套就静默丢里层）",
+    "层返回 null 在批量和调用方判掉",
+    "边界补：调两次下一步、不调下一步、拿到结果后抛错"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x12/S41-web-filter-chain.md",
+   "claims": 18,
+   "wrong": [
+    {
+     "was": "要重试单独做一层（指向出站过滤器）",
+     "now": "本链的守卫会让重试层抛错，做不了重试，要用另一种链",
+     "proof": "本页骨架 OrderChain.link 的 once 守卫"
+    },
+    {
+     "was": "Spring 的链不判返回值",
+     "now": "不显式判；返回 null 会在 .checkpoint 处空指针",
+     "proof": "spring-web/src/main/java/org/springframework/web/server/handler/DefaultWebFilterChain.java:100"
+    }
+   ],
+   "skel": [
+    "代码未改；边界补：第二次调用被拦时第一次已执行、假成功查不出"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x12/S41-exchange-filter.md",
+   "claims": 17,
+   "wrong": [],
+   "skel": [
+    "代码未改；边界补：非重试层调两次会发两次、幂等层放在重试里面会静默不重试、拿到响应后抛错要先 close、超时须包成 UncheckedIOException"
+   ],
+   "unsure": [
+    "叠放与重发行为是读源码推断，页面已标"
+   ]
+  },
+  {
+   "page": "x12/NEW-mutate-in-place.md",
+   "claims": 15,
+   "wrong": [
+    {
+     "was": "这里拷贝发生在构造方法里，新工厂才看得到新登记的回调（指代不明）",
+     "now": "拷贝在构造方法里，新回调要重新 build() 才生效",
+     "proof": "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java:70"
+    }
+   ],
+   "skel": [
+    "补业务调用方 PaymentService（原来只有启动装配）"
+   ],
+   "unsure": [
+    "addAdvice(0,…) 次序翻转为推断"
+   ]
+  },
+  {
+   "page": "x12/NEW-relay-rewrite.md",
+   "claims": 16,
+   "wrong": [
+    {
+     "was": "只有 SmartRequestBuilder 才会跑后处理器",
+     "now": "perform 只替它跑；HtmlUnitRequestBuilder 在 buildRequest 里自己调",
+     "proof": "spring-test/src/main/java/org/springframework/test/web/servlet/htmlunit/HtmlUnitRequestBuilder.java:387-395"
+    }
+   ],
+   "skel": [
+    "签名原来不含 orderId，某步换掉订单号验签发现不了：纳入签名串",
+    "record 构造时拒 null 值（边界写了抛错，原来只有 with 做到）"
+   ],
+   "unsure": [
+    "同一构造器 perform 两次默认后处理器叠加：读源码成立，未运行"
+   ]
+  },
+  {
+   "page": "x12/NEW-collect-contributions.md",
+   "claims": 19,
+   "wrong": [
+    {
+     "was": "全部调用，等都回来了",
+     "now": "等的是调用结果；返回 Mono 的放进模型的是 Mono 本身",
+     "proof": "spring-webflux/.../ModelInitializer.java:97-119；InvocableHandlerMethod.java:invoke"
+    },
+    {
+     "was": "各家互不相见 / 合并规则覆盖所有贡献",
+     "now": "方法可经 Model 参数直接写，绕过 putIfAbsent、后写覆盖、能看到别家（推断），写进坑里",
+     "proof": "spring-webflux/.../ModelInitializer.java:98（共用 bindingContext）"
+    },
+    {
+     "was": "Spring 把各家方法一起调起来；耗时高时照 Spring 并发取数",
+     "now": "同步方法实际挨个执行（推断），要并发得业务自己做",
+     "proof": "spring-webflux/.../InvocableHandlerMethod.java invoke 内同步 method.invoke"
+    },
+    {
+     "was": "结果字段顺序固定",
+     "now": "只固定各家之间；家内 Map.of 顺序不保证",
+     "proof": "本页骨架 Map.of"
+    }
+   ],
+   "skel": [
+    "代码未改"
+   ],
+   "unsure": [
+    "同步方法串行、Model 参数直写两处为推断"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "下单接口依次限流、鉴权、审计，不过就直接回 → S41 过滤器链，对",
+   "给渠道客户端加限流打点、调用方不改 → S41 同接口类，对",
+   "建每个渠道客户端时各模块加超时、打点 → 就地改；原措辞和同接口类撞，已在 not 补",
+   "发支付请求前依次补商户号、签名、加密 → 接力；和过滤器链的「统一签名」撞，已在两行 not 补",
+   "确认页数据由优惠、物流、账户各出一块 → 各出一份，对",
+   "各模块各查各的、问题一次列全 → S22 一次列全；各出一份 not 已补",
+   "支付成功后通知积分和短信 → S20（x12-S20），各出一份 not 已补"
+  ],
+  "moved": [],
+  "reworded": [
+   "S41 过滤器链.not",
+   "S41 同接口类.when（Z06-02、Z23-10、Z30-30 是单操作，原 when 装不下）",
+   "NEW 就地改.not",
+   "NEW 接力.not",
+   "NEW 各出一份.not"
+  ]
+ },
+ "cases": [
+  "Z02-25 「差在哪」写依次接力改写同一个值，应为：各处理器只交出自己的贡献，框架收齐后按序应用"
+ ]
+}

@@ -1,10 +1,10 @@
 # 步骤登记成清单逐个跑（InjectionMetadata）
 
-[← 返回](README.md) · [规格卡](../../../shapes/examples/P01-myluncher.md) · 实例 `Z02-08`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/examples/P01-myluncher.md) · 实例 [`Z02-08`](cases/Z02-08.md)，部分（没有顺序号，步骤间不传话） · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
-**先选写法。** 默认直接写一个方法顺序调用，什么框架都别搭。步骤多、流程重要，都不是搭的理由。只有下表某一行的情况整条对得上，才按那一行搭；一行都对不上就别搭。
+**先选写法。** 默认[直接写一个方法顺序调用](P01-plain-sequence.md)，什么框架都别搭。步骤多、流程重要，都不是搭的理由。只有下表某一行的情况整条对得上，才按那一行搭；一行都对不上就别搭。
 
 | 你的情况 | 写法 | 例子页 |
 |---|---|---|
@@ -147,48 +147,149 @@ catch (Throwable ex) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 循环里不写任何具体步骤的名字。能查：加一步时循环文件零改动。
-2. 每步带显式的顺序号，重号在装配时报错。不要靠扫描或反射的自然顺序。
-3. 每步是幂等的，或清单整体放在一个事务里。能查：第 N 步抛错后重跑，结果一致。
-4. 可以失败而不影响别人的步骤，在步骤内部自己 catch 并记录。循环不替你隔离。
-5. 跳过一步必须留记录（步骤名和原因）。
+1. 循环里不写任何具体步骤的名字。检查：加一步时引擎类零改动。
+2. 每步带显式顺序号，重号和空清单在装配时报错，不靠扫描或注入的自然顺序。检查：打乱传入顺序，执行顺序不变。
+3. 步骤之间只通过上下文对象传话，不互相调用。检查：步骤类里没有对另一个步骤的引用。
+4. 每步按业务号幂等。检查：第 N 步抛错后整条重跑，结果和一次跑通一样。
+5. 可以失败而不影响别人的步骤，在步骤内部自己接住并记到上下文。循环不替你隔离。检查：让通知抛错，整条仍正常结束。
+6. 跳过一步要留记录（步骤名和原因）。检查：结果里查得到。
+7. 要提前结束就置上下文里的结束标志，由循环统一判断。检查：置标志后后面的步骤不执行。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-interface Step<C> {
-    int order();
-    String name();
-    default Optional<String> skipReason(C ctx) { return Optional.empty(); }
-    void run(C ctx);
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+
+// 规则 3：步骤之间只靠它传话
+final class OrderContext {
+    final String orderNo;
+    final long cents;
+    long points;
+    boolean finished;
+    final List<String> skipped = new ArrayList<>();
+    final List<String> warnings = new ArrayList<>();
+
+    OrderContext(String orderNo, long cents) {
+        this.orderNo = Objects.requireNonNull(orderNo);
+        this.cents = cents;
+    }
 }
 
-final class StepList<C> {
-    private final List<Step<C>> steps;
+interface Step {
+    int order();
+    String name();
+    default Optional<String> skipReason(OrderContext ctx) { return Optional.empty(); }
+    void run(OrderContext ctx);
+}
 
-    StepList(Collection<Step<C>> all) {
-        this.steps = all.stream()
-                .sorted(Comparator.comparingInt((Step<C> s) -> s.order())).toList();
-        if (all.stream().map(Step::order).distinct().count() != all.size()) {
+final class StepList {
+    private final List<Step> steps;
+
+    StepList(Collection<? extends Step> all) {
+        this.steps = all.stream().<Step>map(s -> s)
+                .sorted(Comparator.comparingInt(Step::order)).toList();
+        // 规则 2：装配时查空和重号
+        if (steps.isEmpty()) throw new IllegalStateException("没有任何步骤");
+        if (steps.stream().map(Step::order).distinct().count() != steps.size()) {
             throw new IllegalStateException("步骤顺序号重复");
         }
     }
 
-    void run(C ctx, Consumer<String> skipped) {
-        for (Step<C> s : steps) {
+    // 规则 1：循环里没有具体步骤
+    void run(OrderContext ctx) {
+        for (Step s : steps) {
             Optional<String> why = s.skipReason(ctx);
-            if (why.isPresent()) { skipped.accept(s.name() + ": " + why.get()); continue; }
-            try { s.run(ctx); }
-            catch (RuntimeException e) { throw new IllegalStateException("步骤失败: " + s.name(), e); }
+            if (why.isPresent()) {
+                // 规则 6：跳过留记录
+                ctx.skipped.add(s.name() + ": " + why.get());
+                continue;
+            }
+            try {
+                s.run(ctx);
+            }
+            catch (RuntimeException e) {
+                throw new IllegalStateException("步骤失败: " + s.name() + " 订单 " + ctx.orderNo, e);
+            }
+            // 规则 7：统一判断提前结束
+            if (ctx.finished) break;
         }
+    }
+}
+
+// 规则 4：三个接口的实现都按订单号幂等
+interface Stock {
+    /** 只有缺货返回 false；这张订单以前扣过也返回 true，重跑才不会被当成缺货。 */
+    boolean deductOnce(String orderNo);
+}
+interface PointsBook { void grantOnce(String orderNo, long points); }
+interface Notifier { void orderPlaced(String orderNo); }
+
+record DeductStock(Stock stock) implements Step {
+    public int order() { return 10; }
+    public String name() { return "扣库存"; }
+    public void run(OrderContext ctx) {
+        if (!stock.deductOnce(ctx.orderNo)) {
+            ctx.warnings.add("缺货");
+            ctx.finished = true;
+        }
+    }
+}
+
+record GrantPoints(PointsBook book) implements Step {
+    public int order() { return 20; }
+    public String name() { return "记积分"; }
+    public Optional<String> skipReason(OrderContext ctx) {
+        return ctx.cents < 100 ? Optional.of("金额不足 1 元") : Optional.empty();
+    }
+    public void run(OrderContext ctx) {
+        ctx.points = ctx.cents / 100;
+        book.grantOnce(ctx.orderNo, ctx.points);
+    }
+}
+
+record NotifyBuyer(Notifier notifier) implements Step {
+    public int order() { return 30; }
+    public String name() { return "发通知"; }
+    public void run(OrderContext ctx) {
+        // 规则 5：这一步失败不影响别人，自己接住
+        try {
+            notifier.orderPlaced(ctx.orderNo);
+        }
+        catch (RuntimeException e) {
+            ctx.warnings.add("通知失败待补: " + e.getMessage());
+        }
+    }
+}
+
+final class OrderAfterProcessing {
+    private final StepList steps;
+    // 清单由装配处给：各模块交出自己的步骤
+    OrderAfterProcessing(List<Step> fromAllModules) { this.steps = new StepList(fromAllModules); }
+
+    OrderContext handle(String orderNo, long cents) {
+        OrderContext ctx = new OrderContext(orderNo, cents);
+        steps.run(ctx);
+        return ctx;
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 顺序来自收集时的类层级，不是每步自带的排序号。
-- 步骤之间没有专门的上下文对象，靠共享的目标对象和 `pvs` 传话。
-- 跳过由步骤自己判断，框架不按忽略清单统一过滤。
+- 空输入或 null：订单号 null 直接抛；空清单装配时报错。
+- 重复或重入：整条可重跑，靠每步按订单号幂等。
+- 并发：清单装配后不可变，每次处理新建上下文。
+- 失败或超时后结果不明：异常带步骤名和订单号抛出，由调用方重跑。通知失败只记在 `warnings` 里、不落盘，调用方要自己存下来补发。骨架没有自动重试，也没有持久记录进度。
+- 数量或时间上限：骨架没有单步超时，外部调用在步骤实现里设。
+- 长时间运行：不涉及：上下文随请求结束丢弃。进程中途退出时靠上游（消息重投、任务补跑）重新触发。
+
+### 和规格卡不一样的地方
+
+- 框架（`InjectionMetadata`）的顺序来自类层级扫描，没有顺序号。业务代码听规格卡：每步带顺序号。重号报错比规格卡严（规格卡的实现不查重），这里照本页，免得两步先后靠类名决定。
+- 框架没有上下文对象和提前结束。业务代码听规格卡。
+- 规格卡按上下文里的忽略清单统一跳过。这里照本页：跳过由步骤自己的 `skipReason` 判断并留记录，原因能写清楚。要按单关停步骤时再加忽略清单。

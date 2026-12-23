@@ -1,31 +1,48 @@
-# X08 状态机：Spring Framework 里的实例
+# X08 状态机：在 Spring Framework 里怎么写
 
-[← 总览](../README.md) · [构形说明](../../../shapes/X08-state-machine.md) · [速查](../../SHAPES.md)
+[← 总览](../README.md) · [构形说明](../../../shapes/X08-state-machine.md)
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
 **回答的问题**：一个业务对象有明确的几个状态：什么状态下允许什么操作？谁能把它推到下一个状态？
 
-共 12 处，其中 0 处贴合。「贴合」是框架、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。
+**一句话**：把状态、事件、允许的转移、转移的条件和动作声明成一张图，交给框架执行。图上没有的走法一律被拒绝，业务代码里不再到处写「如果当前状态是……」。
 
-## 先选变体，再看例子
+**选之前先问自己**：状态和走法是不是多到要画成图、还要启动时查图？不是的话：是好几个动作在每个状态下反应都不同，还是只有一两个「过了就回不了头」的点要抢？
 
-| 变体 | 什么时候选它 | 照着写的例子 | 全部实例 |
-|---|---|---|---|
-| [P02 statemachine 审批流状态机](../../../shapes/examples/P02-statemachine.md) | 状态与转移都能事先画成图的，用它。 | [用 CAS 推进提交状态（AbstractServerHttpResponse）](P02-cas-advance.md)<br>[每个状态只写它允许的动作（AbstractListenerReadPublisher）](P02-state-methods.md) | [贴合 0，部分 12](P02.md) |
+## 选写法
 
-## 可以再分细的地方
+对上「需求里出现什么」那一列，就打开那一行的例子页，照它最后一节「照着写」写。
 
-复核者提出的建议，只有这一个框架的证据，还没有并进规格卡。
+| 写法 | 需求里出现什么 | 别用的时候 | 照着写 | 这个框架里的实例 |
+|---|---|---|---|---|
+| **照图声明转移表的状态机**<br>属于 P02 statemachine 审批流状态机 | 有一张审批流程图：节点是「待某某审批」，边是通过、驳回、撤回；按金额分流、会签。<br>状态多、有分支和回头路，走法要能列出来给人看，并在启动时检查。 | 只有一两个提交点、没有分支：比较旧值再改状态就够。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/examples/P02-statemachine.md) 写 | 没有 |
+| **一个状态字段，比较旧值再推进**<br>属于 P02 statemachine 审批流状态机 | 「只能提交一次」「提交后金额不可改」「重复点击只算一次」「结束了就不能再操作」「卡在处理中了」。<br>状态少，要紧的是只有一个人能推过某一步。落库就用带旧状态条件的更新，看影响行数。 | 同一个动作在每个状态下做法都不同、动作又多：用「每个状态只写它允许的动作」。 | [用 CAS 推进提交状态（AbstractServerHttpResponse）](P02-cas-advance.md) | [5 处](P02.md#一个状态字段比较旧值再推进) |
+| **每个状态只写它允许的动作**<br>属于 P02 statemachine 审批流状态机 | 「支付中不能取消」「已完成的重复回调忽略」；支付、取消、渠道回调在不同状态下各有各的处理，而且会同时到。<br>几个状态、好几个动作或回调，组合起来用 if 会写乱。默认一律拒绝，每个状态只覆盖允许的。 | 只有一个提交动作：比较旧值再推进就够。要画得出、查得了的图：用声明转移表的状态机。 | [每个状态只写它允许的动作（AbstractListenerReadPublisher）](P02-state-methods.md) | [7 处](P02.md#每个状态只写它允许的动作) |
 
-| 变体 | 写法 | 怎么区分 | 证据 |
-|---|---|---|---|
-| P02 | **状态即对象或枚举常量** | 允许的动作写在各状态自己的类或枚举常量里（换状态走统一的 changeState） | `Z23-16` 监听式读转发布者的状态机、`Z23-17` 监听式写处理器状态机、`Z23-18` 分段冲刷处理器状态机、`Z22-09` multipart 分帧状态机、`Z22-10` multipart 部分生成状态机、`Z21-12` MultipartParser / PartGenerator 的状态对象 |
-| P02 | **一个状态变量、各方法自查** | 状态只是字段（枚举、AtomicReference 或布尔量），允许与否写在每个方法的 if、断言或 CAS 里 | `Z20-31` SockJS 会话状态、`Z23-15` 响应提交状态：提交后状态码和头不可改、`Z23-27` 会话状态 NEW / STARTED / EXPIRED、`Z29-12` ResponseBodyEmitter / SseEmitter 发射器生命周期、`Z20-37` 中继每会话代理连接的状态 |
+## 需求里还带着别的事
+
+- 改状态时和别人撞了，要整段重读重做 → [X07 重试与升级：在 Spring Framework 里怎么写](../x7/README.md)
+- 进程宕机或发版时事情做到一半，回来要接着做完 → [X15 恢复与对账：在 Spring Framework 里怎么写](../x15/README.md)
+- 对方迟迟没回音，要有超时处置 → [X16 期限与心跳：在 Spring Framework 里怎么写](../x16/README.md)
+- 状态变了以后要在提交后发通知、调别人 → [X11 异步与延后：在 Spring Framework 里怎么写](../x11/README.md)
+- 别的模块要知道状态变了 → [X12 钩子：在 Spring Framework 里怎么写](../x12/README.md)
+
+## 别和这些混
+
+- 和 X05 步骤链：每次都走同一条直线，用步骤链；有分支、有回头路、靠外部事件推进，用状态机。
+- 和 X10 发布与下线：X10 是所有对象通用的固定四步（建好、发布、摘牌、释放）；业务自己的状态用 X08。
+
+## 证据：这个框架里的全部实例
+
+共 12 处，0 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
+
+- [P02 statemachine 审批流状态机](P02.md)：贴合 0，部分 12
 
 ## 主要归在别处，但也用到它
 
-- `Z22-16` 响应式请求的提交点与提交前动作（reactive.AbstractClientHttpRequest.doCommit/beforeCommit） → X11/S19
-- `Z23-20` 阻塞式异步请求控制（ServerHttpAsyncRequestControl） → X11/S18
-- `Z25-08` 异步请求处理与结果状态（WebAsyncManager） → X11/S18
-- `Z25-12` 异步响应可用性守卫（LifecycleHttpServletResponse） → X10/S16
+- [返回值编码模板 AbstractEncoderMethodReturnValueHandler](../x5/cases/Z19-20.md) `Z19-20` → X05/P01
+- [响应式请求的提交点与提交前动作（reactive.AbstractClientHttpRequest.doCommit/beforeCommit）](../x11/cases/Z22-16.md) `Z22-16` → X11/S19
+- [阻塞式异步请求控制（ServerHttpAsyncRequestControl）](../x11/cases/Z23-20.md) `Z23-20` → X11/S18
+- [异步请求处理与结果状态（WebAsyncManager）](../x11/cases/Z25-08.md) `Z25-08` → X11/S18
+- [异步响应可用性守卫（LifecycleHttpServletResponse）](../x10/cases/Z25-12.md) `Z25-12` → X10/S15

@@ -1,0 +1,444 @@
+{
+ "unit": "V23",
+ "results": [
+  {
+   "id": "Z15-10",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "LazyConnectionDataSourceProxy.java:383-497 在没有目标连接时只记设置，:533-599 首次需要时取连接并补设、失败关闭。:489-494 的抛错在 !hasTargetConnection() 分支里，取过物理连接后 close 会转发给真连接，原 check 没写这个前提。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.java",
+     557,
+     596
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.java",
+     280,
+     305
+    ],
+    "check": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.java",
+     489,
+     496
+    ]
+   },
+   "fix": {
+    "check": "运行时：还没取过物理连接时，close 之后再调多数方法抛 SQLException；取过之后由真实连接自己处理。"
+   }
+  },
+  {
+   "id": "Z15-23",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "BatchSqlUpdate.java:150-161 入队、满 batchSize 自动 flush；:168-194 批量执行并记录行数，参数在 setValues 里 removeFirst 出队。没有任何地方强制收尾时调 flush。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/object/BatchSqlUpdate.java",
+     149,
+     185
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/object/BatchSqlUpdate.java",
+     111,
+     124
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z16-11",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "TransactionSynchronizationManager.java:322-331 只登记、未激活时抛错；AbstractPlatformTransactionManager.java:762-830 按 beforeCommit→beforeCompletion→提交→afterCommit→afterCompletion 调用；:1012-1016 外层事务时 afterCompletion 交给 registerAfterCompletionWithExistingTransaction。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+     796,
+     835
+    ],
+    "slot": [
+     "spring-tx/src/main/java/org/springframework/transaction/event/TransactionalApplicationListenerSynchronization.java",
+     96,
+     115
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationManager.java",
+     322,
+     331
+    ]
+   }
+  },
+  {
+   "id": "Z16-12",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "TransactionalApplicationListenerSynchronization.java:104-114 的 AFTER_COMMIT 是在 afterCompletion 里处理的，异常会被 TransactionSynchronizationUtils.java:193-194 吞掉只记日志。TransactionalApplicationListenerAdapter.java:118-120 无事务时直接丢弃；RestrictedTransactionalEventListenerFactory.java:33 放过 BEFORE_COMMIT，原文三处都没写。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/event/TransactionalApplicationListenerSynchronization.java",
+     64,
+     83
+    ],
+    "slot": [
+     "spring-tx/src/main/java/org/springframework/transaction/event/TransactionalEventListenerFactory.java",
+     38,
+     46
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/annotation/RestrictedTransactionalEventListenerFactory.java",
+     33,
+     46
+    ]
+   },
+   "fix": {
+    "fixed": "收到事件时若有实际事务就包成同步回调登记，到声明的阶段才处理，处理前后调 SynchronizationCallback；AFTER_COMMIT、AFTER_ROLLBACK、AFTER_COMPLETION 都在事务同步的 afterCompletion 里执行，监听方法抛异常只记日志，不传给提交方。没有事务时：注解监听按 fallbackExecution 决定立即执行（不调这个回调）还是丢弃；编程方式的 TransactionalApplicationListenerAdapter 直接丢弃。",
+    "check": "启动时：非 BEFORE_COMMIT 阶段的监听方法（或其类）同标 @Transactional，且传播不是 REQUIRES_NEW / NOT_SUPPORTED，抛 IllegalStateException（仅注解配置装的受限工厂）；没有事务时默认跳过，只打 debug 日志。"
+   }
+  },
+  {
+   "id": "Z17-10",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "SharedEntityManagerCreator.java:251-267 返回 Query 代理并置 close=false；:598-620 调到终结方法时先取输出参数再关闭。清单写死在 :73-86，没有扩展点，也没有兜底关闭；同时看作 X05/S09 的所有权转移也说得通。",
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+     598,
+     620
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+     73,
+     86
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z17-11",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ExtendedEntityManagerCreator.java:343-345 只有 synchronizedWithTransaction 且是接口方法才自动 join；:77-81 应用自建默认为 false，原文说代理总是自动 join。:459-467 本地事务在主事务提交后才提交，两次提交不是原子的。",
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/ExtendedEntityManagerCreator.java",
+     377,
+     412
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/ExtendedEntityManagerCreator.java",
+     156,
+     168
+    ],
+    "check": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/ExtendedEntityManagerCreator.java",
+     312,
+     323
+    ]
+   },
+   "fix": {
+    "fixed": "要与事务同步的代理（容器管理的默认如此；应用自建的默认不是，要自己调 joinTransaction）在每次接口方法调用前自动 join：JTA 下 joinTransaction；本地事务下 begin 并登记同步，主事务提交后再提交它（它这时失败，主事务已经提交），主事务未提交则回滚；应用管理的在事务中途 close 会推迟到完成后。"
+   }
+  },
+  {
+   "id": "Z18-02",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "AbstractJmsListeningContainer.java:573-591 运行中派发、被拒或未运行但 active 时进 pausedTasks；:597-620 逐个重派、成功才移除。doStart:296 与 DefaultMessageListenerContainer.java:971（收到消息路径）调用它；:643-645 未覆盖即抛错。",
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+     573,
+     591
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+     934,
+     948
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+     643,
+     659
+    ]
+   }
+  },
+  {
+   "id": "Z22-16",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "AbstractClientHttpRequest.java:137-138 用 CAS 保证只提交一次，:141-158 动作→应用头和 Cookie→写体串成一条链；:73-82、:97-99 提交后返回只读视图。applyHeaders/applyCookies 由多个客户端实现。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpRequest.java",
+     136,
+     159
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/reactive/JdkClientHttpRequest.java",
+     139,
+     165
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/client/reactive/AbstractClientHttpRequest.java",
+     95,
+     109
+    ]
+   }
+  },
+  {
+   "id": "Z23-14",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "AbstractServerHttpResponse.java:220-228 首次提交才跑 commitActions；:230-232 在 COMMIT_ACTION_FAILED 后重新提交时跳过这些动作，原文只说允许重新提交。:220/:234 的 CAS 使重复提交静默返回空。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+     218,
+     248
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+     74,
+     86
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+     220,
+     235
+    ]
+   },
+   "fix": {
+    "fixed": "beforeCommit 只把动作加进列表；第一次写或 setComplete 时按登记次序串行执行，全部成功后才写状态码、响应头、Cookie，再写正文；动作失败则记为 COMMIT_ACTION_FAILED，清掉内容头，允许重新提交，但重新提交时不再跑这些动作（比如会话不会补存）。",
+    "check": "运行时：状态 CAS 保证只提交一次，重复提交静默返回空；提交后再登记的动作不会执行，也不报错。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z23-24",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "DefaultWebSessionManager.java:75-77 取或建后登记 beforeCommit；:94-112 作废客户端会话号或下发并 save。:44、:61 的 set 方法拒绝 null，动作本身固定，只能换解析器和存储。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+     94,
+     113
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+     43,
+     63
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+     59,
+     66
+    ]
+   }
+  },
+  {
+   "id": "Z25-06",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ServletRequestAttributes.java:143-146 读会话属性时记下引用；:258-278 同一对象且非不可变才再 setAttribute。AbstractRequestAttributes.java:35-38 先跑销毁回调且无 try，回调抛错就漏回写；:111 请求结束后建会话抛错。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+     258,
+     279
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+     293,
+     308
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+     106,
+     120
+    ]
+   }
+  },
+  {
+   "id": "Z25-30",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ModelFactory.java:98-110 调用前并入并校验，:188-195 调用后清除或写回。updateModel 只在 RequestMappingHandlerAdapter.java:1033 调用，:927 处理方法抛异常就走不到，:928-930 异步开始时推迟到结果回来的那次派发；原文没写。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+     188,
+     199
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/bind/support/DefaultSessionAttributeStore.java",
+     40,
+     62
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/ModelFactory.java",
+     102,
+     111
+    ]
+   },
+   "fix": {
+    "fixed": "调用前从会话取出并并入模型；处理方法正常返回后按声明的名字或类型写回，SessionStatus 标记完成则改为清除；处理方法抛异常则不写回，异步请求到结果回来的那次派发才写。",
+    "gap": "固定的一种写回动作；处理方法抛异常时不兑现。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z26-24",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "InitBinderBindingContext.java:106-114 把清除或存回记成一个 Runnable，:118-122 在 updateModel 时运行；updateModel 只被 ViewResolutionResultHandler.java:282、:317 调用。ModelInitializer.java:87 缺属性时抛错。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+     106,
+     123
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/SessionAttributesHandler.java",
+     65,
+     79
+    ],
+    "check": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ModelInitializer.java",
+     83,
+     91
+    ]
+   }
+  },
+  {
+   "id": "Z30-06",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "AbstractDirtiesContextTestExecutionListener.java:60 与 ServletTestExecutionListener.java:168 置记号；BeanOverrideTestExecutionListener.java:72-77（1950）和 DependencyInjectionTestExecutionListener.java:112-126（2000）读它，:148 清掉。没有检查。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/support/DependencyInjectionTestExecutionListener.java",
+     111,
+     126
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/bean/override/BeanOverrideTestExecutionListener.java",
+     71,
+     78
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "R15+1",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S21",
+   "fit": "部分",
+   "why": "ConcurrentWebSocketSessionDecorator.java:151-169 入队、抢 flushLock、队列非空再抢；:176-196 排空。:206-226 缓冲超限按 overflowStrategy 处理，DROP 时丢最旧消息并不抛异常，原 check 只说抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+     151,
+     188
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+     318,
+     331
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+     199,
+     233
+    ]
+   },
+   "fix": {
+    "check": "运行时：flushLock 保证单冲刷者；发送超时抛 SessionLimitExceededException；缓冲超限默认（TERMINATE）也抛，设成 DROP 时改为丢最旧的消息。限额只在抢不到锁的线程上查（关闭时再查一次）。"
+   }
+  },
+  {
+   "id": "Z20-13",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S21",
+   "fit": "贴合",
+   "why": "OrderedMessageChannelDecorator.java:75-103 用 sendInProgress 保证一条在途；:180-187 订阅者多于一个时要全部处理完才移出队首。整个类没有超时，完成任务不跑队首就不动；原文两点都没写。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+     80,
+     103
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+     194,
+     205
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/OrderedMessageChannelDecorator.java",
+     135,
+     143
+    ]
+   },
+   "fix": {
+    "fixed": "消息进队列，用 sendInProgress 保证只有一条在途；给消息头塞一个完成任务，通道的订阅者全部处理完（拦截器回调，出站时是会话装饰器的预发送回调）才移出队首并发下一条。完成信号一直不来时后面的消息一直排着，没有超时。"
+   }
+  },
+  {
+   "id": "Z29-13",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S21",
+   "fit": "部分",
+   "why": "ReactiveTypeHandler.java:313-331 用 executing 计数只派一个发送任务、执行器拒绝就终止；:342-404 发一个再 request(1)，见终止标志结束发射器。子类是私有内部类，没有使用者扩展点。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+     313,
+     350
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+     424,
+     432
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ReactiveTypeHandler.java",
+     352,
+     366
+    ]
+   }
+  }
+ ]
+}

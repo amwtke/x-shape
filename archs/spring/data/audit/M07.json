@@ -1,0 +1,272 @@
+{
+ "unit": "M07",
+ "searches": [
+  {
+   "re": "[Rr]etr[yi]|[Bb]ack[Oo]ff|attempt|compareAndSet|[Rr]ecover|[Rr]econnect|fallback",
+   "uncovered": 232,
+   "looked": 0,
+   "note": "起步式太宽（201 个 OTHER），拆成下面各式收窄。"
+  },
+  {
+   "re": "compareAndSet\\(|compareAndExchange|weakCompareAndSet",
+   "uncovered": 32,
+   "looked": 32,
+   "note": "看命中处上下文：多为单次置位或状态机迁移；CAS 环见 near。"
+  },
+  {
+   "re": "(for|while) *\\(.*([Aa]ttempt|[Rr]etr|[Tt]ries|[Cc]ount *<)|while *\\(true\\)|for *\\( *; *; *\\)",
+   "uncovered": 26,
+   "looked": 26,
+   "note": "解析、读流、排空循环；没有新的重试环。"
+  },
+  {
+   "re": "ConnectFailure|isConnectFailure|refreshAndRetry|OnConnectFailure|resetConnection|refreshConnection|reconnectOnException",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "JDBC 的 reset 是还原隔离级别；JMS、STOMP 是丢连接或报错，重连部分已记。"
+  },
+  {
+   "re": "catch \\(AccessException|cached\\w*Executor = null|cached\\w* = null;|invalidate\\w*Cache",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "SpEL 缓存执行器失败后重新解析再执行一次，见 also_add Z14-09。"
+  },
+  {
+   "re": "!\\w*\\.isConnected\\(\\)|isClosed\\(\\)\\)? *\\{|connectTransport|reconnect\\(",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "JavaMail 惰性重连见 near；其余是关闭检查。"
+  },
+  {
+   "re": "recover\\(\\)|\\.recover|rollbackOnException|redeliver|Redeliver",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "回滚与 session.recover，重投交给 JMS 代理方。"
+  },
+  {
+   "re": "onErrorResume|onErrorComplete|\\.exceptionallyCompose|exceptionallyAsync|exceptionally\\(",
+   "uncovered": 21,
+   "looked": 21,
+   "note": "异常处理、清理、缓存兜底；没有重订阅。"
+  },
+  {
+   "re": "catch \\(\\.\\.\\.\\) 里回调本方法，或 while 体内 catch 不抛（脚本扫 src/main）",
+   "uncovered": 26,
+   "looked": 8,
+   "note": "读了 DefaultSingletonBeanRegistry、DatabaseStartupValidator 等；其余按方法名与行判断是递归查父类、关闭循环、收数据循环，未逐个读全。"
+  },
+  {
+   "re": "retry|Retry|retried|retries",
+   "uncovered": 13,
+   "looked": 13,
+   "note": "SSE retry 字段是给客户端的提示；JdbcUtils 一次性重试见 near。"
+  },
+  {
+   "re": "deadline|deadLine|timeoutAt|System\\.currentTimeMillis\\(\\) *<",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "DatabaseStartupValidator 见 near；另两个是超时，归 X16。"
+  },
+  {
+   "re": "tryLock\\(|wait\\(\\)|\\.await\\(",
+   "uncovered": 28,
+   "looked": 28,
+   "note": "等待与互斥，不是重做。"
+  },
+  {
+   "re": "failure(Count|Threshold)|consecutive|Rejected\\w*Handler|RejectionPolicy|CallerRuns",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "线程池拒绝策略是配置透传；失败计数已记在 Z30-17。"
+  },
+  {
+   "re": "do *\\{",
+   "uncovered": 31,
+   "looked": 31,
+   "note": "都是遍历父类、词法扫描、排空，没有重试。"
+  },
+  {
+   "re": "[Ff]allback\\w*\\(",
+   "uncovered": 50,
+   "looked": 6,
+   "note": "只看命中行，读了 5 处可疑方法体；多是默认值、认领链、标记 bean，见 near。"
+  },
+  {
+   "re": "ConcurrentModificationException",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "只抛出，没有捕获后重做。"
+  },
+  {
+   "re": "modCount|generation\\b|[Vv]ersion\\+\\+|[Ss]tamp\\b|StampedLock|tryOptimisticRead",
+   "uncovered": 31,
+   "looked": 0,
+   "note": "只看命中行：时间戳、代码生成、ETag，没有版本比对后重做。"
+  },
+  {
+   "re": "@Version|getVersion\\(\\)|OptimisticLockingFailure",
+   "uncovered": 25,
+   "looked": 0,
+   "note": "只看文件与命中行：异常类、异常翻译、API 版本，框架不持有乐观锁重试。"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z14-09",
+   "shape": "X07",
+   "variant": "S12",
+   "why": "同一段代码从失败处置看也成立（部分）：MethodReference.java:156-180 先用缓存执行器，AccessException 且不是业务异常就丢掉缓存、重新解析再执行；ConstructorReference、PropertyOrFieldReference 同样做法。只有快慢两级，写死在各节点里。第一遍主归 X17/S40，没在 X07 挂 also。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+    301,
+    "BeanCurrentlyInCreationException"
+   ],
+   "why_not": "最接近 S13：占名冲突后在 :304-346 等对方造完，再拿锁重占一次。只重来一次、只重做占名，没有版本或凭据比对，也没有留给业务的可重做循环体；已记在 Z01-01。"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+    242,
+    "changeState"
+   ],
+   "why_not": "CAS 改状态失败就按新状态重新分派，形似 S13；但状态与动作全由框架写死，没有业务循环体，已记在 P02。"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteProcessor.java",
+    177,
+    "compareAndSet"
+   ],
+   "why_not": "while(true) 里 CAS 到 COMPLETED 为止，只是一次置终态，没有扩展点。"
+  },
+  {
+   "at": [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/DataBufferUtils.java",
+    748,
+    "compareAndSet"
+   ],
+   "why_not": "放开 READING 后再查一次有没有并发 request，是防丢信号的复查，不是整段重做。"
+  },
+  {
+   "at": [
+    "spring-websocket/src/main/java/org/springframework/web/socket/handler/ConcurrentWebSocketSessionDecorator.java",
+    159,
+    "tryFlushMessageBuffer"
+   ],
+   "why_not": "do-while 排空缓冲并复查，抢不到锁就交给持锁线程，没有可填的位置；已记在 Z20-14。"
+  },
+  {
+   "at": [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/DatabaseStartupValidator.java",
+    108,
+    "validated"
+   ],
+   "why_not": "固定间隔轮询到总时限，超时抛异常；只有这一个实现，除 DataSource 和一句校验 SQL 外没有可填的动作。第一遍记为 Z15-29 后在复核时删掉，这里同意不硬套。"
+  },
+  {
+   "at": [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+    326,
+    "isConnectionTransactional"
+   ],
+   "why_not": "读元数据失败且连接是事务绑定的，换新连接再读一次：写死的一次性 if；模板本身已记在 Z15-32。"
+  },
+  {
+   "at": [
+    "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSenderImpl.java",
+    364,
+    "isConnected"
+   ],
+   "why_not": "发下一封前发现连接断了就重连，失败的那封不重发，连不上则整批失败；不是重做操作。"
+  },
+  {
+   "at": [
+    "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheInvoker.java",
+    93,
+    "valueLoader"
+   ],
+   "why_not": "缓存读失败后直接调加载器，只退一级；要不要吞掉由 CacheErrorHandler 决定，已记在 Z05-14。"
+  },
+  {
+   "at": [
+    "spring-context/src/main/java/org/springframework/jndi/JndiObjectFactoryBean.java",
+    220,
+    "lookupWithFallback"
+   ],
+   "why_not": "查不到就返回预置默认对象，一次性的兜底值。"
+  },
+  {
+   "at": [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    334,
+    "onException"
+   ],
+   "why_not": "异常时只把共享连接丢掉，下次惰性重建；不重做失败的操作，无次数与间隔。广播部分已记在 Z18-09。"
+  },
+  {
+   "at": [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1982,
+    "forFallbackMatch"
+   ],
+   "why_not": "严格匹配无结果后放宽泛型匹配、最后考虑自引用，像阶梯；但这是按条件找候选（认领顺序），不是操作失败后的处置。"
+  },
+  {
+   "at": [
+    "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java",
+    279,
+    "getFallbackPointcutExpression"
+   ],
+   "why_not": "匹配抛异常后换类加载器、再换原方法重试，写死在一个方法里的兼容处理，没有扩展点。"
+  },
+  {
+   "at": [
+    "spring-beans/src/main/java/org/springframework/beans/AbstractNestablePropertyAccessor.java",
+    455,
+    "setValueFallbackIfPossible"
+   ],
+   "why_not": "类型不符时换一个重载 setter 再写一次，一次性的 if。"
+  },
+  {
+   "at": [
+    "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+    130,
+    "verifyInternal"
+   ],
+   "why_not": "限时轮询等期望被满足，只是等待，不重做任何操作；账本已记在 Z31-02。"
+  },
+  {
+   "at": [
+    "spring-test/src/main/java/org/springframework/test/util/TestSocketUtils.java",
+    106,
+    "isPortAvailable"
+   ],
+   "why_not": "随机挑端口、占用就重挑、有次数上限：单个算法，没有扩展点。"
+  },
+  {
+   "at": [
+    "spring-webflux/src/main/kotlin/org/springframework/web/reactive/function/client/WebClientExtensions.kt",
+    246,
+    "retryWhen"
+   ],
+   "why_not": "只是把调用方给的 Reactor Retry 接到 retryWhen 上，循环和策略都不是框架的。"
+  },
+  {
+   "at": [
+    "framework-docs/src/main/java/org/springframework/docs/core/aop/ataspectj/aopataspectjexample/ConcurrentOperationExecutor.java",
+    45,
+    "PessimisticLockingFailureException"
+   ],
+   "why_not": "形状最像 S13（切面里撞锁就整段 proceed，有次数上限），但它是参考文档里的示例代码，不是框架本体。"
+  }
+ ],
+ "empty": {
+  "S13": "搜了 compareAndSet/CAS 环、StampedLock/tryOptimisticRead、modCount/generation/version++、ConcurrentModificationException、OptimisticLockingFailure、replace/putIfAbsent、catch 里回调自身。没有。框架本体里没有“读凭据、做业务循环体、校验、冲突整段重做”的环。最像的是 DefaultSingletonBeanRegistry.java:301-346（占名冲突后等待再占一次）和 WriteResultPublisher 的 CAS 失败重分派，都缺业务可填的循环体。参考文档示例 ConcurrentOperationExecutor 形状相符但不是框架代码。"
+ },
+ "out_claim": []
+}

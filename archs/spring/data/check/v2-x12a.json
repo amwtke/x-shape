@@ -1,0 +1,91 @@
+{
+ "pages": [
+  {
+   "page": "x12/S20-application-event.md",
+   "claims": 20,
+   "wrong": [],
+   "skel": [
+    "代码未改；边界情况补：外层已有事务时 publishAfterCommit 会在提交前跑"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x12/S20-isolated-listeners.md",
+   "claims": 13,
+   "wrong": [],
+   "skel": [
+    "只有 ChargeDeclined 记失败并通知；原来超时等任何异常都记成扣款失败",
+    "markFailed 抛错时原支付异常会丢，改为 addSuppressed 后抛原异常"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x12/S22-exclude-filter.md",
+   "claims": 14,
+   "wrong": [],
+   "skel": [
+    "Reject 必须带非空原因",
+    "reserve 与 save 放进同一事务（Tx），原来 save 失败库存不还"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x12/S22-handler-interceptor.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "超时或网络出错时不派发",
+     "now": "超时框架默认会派发回来；网络错误能否派发没有保证",
+     "proof": "spring-web/.../WebAsyncManager.java:320-329,404-417; TimeoutDeferredResultProcessingInterceptor / TimeoutCallableProcessingInterceptor"
+    },
+    {
+     "was": "（漏写）异常被处理掉时 afterCompletion 的 ex",
+     "now": "ex 为 null，不代表做成",
+     "proof": "spring-webmvc/.../DispatcherServlet.java:1047-1050"
+    }
+   ],
+   "skel": [
+    "Reject 必须带非空原因",
+    "tryReserve 对已占单号返回 false：原来按单号幂等返回 true，第二次请求的释放会放掉第一次的占用",
+    "after 改为 catch Throwable，一层抛 Error 不再让后面的层漏收尾",
+    "边界情况改写 tryReserve 结果不明（原文要求 before 自己撤，骨架没做）"
+   ],
+   "unsure": [
+    "客户端断开时 Servlet 容器是否还会派发：取决于容器，未核实"
+   ]
+  },
+  {
+   "page": "x12/S22-collect-all.md",
+   "claims": 14,
+   "wrong": [
+    {
+     "was": "没有校验器时结果里没有错误，等于通过",
+     "now": "不会多出错误，校验这一步等于通过（绑定错误仍在）",
+     "proof": "spring-context/.../DataBinder.java:1681-1708"
+    }
+   ],
+   "skel": [
+    "Problem 字段非空",
+    "被拒时记 info 日志，能回答是哪个检查拦的"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "下单前过风控、库存、限购，别的团队还会加 → S22 首个拒绝行，对（not 栏原写法会把「库存检查」推到占用行，已改清）",
+   "支付成功后通知积分、发票、仓库，谁失败不影响别人 → S20 逐个隔离行，对",
+   "提交报销单一次列全问题 → S22 全部问完行，对",
+   "提现前占当日限额，失败退回 → S22 进门可否决行，对",
+   "审计写不进去订单就不能成功 → S20 一起失败行，对",
+   "各系统确认后才能停用商户 → S22 首个拒绝行，对"
+  ],
+  "moved": [
+   "Z20-06：从「订阅方失败让发起方一起失败」挪到「一个出错不连累别人」（StompSubProtocolHandler.java:433-442 catch Throwable，发起方不失败；但订阅方之间不隔离）"
+  ],
+  "reworded": [
+   "S20 隔离行 not：只在发布处套一层 try 不算隔离",
+   "S22 首个拒绝行 not：区分「检查时就占住」和「只查够不够」"
+  ]
+ }
+}

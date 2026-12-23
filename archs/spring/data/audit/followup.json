@@ -1,0 +1,717 @@
+[
+ {
+  "name": "协程上下文沿交换属性下传（CoWebFilter.COROUTINE_CONTEXT_ATTRIBUTE）",
+  "what": "Java 的响应式过滤器链会丢掉 Kotlin 协程上下文：过滤器里放进协程上下文的东西，要让后面的挂起处理器和异常处理器也拿得到。",
+  "fixed": "CoWebFilter 在调下一节点前把当前协程上下文（去掉 Job）写进交换属性；下游的 CoWebFilter、coRouter 处理函数、注解控制器的挂起方法、CoWebExceptionHandler 起协程前先读这个属性，没有就用默认值。",
+  "slot": "继承 CoWebFilter，在 withContext 里调 chain.filter 放入自己的上下文元素；coRouter 里还可用 context(provider) 按请求给上下文。",
+  "check": "无，仅约定：下游不读这个属性就静默丢上下文；InvocableHandlerMethod 里的键名还是手抄的字符串。",
+  "anchors": [
+   [
+    "spring-web/src/main/kotlin/org/springframework/web/server/CoWebFilter.kt",
+    31,
+    "COROUTINE_CONTEXT_ATTRIBUTE"
+   ],
+   [
+    "spring-webflux/src/main/kotlin/org/springframework/web/reactive/function/server/CoRouterFunctionDsl.kt",
+    828,
+    "COROUTINE_CONTEXT_ATTRIBUTE"
+   ],
+   [
+    "spring-web/src/main/kotlin/org/springframework/web/server/CoWebExceptionHandler.kt",
+    23,
+    "COROUTINE_CONTEXT_ATTRIBUTE"
+   ],
+   [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java",
+    325,
+    "COROUTINE_CONTEXT_ATTRIBUTE"
+   ]
+  ],
+  "gap": "解决的是跨 Java 响应式边界传请求级上下文。S31 上下文契约管的是调用前提并检查违例；S09 要求进出成对还原，这里只写不还原；S41 套层已由 Z23-05 记过滤器链本身。哪个问题都对不上。",
+  "id": "D16+1",
+  "kind": "found",
+  "from": "D16",
+  "proposed": "OUT",
+  "question": "D16 说这是第一遍漏掉的机制：CoWebFilter.kt:27-33 写入、读取，CoRouterFunctionDsl.kt:828、CoWebExceptionHandler.kt:23、InvocableHandlerMethod.java:325 读取；第一遍只把 CoWebFilter 当过滤器链的 Kotlin 入口。客户端 CoExchangeFilterFunction.kt:32 有同样做法。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "测试客户端的全局实体结果回调（entityExchangeResultConsumer）",
+  "what": "想对每一次解码出实体的响应统一做一件事（统一检查、生成文档），在客户端构造时登记一次，不用在每个用例里重复写。",
+  "fixed": "响应解码成单个实体、列表或字节数组后，客户端构造 EntityExchangeResult，在 assertWithDiagnostics 里调用登记的消费者，然后才返回给调用方；多次登记按登记顺序串起来。返回 Flux 的路径不调。",
+  "slot": "RestTestClient / WebTestClient 构造器的 entityExchangeResultConsumer(consumer) 登记；框架默认是空实现。",
+  "check": "编译器查参数类型；登记 null 时 Assert.notNull 拒绝；消费者抛 AssertionError 使当次调用失败。漏调没有检查。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/DefaultWebTestClient.java",
+    520,
+    "entityResultConsumer"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClient.java",
+    357,
+    "entityResultConsumer"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/DefaultWebTestClientBuilder.java",
+    230,
+    "andThen"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClientBuilder.java",
+    137,
+    "andThen"
+   ]
+  ],
+  "gap": "只有按登记顺序串接，没有优先级和注销，一个消费者抛错后面的不再调；RestTestClient 的 expectBody(Class)（DefaultRestTestClient.java:325-329）直接 new EntityExchangeResult，绕过了回调，和接口说明的“每次解码后”不一致。",
+  "id": "D20+1",
+  "kind": "found",
+  "from": "D20",
+  "proposed": "X12/S20/部分",
+  "question": "D20 说这是第一遍漏掉的机制：固定点调用、构造器上可多次登记、生产者不认识消费者，问题对得上 S20；和 MockMvc 的 alwaysDo（Z31-06）是同类位置，但代码各自独立。拿不准处：消费者类型是普通 Consumer，若按“单纯的回调 lambda 不算”从严，也可判为不记。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "定义值里的表达式求值策略 BeanExpressionResolver",
+  "what": "bean 定义和 @Value 里的字符串可能是表达式；用什么语言求值可以整体换掉。",
+  "fixed": "容器取类名、属性值、构造参数时统一走 evaluateBeanDefinitionString：没有解析器就原样返回；有则按定义的作用域名取 Scope，组成 BeanExpressionContext 交给解析器。",
+  "slot": "实现 BeanExpressionResolver.evaluate，用 ConfigurableBeanFactory.setBeanExpressionResolver 换上；ApplicationContext 默认装 StandardBeanExpressionResolver（SpEL）。",
+  "check": "无：可以置空（原样返回）。默认实现解析失败时抛 BeanExpressionException。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+    1663,
+    "beanExpressionResolver.evaluate"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/config/BeanExpressionResolver.java",
+    24,
+    "BeanExpressionResolver"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+    722,
+    "StandardBeanExpressionResolver"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/expression/StandardBeanExpressionResolver.java",
+    150,
+    "evaluate"
+   ]
+  ],
+  "gap": "只有一个位置和一个自带实现；没有按名字登记和在线切换协议，可置空，没有强制默认。",
+  "id": "M01+1",
+  "kind": "found",
+  "from": "M01",
+  "proposed": "X01/S03/部分",
+  "question": "M01 说这是第一遍漏掉的机制：固定流程调用、setter 整体替换，和已记的 InstantiationStrategy、SourceExtractor 同一类；全部条目里没有提到这个接口，账本把接口文件记给 Z01-22（BeanDefinition 表示），内容对不上。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "运算符重载 OperatorOverloader",
+  "what": "让算术运算符能用在内置类型之外的对象上。",
+  "fixed": "各运算节点先处理数字和字符串；处理不了才问 overridesOperation，答应了调 operate，否则抛 OPERATOR_NOT_SUPPORTED_BETWEEN_TYPES。Operation 枚举限定可重载的六种。",
+  "slot": "实现 OperatorOverloader，setOperatorOverloader 换上；默认实现一律答「不接」。",
+  "check": "运行时抛异常；内置类型的运算不会问重载器，无法覆盖。",
+  "anchors": [
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    220,
+    "overridesOperation"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+    228,
+    "OPERATOR_NOT_SUPPORTED_BETWEEN_TYPES"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/OperatorOverloader.java",
+    30,
+    "overridesOperation"
+   ],
+   [
+    "spring-expression/src/main/java/org/springframework/expression/spel/support/StandardOperatorOverloader.java",
+    20,
+    "StandardOperatorOverloader"
+   ]
+  ],
+  "gap": "ExpressionState.java:219-228 只有一个 overloader 位置：内置类型、重载器、报错三段固定。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。",
+  "id": "Z14-06",
+  "kind": "claim",
+  "from": "M01",
+  "current": "OUT",
+  "proposed": "X01/S03",
+  "question": "这条现在是 OUT。M01 认为应归 X01/S03：OperatorOverloader 是 setter 整体替换、带默认实现的单一策略位置；不算认领链的裁定成立，但和已记为 X01/S03 部分的单一可换组件是同一类。"
+ },
+ {
+  "name": "运行环境探测选织入器 DefaultContextLoadTimeWeaver",
+  "what": "使用者不知道自己在哪种容器里，框架挨个认。",
+  "fixed": "按类加载器名字认 Tomcat、GlassFish、JBoss → 有 Java agent 用 Instrumentation → 反射试 addTransformer → 都不行抛统一错误；销毁时移除已挂的转换器。",
+  "slot": "覆盖 createServerSpecificLoadTimeWeaver。",
+  "check": "启动时：IllegalStateException 提示指定织入器或加 -javaagent。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    95,
+    "createServerSpecificLoadTimeWeaver"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    70,
+    "isInstrumentationAvailable"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    83,
+    "IllegalStateException"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java",
+    123,
+    "removeTransformers"
+   ]
+  ],
+  "gap": "DefaultContextLoadTimeWeaver.java:70-84、98-104 是写死的 if-else 环境探测，95 行只能整体覆盖一步。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。",
+  "id": "Z04-26",
+  "kind": "claim",
+  "from": "M01",
+  "current": "OUT",
+  "proposed": "X01/S03",
+  "question": "这条现在是 OUT。M01 认为应归 X01/S03：DefaultContextLoadTimeWeaver.java:61-86 按运行环境探测选一个 LoadTimeWeaver 实现，和 R03+1、Z24-34「按类路径挑实现」（X01/S03 部分）同一做法；候选写死，只能算部分。"
+ },
+ {
+  "name": "按名字前缀收集拦截器（ProxyFactoryBean 的 xxx* 全局 Advisor）",
+  "what": "给代理加一个通知时不想改代理定义：在拦截器名单里写一个带 * 的前缀，容器里名字匹配的 Advisor 和 Interceptor 自动进链。",
+  "fixed": "首次建链时遍历 interceptorNames；以 * 结尾的项，按类型（含父工厂）取全部 Advisor 和 Interceptor 的 bean 名，留下前缀匹配的，取出实例后按 Order 排序，再依次接到链上。",
+  "slot": "声明一个名字带约定前缀、类型为 Advisor 或 Interceptor 的 bean；代理定义里写一次 interceptorNames=\"前缀*\"。",
+  "check": "运行时（建链时）：工厂不是 ListableBeanFactory 抛 AopConfigException；通配项排在末尾又没给目标也抛 AopConfigException。前缀一个都没匹配到不报错。",
+  "anchors": [
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java",
+    412,
+    "GLOBAL_SUFFIX"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java",
+    475,
+    "addGlobalAdvisors"
+   ],
+   [
+    "spring-aop/src/main/java/org/springframework/aop/framework/ProxyFactoryBean.java",
+    492,
+    "sort"
+   ]
+  ],
+  "gap": "靠 bean 名前缀认领，部件自己没有显式声明级别；前缀要在某个代理定义里手写一次；匹配为空不报错。",
+  "id": "M02+1",
+  "kind": "found",
+  "from": "M02",
+  "proposed": "X02/S32/部分",
+  "question": "M02 说这是第一遍漏掉的机制：加一个通知只加一个 bean，框架收齐排序。文件账本归在 Z09 几条代理条目下（链的执行、适配器、缓存失效、目标源），没有一条讲按前缀收集，所以第一遍漏了。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "按路径模式给缓存头的表 WebContentInterceptor.addCacheMapping / setCacheMappings",
+  "what": "哪些路径用哪种缓存策略，写成路径模式到 CacheControl（或秒数）的表，加一类页面加一行。",
+  "fixed": "preHandle 先查 CacheControl 表，命中即应用并返回；否则查秒数表；两张表都没命中用拦截器自身的默认缓存设置。",
+  "slot": "addCacheMapping(cacheControl, paths...) 或 setCacheMappings(Properties)（路径→秒数）。",
+  "check": "无：秒数不是整数时 parseInt 抛异常；模式重叠没人拦。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/WebContentInterceptor.java",
+    194,
+    "cacheControlMappings"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/WebContentInterceptor.java",
+    247,
+    "cacheControlMappings"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/WebContentInterceptor.java",
+    171,
+    "cacheMappings"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/WebContentInterceptor.java",
+    217,
+    "applyCacheControl"
+   ]
+  ],
+  "gap": "两张表是 HashMap（:72、:74），多个模式同时命中时取哪一行没有保证顺序；没有整表校验和原子替换。",
+  "id": "M03+1",
+  "kind": "found",
+  "from": "M03",
+  "proposed": "X03/S23/部分",
+  "question": "M03 说这是第一遍漏掉的机制：固定的查表流程加使用者填行，和已记的 Z23-21（按路径取 CORS 配置）同类。第一遍把文件记成 ext:HandlerInterceptor，Z28-22 只讲缓存头和条件请求，没讲这张表。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "异常名到错误视图的映射表 SimpleMappingExceptionResolver",
+  "what": "什么异常显示哪个页面、回什么状态码，写成两张 Properties 表。",
+  "fixed": "先排除 excludedExceptions；逐行算模式在异常父类链上的深度，取最浅者（同深度取模式更长的）；没命中用默认视图；再按视图名查状态码表。",
+  "slot": "setExceptionMappings（异常类名片段→视图名）、setStatusCodes / addStatusCode（视图名→状态码）、setExcludedExceptions、setDefaultErrorView。",
+  "check": "无：类名写错只是匹配不上。",
+  "anchors": [
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/SimpleMappingExceptionResolver.java",
+    68,
+    "setExceptionMappings"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/SimpleMappingExceptionResolver.java",
+    232,
+    "getDepth"
+   ],
+   [
+    "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/SimpleMappingExceptionResolver.java",
+    207,
+    "findMatchingViewName"
+   ]
+  ],
+  "gap": "按类名子串匹配，拼错或过宽没有任何检查；表是可写的 Properties，不是只读数据。",
+  "id": "M03+2",
+  "kind": "found",
+  "from": "M03",
+  "proposed": "X03/S05/部分",
+  "question": "M03 说这是第一遍漏掉的机制：Z28-09 只记解析器认领链；这张表有自己的匹配流程和使用者填的行，和已记的 Z24-04（状态到异常类型表）同类。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "空值声明的归一读取 Nullness（Kotlin 可空类型、任意 @Nullable、JSpecify 翻成一种）",
+  "what": "参数、返回值、字段能不能为空有几种写法，依赖注入和参数解析只想问一个答案。",
+  "fixed": "forMethodReturnType / forParameter / forField：先看是不是 Kotlin 类型（走反射读可空性），否则先认任何简单名叫 Nullable 的注解，再按 JSpecify 的类型注解和 NullMarked 逐层推断；统一返回 UNSPECIFIED / NULLABLE / NON_NULL。",
+  "slot": "使用者用 Kotlin 可空类型、JSpecify，或任何名叫 Nullable 的注解声明；调用方只读 Nullness 枚举。",
+  "check": "无：认不出的写法得到 UNSPECIFIED。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/core/Nullness.java",
+    51,
+    "Nullness"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/Nullness.java",
+    77,
+    "forMethodReturnType"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/core/Nullness.java",
+    130,
+    "Nullable"
+   ]
+  ],
+  "gap": "来源写死在一个枚举类里，不能登记新的翻译器；只有按注解简单名认领这一条开放约定。",
+  "id": "M04+1",
+  "kind": "found",
+  "from": "M04",
+  "proposed": "X04/S07/部分",
+  "question": "M04 说这是第一遍漏掉的机制：三类来源翻成同一种内部表示，MethodParameter、DependencyDescriptor 只认它。账本记成 none:UTIL 且只看了签名；Z12-11 记的是框架代码自身的静态标注，不是这段读取逻辑。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "驱动返回值归一 JdbcUtils.getResultSetValue",
+  "what": "不同 JDBC 驱动对同一列返回的对象类型不同（Blob、Clob、oracle.sql 时间类型等），映射代码只想拿到标准 Java 类型。",
+  "fixed": "取 getObject 后按固定顺序改写：Blob 转字节数组、Clob 转字符串、Oracle 的时间类型转 Timestamp 或 Date；带目标类型的版本按类型调对应 getter，驱动不支持 getObject(int,Class) 时按类型名退回旧方法，最后统一处理 wasNull。",
+  "slot": "各 RowMapper 的 getColumnValue 是覆盖点（SingleColumnRowMapper、BeanPropertyRowMapper 等默认调它），子类先处理自己的特殊类型。",
+  "check": "无：认不出的类型原样返回。",
+  "anchors": [
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+    267,
+    "getResultSetValue"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+    279,
+    "oracle.sql.TIMESTAMP"
+   ],
+   [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/core/SingleColumnRowMapper.java",
+    148,
+    "getColumnValue"
+   ]
+  ],
+  "gap": "归一逻辑是静态方法里写死的 if 链，新增一家驱动要改它或覆盖 getColumnValue；内部表示就是 JDK 类型。",
+  "id": "M04+2",
+  "kind": "found",
+  "from": "M04",
+  "proposed": "X04/S07/部分",
+  "question": "M04 说这是第一遍漏掉的机制：多个行映射器共用同一个抹平出口。账本把 JdbcUtils 归给读元数据和取生成键两条（Z15-32、Z15-20），取值归一没人记。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "客户端连接启停模板 ConnectionManagerSupport",
+  "what": "随应用启停建立和断开一条对外长连接",
+  "fixed": "final start/stop 在同一把锁里判 running；start 调 startInternal（先置 running 再 openConnection）；stop 调 stopInternal，异常只记日志，finally 里置 running=false；stop(callback) 做完再回调",
+  "slot": "子类实现 openConnection/closeConnection/isConnected（框架自带 WebSocketConnectionManager、EndpointConnectionManager、AnnotatedEndpointConnectionManager）",
+  "check": "编译器：三个抽象方法必须实现；运行时：已在运行的 start、未运行的 stop 被忽略，不报错",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+    121,
+    "openConnection"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/client/WebSocketConnectionManager.java",
+    134,
+    "openConnection"
+   ]
+  ],
+  "gap": "先置 running 再建连接（建连是异步的，不是建好才露面）；下线不等在途消息",
+  "id": "M10+1",
+  "kind": "found",
+  "from": "M10",
+  "proposed": "X10/S15/部分",
+  "question": "M10 说这是第一遍漏掉的机制：清点记过 Z20-28（X05/P01），按「没有步骤链」删掉，从启停角度没人再看；final 启停加子类钩子、三个实现，和 Z18-01 同类。可能与 DROPPED 复核单元重叠 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "WebSocket/SockJS 组件启停逐层转发（子组件实现 Lifecycle 就跟着启停）",
+  "what": "映射器、处理器、SockJS 服务、传输层层嵌套，外层启停时里层一起启停",
+  "fixed": "start：未运行才置 running，再对持有的子组件判 instanceof Lifecycle 调 start；stop 反向置 false 后逐个 stop",
+  "slot": "可替换的握手处理器、传输处理器、客户端传输、底层客户端实现 Lifecycle 即被接入",
+  "check": "无，仅约定：没实现 Lifecycle 的子组件静默跳过，每个外层类各抄一遍",
+  "anchors": [
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+    169,
+    "Lifecycle"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+    192,
+    "Lifecycle"
+   ],
+   [
+    "spring-websocket/src/main/java/org/springframework/web/socket/server/support/WebSocketHandlerMapping.java",
+    83,
+    "Lifecycle"
+   ]
+  ],
+  "gap": "没有公共引擎；先置 running 再启子组件；子组件启动失败不回退；停机不等在途",
+  "id": "M10+2",
+  "kind": "found",
+  "from": "M10",
+  "proposed": "X10/S15/部分",
+  "question": "M10 说这是第一遍漏掉的机制：这些文件账本上按分派、握手或 ext:Lifecycle 归了别处，跨类重复的启停级联没有条目 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "运行时提示登记簿 RuntimeHints 与原生配置写出",
+  "what": "把来自各处的反射、资源、代理、JNI 需求汇成一份与输出格式无关的登记簿，最后翻译成 GraalVM 的 reachability-metadata.json。",
+  "fixed": "登记只经各分类的 register 方法；同一类型的反射提示按 TypeReference 合并到一个 Builder（computeIfAbsent），提示可带「到达某类型才生效」的条件；NativeConfigurationWriter.write 只在有提示时写一个固定文件名，内容排序后由 RuntimeHintsWriter 生成。",
+  "slot": "使用者调 reflection()/resources()/proxies()/jni() 登记；写出目的地由 NativeConfigurationWriter.writeTo 的子类决定（自带 FileNativeConfigurationWriter）。",
+  "check": "编译器：Builder 类型。运行时：非类路径资源传给 registerResource 抛 IllegalArgumentException。提示指向不存在的类型、漏登记，登记时无人拦；ConditionalHint.conditionMatches 在各模块 src/main 里没有调用方，条件只是原样写进 JSON。",
+  "anchors": [
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/RuntimeHints.java",
+    23,
+    "RuntimeHints"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/ReflectionHints.java",
+    88,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/hint/ConditionalHint.java",
+    37,
+    "conditionMatches"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/nativex/NativeConfigurationWriter.java",
+    28,
+    "write"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/nativex/NativeConfigurationWriter.java",
+    56,
+    "writeTo"
+   ],
+   [
+    "spring-core/src/main/java/org/springframework/aot/nativex/FileNativeConfigurationWriter.java",
+    27,
+    "NativeConfigurationWriter"
+   ]
+  ],
+  "gap": "最接近 X03/S30（一份清单生成产物），但清单是代码运行中累加出来的，不是写一次的表。",
+  "id": "Z13-02",
+  "kind": "claim",
+  "from": "M11",
+  "current": "OUT",
+  "proposed": "X11/S19",
+  "question": "这条现在是 OUT。M11 认为应归 X11/S19：各处只向 RuntimeHints 登记，ContextAotProcessor.java:99 在处理末尾统一 writeHints 写出，与 Z13-08/09 同一形态（部分：边界靠调用方手动触发）。"
+ },
+ {
+  "name": "客户端交换录制（WiretapConnector / WiretapInterceptor）",
+  "what": "断言要看实际发出和收到的内容，而请求体、响应体只流过一次。",
+  "fixed": "在真实连接器外套一层：请求写出和响应读取时旁路记下字节；按请求 ID 头存起来，exchange 之后凭 ID 取走一次并组成 ExchangeResult；响应体没人消费时取内容会补一次订阅。RestTestClient 用拦截器记请求体，做法相同。",
+  "slot": "被套的连接器可以是任何 ClientHttpConnector（真实网络、HttpHandlerConnector、MockMvcHttpConnector）；录制层本身由客户端固定装上，不开放登记。",
+  "check": "运行时：缺请求 ID 头或按 ID 找不到记录时 Assert.state 报错。",
+  "anchors": [
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+    60,
+    "connect"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+    77,
+    "exchanges"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+    86,
+    "remove"
+   ],
+   [
+    "spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClient.java",
+    524,
+    "requestContentMap"
+   ]
+  ],
+  "gap": "WiretapConnector.java:61-83 是测试客户端写死装上的一层旁路记录，不开放登记、不叠层，别的模块没有接进来的位置。",
+  "id": "Z31-15",
+  "kind": "claim",
+  "from": "M12",
+  "current": "OUT",
+  "proposed": "X12/S41",
+  "question": "这条现在是 OUT。M12 认为应归 X12/S41：WiretapConnector.java:43-80 实现 ClientHttpConnector 并包住 delegate，调用前后套住请求与响应做录制，是同接口套层（部分：单层测试用具）。"
+ },
+ {
+  "name": "共享 EntityManager / Session 代理（SharedEntityManagerCreator、SharedSessionCreator）",
+  "what": "让单例里能注入一个线程安全的 EntityManager/Session，实际对象按当前事务路由。",
+  "fixed": "动态代理：close、getTransaction 等固定拦截；其余每次取当前事务的目标，没有就临时新建、调完关闭；写操作无事务直接抛异常。",
+  "slot": "使用者经 @PersistenceContext、SharedEntityManagerBean 或工厂 Bean 取得；厂商接口由适配器决定。",
+  "check": "运行时：getTransaction 抛 IllegalStateException；无事务调 persist 等抛 TransactionRequiredException。",
+  "anchors": [
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    307,
+    "invoke"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    360,
+    "doGetTransactionalEntityManager"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+    389,
+    "TransactionRequiredException"
+   ],
+   [
+    "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SharedSessionCreator.java",
+    137,
+    "currentSessionSupplier"
+   ]
+  ],
+  "gap": "SharedEntityManagerCreator.java:307-400 是框架写死的一个动态代理（固定拦若干方法，其余每次现取事务内目标），使用者没有接进来的位置，不能叠层。",
+  "id": "Z17-09",
+  "kind": "claim",
+  "from": "M12",
+  "current": "OUT",
+  "proposed": "X12/S41 或 X14/S31",
+  "question": "这条现在是 OUT。M12 认为应归 X12/S41：SharedEntityManagerCreator.java:307-403 的同接口代理拦 close/getTransaction 等，其余转给当前事务的 EntityManager；与已记 S41 的 Z15-08 ConnectionProxy 同形（部分：内层每次现取，不能层叠）。  另外，M14 认为应归 X14/S31：SharedEntityManagerCreator.java:65 用 transactionRequiringMethods 集合声明哪些方法必须在事务里调，:384-392 代理在调用前统一检查并抛 TransactionRequiredException；第一遍已把它列在 also。"
+ },
+ {
+  "name": "请求体缓存上限与超限钩子（ContentCachingRequestWrapper.handleContentOverflow）",
+  "what": "为了事后记日志或审计而缓存请求体时，缓存不能随请求体无限增长。",
+  "fixed": "读输入流时边读边抄进缓存；将超过 contentCacheLimit 时只抄到上限为止，置 overflow，调一次 handleContentOverflow，之后不再缓存；读流本身照常返回数据。",
+  "slot": "构造时给 cacheLimit；子类覆盖 handleContentOverflow（例如抛异常拒绝过大的请求）。AbstractRequestLoggingFilter 按 maxPayloadLength 建这个包装器，不覆盖钩子。",
+  "check": "无：默认钩子为空，超限后静默截断；cacheLimit 小于等于 0 时不设上限。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/util/ContentCachingRequestWrapper.java",
+    204,
+    "handleContentOverflow"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/util/ContentCachingRequestWrapper.java",
+    246,
+    "handleContentOverflow"
+   ]
+  ],
+  "gap": "单个对象的定长缓存加超限回调：不按层级记账，没有高低水位，也不聚合多方要求；默认不拒绝，只是停止缓存。",
+  "id": "M13+1",
+  "kind": "found",
+  "from": "M13",
+  "proposed": "X13/NEW/部分",
+  "question": "M13 说这是第一遍漏掉的机制：固定流程和留给子类的钩子都有，问题是内存有限时快满了怎么办。账本判为 none:GLUE（包装类），第一遍没记。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "消费者动态伸缩 scheduleNewInvokerIfAppropriate",
+  "what": "按忙闲在 concurrentConsumers 与 maxConcurrentConsumers 之间增减消费任务。",
+  "fixed": "收到消息时标记忙并在空闲者少于 idleConsumerLimit、总数未到上限时加一个调用者；任务跑完后按空闲次数和上下限决定续派还是退出。",
+  "slot": "使用者配并发范围、idleConsumerLimit、idleTaskExecutionLimit、maxMessagesPerTask、TaskExecutor；子类可覆盖 messageReceived、noMessageReceived、scheduleNewInvokerIfAppropriate。",
+  "check": "启动时：setter 断言取值为正、并发字符串格式不对抛 IllegalArgumentException。运行时：调用者被拒导致数量不足时只记日志。",
+  "anchors": [
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    969,
+    "scheduleNewInvokerIfAppropriate"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    994,
+    "shouldRescheduleInvoker"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+    357,
+    "setConcurrency"
+   ],
+   [
+    "spring-jms/src/main/java/org/springframework/jms/listener/AbstractPollingMessageListenerContainer.java",
+    315,
+    "messageReceived"
+   ]
+  ],
+  "gap": "最接近 X13（S27 按水位控制），但这里不拒绝也不让上游停，只增减工人；总表候选没有问并发数伸缩的。",
+  "id": "Z18-04",
+  "kind": "claim",
+  "from": "M13",
+  "current": "OUT",
+  "proposed": "X13/NEW",
+  "question": "这条现在是 OUT。M13 认为应归 X13/NEW：并发是有限资源：固定流程在消费者总数未到 maxConcurrentConsumers 且空闲者少于 idleConsumerLimit 时加一个，闲置超限时缩回下限（DefaultMessageListenerContainer.java:974、:994）；上下限由使用者填，scheduleNewInvokerIfAppropriate 可覆盖。"
+ },
+ {
+  "name": "当前注入点上下文：InjectionPoint 参数只在依赖解析期间可用（ConstructorResolver.currentInjectionPoint）",
+  "what": "工厂方法或构造器想知道自己是为哪个注入点而被调用。这个信息只在解析某个依赖的过程中存在。",
+  "fixed": "框架解析依赖前把描述符写进线程变量并记下旧值，在 finally 里换回；解析参数时，类型是 InjectionPoint 的参数从线程变量取。",
+  "slot": "在 @Bean 工厂方法或构造器上声明一个 InjectionPoint 类型的参数（通常用于原型 bean）。",
+  "check": "运行时：不在解析过程中创建（线程变量为空）就抛 IllegalStateException(No current InjectionPoint available)；编译期不查。",
+  "anchors": [
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+    92,
+    "currentInjectionPoint"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+    895,
+    "No current InjectionPoint"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+    450,
+    "setCurrentInjectionPoint"
+   ],
+   [
+    "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+    1663,
+    "setCurrentInjectionPoint"
+   ]
+  ],
+  "gap": "前提只由参数类型隐含表达，没有单独的声明或静态检查；只在运行期取不到时报错。",
+  "id": "M14+1",
+  "kind": "found",
+  "from": "M14",
+  "proposed": "X14/S31/部分",
+  "question": "M14 说这是第一遍漏掉的机制：和 Z09-19（AopContext）同一种写法：引擎建立场合、扩展点只读、场合缺失就抛。第一遍把这几处当作依赖解析内部细节（Z01-13、Z01-27 的说明都没提它）。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "按响应内容算 ETag 的条件响应过滤器（ShallowEtagHeaderFilter）",
+  "what": "处理方法自己给不出版本号时，客户端手上那份没变就不再把响应体传一遍。",
+  "fixed": "包住响应缓冲正文→放行过滤链→异步未结束或已关缓冲则不处理→判断是否够格→没有现成 ETag 就按正文生成→交给 checkNotModified 比对，一致回 304，否则把正文写出。",
+  "slot": "子类覆盖 isEligibleForEtag（哪些响应参与）和 generateETagHeaderValue（版本号怎么算）；应用也可自己先设 ETag 头，或用 disableContentCaching 对单个请求关掉。",
+  "check": "无，仅约定（覆盖生成方法的人自己保证内容不同则 ETag 不同）",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+    88,
+    "doFilterInternal"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+    115,
+    "checkNotModified"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+    138,
+    "isEligibleForEtag"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+    160,
+    "generateETagHeaderValue"
+   ]
+  ],
+  "gap": "版本号是整个响应生成完之后才按内容算的，只省传输不省计算；服务端不留缓存项，对不上时也没有单独的重新获取回调。",
+  "id": "M16+1",
+  "kind": "found",
+  "from": "M16",
+  "proposed": "X17/S40/部分",
+  "question": "M16 说这是第一遍漏掉的机制：有固定流程和两个可覆盖的位置，用客户端副本前比版本。账本把这个文件只记在 Z23-01（OncePerRequestFilter 的实现），Z25-07 只讲比对判定，没人记版本号从哪来这一段。 请回源码判断：它够不够一条机制？有没有人已经记过（用 who 查）？归类对不对？"
+ },
+ {
+  "name": "编解码器登记表与认领顺序装配（CodecConfigurer/BaseCodecConfigurer）",
+  "what": "自定义和内置的读写器要排成一张确定顺序的清单，客户端和服务端各一套。",
+  "fixed": "getReaders/getWriters 固定按「自定义专类型、内置专类型、自定义通用、内置通用、兜底字符串」拼接；register 时用能否处理 Object 自动分组；clone 复制出独立配置。默认实现类由 CodecConfigurer.properties 指定。",
+  "slot": "customCodecs().register(codec)：可传 Reader/Writer/Decoder/Encoder；registerDefaults(false) 关掉内置。",
+  "check": "运行时：传入别的类型抛 IllegalArgumentException；找不到默认实现抛 IllegalStateException。顺序是否合适无人检查。",
+  "anchors": [
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+    84,
+    "getReaders"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+    143,
+    "register"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+    176,
+    "Unexpected codec type"
+   ],
+   [
+    "spring-web/src/main/java/org/springframework/http/codec/CodecConfigurerFactory.java",
+    56,
+    "create"
+   ]
+  ],
+  "gap": "这里只是认领链的「排队」这一半（分段拼接顺序固定在框架里），认领本身在 Z22-01；使用者不能指定任意位置，只能落进专类型或通用两段。",
+  "id": "Z22-02",
+  "kind": "unmerge",
+  "target": "Z24-05",
+  "from": "V",
+  "current": "已并入 Z24-05（客户端按消息转换器认领读写体（readWithMessageConverters / writeWithMessageConverters））",
+  "proposed": "单独成条",
+  "question": "第一遍把这条并进了 Z24-05。第二遍的复核者认为不该并：它是候选清单的装配与排序（BaseCodecConfigurer.java:84-107、158-177），不是认领循环。 请判断：该不该从 Z24-05 里拆出来单独成条？拆的话归到哪。"
+ },
+ {
+  "name": "@EnableAsync 装配：代理或 AspectJ 二选一，AsyncConfigurer 供默认执行器",
+  "what": "决定用哪套织入实现，并给使用者一个填默认执行器和未捕获异常处理器的位置。",
+  "fixed": "按 mode 选导入的配置类→配置类收集唯一的 AsyncConfigurer（惰性取值）→configure 到后处理器或切面；XML 的 annotation-driven 做同样的事。",
+  "slot": "实现 AsyncConfigurer 的两个 default 方法；@EnableAsync 的 mode、annotation、proxyTargetClass、order。",
+  "check": "启动时：多于一个 AsyncConfigurer 在取值时抛 IllegalStateException；XML 重复声明报解析错误。",
+  "anchors": [
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AsyncConfigurationSelector.java",
+    34,
+    "selectImports"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AbstractAsyncConfiguration.java",
+    67,
+    "Only one AsyncConfigurer"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/AsyncConfigurer.java",
+    40,
+    "getAsyncExecutor"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/annotation/ProxyAsyncConfiguration.java",
+    38,
+    "configure"
+   ],
+   [
+    "spring-context/src/main/java/org/springframework/scheduling/config/AnnotationDrivenBeanDefinitionParser.java",
+    50,
+    "aspectj"
+   ]
+  ],
+  "gap": "实现和执行器都在启动时由配置定死，运行中不能换；代理与 AspectJ 两套也不是登记进来的，写死在 switch 里。",
+  "id": "Z06-18",
+  "kind": "unmerge",
+  "target": "Z03-14",
+  "from": "V",
+  "current": "已并入 Z03-14（按 AdviceMode 在代理与织入两套实现间选（AdviceModeImportSelector））",
+  "proposed": "单独成条",
+  "question": "第一遍把这条并进了 Z03-14。第二遍的复核者认为不该并：它的一半是 AbstractAsyncConfiguration.java:60-82 收集唯一的 AsyncConfigurer 取执行器和异常处理器，是另一段固定流程（缓存的 CachingConfigurer 已单独记成 Z05-17）。 请判断：该不该从 Z03-14 里拆出来单独成条？拆的话归到哪。"
+ }
+]

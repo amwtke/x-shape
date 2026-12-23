@@ -1,6 +1,6 @@
 # 装配时让各家依次改同一个对象（ProxyFactoryCustomizer）
 
-[← 返回](README.md) · [构形说明](../../../shapes/X12-hooks.md) · 实例 `Z24-12`，贴合
+[← 返回](README.md) · [构形说明](../../../shapes/X12-hooks.md) · 实例 `Z24-12`，贴合 · [直接看「照着写」](#照着写)
 
 现有变体都不合适，差在这里：S20 只通知不改结果，这里回调就是来改东西的。S22 要裁决和合并规则，这里没有。S41 是一层包一层，这里是框架拿着清单挨个调，回调返回 `void`。
 
@@ -8,7 +8,7 @@
 
 框架正在拼一个对象，快交货前，让别的模块往上面加配置。
 例子：每建一个支付渠道客户端，让各模块往它的构造器上加超时、加打点、加验签。
-别什么时候用：改的是每一笔请求的数据（并发下共享对象会串，用返回值接力或每次新建）；要能整个换掉对象（见 [接力改写](NEW-relay-rewrite.md)）。
+别什么时候用：要改的对象被多个请求共用（并发下会串；每个请求新建一个才行）；要能整个换掉对象（见 [接力改写](NEW-relay-rewrite.md)）。
 
 ## 框架固定的流程
 
@@ -80,49 +80,141 @@
 		}
 ```
 
-这里拷贝发生在构造方法里，新工厂才看得到新登记的回调。
+拷贝在构造方法里（第 70 行 `List.copyOf`）。要让新登记的回调生效，得重新 `build()`。
 
 ## 照着写
 
-1. 只在装配期用。交货后对象不再改。检查：回调里不保存传入对象的引用。
-2. 回调只「加」不「覆盖」。同一项被设两次，框架应当报错。Spring 没做这一步。
-3. 顺序就是清单顺序，登记集中在一个地方写。
-4. 任一回调抛错就整个装配失败，不交出半成品。不要在外面 `catch` 了继续用那个构造器。
-5. 全部回调跑完后做一次整体校验（必填项齐不齐），再生成成品。
-6. 登记要在 `build()` 之前完成。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 回调只在装配期写对象；交付以后再写要抛错。检查：回调偷存引用，事后调 `set` 抛异常。
+2. 回调只「加」不「覆盖」，同一项设两次报错并点出两家。检查：两个回调都设超时，装配失败。
+3. 调用顺序就是清单顺序，登记集中一处，重名在启动时抛错。检查：清单复制成不可变的。
+4. 任一回调抛错就整个装配失败，不交出半成品，错误带回调名。检查：第二个抛错，拿不到客户端。
+5. 全部回调跑完后做整体校验（必填项齐不齐），再生成成品。检查：清单为空时因缺超时而失败。
+6. 每次装配新建一个待改对象，不复用、不并发共享。检查：`new` 出现在装配方法内部。
+7. 空键、空值当场拒绝。检查：传 null 抛异常。
 
-```text
-final class ChannelClientSpec {
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+
+record ChannelClient(String channel, Map<String, String> options) {}
+
+final class ClientSpec {
     private final Map<String, String> options = new LinkedHashMap<>();
+    private final Map<String, String> owners = new HashMap<>();
+    private String current;
+    private boolean sealed;
+
+    void enter(String customizer) { current = customizer; }
 
     void set(String key, String value) {
-        if (options.putIfAbsent(key, value) != null)
-            throw new IllegalStateException("重复设置: " + key);
+        // 规则 1：交付后不许再写
+        if (sealed) throw new IllegalStateException("客户端已交付，不能再改: " + key);
+        // 规则 7：空键空值拒绝
+        if (key == null || key.isBlank() || value == null || value.isBlank())
+            throw new IllegalArgumentException(current + " 给了空的键或值: " + key);
+        // 规则 2：只加不覆盖
+        String first = owners.putIfAbsent(key, current);
+        if (first != null)
+            throw new IllegalStateException(key + " 被 " + first + " 和 " + current + " 各设了一次");
+        options.put(key, value);
     }
-    Map<String, String> options() { return Map.copyOf(options); }
+
+    Map<String, String> seal() {
+        sealed = true;
+        return Map.copyOf(options);
+    }
 }
 
-interface ChannelCustomizer { void customize(ChannelClientSpec spec, String channel); }
+interface ClientCustomizer {
+    String name();
+    void customize(ClientSpec spec, String channel);
+}
 
-final class ChannelClientFactory {
-    private final List<ChannelCustomizer> customizers;
+final class ClientFactory {
+    private final List<ClientCustomizer> customizers;
 
-    ChannelClientFactory(List<ChannelCustomizer> list) { customizers = List.copyOf(list); }
+    ClientFactory(List<ClientCustomizer> list) {
+        // 规则 3：复制一份，查重名
+        customizers = List.copyOf(list);
+        if (customizers.stream().map(ClientCustomizer::name).distinct().count() != customizers.size())
+            throw new IllegalStateException("回调重名");
+    }
 
-    Map<String, String> create(String channel) {
-        var spec = new ChannelClientSpec();
-        for (ChannelCustomizer c : customizers) c.customize(spec, channel);
-        var options = spec.options();
-        if (!options.containsKey("timeout"))
-            throw new IllegalStateException("缺 timeout: " + channel);
-        return options;
+    ChannelClient create(String channel) {
+        Objects.requireNonNull(channel, "channel");
+        // 规则 6：每次新建
+        ClientSpec spec = new ClientSpec();
+        for (ClientCustomizer c : customizers) {
+            spec.enter(c.name());
+            // 规则 4：不吞异常，带上名字往外抛
+            try {
+                c.customize(spec, channel);
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("装配 " + channel + " 失败于 " + c.name(), e);
+            }
+        }
+        Map<String, String> options = spec.seal();
+        // 规则 5：整体校验
+        for (String required : List.of("timeoutMs", "signKeyId"))
+            if (!options.containsKey(required))
+                throw new IllegalStateException(channel + " 缺 " + required);
+        return new ChannelClient(channel, options);
+    }
+}
+
+record TimeoutCustomizer(String name) implements ClientCustomizer {
+    public void customize(ClientSpec spec, String channel) {
+        spec.set("timeoutMs", channel.equals("bank") ? "8000" : "3000");
+    }
+}
+
+record SigningCustomizer(String name, String keyId) implements ClientCustomizer {
+    public void customize(ClientSpec spec, String channel) {
+        spec.set("signKeyId", keyId);
+    }
+}
+
+final class PaymentBootstrap {
+    static Map<String, ChannelClient> clients() {
+        var factory = new ClientFactory(List.of(
+                new TimeoutCustomizer("timeout"),
+                new SigningCustomizer("signing", "key-2026")));
+        Map<String, ChannelClient> clients = new HashMap<>();
+        for (String channel : List.of("bank", "wallet"))
+            clients.put(channel, factory.create(channel));
+        return Map.copyOf(clients);
+    }
+}
+
+final class PaymentService {
+    private final Map<String, ChannelClient> clients = PaymentBootstrap.clients();
+
+    // 启动时装配一次，下单时只取用
+    String timeoutOf(String channel) {
+        ChannelClient client = clients.get(channel);
+        if (client == null) throw new IllegalArgumentException("没有这个渠道: " + channel);
+        return client.options().get("timeoutMs");
     }
 }
 ```
 
-和构形页不一样的地方：
+### 边界情况
 
-- 回调没有返回值，但能改结果。「返回值算不算数」这个判断在这里不够用，要看它拿到的对象是不是成品的一部分。
-- 只在装配期跑，不在每次请求时跑。
+- 空输入或 null：清单为 null 或含 null 在构造时抛错；空清单因缺必填项失败；空键、空值拒绝。
+- 重复或重入：同一项设两次报错；回调重名启动时报错。回调里反过来调 `create` 会无限递归，骨架没有处理，不要这么写。
+- 并发：待改对象每次新建，只在一个线程里用；工厂的清单不可变。
+- 失败或超时：任一回调失败则整个装配失败。回调里不要做远程调用，需要的数据先取好再建工厂。
+- 数量上限：不涉及，清单由代码写定。
+- 长时间运行：装配完就结束。`sealed` 保证之后没人能改。
+
+### 和构形页不一样的地方
+
+- 构形页用「返回值算不算数」区分通知和拦截。这里回调没有返回值却能改结果。听本页的：判断依据是回调拿到的对象是不是成品的一部分。
+- Spring 的 `ErrorResponse.Interceptor` 把整个循环包在一个 `try` 里静默吞异常。听本页的规则 4。
+- Spring 有些同类回调是每次请求跑的（如 `ClientHttpRequestInitializer`）。照本页写也可以，对象每次新建即可；要否决请求时听构形页，用 S22。

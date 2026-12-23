@@ -1,0 +1,451 @@
+{
+ "unit": "V22",
+ "results": [
+  {
+   "id": "Z01-20",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "DefaultListableBeanFactory.java:1149-1178 后台 bean 提交 runAsync 并登记会 join 的早期工厂，:1123-1130 allOf 汇总；:1037-1051 在错线程请求时抛错。没有请求对象和逐个完成回调。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+     1149,
+     1178
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+     937,
+     948
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+     1037,
+     1051
+    ]
+   }
+  },
+  {
+   "id": "Z09-20",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "AsyncExecutionAspectSupport.java:267-309 按返回类型提交并处置异常，流程无误；但 AnnotationAsyncExecutionAspect.aj:79-81 有编译期 declare error，AsyncExecutionInterceptor.java:94-97 没执行器时抛错，check 都没写。Z06-17 是同一段提交流程的 AspectJ/注解入口。",
+   "cite": {
+    "fixed": [
+     "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionInterceptor.java",
+     89,
+     117
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/annotation/AnnotationAsyncExecutionInterceptor.java",
+     71,
+     80
+    ],
+    "check": [
+     "spring-aop/src/main/java/org/springframework/aop/interceptor/AsyncExecutionAspectSupport.java",
+     267,
+     282
+    ]
+   },
+   "fix": {
+    "check": "运行时：返回类型不是 void 也不是 future 时抛 IllegalArgumentException；代理版找不到执行器抛 IllegalStateException（AspectJ 版则原地同步执行）。AspectJ 织入时，@Async 方法返回类型不对是编译错误（declare error）。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z18-16",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "JmsTemplate.java:923-975 建临时队列或用关联号选择器、发送、限时收、关闭，与说明一致；但 :108 默认 receiveTimeout 是无限等，只写『超时返回 null』会让人以为默认有期限。",
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+     948,
+     975
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/core/JmsMessagingTemplate.java",
+     559,
+     568
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+     999,
+     1007
+    ]
+   },
+   "fix": {
+    "check": "运行时：超时返回 null，但默认 receiveTimeout 为无限等，不设就可能一直阻塞；JMSException 翻译后抛出。"
+   }
+  },
+  {
+   "id": "Z19-12",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "GenericMessagingTemplate.java:213-235 与 :321-347 流程属实；check 里『通道不可拉取抛 IllegalStateException』在 :191，只管单独的 receive，请求回复用的临时通道本身可拉取，与本条无关。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+     213,
+     235
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+     238,
+     246
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/core/GenericMessagingTemplate.java",
+     326,
+     347
+    ]
+   },
+   "fix": {
+    "check": "运行时：超时返回 null；发送失败抛 MessageDeliveryException；迟到回复记 warn，开了 throwExceptionOnLateReply 时向回复方抛 MessageDeliveryException。处理方不回复只能等超时（默认无限等）。"
+   }
+  },
+  {
+   "id": "Z19-19",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "贴合",
+   "why": "AbstractMethodMessageHandler.java:554-558 认定异步后挂 whenComplete，:699-711 成功再走返回值处理链、失败走 handleFailure；两个实现，AbstractAsyncReturnValueHandler.java:28-31 误调直接抛错。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractMethodMessageHandler.java",
+     549,
+     562
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/ReactiveReturnValueHandler.java",
+     43,
+     56
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/handler/invocation/AbstractAsyncReturnValueHandler.java",
+     22,
+     32
+    ]
+   }
+  },
+  {
+   "id": "Z23-19",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ServletHttpHandlerAdapter.java:218-228 用容器状态加 CAS 保证只收尾一次，:321-331、:362-392 各路径都经它；:373-381 未提交时置 500 再 complete，fixed 漏了这一支。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+     362,
+     392
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/TomcatHttpHandlerAdapter.java",
+     46,
+     61
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/ServletHttpHandlerAdapter.java",
+     218,
+     228
+    ]
+   },
+   "fix": {
+    "fixed": "处理完成、出错、超时、容器错误各路径都经 runIfAsyncNotComplete：容器仍在异步且 CAS 抢到标志才执行；超时或容器错误时先取消订阅再 complete；处理链出错时，响应已提交就 dispatch 回容器线程抛出，未提交则置 500 后 complete。"
+   }
+  },
+  {
+   "id": "Z23-20",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "拿不准：ServletServerHttpAsyncRequestControl.java:75-98 只有 start/complete 守卫，唯一实现、无回调也无可填位置（AbstractHttpSockJsSession.java:201-203 只是调用），够不够一条机制存疑；暂按固定流程对得上保留『部分』。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+     75,
+     98
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractHttpSockJsSession.java",
+     197,
+     209
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/ServletServerHttpAsyncRequestControl.java",
+     45,
+     57
+    ]
+   },
+   "fix": {
+    "slot": "没有实现位置或回调：使用方从 ServerHttpRequest.getAsyncRequestControl 取得后调用 start/complete；唯一实现是 Servlet 版，框架内使用方是 spring-websocket 的 SockJS 会话。"
+   }
+  },
+  {
+   "id": "Z25-08",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "贴合",
+   "why": "WebAsyncManager.java:321-345（DeferredResult 路径 :410-449）先挂超时、错误、完成回调，:348/:452 之后才 startAsync，fixed 顺序写反；:480-508 CAS 只收第一个结果。Z27-19、Z29-11 是同一流程的入口和再派发半段。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+     480,
+     508
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultAsyncServerResponse.java",
+     128,
+     154
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+     291,
+     301
+    ]
+   },
+   "fix": {
+    "fixed": "CAS 从 NOT_STARTED 到 ASYNC_PROCESSING，先挂超时、错误、完成回调，再 startAsync；第一个结果 CAS 到 RESULT_SET 并 dispatch，之后的结果丢弃；取走后 clear 回到起点。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z25-09",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "贴合",
+   "why": "DeferredResult.java:227-255 与 :186-214 同一把锁下交接结果与处理器，已设置或过期返回 false；:334-335 请求结束置过期。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+     227,
+     255
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultAsyncServerResponse.java",
+     136,
+     152
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/DeferredResult.java",
+     227,
+     238
+    ]
+   }
+  },
+  {
+   "id": "Z27-18",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "SseServerResponse.java:188-191 字符串直接拼 data 行写出，StreamingServerResponse.java:103-110 的 byte[]、String 也直写，只有其他对象走消息转换器；其余（:81-82、:224-243）属实。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+     73,
+     83
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+     245,
+     261
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/SseServerResponse.java",
+     139,
+     153
+    ]
+   },
+   "fix": {
+    "fixed": "框架用 DeferredResult 开启异步，把写出器交给使用者的回调；每次写出立即落到响应上（字符串、字节直写，其他对象经消息转换器）；使用者调 complete() 或 error() 结束。发送已经因 IO 失败后，再调 complete/error 不做任何事。WebFlux 没有这一套，SSE 只是一种把 Publisher 写出去的插入器。"
+   }
+  },
+  {
+   "id": "Z31-16",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "TestDispatcherServlet.java:79-81 登记放闩回调，:87-102 拦截器记结果，DefaultMvcResult.java:121-134 限时等并抛错，MockMvcRequestBuilders.java:260-270 复用请求；没有可替换位置。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/TestDispatcherServlet.java",
+     63,
+     82
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/request/MockMvcRequestBuilders.java",
+     260,
+     271
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/DefaultMvcResult.java",
+     121,
+     134
+    ]
+   }
+  },
+  {
+   "id": "Z03-13",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "ConfigurationClassParser.java:189 解析完才 process，:802-828 之前只记、之后立即处理，:848-867 按组导入并断言、包装异常；Group 可自定义，默认实现在 :941-956。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+     802,
+     828
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+     941,
+     956
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassParser.java",
+     848,
+     867
+    ]
+   }
+  },
+  {
+   "id": "Z04-16",
+   "verdict": "move",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "AbstractApplicationContext.java:691、:434-436、:918-924 记一笔再补发属实；但没有别人填的位置（兑现固定是 multicastEvent），也没有任何检查，三样只有固定流程；另 :442-448 父容器仍当场收到。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+     918,
+     925
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+     434,
+     441
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "记录的处理写死为 multicastEvent，没有可填的兑现位置，也没有检查；缓冲只作用于本容器，父容器当场收到事件。"
+   }
+  },
+  {
+   "id": "Z05-15",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "TransactionAwareCacheDecorator.java:95-147 put/evict/clear 注册 afterCommit 否则立即做，:110-132、:150 直接透传；TransactionSynchronizationUtils 的 afterCommit 循环无 try，失败会连累后续。",
+   "cite": {
+    "fixed": [
+     "spring-context-support/src/main/java/org/springframework/cache/transaction/TransactionAwareCacheDecorator.java",
+     95,
+     107
+    ],
+    "slot": [
+     "spring-context-support/src/main/java/org/springframework/cache/transaction/AbstractTransactionSupportingCacheManager.java",
+     40,
+     48
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-12",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ScheduledTaskRegistrar.java:425-470 统一排期，:492-498 调度器未定时先记下，:632-638 销毁取消；ScheduledAnnotationBeanPostProcessor.java:246-255 按序调 SchedulingConfigurer；Task.java:36 拒绝空 Runnable。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/scheduling/config/ScheduledTaskRegistrar.java",
+     425,
+     449
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/annotation/ScheduledAnnotationBeanPostProcessor.java",
+     246,
+     255
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/scheduling/support/CronExpression.java",
+     165,
+     189
+    ]
+   }
+  },
+  {
+   "id": "Z13-08",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "GeneratedMethod.java:42-46 在 add 时就执行 method 回调并断言名字，并非写出时才执行；只有类型回调推迟到 GeneratedClass.java:124-137 生成时应用。其余检查在 GeneratedClass.java:74、:147 属实。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/aot/generate/GeneratedClasses.java",
+     183,
+     190
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/aot/generate/GeneratedClasses.java",
+     68,
+     77
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/aot/generate/GeneratedClass.java",
+     71,
+     83
+    ]
+   },
+   "fix": {
+    "fixed": "按（特性前缀、特性名、目标类）get-or-add，或总是新建；类名和方法名由计数器去重；方法回调在 add 时当场执行，类型回调留到生成时应用；writeGeneratedContent 时按类名排序统一生成 JavaFile 写入 GeneratedFiles。"
+   }
+  },
+  {
+   "id": "Z13-09",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "GeneratedResources.java:63-73、:170-177 按键登记并按路径排序写出，GeneratedResource.java:80-83 无内容跳过，:197-219 create 一次性、createOrValidate 比对；写出靠调用方手动触发。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/aot/generate/GeneratedResources.java",
+     170,
+     177
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/aot/generate/GeneratedResource.java",
+     178,
+     195
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/aot/generate/GeneratedResource.java",
+     198,
+     219
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,237 @@
+{
+ "unit": "M13",
+ "searches": [
+  {
+   "re": "Semaphore|[Ll]imit|maxSize|[Cc]apacity|BlockingQueue|[Tt]hrottl|[Cc]oncurrency|overflow|[Bb]ackpressure|request\\(",
+   "uncovered": 255,
+   "looked": 0,
+   "note": "起步式太宽（两百多个候选），没逐个看，拆成下面各式收窄。下面各式的 looked 指读了命中处前后几行的文件数，解析器、异常类、状态码枚举按文件名跳过；需要判断的再开整个方法。"
+  },
+  {
+   "re": "Semaphore|tryAcquire|\\.acquire\\(|CountDownLatch",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "都是等完成的一次性闩或 Quartz 锁，没有名额记账。"
+  },
+  {
+   "re": "BlockingQueue|BlockingDeque|queueCapacity|SynchronousQueue|RejectedExecution|TaskRejected",
+   "uncovered": 20,
+   "looked": 16,
+   "note": "线程池的有界队列与拒绝策略（记在 Z06-04）、SockJS 会话的有界缓存（Z20-32），进 also_add。"
+  },
+  {
+   "re": "LimitExceeded|LimitException|[Ee]xceed(s|ed)\\b",
+   "uncovered": 22,
+   "looked": 19,
+   "note": "多为已记上限的异常翻译；测试上下文失败阈值已记 Z30-17。"
+  },
+  {
+   "re": "[Hh]igh[Ww]ater|[Ll]ow[Ww]ater|[Ww]atermark|[Hh]ysteresis|(suspend|resume|pause)\\w*(Receiving|Reading|Demand|Consumption|Publish)|suspendIfNecessary|queue\\w*\\.size\\(\\)\\s*[<>]",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "账本未记到 X13 的文件里零命中。"
+  },
+  {
+   "re": "request\\((\\d|n\\b|Long\\.MAX|demand|1L)|\\bdemand\\b|onBackpressure|limitRate|\\.prefetch|[Pp]refetch",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "逐个要下一个或原样转发 request(n)，没有水位线；JMS 的 prefetch 只是配置搬运。"
+  },
+  {
+   "re": "[Qq]uota|[Bb]udget|[Pp]ermits?\\b|parent\\w*(\\.|\\(\\))\\.?\\w*([Ll]imit|[Cc]ount|[Uu]sage|[Cc]apacity)\\w*\\(",
+   "uncovered": 6,
+   "looked": 5,
+   "note": "没有配额树；父访问器只是把上限抄给子访问器。"
+  },
+  {
+   "re": "strictest|[Mm]ost\\w*[Rr]estrictive|[Ee]scalat|findPriority|register\\w*Usage|unregister\\w*Usage|[Rr]equestCount|usageCount|referenceCount",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "多方要求合并只有自动代理创建器升档（Z09-18）和测试上下文使用登记（Z30-20）。"
+  },
+  {
+   "re": "Math\\.min\\(|Math\\.max\\(",
+   "uncovered": 43,
+   "looked": 42,
+   "note": "心跳间隔是两端一次性协商，事务里 JMS 接收超时取小是单次计算，都没有登记与撤回。"
+  },
+  {
+   "re": "(>=?|<=?)\\s*(this\\.)?(get)?[Mm]ax\\w*|(>=?|<=?)\\s*(this\\.)?\\w*[Ll]imit\\b",
+   "uncovered": 26,
+   "looked": 26,
+   "note": "找到 ContentCachingRequestWrapper 的缓存上限与超限钩子；DMLC 的消费者上下限判给 out_claim。"
+  },
+  {
+   "re": "\\b(max|min)[A-Z]\\w*(Size|Count|Length|Depth|Bytes|Connections|Sessions|Pool|Messages|Tasks|Threads|Operations|Rows|Parts|Elements)\\b",
+   "uncovered": 24,
+   "looked": 21,
+   "note": "多为 setter 搬运配置值。"
+  },
+  {
+   "re": "[Cc]acheLimit|BytesLimit|[Bb]ufferSizeLimit|SizeLimit\\b|CacheSize\\b|[Mm]essageSize",
+   "uncovered": 31,
+   "looked": 29,
+   "note": "缓存条数多记在 X17；SockJS 流式响应到字节上限换请求，进 also_add；其余是传值。"
+  },
+  {
+   "re": "[Tt]oo [Mm]any|TOO_MANY|[Mm]aximum (number|size|of)|MAX_[A-Z_]+\\s*=",
+   "uncovered": 39,
+   "looked": 35,
+   "note": "写死的常量上限（AntPathMatcher、MimeTypeUtils、HttpRange）没有填的位置，放 near。"
+  }
+ ],
+ "found": [
+  {
+   "name": "请求体缓存上限与超限钩子（ContentCachingRequestWrapper.handleContentOverflow）",
+   "what": "为了事后记日志或审计而缓存请求体时，缓存不能随请求体无限增长。",
+   "fixed": "读输入流时边读边抄进缓存；将超过 contentCacheLimit 时只抄到上限为止，置 overflow，调一次 handleContentOverflow，之后不再缓存；读流本身照常返回数据。",
+   "slot": "构造时给 cacheLimit；子类覆盖 handleContentOverflow（例如抛异常拒绝过大的请求）。AbstractRequestLoggingFilter 按 maxPayloadLength 建这个包装器，不覆盖钩子。",
+   "check": "无：默认钩子为空，超限后静默截断；cacheLimit 小于等于 0 时不设上限。",
+   "anchors": [
+    [
+     "spring-web/src/main/java/org/springframework/web/util/ContentCachingRequestWrapper.java",
+     204,
+     "handleContentOverflow"
+    ],
+    [
+     "spring-web/src/main/java/org/springframework/web/util/ContentCachingRequestWrapper.java",
+     246,
+     "handleContentOverflow"
+    ]
+   ],
+   "shape": "X13",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "单个对象的定长缓存加超限回调：不按层级记账，没有高低水位，也不聚合多方要求；默认不拒绝，只是停止缓存。",
+   "also": [],
+   "why": "固定流程和留给子类的钩子都有，问题是内存有限时快满了怎么办。账本判为 none:GLUE（包装类），第一遍没记。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/util/ContentCachingRequestWrapper.java",
+     240,
+     251
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/util/ContentCachingRequestWrapper.java",
+     204,
+     216
+    ],
+    "check": null
+   }
+  }
+ ],
+ "also_add": [
+  {
+   "id": "Z09-09",
+   "shape": "X13",
+   "variant": "NEW",
+   "why": "CommonsPool2TargetSource 把 maxSize、maxWait、blockWhenExhausted 交给对象池，代理每次调用借一个、finally 里还，借空了就等或拒绝；createPool 留给子类。"
+  },
+  {
+   "id": "Z06-04",
+   "shape": "X13",
+   "variant": "NEW",
+   "why": "线程池按 queueCapacity 经可覆盖的 createQueue 建有界队列，并装入可换的 RejectedExecutionHandler：队列与线程都满时拒收。"
+  },
+  {
+   "id": "Z20-32",
+   "shape": "X13",
+   "variant": "NEW",
+   "why": "每会话待发消息进容量为 httpMessageCacheSize 的有界队列；流式响应写够 streamBytesLimit 就结束当前请求让客户端重连。上限可配，处置写死。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-core/src/main/java/org/springframework/core/io/buffer/SubscriberInputStream.java",
+    316,
+    "limit"
+   ],
+   "why_not": "消费到预取数的四分之三才续订一批：只有一条线，是按批补需求，不是高水位停、低水位放。"
+  },
+  {
+   "at": [
+    "spring-aop/src/main/java/org/springframework/aop/config/AopConfigUtils.java",
+    118,
+    "currentPriority"
+   ],
+   "why_not": "多个 @Enable 各提要求、只升不降取最高档：没有撤回和重算，管的也不是资源上限。"
+  },
+  {
+   "at": [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+    249,
+    "unregisterContextUsage"
+   ],
+   "why_not": "多个测试类各登记自己在用、全撤了才暂停，是按使用登记的开关（已记 Z30-20），不是对一个上限取最严。"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+    312,
+    "maxDiskUsagePerPart"
+   ],
+   "why_not": "内存线、磁盘线、部件数各查各的，没有逐级记到父级，也没有退回（已记 Z22-25）。"
+  },
+  {
+   "at": [
+    "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+    799,
+    "Math.min"
+   ],
+   "why_not": "接收超时与事务剩余时间取小，单次现算，没有可撤回的要求，也没有扩展点。"
+  },
+  {
+   "at": [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+    448,
+    "Math.max"
+   ],
+   "why_not": "客户端与服务端心跳间隔取大，连接时协商一次，两方固定（已记 Z20-09）。"
+  },
+  {
+   "at": [
+    "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFilterFunctions.java",
+    41,
+    "limitResponseSize"
+   ],
+   "why_not": "响应体字节上限只是过滤器链的一个内置实现（已记 Z27-06），只填一个数。"
+  },
+  {
+   "at": [
+    "spring-core/src/main/java/org/springframework/util/AntPathMatcher.java",
+    767,
+    "MAX_ATTEMPTS"
+   ],
+   "why_not": "匹配访问次数上限写死且私有，没有填的位置；同类做法已记 Z25-40。"
+  },
+  {
+   "at": [
+    "spring-core/src/main/java/org/springframework/util/MimeTypeUtils.java",
+    312,
+    "size"
+   ],
+   "why_not": "类型个数超过 50 直接拒绝，数字写死，没有流程和扩展点。"
+  },
+  {
+   "at": [
+    "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+    142,
+    "failureThreshold"
+   ],
+   "why_not": "失败次数到阈值就不再尝试，管的是重试而不是资源分配（已记 Z30-17/X07）。"
+  }
+ ],
+ "empty": {
+  "S25": "没有。搜了 strictest、escalate、priority、register/unregisterUsage、Math.min/max。最像的是 AopConfigUtils.java:118（多方要求取最高档），缺撤回与重算且不是资源；其次 DefaultContextCache.java:249 的使用登记，可撤回但只是开关。",
+  "S26": "没有。搜了 quota、budget、permit、父级计数、LimitExceeded、各类 max 比较。最像的是 PartGenerator.java:312 的分级上限，缺父子层级、逐级记账和超限退回；并发限流 Z12-10 只有一层。",
+  "S27": "没有。搜了 watermark、hysteresis、suspend/resume、queue.size 比较、demand/prefetch。最像的是 SubscriberInputStream.java:316（按四分之三补订）和已记的 Z27-14（按需求停收续收），都缺高低两条水位线。"
+ },
+ "out_claim": [
+  {
+   "id": "Z18-04",
+   "variant": "NEW",
+   "why": "并发是有限资源：固定流程在消费者总数未到 maxConcurrentConsumers 且空闲者少于 idleConsumerLimit 时加一个，闲置超限时缩回下限（DefaultMessageListenerContainer.java:974、:994）；上下限由使用者填，scheduleNewInvokerIfAppropriate 可覆盖。"
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # 对方收得慢：丢最旧的或断开（ConcurrentWebSocketSessionDecorator）
 
-[← 返回](README.md) · [构形说明](../../../shapes/X13-limits-and-backpressure.md) · 实例 `Z20-14`，部分
+[← 返回](README.md) · [构形说明](../../../shapes/X13-limits-and-backpressure.md) · 实例 [`Z20-14`](cases/Z20-14.md)，部分 · [直接看「照着写」](#照着写)
 
 现有变体都不合适：[S27](../../../shapes/S27-watermark-backpressure.md) 让生产方停下来等。这里发送方不能停，只能扔掉积压或扔掉对方。说它「部分」，是因为处置只有两项枚举，没有可填的回调。
 
@@ -8,7 +8,7 @@
 
 | 到上限后 | 什么时候选 | 页 |
 |---|---|---|
-| 让新来的等，或当场拒 | 限同时在场的个数，走一个腾一个 | [名额闸](NEW-concurrency-throttle.md) |
+| 让新来的有界地等，或当场拒；长任务受理后排队 | 限同时在场的个数，走一个腾一个 | [名额闸](NEW-concurrency-throttle.md) |
 | 停收，下游再要时续收 | 下游要多少给多少，上游能暂停 | [按需放行](NEW-demand-backpressure.md) |
 | 这一次直接失败 | 限单个请求自己的大小或步数，不跨请求记账 | [单次死上限](NEW-hard-cap.md) |
 | 换个地方继续收，再越一条线才拒 | 内容必须收下，内存放不下 | [越线转存](NEW-spill-to-disk.md) |
@@ -136,52 +136,163 @@ catch (SessionLimitExceededException ex) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 每个接收方单独一个队列和上限，慢的不拖快的。
-2. 同时设两个上限：积压量、单次发送时长。
-3. 只有「后一条能覆盖前一条」的消息才许丢旧。其余超限就断开。
-4. 丢弃要计数并能看到。
-5. 断开后先摘掉订阅再关连接；对方重连后自己重查全量。
+1. 每个接收方单独一个队列和上限。检查：一个接收方卡住，别人照常收到。
+2. 同时设两个上限：积压条数、单次发送时长。时长由定时巡检查，不靠下一条消息顺带查。检查：只发一条且卡住，巡检能发现。
+3. 只丢「后一条能覆盖前一条」的消息（如进度状态）。没有可丢的就断开。检查：支付结果这类消息从不被丢。
+4. 丢弃要计数并能看到。检查：有接口读出丢了几条。
+5. 已断开后再发要返回失败，不静默忽略。检查：发送方拿得到 false。
+6. 断开时先摘掉订阅再关连接；对方重连后自己重查全量。检查：摘掉后发布不再碰它。
+7. 装配时校验两个上限大于 0。检查：配错时启动失败。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+record Update(String orderId, String status, boolean droppable) {}
+/** 外部依赖：到一个客户页面的连接。send 异步，发完完成 future。 */
+interface Connection {
+    CompletableFuture<Void> send(Update update);
+    void close(String reason);
+}
+record Limits(int maxPending, long maxSendMillis) {
+    Limits {   // 规则 7：启动时查
+        if (maxPending <= 0 || maxSendMillis <= 0) throw new IllegalArgumentException("上限必须大于 0");
+    }
+}
+/** 规则 1：每个接收方一份队列。 */
 final class Subscriber {
-    private final Deque<String> pending = new ArrayDeque<>();
-    private final boolean droppable;
+    private final Connection connection;
+    private final Limits limits;
+    private final Runnable unsubscribe;
+    private final Deque<Update> pending = new ArrayDeque<>();
     private boolean dead;
-    private int dropped;
-    private long sendingSince;                  // 0 表示没在发
+    private boolean sending;
+    private long sendingSince;
+    private long dropped;
 
-    Subscriber(boolean droppable) { this.droppable = droppable; }
-    synchronized boolean offer(String status) {
-        if (dead) return false;                 // 明确告诉发送方
-        pending.addLast(status);
-        while (pending.size() > 100) {
-            if (!droppable) return kill();      // 调用方：摘订阅、关连接
-            pending.removeFirst();
-            dropped++;
+    Subscriber(Connection connection, Limits limits, Runnable unsubscribe) {
+        this.connection = connection; this.limits = limits; this.unsubscribe = unsubscribe;
+    }
+
+    synchronized boolean offer(Update update) {
+        if (dead) return false;               // 规则 5：明确告诉发送方
+        pending.addLast(update);
+        while (pending.size() > limits.maxPending()) {    // 规则 2：积压上限
+            if (!dropOldestDroppable()) {
+                kill("积压超限");              // 规则 3：没有可丢的就断开
+                return false;
+            }
         }
-        return true;
+        pump();
+        return !dead;
     }
-    synchronized String startSend(long now) {
-        String next = pending.pollFirst();
-        sendingSince = next == null ? 0 : now;
-        return next;
+
+    private boolean dropOldestDroppable() {
+        for (Iterator<Update> it = pending.iterator(); it.hasNext(); ) {
+            Update old = it.next();
+            if (old.droppable() && hasNewer(old)) {   // 规则 3：只丢能被后面覆盖的
+                it.remove();
+                dropped++;                    // 规则 4：计数
+                return true;
+            }
+        }
+        return false;
     }
-    synchronized void sendDone() { sendingSince = 0; }  synchronized int dropped() { return dropped; }
-    synchronized boolean stuck(long now) {      // 定时巡检调，true 就摘订阅、关连接
-        if (sendingSince == 0 || now - sendingSince <= 5_000) return false;
-        kill(); return true;
+
+    private boolean hasNewer(Update old) {   // 同一订单后面还排着更新的
+        return pending.stream().dropWhile(u -> u != old).skip(1)
+                .anyMatch(u -> u.orderId().equals(old.orderId()));
     }
-    private boolean kill() { dead = true; pending.clear(); return false; }
+
+    private void pump() {
+        if (dead || sending || pending.isEmpty()) return;
+        Update next = pending.removeFirst();
+        sending = true;
+        sendingSince = System.currentTimeMillis();
+        try { connection.send(next).whenComplete((ok, error) -> sent(error)); }
+        catch (RuntimeException e) { kill("发送失败"); }   // 当场抛错也算发送失败
+    }
+
+    private synchronized void sent(Throwable error) {
+        sending = false;
+        if (error != null) kill("发送失败"); else pump();
+    }
+
+    /** 规则 2：巡检查发送时长。 */
+    synchronized void checkStuck(long now) {
+        if (!dead && sending && now - sendingSince > limits.maxSendMillis()) kill("发送超时");
+    }
+
+    synchronized long dropped() { return dropped; }
+    synchronized void kill(String reason) {
+        if (dead) return;
+        dead = true;
+        pending.clear();
+        unsubscribe.run();                    // 规则 6：先摘订阅
+        connection.close(reason);             // 再关；客户端重连后重查全量
+    }
+}
+
+/** 装配：连接进来时登记，定时巡检。 */
+final class StatusHub implements AutoCloseable {
+    private final Map<String, Subscriber> subscribers = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService sweeper = Executors.newSingleThreadScheduledExecutor();
+    private final Limits limits;
+    StatusHub(Limits limits) {
+        this.limits = Objects.requireNonNull(limits);
+        sweeper.scheduleWithFixedDelay(this::sweep, 1, 1, TimeUnit.SECONDS);
+    }
+
+    private void sweep() {
+        for (Subscriber s : subscribers.values()) {
+            try {
+                s.checkStuck(System.currentTimeMillis());
+            } catch (RuntimeException e) {    // 抛出去定时任务就不再跑了
+                System.getLogger("hub").log(System.Logger.Level.WARNING, "巡检失败", e);
+            }
+        }
+    }
+
+    /** 返回值在连接关闭时调，把登记摘掉。 */
+    Runnable connect(String customerId, Connection connection) {
+        Subscriber[] self = new Subscriber[1];
+        self[0] = new Subscriber(connection, limits, () -> subscribers.remove(customerId, self[0]));
+        Subscriber old = subscribers.put(customerId, self[0]);
+        if (old != null) old.kill("被新连接顶掉");
+        return () -> self[0].kill("连接已断");
+    }
+
+    /** 调用方：订单状态变化提交后调。false 表示对方不在线，它上线后会重查。 */
+    boolean publish(String customerId, Update update) {
+        Subscriber s = subscribers.get(customerId);
+        return s != null && s.offer(update);
+    }
+
+    long dropped(String customerId) {         // 规则 4：能看到
+        Subscriber s = subscribers.get(customerId);
+        return s == null ? 0 : s.dropped();
+    }
+    public void close() { sweeper.shutdownNow(); }
 }
 ```
 
-发送时长由定时巡检调 `stuck` 来查，不靠下一条消息顺带查。
+### 边界情况
 
-和构形页不一样的地方：
+- 空输入或 null：`limits` 为 null 启动失败；不在线的接收方 `publish` 返回 false。
+- 重复或重入：同一客户重连会顶掉旧的登记，旧连接当场关。一个客户开多个页面的，登记键要换成连接号。
+- 并发：每个接收方一把锁。`connection.send` 和 `close` 在锁里调，都必须立刻返回，否则巡检线程会被卡住。
+- 失败或超时后结果不明：发送超时时对方可能已收到。靠重连后重查全量兜住。
+- 数量或时间上限：积压按条数计；消息大小差别大时改按字节计。接收方总数没有限。
+- 长时间运行：断开的接收方从表里摘掉（容器要在连接关闭时调 `connect` 返回的回调），它的丢弃计数也随之没了。进程停时调 `close`，积压直接丢。
 
-- 不让上游变慢，直接牺牲积压或这个接收方。
-- 处置是固定的两选一。
+### 和规格卡不一样的地方
+
+- 变体是 `NEW`，没有规格卡。和[构形页](../../../shapes/X13-limits-and-backpressure.md)的 S27 比：不让上游变慢，直接牺牲积压或这个接收方。一条都不许丢的需求不能用本页。
+- Spring 的 `DROP` 不看消息种类，超限后发送静默忽略。业务代码照规则 3 和 5，不照 Spring。

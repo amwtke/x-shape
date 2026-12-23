@@ -1,0 +1,508 @@
+{
+ "unit": "V24",
+ "results": [
+  {
+   "id": "Z01-05",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractAutowireCapableBeanFactory.java:412-418 与 428-434 依次接力、返回 null 即停，:1808/:1819 跳过 synthetic，说法对；但 check 写「无」漏了 :605-621：循环引用时别人已拿到原始对象、后处理又把它包装了，会抛 BeanCurrentlyInCreationException。",
+   "fix": {
+    "check": "运行时：抛异常则创建失败；处在循环引用里的单例，别的 bean 已拿到原始对象、后处理器却把它换成包装对象时，抛 BeanCurrentlyInCreationException（allowRawInjectionDespiteWrapping 打开则放过）。返回类型不对要到使用处才暴露。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+     1799,
+     1823
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/support/ApplicationContextAwareProcessor.java",
+     71,
+     78
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+     599,
+     624
+    ]
+   }
+  },
+  {
+   "id": "Z01-09",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractAutowireCapableBeanFactory.java:561-571 加锁、只跑一次、异常包成 BeanCreationException；DefaultListableBeanFactory.java:1421-1423 逐个调 resetBeanDefinition；:1098 遍历的是清单，回调就地改定义。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+     561,
+     572
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+     268,
+     288
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+     561,
+     572
+    ]
+   }
+  },
+  {
+   "id": "Z02-25",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "BeanFactoryInitializationAotContributions.java:55-60 收集、null 跳过，:82-84 按序 applyTo，说法对；check 漏了 :67-76 会把处理器抛出的异常带上处理器类名包成 AotProcessingException。",
+   "fix": {
+    "check": "编译器查签名；构建时处理器抛异常会带上处理器类名包成 AotProcessingException（AotException 原样抛出）；生成代码本身的错误要到编译生成物时才暴露。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/aot/BeanFactoryInitializationAotContributions.java",
+     51,
+     85
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanRegistrationsAotProcessor.java",
+     29,
+     49
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/context/aot/BeanFactoryInitializationAotContributions.java",
+     64,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z02-26",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "BeanDefinitionMethodGeneratorFactory.java:141-150 问所有处理器收贡献；BeanDefinitionMethodGenerator.java:141-143 先让每个贡献依次包装代码片段（上一个的返回交给下一个），:154 才逐个 applyTo。原 fixed 漏了包装这一步。",
+   "fix": {
+    "fixed": "对每个 Bean 问所有处理器收贡献（null 跳过）→各贡献依次包装默认代码片段（customizeBeanRegistrationCodeFragments，上一个的返回交给下一个）→按这套片段生成定义、属性、实例供应器代码→生成时逐个 applyTo，可追加实例后处理方法。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/aot/BeanDefinitionMethodGenerator.java",
+     136,
+     155
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java",
+     290,
+     302
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/aot/InstanceSupplierCodeGenerator.java",
+     130,
+     140
+    ]
+   }
+  },
+  {
+   "id": "Z03-18",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "AbstractDependencyInjectionAspect.aj:76-98 在构造前/后、反序列化后调 configureBean，实现有 AnnotationBeanConfigurerAspect.aj:65 和泛型切面两个；原 gap 一面说「框架拿着清单挨个调」一面说没有清单，自相矛盾。",
+   "fix": {
+    "gap": "固定点是对象的构造和反序列化，靠织入插进去；每个切面只有一个 configureBean，没有登记清单和次序，也没有返回值接力。S20 只通知、这里是要改对象；S22 要裁决；S41 要同接口套层。没织入或没启用时静默不装配。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-aspects/src/main/java/org/springframework/beans/factory/aspectj/AbstractDependencyInjectionAspect.aj",
+     76,
+     98
+    ],
+    "slot": [
+     "spring-aspects/src/main/java/org/springframework/beans/factory/aspectj/AnnotationBeanConfigurerAspect.aj",
+     64,
+     77
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z17-06",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "DefaultPersistenceUnitManager.java:663-665 按数组顺序就地改，:493 在登记前调用；check 漏了紧接着的 :496-501：改完后的单元名重复且不允许覆盖时抛 IllegalStateException。",
+   "fix": {
+    "check": "编译器查签名；后处理之后若单元名与已登记的重复且不允许覆盖，启动时抛 IllegalStateException；后处理器抛异常会中断启动；改出的其它内容由 JPA 提供方检查。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/DefaultPersistenceUnitManager.java",
+     660,
+     667
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/PersistenceUnitPostProcessor.java",
+     20,
+     29
+    ],
+    "check": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/DefaultPersistenceUnitManager.java",
+     493,
+     502
+    ]
+   }
+  },
+  {
+   "id": "Z19-02",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "SimpleBrokerMessageHandler.java:367-375 是先写 sessionId、user 等业务头，最后才 initHeaders，「写业务头之前」不成立；SendToMethodReturnValueHandler.java:255-258 才是先初始化。gap 里「清单挨个调」与「只有一个槽位」矛盾。",
+   "fix": {
+    "fixed": "simp 与 websocket 的各组件新建消息头访问器后、生成消息之前，若设了初始化器就调一次 initHeaders（多数在写业务头之前，SimpleBroker 的断开确认是写完才调）。",
+    "gap": "只有一个可空的槽位，不是链，也没有返回值；每个组件要各自装入。S20 只通知、这里是改访问器；S22 要裁决；S41 要同接口套层。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/annotation/support/SendToMethodReturnValueHandler.java",
+     252,
+     268
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/support/IdTimestampMessageHeaderInitializer.java",
+     74,
+     81
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z22-04",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "BaseDefaultCodecs.java:530-620 下发设置、调 codecConsumer、递归；但 BaseCodecConfigurer.java:153-155 的两参 registerWithDefaultConfig 记的是 false，不过 initCodec，只在 BaseDefaultCodecs.java:847 把配置对象交给 consumer，原 slot/fixed 混为一谈。",
+   "fix": {
+    "fixed": "每个内置编解码器创建时过一遍 initCodec：下发 maxInMemorySize、日志开关，再调 codecConsumer，并递归到内层编解码器。自定义编解码器只有用单参 registerWithDefaultConfig(codec) 登记的才过 initCodec（在 getReaders/getWriters 时补做）。默认不记录请求明细。",
+    "slot": "defaultCodecs().configureDefaultCodec(consumer) 对每个实例再加工；customCodecs().registerWithDefaultConfig(codec) 让自定义实例也过 initCodec；两参重载不过 initCodec，而是把 DefaultCodecConfig 交给 consumer 自己取值设置。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/codec/support/BaseDefaultCodecs.java",
+     586,
+     620
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+     147,
+     156
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z22-20",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "HttpAccessor.java:141-150 创建后逐个 initialize，但排序只在 setter（:92-95）里做；DefaultRestClient.java:702-703 按登记顺序调、不排序，「按 @Order 顺序」只对一半。",
+   "fix": {
+    "fixed": "请求创建后对每个请求逐个调 initialize。RestTemplate 一侧经 setClientHttpRequestInitializers 设入时按 @Order 排序（直接往 getter 返回的列表里加不排序）；RestClient 按登记顺序调，不排序。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/client/support/HttpAccessor.java",
+     140,
+     151
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/ClientHttpRequestInitializer.java",
+     25,
+     32
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-11",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "HttpServiceMethod.java:123-125 解析参数后调 processor 再 build；HttpServiceProxyFactory.java:321-323 按登记顺序逐个执行，:202 是登记入口。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceMethod.java",
+     116,
+     126
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+     313,
+     325
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-12",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "HttpServiceProxyFactory.java:93-97 建 ProxyFactory 后逐个 customize 再 getProxy；:225 登记，:333 是接口。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+     90,
+     98
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+     333,
+     342
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-16",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "HttpServiceProxyRegistryFactoryBean.java:109-112 按客户端类型 orderedStream 调 configureGroups；:282-286 用完 filter 复位；:198 断言 already initialized。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceProxyRegistryFactoryBean.java",
+     103,
+     119
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceGroupConfigurer.java",
+     21,
+     28
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceProxyRegistryFactoryBean.java",
+     193,
+     204
+    ]
+   }
+  },
+  {
+   "id": "Z25-16",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ContextLoader.java:404-420 查泛型、实例化、排序、逐个 initialize，:457/:463 抛异常；并入的 Z04-09 是同一接口、同在 refresh 前，AotApplicationContextInitializer.java:59-62 只是按给定类名顺序执行的另一个装载口。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+     400,
+     421
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/aot/AotApplicationContextInitializer.java",
+     53,
+     63
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+     404,
+     415
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z26-22",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "BindingContext.java:128-145 次序与 fixed 一致，InitBinderDataBinderFactory.java:56-63 与 DefaultDataBinderFactory.java:83-100 是 MVC 同款；但「往模型加属性抛错」只在 WebFlux（InitBinderBindingContext.java:96-99），MVC 只查返回值。",
+   "fix": {
+    "check": "运行时：@InitBinder 有返回值抛 IllegalStateException；WebFlux 还禁止往模型里加属性（MVC 侧无此检查）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/BindingContext.java",
+     125,
+     148
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+     72,
+     85
+    ],
+    "check": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/InitBinderBindingContext.java",
+     87,
+     100
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z26-23",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ModelInitializer.java:98-105 调全部方法、:118 putIfAbsent，说法对；check 写「无」不对，:85-89 对处理方法要的会话属性用 getRequiredAttribute，缺了就抛错。ControllerMethodResolver.java:368-381 通知方法排在本类前，同名时通知的值胜出。",
+   "fix": {
+    "fixed": "先并入已存的会话属性→取通知和本类的 @ModelAttribute 方法全部调用（zip 汇合），返回值按名 putIfAbsent 进模型（通知方法排在前，同名先到者保留）→补齐要求的会话属性→才调处理方法。",
+    "check": "运行时：处理方法要求的会话属性在会话里没有时抛异常；返回值同名不报错，后到的被丢弃。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ModelInitializer.java",
+     94,
+     121
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+     363,
+     384
+    ],
+    "check": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ModelInitializer.java",
+     78,
+     91
+    ]
+   }
+  },
+  {
+   "id": "Z29-06",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "RequestResponseBodyAdviceChain.java:83-86、129-133 是接力改写，但 :174-183 与 192-200 的读写提示是各自返回后 putAll 合并，不是「前一个的输出是后一个的输入」。",
+   "fix": {
+    "fixed": "在固定点（读前、读后、空体、写前）按清单依次过所有适用的 advice，前一个的输出是后一个的输入；取读写提示时则是各自返回一张表后合并（同键后者覆盖）。是否适用由 ControllerAdvice 的作用范围和 supports 决定。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestResponseBodyAdviceChain.java",
+     124,
+     136
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/KotlinResponseBodyAdvice.java",
+     36,
+     46
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z29-26",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractMessageConverterMethodProcessor.java:211-218 整个循环一个 try、吞掉异常；HttpEntityMethodProcessor.java:205 在写出前调；WebFlux 侧 AbstractMessageWriterResultHandler.java:150-157 是同一段循环，两条并得对。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+     208,
+     219
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/ErrorResponse.java",
+     341,
+     365
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z30-14",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractTestContextBootstrapper.java:356-360 收非 null 定制器，MergedContextConfiguration.java:502 参与 equals，AbstractGenericContextLoader.java:193-194 在 refresh 前调，AbstractContextLoader.java:177-178 逐个执行。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/support/AbstractGenericContextLoader.java",
+     187,
+     196
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/support/DynamicPropertiesContextCustomizer.java",
+     52,
+     63
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z31-05",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "MockMvc.java:155-179 依次 merge、buildRequest、postProcessRequest 再进过滤器链；AbstractMockHttpServletRequestBuilder.java:794 父构造器的后处理器插在前面，:692 无法合并抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvc.java",
+     154,
+     189
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/htmlunit/ForwardRequestPostProcessor.java",
+     26,
+     36
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/request/AbstractMockHttpServletRequestBuilder.java",
+     687,
+     694
+    ]
+   }
+  },
+  {
+   "id": "Z31-10",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractMockMvcBuilder.java:151 apply 时回调，:172-181 build 时再回调并挂后处理器；AbstractMockServerSpec.java:91 调 beforeServerCreated；UserWebTestClientConfigurer.java:66 有 Assert.state。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/setup/AbstractMockMvcBuilder.java",
+     150,
+     182
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/setup/SharedHttpSessionConfigurer.java",
+     39,
+     54
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/UserWebTestClientConfigurer.java",
+     61,
+     68
+    ]
+   }
+  }
+ ]
+}

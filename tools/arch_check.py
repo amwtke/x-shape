@@ -115,7 +115,7 @@ class Arch:
                     bad.append('账本第 %d 行代码不对：%s' % (i, c[1]))
             else:
                 bad += ['账本第 %d 行：没有机制 %s' % (i, x) for x in c[1].split(',')
-                        if x not in ids and not re.fullmatch(r'ext:[A-Z][\w.]+', x)]
+                        if x not in ids and x not in {m['id'] for m in self.every()} and not re.fullmatch(r'ext:[A-Z][\w.]+', x)]
         bad += ['没入账：%s' % f for f in want if f not in got]
         bad += ['不属于本分区：%s' % f for f in got if f not in want]
         used = {x for v in got.values() for x in v.split(',')}
@@ -196,7 +196,10 @@ class Arch:
         bad = []
         if not os.path.isfile(os.path.join(d, 'README.md')):
             bad.append('%s: 没有 README.md' % os.path.basename(d))
-        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        fs = sorted(os.listdir(d)) if os.path.isdir(d) else []
+        if os.path.isdir(os.path.join(d, 'cases')):
+            fs += ['cases/' + f for f in sorted(os.listdir(os.path.join(d, 'cases')))]
+        for f in fs:
             if not f.endswith('.md'):
                 continue
             text = open(os.path.join(d, f), encoding='utf-8').read()
@@ -206,7 +209,7 @@ class Arch:
                 if ls is None or not 1 <= a <= b <= len(ls):
                     bad.append('%s/%s: 位置不对 %s' % (os.path.basename(d), f, m.group(0)))
             for m in re.finditer(r'\]\((?!https?:|#)([^)#\s]+)', text):
-                if not os.path.exists(os.path.join(d, m.group(1))):
+                if not os.path.exists(os.path.join(d, os.path.dirname(f), m.group(1))):
                     bad.append('%s/%s: 链接断了 %s' % (os.path.basename(d), f, m.group(1)))
         return bad
 

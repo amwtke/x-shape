@@ -1,0 +1,528 @@
+{
+ "unit": "V21",
+ "results": [
+  {
+   "id": "Z30-20",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "DefaultContextCache.java:248-268 注销使用，没人用时按模式 pause 或记为闲置；:278-286 切换时暂停，:172-183 先父后子 restart。是按使用登记挂起与恢复，两个现有变体都不贴。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+     248,
+     268
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+     317,
+     330
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/cache/ContextCacheUtils.java",
+     64,
+     75
+    ]
+   }
+  },
+  {
+   "id": "Z04-02",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractApplicationContext.java:1173 用 CAS 保证只关一次，:1180-1203 按序发事件、停组件、销毁、关容器，前两步异常只记 warn；:1270-1279 关完后 getBean 抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+     1171,
+     1206
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+     495,
+     509
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/context/support/AbstractApplicationContext.java",
+     1270,
+     1279
+    ]
+   }
+  },
+  {
+   "id": "Z06-04",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "贴合",
+   "why": "ExecutorConfigurationSupport.java:361-369 停收或强停后进 awaitTerminationIfNecessary，但 :392 只有 awaitTerminationMillis>0 才真的等；原文写成一定限时等待。",
+   "fix": {
+    "fixed": "初始化：定线程名和工厂→子类 initializeExecutor 建池→挂生命周期代理。停机：收到 ContextClosedEvent 先停收新任务（要求等任务做完或关闭后仍收任务时推迟；ThreadPoolTaskExecutor 默认不在这时停收，要设 strictEarlyShutdown=true）；destroy 时调 shutdown，或调 shutdownNow 并对没开跑的任务逐个 cancelRemainingTask；只有配了大于 0 的 awaitTerminationSeconds/Millis（默认 0，不等）才限时 awaitTermination，超时只记警告。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorConfigurationSupport.java",
+     353,
+     371
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/ScheduledExecutorFactoryBean.java",
+     136,
+     162
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskExecutor.java",
+     370,
+     379
+    ]
+   }
+  },
+  {
+   "id": "Z06-05",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "SimpleAsyncTaskExecutor.java:406-436 CAS 置 closed、按配置打断、限时等集合清空再打断；:316 关闭后拒收，:495 晚启动的线程进场前查取消；:287 两项都不配时不登记线程。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+     405,
+     436
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/SimpleAsyncTaskScheduler.java",
+     211,
+     219
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/task/SimpleAsyncTaskExecutor.java",
+     312,
+     320
+    ]
+   }
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "MBeanExporter.java:431-443 单例建完后登记，失败时撤监听器和 MBean 再抛；:450-453 销毁时撤回；:497-512 登记后才注入发布器。没有排空。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+     430,
+     454
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+     957,
+     964
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+     496,
+     514
+    ]
+   }
+  },
+  {
+   "id": "Z11-16",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "DataBuffers.java:74-78 对非池化的 CloseableDataBuffer，release 会调 close()，原文说「对非池化缓冲什么都不做」不对；其余计数行为与 JettyDataBuffer.java:35-63、JettyVirtualDataBuffer.java:62-70、:198-200 相符。",
+   "fix": {
+    "fixed": "retain 加一、release 减一，减到零归还；split 出来的部分怎么计数各实现不同：Netty 和 JettyDataBuffer 与原缓冲共用底层计数并加一，JettyVirtualDataBuffer 给新缓冲一个独立计数。DataBuffers 的静态 retain 对非池化缓冲原样返回；release 对 CloseableDataBuffer 调 close()，对其它非池化缓冲什么都不做，已释放的池化缓冲不再释放。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/io/buffer/DataBuffers.java",
+     60,
+     87
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/io/buffer/JettyDataBuffer.java",
+     35,
+     48
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/io/buffer/JettyVirtualDataBuffer.java",
+     62,
+     71
+    ]
+   }
+  },
+  {
+   "id": "Z15-18",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "RdbmsOperation.java:326-346 查必填项、初始化模板、compileInternal、置 compiled；:276 编译后加参数被拒，:220 setSql 不查；AbstractJdbcInsert.java:320-336 自动编译与改配置拦截。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/object/RdbmsOperation.java",
+     326,
+     346
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/object/SqlOperation.java",
+     46,
+     57
+    ],
+    "check": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/AbstractJdbcInsert.java",
+     320,
+     336
+    ]
+   }
+  },
+  {
+   "id": "Z15-25",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "EmbeddedDatabaseFactory.java:170-203 配置、造 DataSource、跑 populator，失败 shutdown 后重抛；EmbeddedDatabaseFactoryBean.java:74-79 先 cleaner 后 shutdown。没有排空。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+     176,
+     203
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactoryBean.java",
+     73,
+     80
+    ],
+    "check": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/embedded/EmbeddedDatabaseFactory.java",
+     194,
+     203
+    ]
+   }
+  },
+  {
+   "id": "Z17-04",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractEntityManagerFactoryBean.java:400-412 提交到执行器后先建代理，:576-596 真正取用时在 Future.get 上等并解包异常，:421-423 启动末尾强制等齐；LocalSessionFactoryBuilder.java:385 同一做法。",
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+     400,
+     424
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/LocalSessionFactoryBuilder.java",
+     368,
+     387
+    ],
+    "check": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/AbstractEntityManagerFactoryBean.java",
+     574,
+     598
+    ]
+   }
+  },
+  {
+   "id": "Z18-01",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractJmsListeningContainer.java:188-249 初始化与关闭顺序、:285-306 启动顺序都与描述一致；:671-693 三个抽象方法；AbstractMessageListenerContainer.java:649 校验抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/AbstractJmsListeningContainer.java",
+     211,
+     249
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java",
+     204,
+     216
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java",
+     178,
+     185
+    ]
+   }
+  },
+  {
+   "id": "Z18-23",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "JmsListenerEndpointRegistry.java:128-136 查重建容器入表，:165、:172 启动期拦截，:203-209 聚合回调，:234-244 逐个销毁且失败只记日志。",
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+     120,
+     138
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+     155,
+     178
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+     169,
+     176
+    ]
+   }
+  },
+  {
+   "id": "Z19-01",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "MessageHeaderAccessor.java:239-243 默认先冻结再交出，:648、:652-672 冻结后不可写并按配置补 id 和时间戳，:282 只读头拒写；MessageHeaders.java:254-283 改动全抛异常。只有「填好再冻结」。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+     652,
+     673
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/support/NativeMessageHeaderAccessor.java",
+     92,
+     103
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/support/MessageHeaderAccessor.java",
+     281,
+     292
+    ]
+   }
+  },
+  {
+   "id": "Z19-33",
+   "verdict": "drop",
+   "why": "ReactorNettyTcpClient.java:232-254 只是一个类把自己的通道、事件循环、连接池、调度器依次释放，加 :167 一个 stopping 标志；顺序写死在私有代码里，没有给别人填的位置，够不上一条机制。"
+  },
+  {
+   "id": "Z22-21",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ReactorResourceFactory.java:266、270、292、303 记所有权；但 JettyResourceFactory.java:134-135 和 JdkHttpClientResourceFactory.java:81-82 连外部传入的执行器也照停，原文「只关自己建的」只对 Reactor 一路成立。",
+   "fix": {
+    "fixed": "启动（或初始化）时缺什么建什么。Reactor 这一路记下哪些是自己建的，停止时只关自己建的（用全局资源时整体释放，带静默期和超时），客户端阶段排在资源工厂之后，停时丢掉 HttpClient、重启时重建。Jetty、JDK 两个资源工厂不记所有权，destroy 时连外部传入的执行器也一起停。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+     280,
+     315
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/reactive/ReactorClientHttpConnector.java",
+     202,
+     226
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+     252,
+     263
+    ]
+   }
+  },
+  {
+   "id": "Z25-14",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ContextLoader.java:232 查重，:248-262 建好 refresh 成功才挂到 ServletContext，:281 失败挂异常，WebApplicationContextUtils.java:104 读到即重抛，:494-506 先 close 后摘除。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+     248,
+     283
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+     298,
+     306
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/ContextLoader.java",
+     231,
+     238
+    ]
+   }
+  },
+  {
+   "id": "Z28-14",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "FrameworkServlet.java:845-847 只要不是注入进来的就 close；:569 按 contextAttribute 查到的（别人建的）上下文也会被关，原文「只关自己建的」不对。",
+   "fix": {
+    "what": "Servlet 启动时拿到或建好自己的应用上下文并装配策略；销毁时只要上下文不是注入进来的就关闭它（按 contextAttribute 查到的、别处建的也会被关）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+     564,
+     591
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+     422,
+     439
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+     754,
+     763
+    ]
+   }
+  },
+  {
+   "id": "Z04-12",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "DefaultLifecycleProcessor.java:338-352 记名单再按名单重启，:468 pause 只停 isPauseable，:309-312 restart 先停后启，:734-757 CRaC 回调加屏障。没有关闸拒新。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+     317,
+     352
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/ReactorResourceFactory.java",
+     317,
+     330
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-06",
+   "verdict": "move",
+   "shape": "X10",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "ExecutorLifecycleDelegate.java:106-137 关闸、计数、排空回调俱全，但全类没有任何检查或拒绝（原条目 check 也写「无」），三样缺一应记「部分」；:26 代理还是包私有类。",
+   "fix": {
+    "gap": "没有任何检查：线程池漏接 beforeExecute/afterExecute 钩子就不暂停也不计数。闸关在工作线程开工前（阻塞），提交入口照常收任务；排空时限不在本类，靠外层生命周期阶段超时。",
+    "slot": "自定义线程池在 beforeExecute、afterExecute 钩子里回调 ExecutorConfigurationSupport 的同名方法（代理类是包私有的，不能直接用）；ExecutorConfigurationSupport 和 SimpleAsyncTaskScheduler 已接好。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+     106,
+     137
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/SimpleAsyncTaskScheduler.java",
+     185,
+     196
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z18-03",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "DefaultMessageListenerContainer.java:734-745 只有 acceptMessagesWhileStopping 为 false 时才超时打断、放弃，为 true 时一直等；AbstractMessageListenerContainer.java:712 拒收也以它为 false 为前提。",
+   "fix": {
+    "fixed": "stop(callback) 记下回调并 stop；每个调用者进出时增减 activeInvokerCount，归零时清资源、释放连接、执行回调；doShutdown 在条件变量上等归零。acceptMessagesWhileStopping 为 false（默认）时：超过 receiveTimeout 打断线程，再醒来仍未归零就放弃，停下后到达的消息回滚并拒收；为 true 时一直等，不打断也不拒收。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+     733,
+     763
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+     248,
+     265
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/AbstractMessageListenerContainer.java",
+     711,
+     720
+    ]
+   }
+  },
+  {
+   "id": "Z25-12",
+   "verdict": "move",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "StandardServletAsyncWebRequest.java:189-200 响应进入 COMPLETED/ERROR 后永不重开，:208-231 是尝试进入、:191 等在途写完；按「生与死还是暂停改东西」分是下线，S16 卡也写永久关闭的下线以 S15 为主（同 Z06-05）。",
+   "fix": {
+    "gap": "只有下线一半（拒新、等在途写完、永久关闭），没有「暗处建好再发布」；用互斥锁兼作在途计数；没有给别人填的位置。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+     208,
+     232
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+     381,
+     393
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+     315,
+     324
+    ]
+   }
+  },
+  {
+   "id": "Z28-12",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "AbstractHandlerMethodMapping.java:363-369 查找持读锁，:590-622 写锁内改表；:629-633 注册冲突会抛异常，原文 check 写「无，仅约定」漏了这道拦截。webflux 并入项是同一段流程。",
+   "fix": {
+    "check": "运行时：注册时同一映射已指向别的方法抛 IllegalStateException(Ambiguous mapping)；读内部表前先拿读锁仅约定。webmvc 启动后改 PathPatternParser 有断言拦。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+     360,
+     371
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+     169,
+     186
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMethodMapping.java",
+     626,
+     635
+    ]
+   },
+   "merged_ok": true
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # 按键缓存对象，连“没有”一起记（AbstractCachingViewResolver）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S38-fill-on-miss.md) · 实例 `Z29-16`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S38-fill-on-miss.md) · 实例 `Z29-16`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -14,7 +14,7 @@
 
 业务例子：按“渠道 + 语言”取订单通知模板。造模板要读库和编译；不存在的渠道会被反复请求。
 
-别用的时候：键很多、造得慢、要求不同键互不阻塞。本页这把锁是**整张表一把**，不是每个键一把。
+别用的时候：键很多、造得慢、要求不同键互不阻塞。框架这把锁是**整张表一把**；页末骨架改成了按键占位。
 
 ## 框架固定的流程
 
@@ -137,52 +137,133 @@
 
 ## 照着写
 
-1. 查缓存只有一个入口。业务代码不直接调 `load`。
-2. 进锁后必须再查一次。检查：同键并发两次，`load` 只调一次。
-3. “确实没有”返回空；“出错了”抛异常。检查：`load` 里没有吞异常后返回 `null`。
-4. “没有”要带期限。框架这里没有，业务要自己加。检查：过期后再查会重新 `load`。
-5. 键能被外部输入撑大时，必须有条数上限。要保热点就换成熟的缓存库（如 Caffeine），别照抄这里的淘汰。
-6. 键包含所有影响结果的输入。`load` 里不做慢调用以外的加锁，也不回头查同一个缓存的别的键（推断：本实现的锁可重入，换成按键的锁就可能死锁）。
+本页骨架管“键能被外部随便造”的情形：查到的和“没有”分开限额。源数据会改的，照 [S38-load-and-evict](S38-load-and-evict.md)。
 
-示意，已编译，未运行（Java）：
+### 规则
 
-<!-- stub: record Template(String text) {} -->
+1. 取值只有一个入口，业务不直接调加载函数。检查：加载函数只被缓存调用。
+2. 同键只加载一次，不同键互不排队。检查：卡住一个键，别的键照常。
+3. “确实没有”返回空；出错抛异常、什么都不记。检查：抛一次后再查会重新加载。
+4. “没有”有期限。检查：到期后重新加载。
+5. 查到的和“没有”各有条数上限，垃圾键挤不掉正常条目。检查：灌一万个假键，正常条目还在。
+6. 淘汰按最近使用，读命中也要刷新顺序。检查：常读的键在超限后还在。
+7. 键包含所有影响结果的输入。检查：换渠道或语言得到不同条目。
 
-```text
-public abstract class TemplateCache {
-    private record Slot(Template value, long expireAt) {}   // value==null 表示“没有”
-    private static final long MISSING_TTL = 30_000;
-    private final Map<String, Slot> fast = new ConcurrentHashMap<>();
-    private final Map<String, Slot> slow = new LinkedHashMap<>() {
-        protected boolean removeEldestEntry(Map.Entry<String, Slot> e) {
-            if (size() <= 1000) return false;
-            fast.remove(e.getKey());
-            return true;
-        }
-    };
+### 骨架
 
-    public final Optional<Template> get(String key) {
-        Slot s = fast.get(key);
-        if (s == null || s.expireAt() < System.currentTimeMillis()) {
-            synchronized (slow) {
-                s = slow.get(key);
-                if (s == null || s.expireAt() < System.currentTimeMillis()) {
-                    Template t = load(key);                 // 抛异常则什么都不记
-                    long until = (t == null ? System.currentTimeMillis() + MISSING_TTL : Long.MAX_VALUE);
-                    s = new Slot(t, until);
-                    slow.put(key, s);
-                    fast.put(key, s);
-                }
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+
+record TemplateKey(String channel, Locale locale) {      // 规则 7：影响结果的输入都在键里
+    TemplateKey { Objects.requireNonNull(channel); Objects.requireNonNull(locale); }
+}
+record Template(String body) {}
+interface TemplateRepo {
+    Optional<Template> load(TemplateKey key);            // 自带超时；出错抛异常
+}
+
+final class Lru<K, V> extends LinkedHashMap<K, V> {
+    private final int max;
+    Lru(int max) {
+        super(16, 0.75f, true);                          // 规则 6：get 也刷新顺序
+        if (max <= 0) throw new IllegalArgumentException("上限必须为正");
+        this.max = max;
+    }
+    @Override protected boolean removeEldestEntry(Map.Entry<K, V> e) { return size() > max; }
+}
+
+final class TemplateCache {
+    private final Function<TemplateKey, Optional<Template>> loader;
+    // 规则 5：两张表各自限额
+    private final Lru<TemplateKey, Template> found = new Lru<>(1_000);
+    private final Lru<TemplateKey, Long> missingUntil = new Lru<>(200);
+    private final Map<TemplateKey, CompletableFuture<Optional<Template>>> loading = new HashMap<>();
+    private final Object lock = new Object();
+    private final long missingNanos, waitNanos;
+
+    TemplateCache(Function<TemplateKey, Optional<Template>> loader, Duration missingTtl, Duration waitLimit) {
+        this.loader = Objects.requireNonNull(loader);
+        this.missingNanos = missingTtl.toNanos();
+        this.waitNanos = waitLimit.toNanos();
+    }
+
+    Optional<Template> get(TemplateKey key) {
+        CompletableFuture<Optional<Template>> flight;
+        boolean mine = false;
+        synchronized (lock) {                            // 规则 2：锁里只查表和占位
+            Template hit = found.get(key);
+            if (hit != null) return Optional.of(hit);
+            Long until = missingUntil.get(key);
+            if (until != null && System.nanoTime() - until < 0) return Optional.empty();   // 规则 4
+            flight = loading.get(key);
+            if (flight == null) {
+                loading.put(key, flight = new CompletableFuture<>());
+                mine = true;
             }
         }
-        return Optional.ofNullable(s.value());
+        if (mine) fill(key, flight);
+        try {
+            return flight.get(waitNanos, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等待被中断", ex);
+        } catch (TimeoutException ex) {
+            throw new IllegalStateException("模板加载繁忙", ex);
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof RuntimeException r) throw r;
+            if (ex.getCause() instanceof Error e) throw e;
+            throw new IllegalStateException(ex.getCause());
+        }
     }
-    protected abstract Template load(String key);
+
+    private void fill(TemplateKey key, CompletableFuture<Optional<Template>> flight) {
+        try {
+            Optional<Template> value = loader.apply(key);
+            synchronized (lock) {
+                if (value.isPresent()) { found.put(key, value.get()); missingUntil.remove(key); }
+                else missingUntil.put(key, System.nanoTime() + missingNanos);
+                loading.remove(key);
+            }
+            flight.complete(value);
+        } catch (Throwable ex) {                         // 规则 3：只撤占位
+            synchronized (lock) { loading.remove(key); }
+            flight.completeExceptionally(ex);
+        }
+    }
+}
+
+/** 装配和调用方：发订单通知。 */
+final class OrderNotifier {
+    private final TemplateCache templates;
+    OrderNotifier(TemplateRepo repo) {
+        templates = new TemplateCache(repo::load, Duration.ofSeconds(30), Duration.ofSeconds(2));
+    }
+    String render(String channel, Locale locale, String orderNo) {
+        Template t = templates.get(new TemplateKey(channel, locale))   // 规则 1
+                .orElseThrow(() -> new IllegalArgumentException("没有这个渠道的模板"));
+        return t.body().replace("{orderNo}", orderNo);
+    }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 占位（“正在填”）不存在。用一把全表锁代替，所以不同键也互相等。
-- 规格卡要求“没有”带有效期。这里的 `UNRESOLVED_VIEW` 没有期限。
-- 没有等待超时。
+- 空输入或 null：渠道、语言为 null 在造键时抛；加载返回 `null` 按出错处理。
+- 重复或重入：加载函数回头读同一个键，会等自己直到超时。
+- 并发：同键共享一次结果；锁里没有慢操作。
+- 失败或超时：出错不记。加载不返回时这个键一直报忙，靠加载自己的超时解开。
+- 数量或时间上限：查到 1000、“没有” 200、30 秒。查到的没有期限，因为本页假定模板只随发版改。
+- 长时间运行：过期的“没有”在再次加载或被淘汰时清掉。
+- 多实例：各存各的。模板会在线改时，本页骨架不够。
+
+### 和规格卡不一样的地方
+
+- 框架用一把全表锁代替“正在填”的占位，不同键也互相等。听规格卡，用按键占位。
+- 框架的“没有”（`UNRESOLVED_VIEW`）没有期限，没有等待超时。听规格卡。
+- 框架命中走快表、不刷新淘汰顺序。听本页骨架。

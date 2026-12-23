@@ -1,0 +1,508 @@
+{
+ "unit": "V13",
+ "results": [
+  {
+   "id": "Z05-02",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "部分",
+   "why": "AbstractValueAdaptingCache.java:46-48、:75-97 做读写两侧的值转换，不许 null 时 :93 抛异常；ConcurrentMapCache.java:194-223 覆盖加序列化。没有任何能力声明，只有使用者开关，S07 也沾边，但要抹平的起因是底层库存不了 null，按部分保留。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/cache/support/AbstractValueAdaptingCache.java",
+     75,
+     97
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCache.java",
+     193,
+     223
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/cache/support/AbstractValueAdaptingCache.java",
+     88,
+     97
+    ]
+   }
+  },
+  {
+   "id": "Z10-14",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "部分",
+   "why": "SmartClassLoader.java:84-85 默认抛 UnsupportedOperationException，但 ReflectUtils.java:509-524 经反射调用时专门接住它并退回 ClassLoader.defineClass；它是「不支持」的信号，不是拦错。CglibAopProxy.java:185-188 是按回答走的例子。",
+   "cite": {
+    "fixed": [
+     "spring-aop/src/main/java/org/springframework/aop/framework/CglibAopProxy.java",
+     182,
+     197
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/support/ContextTypeMatchClassLoader.java",
+     75,
+     83
+    ],
+    "check": null
+   },
+   "fix": {
+    "check": "无人拦：三个方法都有默认实现，没覆盖就走默认做法。publicDefineClass 默认抛的 UnsupportedOperationException 不算拦错，spring-core 里 cglib 的 ReflectUtils 接住后退回 ClassLoader.defineClass。"
+   }
+  },
+  {
+   "id": "Z14-11",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "贴合",
+   "why": "SpelCompiler.java:91 只在 isCompilable 为真时编，:151-160 接住 IllegalStateException 返回 null；SpelExpression.java:122-143 没有编译结果就解释执行，运行出错时 :129-136 按模式退回或抛异常。原 fixed 没写这条回退，而它正是本构形的要点。",
+   "cite": {
+    "fixed": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/standard/SpelCompiler.java",
+     148,
+     172
+    ],
+    "slot": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/ast/CompoundExpression.java",
+     125,
+     141
+    ],
+    "check": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/SpelNode.java",
+     114,
+     137
+    ]
+   },
+   "fix": {
+    "fixed": "根节点先答 isCompilable（复合节点要求子节点全部能编），答否就不编，继续解释执行。编译器搭好类和 getValue 方法，节点递归 generateCode，用 exitTypeDescriptor 传栈上类型；中途抛 IllegalStateException 就放弃本次编译，仍解释执行。生成类达 100 个换新类加载器。编译出的代码运行时出错：MIXED 模式丢掉它退回解释，其他模式抛 SpelEvaluationException。"
+   }
+  },
+  {
+   "id": "Z15-20",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "贴合",
+   "why": "AbstractJdbcInsert.java:446-475 先问支持、再问可模拟、都不行抛异常；JdbcTemplate.java:1591-1615 不支持批量就逐条 executeUpdate；Postgres、Hsql 两个提供者覆盖了模拟查询。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/AbstractJdbcInsert.java",
+     446,
+     475
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/metadata/PostgresTableMetaDataProvider.java",
+     40,
+     49
+    ],
+    "check": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/simple/AbstractJdbcInsert.java",
+     456,
+     469
+    ]
+   }
+  },
+  {
+   "id": "Z20-20",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "贴合",
+   "why": "AbstractHandshakeHandler.java:158 是 final，:167-201 逐项回 405/400/426/403，:209-218 协商子协议、过滤扩展、定用户、升级。HandshakeWebSocketService.java:180-227 是同一流程的响应式版（少版本、来源和扩展协商）。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+     194,
+     219
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/SubProtocolCapable.java",
+     18,
+     25
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/server/support/AbstractHandshakeHandler.java",
+     167,
+     201
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z21-08",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "贴合",
+   "why": "AbstractHttpMessageConverter.java:199-223 按 instanceof 分流式和普通写法；ResourceHttpMessageWriter.java:111-129、:188-206 零拷贝不成就退回编码。并入的 Z22-12 是同一段。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+     196,
+     224
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/ZeroCopyHttpOutputMessage.java",
+     22,
+     47
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z21-09",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "部分",
+   "why": "HttpMessageConverter.java:62-64 默认 false；AbstractHttpMessageConverter.java:214-217、MultipartHttpMessageConverter.java:449-467 传给 Body.repeatable()；全框架读它的只有 HttpComponentsClientHttpRequest.java:148。原 fixed 带着「（别的分区）」这种内部记号。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+     199,
+     219
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/converter/ResourceHttpMessageConverter.java",
+     132,
+     141
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "接口默认 false；模板把它接到请求体的 Body.repeatable()；multipart 要求所有部件各自的转换器都答 true 才算可重复；HttpComponents 的请求实现读 repeatable()，作为 isRepeatable() 交给客户端库。"
+   }
+  },
+  {
+   "id": "Z29-05",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "贴合",
+   "why": "AbstractMessageConverterMethodProcessor.java:357-415 按预设类型、可接受与可产出求交集、ProblemDetail 兜底、挑具体类型，:383、:399 抛异常。HandlerResultHandlerSupport.java:115-165 是同一段协商。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+     381,
+     415
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfoHandlerMapping.java",
+     136,
+     143
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/AbstractMessageConverterMethodProcessor.java",
+     394,
+     402
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z29-18",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "贴合",
+   "why": "ContentNegotiatingViewResolver.java:171-192 收集并排序解析器，:243-255 求交集，:297-316 要候选，:321-343 重定向优先再按类型匹配，:222-231 回 406 或 null。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/ContentNegotiatingViewResolver.java",
+     207,
+     231
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/BeanNameViewResolver.java",
+     56,
+     71
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/ContentNegotiatingViewResolver.java",
+     222,
+     232
+    ]
+   }
+  },
+  {
+   "id": "R07+1",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "Jaxb2Marshaller.java:958-972 与 XStreamMarshaller.java:843-857 各写一段 instanceof 链翻成 XmlMappingException 子类，没有统一的翻译器接口。原 gap 末句是清单内部记录，不该上页面。",
+   "cite": {
+    "fixed": [
+     "spring-oxm/src/main/java/org/springframework/oxm/jaxb/Jaxb2Marshaller.java",
+     958,
+     972
+    ],
+    "slot": [
+     "spring-oxm/src/main/java/org/springframework/oxm/xstream/XStreamMarshaller.java",
+     843,
+     857
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "没有翻译器接口或登记处，也没有框架固定的捕获点，只是每个实现里各写一段 instanceof 链；漏翻译无人拦。"
+   }
+  },
+  {
+   "id": "Z01-22",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "PropertiesBeanDefinitionReader.java:445-492 把来源翻成定义并登记；DefaultListableBeanFactory.java:1254-1270 校验和查重名；BeanDefinitionValueResolver.java:123-190 按占位类型换实物。Z03-05 是注解这一路翻译器，同一张表。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/BeanDefinitionValueResolver.java",
+     123,
+     143
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/PropertiesBeanDefinitionReader.java",
+     484,
+     495
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+     1254,
+     1271
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z05-09",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "AnnotationCacheOperationSource.java:131-147 逐个解析器合并；SpringCacheAnnotationParser.java:62-72、:111-113、:187-200 本地优先、补缺、校验；AnnotationJCacheOperationSource.java:57-63 与 CacheAdviceParser.java:146-149、:204、:230 对应 JSR 和 XML 两路。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/cache/annotation/AnnotationCacheOperationSource.java",
+     131,
+     148
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/cache/annotation/SpringCacheAnnotationParser.java",
+     96,
+     116
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/cache/annotation/SpringCacheAnnotationParser.java",
+     187,
+     201
+    ]
+   }
+  },
+  {
+   "id": "Z07-10",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "DefaultBindingErrorProcessor.java:50-71 和 SpringValidatorAdapter.java:136-186 都往 BindingResult 里 addError，:151 跳过绑定失败字段；AbstractBindingResult.java:115-116 查对象名，Errors.java:204-205 默认抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/validation/beanvalidation/SpringValidatorAdapter.java",
+     138,
+     157
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/validation/DefaultBindingErrorProcessor.java",
+     60,
+     72
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/validation/AbstractBindingResult.java",
+     113,
+     124
+    ]
+   }
+  },
+  {
+   "id": "Z08-17",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "JavaMailSenderImpl.java:286-293 用 copyTo 翻进 MimeMailMessage，MimeMailMessage.java:66-72 转异常；MailMessage 只有简单和 MIME 两个实现、去向只有 JavaMail 一家，gap 已写明。",
+   "cite": {
+    "fixed": [
+     "spring-context-support/src/main/java/org/springframework/mail/javamail/JavaMailSenderImpl.java",
+     286,
+     294
+    ],
+    "slot": [
+     "spring-context-support/src/main/java/org/springframework/mail/javamail/MimeMailMessage.java",
+     85,
+     103
+    ],
+    "check": [
+     "spring-context-support/src/main/java/org/springframework/mail/javamail/MimeMailMessage.java",
+     65,
+     73
+    ]
+   }
+  },
+  {
+   "id": "Z09-02",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "DefaultAdvisorAdapterRegistry.java:70-84 先收本身就是拦截器的，再问每个适配器，空则抛 UnknownAdviceTypeException；:41-44 自带三个适配器，AdvisorAdapterRegistrationManager.java:46-49 收使用者的。",
+   "cite": {
+    "fixed": [
+     "spring-aop/src/main/java/org/springframework/aop/framework/adapter/DefaultAdvisorAdapterRegistry.java",
+     70,
+     85
+    ],
+    "slot": [
+     "spring-aop/src/main/java/org/springframework/aop/framework/adapter/MethodBeforeAdviceAdapter.java",
+     24,
+     37
+    ],
+    "check": [
+     "spring-aop/src/main/java/org/springframework/aop/framework/adapter/DefaultAdvisorAdapterRegistry.java",
+     76,
+     85
+    ]
+   }
+  },
+  {
+   "id": "Z10-01",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "AnnotationTypeMappings.java:65-79 广度优先展开后统一 afterAllMappingsSet；AnnotationTypeMapping.java:121-176、:316-341、:648-650 抛 AnnotationConfigurationException，各项都对得上。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+     70,
+     80
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/stereotype/Service.java",
+     33,
+     45
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMapping.java",
+     316,
+     327
+    ]
+   }
+  },
+  {
+   "id": "Z10-17",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "StandardAnnotationMetadata.java:75-84、SimpleAnnotationMetadataReadingVisitor.java:119-123、ClassFileAnnotationDelegate.java:73 都产出 MergedAnnotation；TypeMappedAnnotation.java:512 类型不符抛 IllegalStateException。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/type/classreading/MergedAnnotationReadingVisitor.java",
+     58,
+     88
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/type/StandardAnnotationMetadata.java",
+     74,
+     94
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/annotation/TypeMappedAnnotation.java",
+     508,
+     518
+    ]
+   }
+  },
+  {
+   "id": "Z11-01",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "PropertySourcesPropertyResolver.java:64-82 只调 getProperty、null 就看下一个；SystemEnvironmentPropertySource.java:96-133、CommandLinePropertySource.java:258-274 各自抹平；PropertySource.java:66-67、CompositePropertySource.java:78 是检查。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/env/PropertySourcesPropertyResolver.java",
+     62,
+     84
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/env/SystemEnvironmentPropertySource.java",
+     96,
+     110
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/env/CompositePropertySource.java",
+     72,
+     88
+    ]
+   }
+  },
+  {
+   "id": "Z11-15",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "io/buffer 下工厂只有 Default、Netty、Jetty 三个（JettyDataBufferFactory.java:51-91 内部还是用 Default），并不是每种服务器各有一套；NettyDataBufferFactory.java:100 检查混用。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/codec/CharSequenceEncoder.java",
+     75,
+     86
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/io/buffer/NettyDataBufferFactory.java",
+     59,
+     75
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/io/buffer/NettyDataBufferFactory.java",
+     92,
+     104
+    ]
+   },
+   "fix": {
+    "fixed": "核心代码只用 DataBuffer 的读写位置、split，和工厂的 allocateBuffer、wrap、join。自带三套工厂：默认的包 JDK ByteBuffer，Netty 的包 ByteBuf，Jetty 的用来包 Jetty 的 Content.Chunk；没有专门实现的服务器用默认那套。"
+   }
+  },
+  {
+   "id": "Z16-09",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "AnnotationTransactionAttributeSource.java:75-87 按类路径装解析器，:187-195 第一个非空算数并补默认回滚规则，:119 检查至少一个。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/annotation/AnnotationTransactionAttributeSource.java",
+     186,
+     197
+    ],
+    "slot": [
+     "spring-tx/src/main/java/org/springframework/transaction/annotation/JtaTransactionAnnotationParser.java",
+     55,
+     75
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/annotation/AnnotationTransactionAttributeSource.java",
+     109,
+     121
+    ]
+   }
+  }
+ ]
+}

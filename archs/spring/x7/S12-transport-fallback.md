@@ -1,6 +1,6 @@
 # 一种连不上就换下一种（SockJsClient）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S12-escalation-ladder.md) · 实例 `Z20-34`，部分
+[← 返回](README.md) · [规格卡](../../../shapes/S12-escalation-ladder.md) · 实例 `Z20-34`，部分 · [直接看「照着写」](#照着写)
 
 部分在哪：每级超时默认没有、末级一定没有、没有总时限；每级只试一次；轻重顺序由使用者传的列表决定。
 
@@ -110,58 +110,157 @@ else if (throwable != null) {
 - 连上以后定时任务没有取消。到点仍会执行，打一条「已经处理过」的错误日志。
 - 传输不登记超时动作，也不报错。
 - `connectAsync` 返回的 future 永远不结束、又没有超时，整个连接就一直挂着。
-- 下一级的 `connectAsync` 直接抛异常（而不是返回失败的 future），没人接：不再往下试，总 future 可能永远不结束（从代码看）。
+- 下一级的 `connectAsync` 直接抛异常（而不是返回失败的 future），没人接。下一级若排了超时（超时任务先于连接排好，`DefaultTransportRequest.java:138-140`），要等到点才继续往下；它是末级或没开超时，总 future 就永远不结束（从代码看）。
 - 服务端信息按 URL 缓存，不自动过期（`:281-291`），要手动 `clearServerInfoCache()`。
 
 ## 照着写
 
-1. 阶梯是一张按轻到重排好的固定列表，只在一处定义。
-2. 每一级都有超时，包括最后一级；另有总时限。检查：让每级都挂住，整体按时失败。
-3. 每级的结果只认第一次。检查：超时后迟到的成功不改变结论。
-4. 迟到的成功要处理掉（撤回、关闭或记账），不能只打日志。
-5. 成功后取消定时器。
-6. 每级动作带同一个业务键，避免重复通知。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 阶梯是一张按轻到重排好的固定列表，只在装配处定义；启动时检查非空、每级超时大于零、有收尾动作。
+2. 每一级都有超时，包括最后一级；另有总时限，单级超时不超过剩下的总时间。检查：让每级都挂住，整体按时结束。
+3. 每级的失败分三类：**确定没发出**就升下一级；**确定做不成**（收件人不存在）直接走收尾；**不知道发没发**（超时等）只有调用方声明「重复可以接受」才升级，否则停下记待核对。检查：扣款类调用超时后没有第二级。
+4. 每级之前先查目标是否已达成（审批已处理就不再提醒）。检查：处理后不再有下一级。
+5. 超时后调这一级的清理动作；清理抛错不挡升级。
+6. 超时后迟到的成功要记账或撤回，不能悄悄丢掉。检查：超时后让旧通道成功，记录里能看到。
+7. 本方先按业务键占位，再走阶梯；占不到返回「重复」，不再走。检查：同一单调两次只走一遍。
+8. 阶梯走完、超时或放弃，都进同一个收尾动作（转人工）。检查：没有静默结束的路径。
 
-<!-- stub: record Notice(String text) {} -->
+### 骨架
 
-```text
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+
+class NotSent extends RuntimeException {}          // 确定没发出
+class Hopeless extends RuntimeException {}         // 换哪一级都做不成
+enum Result { SENT, ALREADY_HANDLED, FAILED, UNKNOWN, DUPLICATE }
+enum OnUnknown { ESCALATE, STOP }                  // 提醒类宁可重复；扣款类停下
+
 interface Channel {
-    CompletableFuture<Void> send(String key, Notice n);
-    void cancel(String key);                              // 超时后清理
-    Duration timeout();                                   // 每级必填
+    CompletableFuture<Void> send(String key, String text);
+    default void cancel(String key) {}
+    Duration timeout();
 }
+
+interface Ledger {                                 // 落库：key 唯一，每个方法独立提交
+    boolean claim(String key);
+    void finish(String key, Result result);
+    void late(String key, int rung);
+}
+
+interface Terminal { void handOff(String key, Result why); }
+
 final class Escalation {
-    private final List<Channel> ladder;                   // 轻到重
-    Escalation(List<Channel> ladder) {
-        if (ladder.isEmpty()) throw new IllegalArgumentException("没有通道");
+    private final List<Channel> ladder;
+    private final Predicate<String> handled;
+    private final Ledger ledger;
+    private final Terminal terminal;
+
+    Escalation(List<Channel> ladder, Predicate<String> handled, Ledger ledger, Terminal terminal) {
+        // 规则 1：启动时检查
+        if (ladder.isEmpty() || ladder.stream().anyMatch(c -> !c.timeout().isPositive()))
+            throw new IllegalArgumentException("阶梯为空或有级别没有超时");
         this.ladder = List.copyOf(ladder);
+        this.handled = handled;
+        this.ledger = ledger;
+        this.terminal = java.util.Objects.requireNonNull(terminal);
     }
-    CompletableFuture<Void> send(String key, Notice n, Duration total) {
-        return from(0, key, n, System.nanoTime() + total.toNanos());
-    }
-    private CompletableFuture<Void> from(int i, String key, Notice n, long end) {
-        long left = end - System.nanoTime();              // 总时限
-        if (left <= 0) return CompletableFuture.failedFuture(new TimeoutException());
-        Channel c = ladder.get(i);
-        CompletableFuture<Void> f;
-        try { f = c.send(key, n); }                       // 直接抛错也要换下一级
-        catch (RuntimeException e) { f = CompletableFuture.failedFuture(e); }
-        return f.orTimeout(Math.min(c.timeout().toNanos(), left), TimeUnit.NANOSECONDS)
-                .exceptionallyCompose(e -> {
-                    try { c.cancel(key); }                // 清理失败也要换下一级
-                    catch (RuntimeException x) { e.addSuppressed(x); }
-                    return i + 1 < ladder.size()
-                            ? from(i + 1, key, n, end)
-                            : CompletableFuture.failedFuture(e);
+
+    CompletableFuture<Result> remind(String approvalId, String text, OnUnknown onUnknown, Duration total) {
+        String key = "remind-" + approvalId;
+        // 规则 7：先占位
+        if (!ledger.claim(key)) return CompletableFuture.completedFuture(Result.DUPLICATE);
+        long end = System.nanoTime() + total.toNanos();
+        // 第一级也放进链里：查目标抛错同样走下面的收尾，不会只占位不结束
+        return CompletableFuture.completedFuture(null)
+                .thenCompose(x -> from(0, false, approvalId, key, text, onUnknown, end))
+                .exceptionally(e -> Result.UNKNOWN)
+                .thenApply(r -> {
+                    // 规则 8：没办成的都交给收尾
+                    if (r == Result.FAILED || r == Result.UNKNOWN) terminal.handOff(key, r);
+                    ledger.finish(key, r);
+                    return r;
                 });
+    }
+
+    private CompletableFuture<Result> from(int i, boolean unsure, String id, String key, String text,
+                                           OnUnknown onUnknown, long end) {
+        // 规则 4：先看目标达成没有
+        if (handled.test(id)) return CompletableFuture.completedFuture(Result.ALREADY_HANDLED);
+        long left = end - System.nanoTime();
+        if (i == ladder.size() || left <= 0)
+            return CompletableFuture.completedFuture(unsure ? Result.UNKNOWN : Result.FAILED);
+        Channel c = ladder.get(i);
+        CompletableFuture<Void> sent;
+        try {
+            sent = c.send(key, text);
+        } catch (RuntimeException e) {             // 直接抛错和返回失败的结果同样处理
+            sent = CompletableFuture.failedFuture(e);
+        }
+        CompletableFuture<Void> source = sent;
+        // 规则 2：在副本上设超时，原来那个还能收到迟到的结果
+        return source.copy()
+                .orTimeout(Math.min(c.timeout().toNanos(), left), TimeUnit.NANOSECONDS)
+                .handleAsync((ok, error) -> {              // 不在超时线程上查库、发下一级
+                    if (error == null) return CompletableFuture.completedFuture(Result.SENT);
+                    Throwable e = error instanceof CompletionException && error.getCause() != null
+                            ? error.getCause() : error;
+                    // 规则 3：分三类
+                    if (e instanceof Hopeless)
+                        return CompletableFuture.completedFuture(unsure ? Result.UNKNOWN : Result.FAILED);
+                    boolean unknown = !(e instanceof NotSent);
+                    if (unknown) {
+                        // 规则 6：迟到的成功记账
+                        source.thenRun(() -> ledger.late(key, i));
+                        // 规则 5：清理失败不挡路
+                        try { c.cancel(key); } catch (RuntimeException ignored) {}
+                        if (onUnknown == OnUnknown.STOP)
+                            return CompletableFuture.completedFuture(Result.UNKNOWN);
+                    }
+                    return from(i + 1, unsure || unknown, id, key, text, onUnknown, end);
+                })
+                .thenCompose(next -> next);
+    }
+}
+
+final class Wiring {
+    // 规则 1：顺序只写在这一处
+    static Escalation reminders(Channel push, Channel sms, Channel phone,
+                                Predicate<String> handled, Ledger ledger, Terminal ticket) {
+        return new Escalation(List.of(push, sms, phone), handled, ledger, ticket);
+    }
+}
+
+final class ApprovalJob {
+    static void overdue(Escalation reminders, String approvalId) {
+        reminders.remind(approvalId, "有一张审批单超时未处理", OnUnknown.ESCALATE, Duration.ofSeconds(30));
     }
 }
 ```
 
-和规格卡不一样的地方：
+`remind` 只管「发到没有」。要「发到了但十分钟没人处理再升级」，级与级之间隔的是业务时间，要把当前级别落库，由定时任务推进，不能用内存里的超时。
 
-- 不按错误种类决定从哪一级起步，永远从头试。
-- 每级一次，没有本级重试和次数上限。
-- 没有「升级中又出事就重来」和全局预算。
+### 边界情况
+
+- 空输入或 null：骨架没有处理，入口要校验单号和内容。
+- 重复或重入：占位失败返回 `DUPLICATE`。
+- 并发：靠记录表唯一键。
+- 失败或超时后结果不明：按 `OnUnknown` 决定升级还是停下；迟到的成功记到 `late`。
+- 数量或时间上限：级数固定，每级一次，单级超时加总时限。
+- 长时间运行：进度只在内存里，进程中途退出会留下占位记录。业务里要有定时任务把超时的占位转人工。
+- 线程：下一级在公共线程池上发起；查目标、记账慢的话给 `handleAsync` 传自己的线程池。`send` 本身不能阻塞，否则超时管不到它。
+- 收尾或记账本身抛错：返回的结果以异常结束，占位记录留着，同样靠上一条的定时任务（骨架没有另行处理）。
+
+### 和规格卡不一样的地方
+
+- 框架不在级与级之间检查目标，也没有总预算和收尾动作。听规格卡，骨架已经补上。
+- 框架不分错误种类，什么失败都换下一级。听本页规则 3：结果不明时重复有损失就停。
+- 规格卡按错误种类决定从哪一级起步、每级可重试多次；这里从头试、每级一次。需要的话听规格卡补上。

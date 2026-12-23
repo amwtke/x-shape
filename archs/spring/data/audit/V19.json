@@ -1,0 +1,509 @@
+{
+ "unit": "V19",
+ "results": [
+  {
+   "id": "Z17-17",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DefaultDatabaseClient.java:110-121 用 usingWhen 在完成、出错、取消三路调 ConnectionCloseHolder.close（:558 保证只关一次）；:527 代理拒绝 close。只管一个连接，判部分。",
+   "cite": {
+    "fixed": [
+     "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+     104,
+     124
+    ],
+    "slot": [
+     "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+     437,
+     448
+    ],
+    "check": [
+     "spring-r2dbc/src/main/java/org/springframework/r2dbc/core/DefaultDatabaseClient.java",
+     518,
+     538
+    ]
+   }
+  },
+  {
+   "id": "Z17-24",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "R2dbcTransactionManager.java:177-179 建保存点，:541 提交跳过、:549 回滚到保存点、:330-333 清理时释放。但 doGetTransaction（:160）每次新建事务对象、ConnectionHolder.java:119 计数器递增，可多层嵌套，原 gap“只有一个保存点”不对。",
+   "fix": {
+    "gap": "撤销由数据库做；每层嵌套各记一个保存点（按计数器命名，可多层），但不能登记别的归还动作；框架不像 Z16-04 那样先检查是否支持保存点。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+     540,
+     551
+    ],
+    "slot": [
+     "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/R2dbcTransactionManager.java",
+     524,
+     538
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z18-14",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ConnectionFactoryUtils.java:274-337 是查、建、登记、绑定的流程；:407-408 非事务会话在提交前就解绑释放，commitAll（:415）只在允许同步本地事务时走。原 fixed 把“提交后 commitAll，结束时 closeAll”写成无条件。",
+   "fix": {
+    "fixed": "先查线程上绑定的 JmsResourceHolder；没有且有事务同步才建连接和会话、绑定并登记同步。允许同步本地事务时：主事务提交后 commitAll，事务结束时 closeAll；不允许时：事务完成前就解绑并 closeAll，不调 commitAll。监听线程用冻结的 holder 暴露当前会话。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+     298,
+     337
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+     1201,
+     1227
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/ConnectionFactoryUtils.java",
+     411,
+     420
+    ]
+   }
+  },
+  {
+   "id": "Z18-15",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JmsTemplate.java:514-537 取会话、回调、翻译、finally 关闭，属实。但 :798-799 取 min(receiveTimeout, 剩余时间)，默认值 0 表示无限等（JmsDestinationAccessor.java:119-126），min 得 0 仍无限等，“接收超时不超过事务剩余时间”只对正数超时成立。",
+   "fix": {
+    "fixed": "execute：优先取事务会话，否则新建连接和会话，回调 SessionCallback，JMSException 统一翻译，finally 关会话再释放连接；生产者、浏览器同样套一层开关。接收超时设为正数时才会被压到事务剩余时间以内；默认值 0（无限等待）压完仍是 0，事务超时管不住这次接收。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+     513,
+     538
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+     553,
+     564
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/core/JmsTemplate.java",
+     229,
+     236
+    ]
+   }
+  },
+  {
+   "id": "Z19-26",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MessagingRSocket.java:138-145 记引用计数、doFinally 里没变就释放，:163-167 未订阅释放首帧，:209-211 建头失败释放。“zip 丢弃”不在这里，是发起方 DefaultRSocketRequester.java:248-251 的另一段代码。",
+   "fix": {
+    "fixed": "交给处理器前记下引用计数，处理结束（任何信号）若计数没变就由框架释放；流式请求体从未被订阅时释放首帧；建消息头失败时释放原始 Payload。（发起方另有一段：DefaultRSocketRequester 在 zip 上用 doOnDiscard 释放被丢弃的缓冲。）"
+   },
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/rsocket/annotation/support/MessagingRSocket.java",
+     135,
+     146
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/ReactiveMessageHandler.java",
+     20,
+     27
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z20-19",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SimpAttributes.java:104-109 在会话锁内登记、已结束抛异常；:148-167 执行全部回调、逐个 catch 后标记结束；StompSubProtocolHandler.java:672-675 在 finally 里调用。回调无顺序保证。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributes.java",
+     148,
+     168
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpSessionScope.java",
+     57,
+     65
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/SimpAttributes.java",
+     103,
+     110
+    ]
+   }
+  },
+  {
+   "id": "Z21-14",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "PartGenerator.java:97-115、:127 失败时 dispose 当前状态并删已收集的 Part；:339-341 放缓冲、:447-450 删半成品临时文件。State 是私有接口（:157），解析产出的 Part 全是包内 DefaultParts，使用者填不进状态机。",
+   "fix": {
+    "fixed": "内存态 dispose 归还攒着的缓冲，写文件态 dispose 关流并删掉半成品临时文件；出错时 deleteParts 先处置当前状态，再对已收集的每个 Part 调 delete。解析成功后部件归调用方，由调用方删除（别的分区）。",
+    "slot": "框架内部的 State 实现覆盖 dispose；内部的 Part 实现覆盖 delete（接口默认空）。两者都不是给使用者填的位置。",
+    "gap": "只在失败路径统一归还且不按反序；状态接口是私有的，使用者加不进自己的归还动作；成功后部件由使用者 delete，无人查。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+     103,
+     115
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/converter/multipart/PartGenerator.java",
+     446,
+     455
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractRequestAttributes.java:36-38 先执行回调、回写会话、再置为不活跃；:79-82 遍历无 try，一个抛错后续全不执行。ServletRequestAttributes.java:133-135 请求结束后读属性抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/request/AbstractRequestAttributes.java",
+     77,
+     84
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+     219,
+     227
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+     130,
+     138
+    ]
+   }
+  },
+  {
+   "id": "Z25-02",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServletRequestAttributes.java:306-307 把回调包成监听器存进会话，:186 移除属性时先移除它；DestructionCallbackBindingListener.java:43-45 解绑即执行。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/request/DestructionCallbackBindingListener.java",
+     38,
+     46
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+     219,
+     227
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-03",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServletContextScope.java:95-99 遍历回调表无隔离；ContextCleanupListener.java:55-64 按前缀对 DisposableBean 调 destroy、失败只告警；WebApplicationContextUtils.java:178 把作用域对象挂进 ServletContext。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/ContextCleanupListener.java",
+     51,
+     70
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/support/ServletContextScope.java",
+     81,
+     101
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-37",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MultipartFilter.java:113-119 在 finally 里直接清理，没有任何异步判断；推迟到最后一次派发只有 DispatcherServlet.java:979-990 做。StandardServletMultipartResolver.java:106-116 未解析则跳过、失败只告警。",
+   "fix": {
+    "fixed": "解析后在 finally 里清理。DispatcherServlet 遇到异步请求推迟到最后一次派发；MultipartFilter 不判断异步，过滤链一返回就清理。延迟解析且从未解析过则跳过。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/multipart/support/MultipartFilter.java",
+     113,
+     120
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/multipart/support/StandardServletMultipartResolver.java",
+     104,
+     118
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-09",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DefaultWebClient.java:405-413、:420-427 在有值、空、出错、直接抛异常各路都调 releaseIfNotConsumed，没有取消分支。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+     403,
+     415
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+     418,
+     429
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-15",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractListenerWebSocketSession.java:206-227：onError 以 SERVER_ERROR 关、onComplete 正常关并发完成信号；StandardWebSocketHandlerAdapter.java:77-79 订阅 handle() 的结果。无检查。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/AbstractListenerWebSocketSession.java",
+     206,
+     228
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/socket/adapter/ContextWebSocketHandler.java",
+     35,
+     43
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z28-08",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "FrameworkServlet.java:978-1005 保存、绑定、finally 还原并 requestCompleted；DispatcherServlet.java:824-862 include 快照还原；RequestContextUtils.java:218 缺 FlashMapManager 断言失败。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+     987,
+     1008
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/FrameworkServlet.java",
+     1033,
+     1042
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestContextUtils.java",
+     207,
+     220
+    ]
+   }
+  },
+  {
+   "id": "Z29-24",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "NestedPathTag.java:94-98 存旧值写新值，:107-115 只在 doEndTag 还原（:126-128 的 doFinally 只清字段）；FormTag.java:689-700、AbstractHtmlElementBodyTag.java:82-86 在 doFinally 还原。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/NestedPathTag.java",
+     91,
+     118
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/ErrorsTag.java",
+     306,
+     329
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z30-05",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServletTestExecutionListener.java:213-215 装上并记号、:160-172 按记号还原；MicrometerObservationRegistryTestExecutionListener.java:142-143 记旧值。靠各监听器手写成对。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/web/ServletTestExecutionListener.java",
+     158,
+     173
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/observation/MicrometerObservationRegistryTestExecutionListener.java",
+     128,
+     145
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z30-24",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MockReset.java:84-85 把时机记在模拟上；MockitoResetTestExecutionListener.java:106-125 扫已实例化单例和 MockBeans 并递归父上下文；AbstractMockitoBeanOverrideHandler.java:59 登记。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockitoResetTestExecutionListener.java",
+     103,
+     126
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/bean/override/mockito/MockReset.java",
+     72,
+     88
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z30-25",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "TransactionalTestExecutionListener.java:202-235 断言无旧事务、开事务、绑线程，:251-262 结束事务再跑后置方法；TransactionContext.java:118-123 按标志回滚或提交，TestTransaction.java:130 无上下文断言失败。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+     251,
+     264
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionalTestExecutionListener.java",
+     443,
+     470
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/transaction/TransactionContext.java",
+     85,
+     92
+    ]
+   }
+  },
+  {
+   "id": "Z03-09",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "ConfigurationClassPostProcessor.java:441-453 解析、校验、再登记，属实。ConfigurationMethod.java:18 与 BeanMethod.java:29 是包内可见和 final，使用者无法实现 validate；BeanMethod.java:57 和 ConfigurationClass.java:238 的 final 限制只在 proxyBeanMethods 为真时查。",
+   "fix": {
+    "slot": "可给后处理器换 ProblemReporter。validate 的实现都在框架内部（BeanMethod 是包内 final 类），使用者加不进自己的校验。",
+    "check": "启动时：带 @Autowired 或返回 void 的 @Bean、同名重载（enforceUniqueMethods 为真时）经默认 FailFastProblemReporter 抛异常；final 配置类、private/final 的非静态 @Bean 只在 proxyBeanMethods 为真时才拦。换成不抛异常的 ProblemReporter 就拦不住。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassPostProcessor.java",
+     439,
+     458
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/parsing/FailFastProblemReporter.java",
+     58,
+     70
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/context/annotation/BeanMethod.java",
+     38,
+     61
+    ]
+   }
+  },
+  {
+   "id": "Z16-05",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "AbstractPlatformTransactionManager.java:730-735 本地记号走 processRollback(false)，静默回滚不抛异常；只有 :738-743 的全局记号才 processRollback(true)，进而在 :925 抛 UnexpectedRollbackException。原 fixed 说两种记号都抛。",
+   "fix": {
+    "fixed": "参与者失败只在事务上做记号。发起者提交时：自己调过 setRollbackOnly（本地记号）就直接回滚，不抛异常；只有别人打的全局记号，回滚后向调用者抛 UnexpectedRollbackException。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+     730,
+     746
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java",
+     354,
+     362
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+     785,
+     794
+    ]
+   }
+  },
+  {
+   "id": "Z27-03",
+   "verdict": "ok",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "RequestPredicates.java:497-503 只在结果为真时执行修改；:1043-1064 and 在副本上给右边看、两边过才合并；RouterFunctions.java:1327-1337 子树匹配后才写回原请求。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RequestPredicates.java",
+     497,
+     504
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RequestPredicates.java",
+     1042,
+     1065
+    ],
+    "check": null
+   }
+  }
+ ]
+}

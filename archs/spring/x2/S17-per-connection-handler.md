@@ -1,6 +1,6 @@
 # 每条连接一个处理器实例，断开就销毁（PerConnectionWebSocketHandler）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S17-per-tenant-instance.md) · 实例 `Z20-25`，部分
+[← 返回](README.md) · [规格卡](../../../shapes/S17-per-tenant-instance.md) · 实例 `Z20-25`，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -108,53 +108,133 @@ private void destroyHandler(WebSocketSession session) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 会话状态只放实例字段，不放静态变量和单例。
-2. 建和销成对：建成功才记账，关闭时在 `finally` 里移除。
-3. 关闭回调对「没有实例」要能容忍，不能再抛错盖住原始原因。
-4. 实例里占的资源在销毁方法里释放，不依赖垃圾回收。
-5. 加空闲超时，兜住收不到关闭事件的连接。
+1. 会话状态只放会话实例的字段，不放静态变量和单例。检查：会话类没有静态可变字段。
+2. 实例建成功才记账；关闭时从表里移除并调 `close()`。检查：工厂抛错后表里没有这条连接。
+3. 关闭回调遇到「没有实例」直接返回。检查：连续关两次不抛错。
+4. 实例占的资源在 `close()` 里释放，不靠垃圾回收。检查：关闭后缓冲区已清。
+5. 加空闲超时清扫，兜住收不到关闭事件的连接。检查：不发关闭事件，超时后表里没有它。
+6. 同一个实例上的处理消息和关闭不并发，关闭后不再处理。检查：关闭后再来消息抛错。
+7. 某个实例关闭失败只记下，不耽误别的。检查：一个 `close()` 抛错，清扫继续。
+8. 同一连接号重复打开要拒绝，且不动原来的实例。检查：第二次打开抛错后，第一条仍能用。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-interface ReviewSession { void onMessage(String text); void close(); }   // 两者可能并发，实现自己挡
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+
+interface Approvals { boolean approve(String approvalId, String operator, String comment); }
+
+/** 一条连接一个实例。规则 1：状态全在实例字段里。 */
+final class ReviewSession implements AutoCloseable {
+    private final Approvals approvals;
+    private final String approvalId, operator;
+    private final StringBuilder comment = new StringBuilder();
+    ReviewSession(Approvals approvals, String approvalId, String operator) {
+        this.approvals = approvals;
+        this.approvalId = Objects.requireNonNull(approvalId);
+        this.operator = Objects.requireNonNull(operator);
+    }
+    String onMessage(String text) {
+        if ("commit".equals(text))
+            return approvals.approve(approvalId, operator, comment.toString()) ? "OK" : "ALREADY_DONE";
+        if (comment.length() + text.length() > 4000) throw new IllegalArgumentException("意见超长");
+        comment.append(text);
+        return "MORE";
+    }
+    @Override public void close() { comment.setLength(0); }   // 规则 4：释放占用
+}
+
 final class SessionHost {
-    private record Slot(ReviewSession s, AtomicLong seen) {}
+    private static final class Slot {
+        final ReviewSession session;
+        long seen = System.nanoTime();
+        boolean closed;
+        Slot(ReviewSession s) { session = s; }
+    }
     private final Map<String, Slot> live = new ConcurrentHashMap<>();
-    private final Supplier<ReviewSession> factory;
-    SessionHost(Supplier<ReviewSession> factory) { this.factory = factory; }
 
-    void onOpen(String connId) {
-        ReviewSession s = factory.get();          // 失败就直接抛，什么都没记
-        if (live.putIfAbsent(connId, new Slot(s, new AtomicLong(System.nanoTime()))) != null) {
-            s.close();
+    void onOpen(String connId, Supplier<ReviewSession> factory) {
+        ReviewSession s = factory.get();              // 规则 2：建失败就抛，什么都没记
+        if (live.putIfAbsent(connId, new Slot(s)) != null) {
+            s.close();                                // 规则 8：只丢新的，原来的不动
             throw new IllegalStateException("连接重复: " + connId);
         }
     }
-    void onMessage(String connId, String text) {
+    String onMessage(String connId, String text) {
+        Objects.requireNonNull(text, "text");
         Slot slot = live.get(connId);
         if (slot == null) throw new IllegalStateException("没有会话: " + connId);
-        slot.seen().set(System.nanoTime());
-        slot.s().onMessage(text);
+        synchronized (slot) {                         // 规则 6：和关闭互斥
+            if (slot.closed) throw new IllegalStateException("会话已关闭: " + connId);
+            slot.seen = System.nanoTime();
+            return slot.session.onMessage(text);
+        }
     }
     void onClose(String connId) {
-        Slot slot = live.remove(connId);          // 重复关闭无害
-        if (slot != null) slot.s().close();
+        Slot slot = live.remove(connId);
+        if (slot == null) return;                     // 规则 3：重复关闭无害
+        destroy(connId, slot);                        // 规则 2：移除后销毁
     }
-    void sweep(long idleNanos) {                  // 定时调用，兜住没来的关闭事件
+    void sweep(long idleNanos) {                      // 规则 5：定时清扫
         live.forEach((id, slot) -> {
-            if (System.nanoTime() - slot.seen().get() > idleNanos && live.remove(id, slot)) {
-                try { slot.s().close(); }         // 一个关不掉不耽误别的
-                catch (RuntimeException e) { System.err.println("关闭失败 " + id + ": " + e); }
+            synchronized (slot) {
+                if (System.nanoTime() - slot.seen > idleNanos && live.remove(id, slot)) destroy(id, slot);
             }
         });
     }
+    void shutdown() { List.copyOf(live.keySet()).forEach(this::onClose); }
+    private void destroy(String id, Slot slot) {
+        synchronized (slot) {
+            slot.closed = true;
+            try { slot.session.close(); }             // 规则 7：失败只记下
+            catch (RuntimeException e) { System.err.println("关闭失败 " + id + ": " + e); }
+        }
+    }
+}
+
+final class InMemoryApprovals implements Approvals {
+    private final Map<String, String> done = new ConcurrentHashMap<>();
+    public boolean approve(String approvalId, String operator, String comment) {
+        return done.putIfAbsent(approvalId, operator + ": " + comment) == null;   // 只批一次
+    }
+}
+
+final class ReviewEndpoint implements AutoCloseable {   // 装配和调用方：接到 WebSocket 回调上
+    private final SessionHost host = new SessionHost();
+    private final Approvals approvals = new InMemoryApprovals();
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+
+    ReviewEndpoint() {
+        timer.scheduleWithFixedDelay(() -> host.sweep(TimeUnit.MINUTES.toNanos(10)),
+                1, 1, TimeUnit.MINUTES);
+    }
+    void connected(String connId, String approvalId, String user) {
+        host.onOpen(connId, () -> new ReviewSession(approvals, approvalId, user));
+    }
+    String received(String connId, String text) { return host.onMessage(connId, text); }
+    void disconnected(String connId) { host.onClose(connId); }
+    @Override public void close() { timer.shutdown(); host.shutdown(); }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 按连接起实例，不按租户。
-- 只有一个处理器类，没有「多个模块各自登记建、拆动作」，也就没有逆序拆除和半途回滚。
+- 空输入或 null：审批单号、操作人、消息为 null 抛错。`connId` 为 null 时并发表抛 `NullPointerException`。
+- 重复：重复打开被拒，重复关闭无害，重复提交返回 `ALREADY_DONE`。
+- 并发：同一连接串行处理，不同连接并行。审批调用卡住会挡住本连接的关闭，清扫线程也会跟着卡住，业务里要给调用设超时。
+- 超时后结果不明：`approve` 抛错时不知道批没批。重连后再提交一次，靠「只批一次」兜住。
+- 上限与长时间运行：意见限 4000 字。连接总数没有上限，业务里要在 `onOpen` 前限制。
+- 重连：状态随连接丢掉。要续传就存到外部。
+
+### 和规格卡不一样的地方
+
+- 按连接起实例，不按租户。需求是「每个租户一份」时听规格卡。
+- 只有一个会话类，没有「多个模块各自登记建、拆动作」，也就没有逆序拆除和半途回滚。有两个以上模块参与开通时听规格卡。
+- 规格卡要求状态由引擎按键分配。这里状态就是实例字段。**这里照本页**：单模块、生命周期跟着连接时，实例字段更直接。

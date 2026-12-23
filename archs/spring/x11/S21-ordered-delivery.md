@@ -1,6 +1,6 @@
 # 同一会话一次只发一条（`OrderedMessageChannelDecorator`）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S21-event-bits-single-consumer.md) · 实例 `Z20-13`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S21-event-bits-single-consumer.md) · 实例 `Z20-13`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -128,53 +128,178 @@ if (preserveOrder) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 生产者只入队，不直接调处理方。
-2. 完成信号放在 `finally` 里，成功失败都发。
-3. 信号要认消息：只有队首还是这条时才移除，重复信号无效。
-4. 给队列设上限，给单条处理设超时。框架两样都没有。
-5. 失败要丢弃时，先写死信记录。
+1. 生产者只入队，不直接调处理方。检查：只有 `submit` 这一个入口。
+2. 成功和失败都要让引擎知道：成功调 `done.accept(null)`；失败就抛出去，异步处理方则调 `done.accept(异常)`。检查：处理方没有「吞掉异常再报成功」的路径。
+3. 信号认次数：同一次投递只生效一次。检查：`done` 调两次不会跳过下一条。
+4. 每个订单的队列和同时在排的订单数都有上限。检查：超限抛异常。
+5. 处理失败先写死信，再做下一条。检查：下一条开始时死信里已经能查到。
+6. 超时不自动放行下一条，记下并告警，等迟到的信号或人工跳过（跳过只对已超时的队列有效）。检查：旧的没结束时下一条不会开始。
+7. 下一条交给线程池执行，不在 `done` 里直接递归调。检查：同步回信积压一千条也不栈溢出。
+8. 停机先拒新的，再等排空。检查：关闭后 `submit` 抛异常。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-final class OrderLane<E> {
-    private final Queue<E> queue = new LinkedBlockingQueue<>(1000);
-    private final AtomicBoolean busy = new AtomicBoolean();
-    private final BiConsumer<E, Runnable> handler;
+示意，已编译，未运行（Java 21）。
 
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+record OrderEvent(String orderId, String type) {}
+interface Handler { void handle(OrderEvent event, Consumer<Throwable> done); }   // null 表示成功
+interface DeadLetters { void save(OrderEvent event, String cause); }
+interface Alarm { void raise(String what); }
+
+final class OrderLanes {
+    private static final class Lane {
+        final Deque<OrderEvent> queue = new ArrayDeque<>();
+        long ticket;
+        boolean stalled;
+        ScheduledFuture<?> deadline;
+    }
+    private final Map<String, Lane> lanes = new HashMap<>();     // 由 this 的锁保护
+    private final Handler handler;
+    private final DeadLetters dead;
+    private final Alarm alarm;
+    private final ExecutorService workers;
     private final ScheduledExecutorService timer;
+    private boolean closed;
 
-    OrderLane(BiConsumer<E, Runnable> handler, ScheduledExecutorService timer) {
-        this.handler = handler;
+    OrderLanes(Handler handler, DeadLetters dead, Alarm alarm, ExecutorService workers, ScheduledExecutorService timer) {
+        this.handler = Objects.requireNonNull(handler);
+        this.dead = Objects.requireNonNull(dead);
+        this.alarm = Objects.requireNonNull(alarm);
+        this.workers = workers;
         this.timer = timer;
     }
 
-    void submit(E event) { queue.add(event); trySend(); }  // 队列满时抛错
-
-    private void trySend() {
-        if (!queue.isEmpty() && busy.compareAndSet(false, true)) sendNext();
+    synchronized void submit(OrderEvent event) {                 // 规则 1
+        if (closed) throw new IllegalStateException("已关闭");    // 规则 8
+        Lane lane = lanes.get(event.orderId());
+        if (lane == null) {
+            if (lanes.size() >= 10_000) throw new RejectedExecutionException("订单数超限");   // 规则 4
+            lane = new Lane();
+            lanes.put(event.orderId(), lane);
+            lane.queue.add(event);
+            start(lane);
+        } else {
+            if (lane.queue.size() >= 1_000) throw new RejectedExecutionException("队列已满");  // 规则 4
+            lane.queue.add(event);
+        }
     }
 
-    private void sendNext() {
-        E head = queue.peek();
-        if (head == null) { busy.set(false); trySend(); return; }
-        AtomicBoolean done = new AtomicBoolean();
-        Runnable ack = () -> {
-            if (done.compareAndSet(false, true)) { queue.remove(); sendNext(); }
-        };
-        timer.schedule(() -> { if (!done.get()) { /* 写死信 */ ack.run(); } }, 30, TimeUnit.SECONDS);
-        try { handler.accept(head, ack); }
-        catch (RuntimeException ex) { /* 写死信 */ ack.run(); }
+    private void start(Lane lane) {                              // 调用时持锁
+        long ticket = ++lane.ticket;
+        OrderEvent head = lane.queue.peekFirst();
+        lane.deadline = timer.schedule(() -> stalled(lane, head, ticket), 30, TimeUnit.SECONDS);
+        // 规则 7；线程池拒绝时由超时告警兜底
+        try { workers.execute(() -> run(lane, head, ticket)); }
+        catch (RejectedExecutionException ex) { alarm.raise("派发被拒 " + head); }
+    }
+
+    private void run(Lane lane, OrderEvent head, long ticket) {
+        Consumer<Throwable> done = error -> finish(lane, head, ticket, error);
+        try { handler.handle(head, done); }                      // 规则 2
+        catch (RuntimeException | Error ex) { done.accept(ex); }
+    }
+
+    private void finish(Lane lane, OrderEvent head, long ticket, Throwable error) {
+        boolean current;
+        synchronized (this) {
+            current = lanes.get(head.orderId()) == lane && lane.ticket == ticket;   // 规则 3
+            if (current) {
+                lane.ticket++;
+                lane.stalled = false;
+                lane.deadline.cancel(false);
+            }
+        }
+        try { if (error != null) record(head, error.toString()); }   // 规则 5：先写死信（锁外）
+        finally { if (current) advance(lane, head.orderId()); }      // 再放行
+    }
+
+    private synchronized void advance(Lane lane, String orderId) {
+        lane.queue.removeFirst();
+        if (!lane.queue.isEmpty()) { start(lane); return; }
+        lanes.remove(orderId);
+        notifyAll();
+    }
+
+    private void stalled(Lane lane, OrderEvent head, long ticket) {
+        synchronized (this) {
+            if (lane.ticket != ticket) return;
+            lane.stalled = true;
+        }
+        record(head, "超时");                                     // 规则 6：不放行
+        alarm.raise("订单队列停住 " + head);
+    }
+
+    synchronized void skip(String orderId) {                     // 人工确认旧处理不会再写之后调用
+        Lane lane = lanes.get(orderId);
+        if (lane == null || !lane.stalled) return;               // 规则 6：只跳过已超时的
+        lane.stalled = false;
+        lane.ticket++;
+        advance(lane, orderId);
+    }
+
+    private void record(OrderEvent event, String cause) {
+        try { dead.save(event, cause); }
+        catch (RuntimeException ex) { alarm.raise("死信写入失败 " + event + " " + cause); }
+    }
+
+    synchronized boolean close(long millis) throws InterruptedException {   // 规则 8
+        closed = true;
+        long end = System.currentTimeMillis() + millis;
+        while (!lanes.isEmpty()) {
+            long left = end - System.currentTimeMillis();
+            if (left <= 0) return false;
+            wait(left);
+        }
+        return true;
+    }
+}
+
+interface Orders { String status(String orderId); void apply(String orderId, String currentStatus, String event); }
+final class OrderEventHandler implements Handler {               // 调用方
+    private final Orders orders;
+    OrderEventHandler(Orders orders) { this.orders = orders; }
+    public void handle(OrderEvent event, Consumer<Throwable> done) {
+        String status = orders.status(event.orderId());          // 先重读当前状态
+        orders.apply(event.orderId(), status, event.type());     // 按状态条件更新，重复事件无效
+        done.accept(null);                                       // 规则 2：抛错时走不到这里，由引擎接
+    }
+}
+
+final class OrderInbox {                                         // 装配和调用方
+    private final OrderLanes lanes;
+    OrderInbox(Orders orders, DeadLetters dead, Alarm alarm) {
+        this.lanes = new OrderLanes(new OrderEventHandler(orders), dead, alarm,
+                Executors.newFixedThreadPool(8), Executors.newSingleThreadScheduledExecutor());
+    }
+    void onMessage(String orderId, String type) {                // 抛异常时不要确认这条消息
+        lanes.submit(new OrderEvent(Objects.requireNonNull(orderId), Objects.requireNonNull(type)));
     }
 }
 ```
 
-同步回信会递归，积压很长时要改成循环或交给线程池。
+### 边界情况
 
-和规格卡不一样的地方：
+- 空事件或空单号：入口 `onMessage` 拒绝 `null`。
+- 线程池：停机时先 `close`，再由装配方关两个线程池（骨架没有写）。
+- 重复事件：不合并，靠按状态条件更新。
+- 并发：队列和标志全在一把锁里。上一条结束与下一条开始之间没有空隙。
+- 超时后结果不明：见规则 6。`skip` 前要确认旧处理已停。
+- 进程重启：内存队列丢失。骨架没有处理，丢不起就先落表再排队。
+- 多实例：只保本进程内的顺序，同一订单要路由到同一节点。
+- 异步处理方出错没调 `done`：靠超时告警发现。超时的事件已进死信，之后又成功的话，重放死信要能重复执行。
 
-- 用队列代替事件位，重复事件不合并，逐条保序。
-- 没有专门的工人线程，抢到标志的调用方线程临时充当。
-- 一次只取一条，要等外部回信，不是「一次取走全部」。
+### 和规格卡不一样的地方
+
+- 规格卡用事件位、重复合并。这里逐条排队不合并。事件各带内容时**这里照本页**；「只看最新状态」的听规格卡。
+- 规格卡有固定的消费者线程。这里从线程池借线程，靠「队头未完成就不取下一个」保证单消费者。
+- 规格卡要求处理函数先重读状态、幂等。框架不管；听规格卡，骨架在处理方里做。
+- 框架没有超时、队列无上限、不排空；处理抛错只放行下一条，不留记录。骨架按规格卡和本页规则补上。
+- 超时后停住是**本页的选择**，规格卡没写。框架对不回信的消息也是一直停着（它根本不计时），本页只多了死信和告警。理由：旧处理可能还在跑，放行下一条会让两条同时改一个订单。代价是这张订单要等人处理；能接受并行覆盖的场景才可以改成放行。

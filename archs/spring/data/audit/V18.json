@@ -1,0 +1,524 @@
+{
+ "unit": "V18",
+ "results": [
+  {
+   "id": "R09+1",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SimpleTransactionScope.java:38-41 首次取对象时登记同步并绑定持有者，:66-70 只登记回调（无持有者就什么都不做），:109-115 按 LinkedHashMap 正序执行、没有 try。回调挂在事务作用域上动态登记，是 S09，缺反序与失败隔离。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/SimpleTransactionScope.java",
+     98,
+     117
+    ],
+    "slot": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/SimpleTransactionScope.java",
+     65,
+     76
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationManager.java",
+     322,
+     330
+    ]
+   }
+  },
+  {
+   "id": "Z01-18",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "贴合",
+   "why": "DefaultSingletonBeanRegistry.java:682-694 置销毁中标志后按登记下标倒序销毁，:765-797 先销依赖者再调 destroy 再销内部 bean，:289-290 销毁中拒绝创建；AbstractBeanFactory.java:1924 起由框架在创建时自动登记。三样齐全。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+     682,
+     702
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+     1924,
+     1943
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+     286,
+     294
+    ]
+   }
+  },
+  {
+   "id": "Z06-19",
+   "verdict": "move",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "SchedulerFactoryBean.java:573 起在调 Quartz 前把对象放进 ThreadLocal、finally 里 remove；LocalTaskExecutorThreadPool.java:50-53、LocalDataSourceJobStore.java:88-92 在 initialize 里读、读不到就抛。扩展点不登记任何归还动作，做的是“引擎建好上下文、SPI 在里面取、读不到报错、引擎收回”，对应 S31 第 1 到 4 步而不是 S09 的登记清单。",
+   "cite": {
+    "fixed": [
+     "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerFactoryBean.java",
+     588,
+     627
+    ],
+    "slot": [
+     "spring-context-support/src/main/java/org/springframework/scheduling/quartz/LocalTaskExecutorThreadPool.java",
+     47,
+     55
+    ],
+    "check": [
+     "spring-context-support/src/main/java/org/springframework/scheduling/quartz/LocalDataSourceJobStore.java",
+     86,
+     95
+    ]
+   },
+   "fix": {
+    "gap": "前提只靠 initialize 里的判空，没有机器可读的契约声明；可传的东西写死四样，收回用 remove 而不是还原旧值。",
+    "also": [
+     "X05/S09"
+    ]
+   }
+  },
+  {
+   "id": "Z08-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MBeanRegistrationSupport.java:122-162 锁内 registerMBean、按策略处理撞名、成功才记账，:170-180 按快照正序撤销，:192-211 只撤账本里有的。是边登记边记账、销毁时统一撤的动态清单。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/jmx/support/MBeanRegistrationSupport.java",
+     122,
+     161
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/jmx/support/ConnectorServerFactoryBean.java",
+     149,
+     163
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/jmx/support/MBeanRegistrationSupport.java",
+     118,
+     135
+    ]
+   }
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "MBeanExporter.java:980-981 先把名单放进 registeredNotificationListeners 再逐个挂，:997-1018 按名单摘；NotificationListenerRegistrar.java:126-137 先解析出全部名字再逐个挂。登记与撤销成对属实，但原文“逐个 add 并记下”顺序反了，“缺目标名抛错”只对 Registrar 成立（:110-111）。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/jmx/export/MBeanExporter.java",
+     969,
+     992
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/jmx/access/NotificationListenerRegistrar.java",
+     121,
+     142
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/jmx/access/NotificationListenerRegistrar.java",
+     106,
+     115
+    ]
+   },
+   "fix": {
+    "fixed": "解析出 ObjectName（导出器里没指定则用全部已登记的；写 bean 名的在登记时换成 ObjectName）→先记下名单、再逐个 addNotificationListener→销毁时按名单逐个 remove，摘除失败只记日志；Registrar 最后关闭连接器。",
+    "check": "启动时：缺监听器抛 IllegalArgumentException；独立的 NotificationListenerRegistrar 缺目标名也抛（导出器里不写目标名表示挂到全部）；挂载失败抛 MBeanExportException 或 JmxException。"
+   }
+  },
+  {
+   "id": "Z08-12",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JndiTemplate.java:75-83 取 Context、回调、finally 归还。JndiLocatorSupport.java:116-120 只在 resourceRef 为 true 且名字不带 scheme 时才补 java:comp/env/ 前缀，原文没写这个条件。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/jndi/JndiTemplate.java",
+     75,
+     84
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/jndi/JndiTemplate.java",
+     120,
+     128
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "execute：getContext→回调→finally releaseContext；lookup/bind/rebind/unbind 都走它。按名查找时，只有 resourceRef=true 且名字不带 scheme 才补 java:comp/env/ 前缀并先试它，找不到再试原名；类型不符抛 TypeMismatchNamingException。"
+   }
+  },
+  {
+   "id": "Z10-10",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "PropagationContextElement.java:76-87 恢复时 setThreadLocals 并返回 Scope，:71-72 挂起时 close；CoroutinesUtils.java:89-90 与 ReactiveAdapterRegistry.java:351-353 都是有条件才装上，原文漏了条件。属于临时切换上下文、用完还原。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/PropagationContextElement.java",
+     70,
+     88
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/ReactiveAdapterRegistry.java",
+     349,
+     354
+    ],
+    "check": null
+   },
+   "fix": {
+    "slot": "登记在 Micrometer ContextRegistry 里的访问器决定搬哪些值；框架只在有条件时装上本元素（挂起函数调用要开了 Reactor 自动上下文传播，Flow 转换要类路径上有上下文传播库），也可以自己加进协程上下文。"
+   }
+  },
+  {
+   "id": "Z11-17",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractCharSequenceDecoder.java:104-105 doFinally 加 doOnDiscard、:169-183 finally 释放，CharSequenceEncoder.java 失败时释放刚分配的缓冲。各出口靠写的人手挂释放，没有检查；并入的三处同样是丢弃时释放（MultipartHttpMessageReader 释放的是 Part 文件）。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/codec/AbstractCharSequenceDecoder.java",
+     94,
+     106
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/codec/CharSequenceEncoder.java",
+     79,
+     95
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z14-16",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ExpressionState.java:98-109 压栈弹栈、弹空抛异常，:195-201 作用域根栈；MethodReference.java:243-255 与 Projection.java:127-142 各自 try/finally 成对调用。临时换上下文用完换回，归还靠节点手写。",
+   "cite": {
+    "fixed": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+     91,
+     109
+    ],
+    "slot": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/ast/MethodReference.java",
+     243,
+     256
+    ],
+    "check": [
+     "spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java",
+     102,
+     109
+    ]
+   }
+  },
+  {
+   "id": "Z15-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JdbcTemplate.java:348-367 的 ConnectionCallback 重载只取连接、回调、还连接，没有建语句和 applyStatementSettings，原文说四个重载顺序相同不对；:393-423、:644-687 带语句的重载才是那个顺序。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+     393,
+     424
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+     432,
+     450
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "带语句的三个 execute（Statement、PreparedStatement、CallableStatement）固定顺序：DataSourceUtils 取连接→建语句→applyStatementSettings→回调→handleWarnings；ConnectionCallback 版只取连接→回调→归还。SQLException 先归还资源再翻译；finally 关语句、还连接（返回 Stream 时改由 onClose 归还）。"
+   }
+  },
+  {
+   "id": "Z15-02",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JdbcTemplate.java:665-685 成功与失败两路都用 instanceof 查 ParameterDisposer，StatementCreatorUtils.java:498-514 逐个值调 cleanup。资源靠实现接口被发现，语句结束时统一释放。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/JdbcTemplate.java",
+     663,
+     687
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/core/StatementCreatorUtils.java",
+     498,
+     513
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z15-06",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DataSourceUtils.java:92-134 先查绑定的 holder，没有就取并登记同步和绑定；:396-410 归还时在事务内只减计数，否则按 SmartDataSource.shouldClose 关。绕过它没有任何拦截。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+     95,
+     127
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/SingleConnectionDataSource.java",
+     208,
+     218
+    ],
+    "check": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+     68,
+     78
+    ]
+   }
+  },
+  {
+   "id": "Z15-31",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DataSourceUtils.java:184-215 改只读和隔离级别并返回原值，:250-275 按原值还原、失败只记 debug；DataSourceTransactionManager.java:379 在事务清理时成对调用。临时改状态用完还原，成对靠调用方。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+     250,
+     275
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java",
+     365,
+     386
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z15-32",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JdbcUtils.java:320-365 取连接、getMetaData 失败且是事务连接时另取新连接重试、回调、异常包成 MetaDataAccessException、finally 归还，与说明一致。单资源模板，部分贴合。",
+   "cite": {
+    "fixed": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/support/JdbcUtils.java",
+     320,
+     358
+    ],
+    "slot": [
+     "spring-context-support/src/main/java/org/springframework/scheduling/quartz/LocalDataSourceJobStore.java",
+     104,
+     115
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z16-03",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractPlatformTransactionManager.java:603-633 先挂起同步回调、再 doSuspend、再清各项状态，失败装回回调；:649-664 按保存内容恢复；:1164-1167 doSuspend 默认抛异常。收起与放回成对，是 S09 的保存恢复形态。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+     603,
+     633
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceTransactionManager.java",
+     313,
+     324
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+     1160,
+     1167
+    ]
+   }
+  },
+  {
+   "id": "Z16-04",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractTransactionStatus.java:131-164 建点并持有、回滚后释放、提交时释放，没持有就抛 TransactionUsageException；AbstractPlatformTransactionManager.java:459-468 建嵌套并检查开关。一个回退记号随内层事务作用域归还，部分贴合。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractTransactionStatus.java",
+     131,
+     165
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/JdbcTransactionObjectSupport.java",
+     126,
+     157
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+     450,
+     457
+    ]
+   }
+  },
+  {
+   "id": "Z16-06",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "TransactionAspectSupport.java:371-413 正常返回时先在 finally 里 cleanupTransactionInfo 再提交，原文顺序写反；TransactionTemplate.java:137-147 对任何异常都回滚，回滚规则只用于声明式。归类 S09 部分可以保留。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+     366,
+     388
+    ],
+    "slot": [
+     "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionInterceptor.java",
+     111,
+     129
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/interceptor/TransactionAspectSupport.java",
+     297,
+     308
+    ]
+   },
+   "fix": {
+    "fixed": "取事务 → 调业务回调。声明式：抛异常时按回滚规则回滚或提交，先恢复上一层线程上的事务信息，正常返回的再提交。编程式（TransactionTemplate）：任何异常都回滚，正常返回则提交。响应式版本用 usingWhen，取消时回滚。"
+   }
+  },
+  {
+   "id": "Z16-13",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "TransactionSynchronizationManager.java:159-166 重复绑定抛异常，:243-249 解绑不存在的键抛异常；ResourceHolderSynchronization.java:81 起在完成时解绑、按钩子决定释放时机。绑定与归还分两步登记，部分贴合。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSynchronization.java",
+     80,
+     104
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/EntityManagerFactoryUtils.java",
+     609,
+     629
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/TransactionSynchronizationManager.java",
+     159,
+     166
+    ]
+   }
+  },
+  {
+   "id": "Z16-19",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractMessageEndpointFactory.java:218-229 开事务换类加载器，:269-280 还原并结束事务，:283-293 release 回滚未完事务；GenericMessageEndpointFactory 用 try/finally 补调。前后成对，但由资源适配器驱动，部分贴合。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/jca/endpoint/AbstractMessageEndpointFactory.java",
+     269,
+     293
+    ],
+    "slot": [
+     "spring-tx/src/main/java/org/springframework/transaction/jta/SimpleTransactionFactory.java",
+     43,
+     50
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/jca/endpoint/AbstractMessageEndpointFactory.java",
+     310,
+     317
+    ]
+   }
+  },
+  {
+   "id": "Z17-08",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "EntityManagerFactoryUtils.java:559-630 的 JPA 同步没有提交前刷新，ConnectionFactoryUtils 的 R2DBC 同步也没有；只有 SpringSessionSynchronization.java:85-93 在 beforeCommit 里 flush。原文把刷新写成三者共有。取用与归还归类无误。",
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/EntityManagerFactoryUtils.java",
+     263,
+     295
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/EntityManagerFactoryUtils.java",
+     583,
+     617
+    ],
+    "check": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SpringSessionContext.java",
+     159,
+     170
+    ]
+   },
+   "fix": {
+    "fixed": "先查绑定的 Holder；没有就新建、登记事务同步、绑定；挂起时解绑、恢复时绑回；事务完成时解绑并关闭自己新建的。只有 Hibernate Session 的同步在提交前刷新（只读或 MANUAL 时不刷）。同步顺序按固定的 order 值。"
+   }
+  },
+  {
+   "id": "Z17-12",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "OpenEntityManagerInViewFilter.java:143-183 已绑定就只参与，否则新建绑定，finally 解绑、非异步才关；AsyncRequestInterceptor 在超时或出错后关。请求作用域取还一种资源，部分贴合。",
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/support/OpenEntityManagerInViewFilter.java",
+     143,
+     182
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/support/AsyncRequestInterceptor.java",
+     58,
+     91
+    ],
+    "check": null
+   }
+  }
+ ]
+}

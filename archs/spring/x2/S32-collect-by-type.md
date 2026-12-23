@@ -1,6 +1,6 @@
 # 向容器按类型要一遍，排好序串成链（WebHttpHandlerBuilder）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S32-self-registration.md) · 实例 `Z23-09`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S32-self-registration.md) · 实例 `Z23-09`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -112,52 +112,147 @@ WebHttpHandlerBuilder builder = new WebHttpHandlerBuilder(
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 链上的每一环都显式给顺序值，并在一处定义这些常量。
-2. 必须存在的环节，装配时按清单核对一遍，缺了启动失败。
-3. 可选部件取默认值时打一条日志，写明用的是默认。
-4. 装配结束后把最终链的顺序打印出来，或写测试断言它。
-5. 外层包装（统一异常处理）由装配器固定套，不做成链上可排序的一环。
+1. 链上的每一环都显式给顺序值，常量集中定义在一处。检查：实现类里没有裸数字。
+2. 名字和顺序值都不能重复，重复就启动失败。检查：两环给同一个值，装配抛错。
+3. 必须存在的环节按清单核对，缺了启动失败。检查：从容器里拿掉风控，装配抛错。
+4. 可选部件用了默认实现时打一条日志。检查：不提供审计实现时日志里有「用默认审计」。
+5. 装配结束打印最终链的顺序，并写测试断言它。检查：启动日志里有整条链。
+6. 异常兜底由装配器固定套在链外面，不做成链上可排序的一环。检查：任一环抛错都得到拒绝结果。
+7. 链装配完不可改。检查：链用不可变列表保存。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+record Order(String id, String userId, long cents) {}
+record Result(boolean accepted, String reason) {}
+
 interface OrderCheck {
-    String name();  int order();
-    void check(Order o);               // 不通过就抛异常
+    String name();
+    int order();
+    Optional<String> reject(Order o);                 // 空表示放行
 }
-record Order(String id, long cents) {}
-final class Orders { static final int BLACKLIST = 100, RATE = 200, RISK = 300; }  // 顺序值只在这里定
+interface AuditSink { void record(String line); }     // 可选部件
+
+final class Orders {                                  // 规则 1：顺序值只在这里定
+    static final int BLACKLIST = 100, RATE = 200, RISK = 300;
+}
+
+final class BlacklistCheck implements OrderCheck {
+    private final Set<String> banned;
+    BlacklistCheck(Set<String> banned) { this.banned = Set.copyOf(banned); }
+    public String name() { return "blacklist"; }
+    public int order() { return Orders.BLACKLIST; }
+    public Optional<String> reject(Order o) {
+        return banned.contains(o.userId()) ? Optional.of("BANNED") : Optional.empty();
+    }
+}
+final class RateCheck implements OrderCheck {
+    private final Map<String, Integer> count = new ConcurrentHashMap<>();
+    public String name() { return "rate"; }
+    public int order() { return Orders.RATE; }
+    public Optional<String> reject(Order o) {         // 示意：没有按时间窗清零
+        return count.merge(o.userId(), 1, Integer::sum) > 100 ? Optional.of("TOO_MANY") : Optional.empty();
+    }
+}
+final class RiskCheck implements OrderCheck {
+    public String name() { return "risk"; }
+    public int order() { return Orders.RISK; }
+    public Optional<String> reject(Order o) {
+        return o.cents() > 1_000_000 ? Optional.of("NEED_REVIEW") : Optional.empty();
+    }
+}
+
+/** 代替依赖注入容器；有 Spring 时直接注入 List<OrderCheck>。 */
+record Container(List<Object> beans) {
+    <T> List<T> ofType(Class<T> type) {
+        return beans.stream().filter(type::isInstance).map(type::cast).toList();
+    }
+}
 
 final class OrderPipeline {
     private final List<OrderCheck> checks;
+    private final AuditSink audit;
+    private OrderPipeline(List<OrderCheck> checks, AuditSink audit) { this.checks = checks; this.audit = audit; }
 
-    OrderPipeline(Collection<OrderCheck> found, Set<String> mustHave) {
-        checks = found.stream()
-                .sorted(Comparator.comparingInt(OrderCheck::order)
-                        .thenComparing(OrderCheck::name))
-                .toList();
-        Set<String> missing = new HashSet<>(mustHave);
-        checks.forEach(c -> missing.remove(c.name()));
-        if (!missing.isEmpty())
-            throw new IllegalStateException("缺少必需检查: " + missing);
-        System.out.println("检查链: " + checks.stream().map(OrderCheck::name).toList());
-    }
-    String submit(Order o) {
-        try {                          // 固定套在外层
-            for (OrderCheck c : checks) c.check(o);
-            return "ACCEPTED";
-        } catch (RuntimeException e) {
-            System.err.println("订单 " + o.id() + " 检查抛错: " + e);   // 原因别丢
-            return "REJECTED: " + e.getMessage();
+    static OrderPipeline assemble(Container c, Set<String> mustHave) {
+        List<OrderCheck> sorted = c.ofType(OrderCheck.class).stream()
+                .sorted(Comparator.comparingInt(OrderCheck::order))
+                .toList();                            // 规则 7：不可变
+        Set<String> names = new HashSet<>();
+        Set<Integer> values = new HashSet<>();
+        for (OrderCheck check : sorted) {
+            // 规则 2：重名、重值都启动失败
+            if (!names.add(check.name()) || !values.add(check.order()))
+                throw new IllegalStateException("检查重名或顺序值重复: " + check.name());
         }
+        Set<String> missing = new HashSet<>(mustHave);
+        missing.removeAll(names);
+        // 规则 3：缺必需环节启动失败
+        if (!missing.isEmpty()) throw new IllegalStateException("缺少必需检查: " + missing);
+        List<AuditSink> sinks = c.ofType(AuditSink.class);
+        if (sinks.size() > 1) throw new IllegalStateException("审计实现不唯一");
+        if (sinks.isEmpty()) System.out.println("用默认审计：打到标准输出");   // 规则 4
+        AuditSink sink = sinks.isEmpty() ? System.out::println : sinks.get(0);
+        // 规则 5：打印最终链
+        System.out.println("检查链: " + sorted.stream().map(OrderCheck::name).toList());
+        return new OrderPipeline(sorted, sink);
+    }
+
+    Result check(Order o) {
+        Objects.requireNonNull(o, "order");
+        try {                                         // 规则 6：兜底固定套在链外
+            for (OrderCheck check : checks) {
+                Optional<String> why = check.reject(o);
+                if (why.isPresent()) return new Result(false, why.get());
+            }
+            return new Result(true, "OK");
+        } catch (RuntimeException e) {
+            audit.record("订单 " + o.id() + " 检查出错: " + e);
+            return new Result(false, "SYSTEM_ERROR"); // 出错按拒绝处理
+        }
+    }
+}
+
+final class OrderService {                            // 调用方
+    private final OrderPipeline pipeline;
+    private final Map<String, Order> saved = new ConcurrentHashMap<>();
+    OrderService(OrderPipeline pipeline) { this.pipeline = pipeline; }
+
+    Result submit(Order o) {
+        if (saved.containsKey(o.id())) return new Result(true, "ALREADY_ACCEPTED");
+        Result r = pipeline.check(o);                 // 检查放在落库之前
+        if (r.accepted()) saved.putIfAbsent(o.id(), o);
+        return r;
+    }
+}
+
+final class App {
+    static OrderService boot() {
+        Container c = new Container(List.of(
+                new RiskCheck(), new BlacklistCheck(Set.of("u-bad")), new RateCheck()));
+        return new OrderService(OrderPipeline.assemble(c, Set.of("blacklist", "rate", "risk")));
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 没有编译期或链接期的收集，清单是启动时向容器要的。
-- 次序是数值排序加固定套层，不是分级。
-- 有些位置是单例且按名字取，不是清单。
+- 空输入或 null：订单为 null 抛 `NullPointerException`。一个检查都没收到时，必需清单非空就启动失败。
+- 重复提交：已接受的订单号直接返回。两个线程同时提交同一单，检查可能跑两遍，落库只有一份；有计数副作用的检查（限流）会多算一次。
+- 并发：链不可变。有状态的检查自己保证线程安全。
+- 失败或超时：检查抛错按拒绝处理。检查调远端卡住，骨架没有超时，业务里要在那一环自己设。
+- 上限与长时间运行：限流计数只增不清，内存随用户数涨。业务里要换成带时间窗的计数。
+
+### 和规格卡不一样的地方
+
+- 规格卡用级别枚举，同级不保证先后。这里用数值顺序值，且不许重复。**这里照本页**：链上各团队各写一环，而先后有业务含义，数值能插队又能查重。环节只有三四个且很少变时，听规格卡，手写顺序清单。
+- 规格卡要求记录每个入口的耗时、能按名字屏蔽。骨架没做。**听规格卡**，需要运营开关时在 `assemble` 里加屏蔽名单，必需环节不许被屏蔽。
+- 规格卡要求启动时校验清单完整性。骨架照做了。框架本身对缺可选部件是静默的，**听规格卡**。

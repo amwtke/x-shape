@@ -1,0 +1,283 @@
+{
+ "unit": "V29",
+ "results": [
+  {
+   "id": "Z04-11",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "DefaultLifecycleProcessor.java:432 按 phase 降序分组，:457-460 先停依赖方，:652-672 用 CountDownLatch 限时等回调，超时只记 info；到点没有任何实现者回调，所以是部分。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+     652,
+     678
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/concurrent/ExecutorLifecycleDelegate.java",
+     73,
+     88
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/context/support/DefaultLifecycleProcessor.java",
+     664,
+     673
+    ]
+   }
+  },
+  {
+   "id": "Z16-14",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "ResourceHolderSupport.java:91 记下截止时刻，:115-145 取剩余时间时过期即标 rollback-only 并抛异常；JtaTransactionManager.java:935 交给 UserTransaction；全程没有处置回调。并入的 DataSourceUtils.java:354-356 是同一个截止时刻下发到语句。",
+   "cite": {
+    "fixed": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/ResourceHolderSupport.java",
+     115,
+     145
+    ],
+    "slot": [
+     "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/DataSourceUtils.java",
+     348,
+     362
+    ],
+    "check": [
+     "spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java",
+     371,
+     379
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z20-11",
+   "verdict": "move",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "DefaultStompSession.java:555-558 排定时、:608-638 只认先到者，期限本身成立；但 :586-598 的丢失处置是无返回值的 Runnable，不能回答「再等」等结果，和 S36 规格卡写法明显不同。另外 addReceiptLostTask 没有 receiptId 断言（只有 :573 的 addReceiptTask 有）。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+     608,
+     640
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+     586,
+     598
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+     547,
+     559
+    ]
+   },
+   "fix": {
+    "gap": "处置回调是无返回值的 Runnable，不能回答「已处理、再等等、放弃」，也不能重新计时；回调可以不登记，期限照样计。",
+    "check": "运行时：要跟踪回执却没配 TaskScheduler 断言失败；没有 receipt 号时调 addReceiptTask 断言失败，调 addReceiptLostTask 不报错，回调永远不会执行。"
+   }
+  },
+  {
+   "id": "Z20-15",
+   "verdict": "move",
+   "shape": "X16",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "SubProtocolWebSocketHandler.java:499-514 检查者遍历全部长期存在的会话，按自己记的创建时间和「处理过消息」记号（:345）判断并关闭。盯的是对象有没有进展，不是一次请求，按「S36 和 S37」的分法是 S37，做法同 Z23-28 的顺带清扫。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+     490,
+     515
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+     318,
+     331
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+     503,
+     515
+    ]
+   },
+   "fix": {
+    "gap": "只看有没有处理过第一条消息，之后不再续期；没有定时器，没有新连接就不检查；处置写死为关会话。"
+   }
+  },
+  {
+   "id": "Z22-22",
+   "verdict": "fix",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "JdkClientHttpRequest.java:275-289 启动定时，:127-130 把取消异常转成 HttpTimeoutException；但 :297-304 的包装流只覆盖 close，读响应体时到点被 :284 关流，read 抛出的异常不会转换。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+     273,
+     290
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+     101,
+     117
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/client/JdkClientHttpRequest.java",
+     299,
+     311
+    ]
+   },
+   "fix": {
+    "check": "运行时：等响应阶段超时抛 HttpTimeoutException；读响应体阶段到点只是关掉响应体，read 抛出的异常不转成超时异常。参数为负在设置时报错。"
+   }
+  },
+  {
+   "id": "Z25-10",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "贴合",
+   "why": "StandardServletAsyncWebRequest.java:173 由容器触发，CallableInterceptorChain.java:81-96 先取消再依次问拦截器，WebAsyncManager.java:316 与 :406 把默认拦截器放链尾，:483 的 CAS 丢掉后到的结果。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/CallableInterceptorChain.java",
+     80,
+     108
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncTask.java",
+     179,
+     196
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/context/request/async/WebAsyncManager.java",
+     482,
+     489
+    ]
+   }
+  },
+  {
+   "id": "Z20-09",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "SimpleBrokerMessageHandler.java:447-450 按双方间隔算期限（读乘 3），:502-517 定时遍历，过期调 handleDisconnect，写闲置发心跳；:255 与 :212 的两处拦截都在。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+     499,
+     519
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+     307,
+     319
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/broker/SimpleBrokerMessageHandler.java",
+     248,
+     258
+    ]
+   }
+  },
+  {
+   "id": "Z20-10",
+   "verdict": "fix",
+   "shape": "X16",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "DefaultStompSession.java:486-492 与 StompBrokerRelayMessageHandler.java:1001-1013 装读写闲置监听；但中继里只有系统会话这样做，转发客户端的连接在 :784-788 只记发送间隔，不装监听。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/DefaultStompSession.java",
+     478,
+     494
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/WebSocketStompClient.java",
+     411,
+     428
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/messaging/WebSocketStompClient.java",
+     430,
+     438
+    ]
+   },
+   "fix": {
+    "what": "客户端会话和中继的系统会话按 CONNECT/CONNECTED 两边的 heart-beat 值定收发间隔，写闲置发心跳，读闲置判定断线",
+    "fixed": "收到 CONNECTED 后两边取较大值，读期限再乘 3，向 TcpConnection 登记 onWriteInactivity/onReadInactivity；中继只对系统会话这样做，替客户端转发的连接不登记，只记下发送间隔"
+   }
+  },
+  {
+   "id": "Z20-18",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "UserRegistryMessageHandler.java:104-105 按过期时间一半排周期，:131-135 广播后清过期项；MultiServerUserRegistry.java:233 用接收方时钟和接收方期限记到期时刻，没有业务回调。",
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserRegistryMessageHandler.java",
+     125,
+     138
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserRegistryMessageHandler.java",
+     101,
+     114
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z20-33",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "AbstractSockJsSession.java:232-239 重排心跳，TransportHandlingSockJsService.java:416-434 定时移除并关闭超时会话，StompSubProtocolHandler.java:635-638 协商到 STOMP 心跳时关掉 SockJS 心跳。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+     416,
+     434
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/AbstractSockJsSession.java",
+     228,
+     244
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-28",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "InMemoryWebSessionStore.java:147-152 取用时过期即移除否则续期，:357-361 距上次满一分钟才清扫，:367 tryLock 单一清扫者；处置写死。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+     363,
+     381
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+     325,
+     340
+    ],
+    "check": null
+   }
+  }
+ ]
+}

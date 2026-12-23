@@ -1,6 +1,6 @@
 # 结果晚点给，只交接一次（`DeferredResult`）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S18-request-completion.md) · 实例 `Z25-09`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S18-request-completion.md) · 实例 `Z25-09`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -150,51 +150,150 @@ public <T> boolean handleTimeout(NativeWebRequest request, DeferredResult<T> res
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 每个写结果的地方都检查返回值。`false` 时走补偿（例如支付成功但请求已超时，要记账或退款）。
-2. 业务结论先落库，再 `setResult`。内存里的交接不能当账本。
-3. `true` 之后也不假设对方收到。提供按单号查询。
-4. 每个对象设超时和超时默认值。
-5. 一个钩子只登记一次；多件事写在同一个回调里。
+1. 写业务结论处检查返回值。`false` 表示对方已拿到别的结论或走了，要走补偿（兜底的 `UNKNOWN` 没抢到不用管）。检查：交付业务结论的调用没有丢弃返回值。
+2. 业务结论先落库，再交给等待方。检查：落库语句在 `complete` 之前。
+3. `true` 也不代表对方收到了，必须能按单号查。检查：有查询入口。
+4. 每个等待都有超时，超时给「结果不明」，不给「失败」。检查：超时值是 `UNKNOWN`。
+5. 接收方只能挂一次。检查：第二次挂抛异常。
+6. 同一单号同时只能有一个等待，等待总数有上限。检查：重复或超限的登记被拒。
+7. 接收方抛异常只记日志，结果不重发。检查：写结果的线程不会收到它。
+8. 对方断开时作废这次等待。检查：断开后接收方不再被调。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-final class PaymentReply {
-    private static final Object NONE = new Object();
-    private Object result = NONE;
-    private Consumer<Object> receiver;
-    private boolean expired, attached;
+示意，已编译，未运行（Java 21）。
 
-    boolean complete(Object value) {
-        Consumer<Object> r;
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+final class Reply<T> {
+    private static final System.Logger LOG = System.getLogger("reply");
+    private T result;
+    private Consumer<T> receiver;
+    private boolean done, expired, attached;
+
+    boolean complete(T value) {
+        Consumer<T> r;
         synchronized (this) {
-            if (expired || result != NONE) return false;
-            result = value;
-            r = receiver; receiver = null;
+            if (expired || done) return false;
+            done = true;
+            result = Objects.requireNonNull(value);
+            r = receiver;
+            receiver = null;
         }
-        if (r != null) r.accept(value);
+        if (r != null) deliver(r, value);       // 锁外调回调
         return true;
     }
-
-    void attach(Consumer<Object> r) {
-        Object v;
+    void attach(Consumer<T> r) {
+        T value;
         synchronized (this) {
-            if (expired || attached) return;  // 只挂一次
+            if (attached) throw new IllegalStateException("接收方只能挂一次");   // 规则 5
             attached = true;
-            v = result;
-            if (v == NONE) { receiver = r; return; }
+            if (expired) return;
+            if (!done) { receiver = r; return; }
+            value = result;
         }
-        r.accept(v);
+        deliver(r, value);
     }
-    synchronized void expire() { expired = true; }
-    void timeoutAfter(ScheduledExecutorService t, long s, Object v) { t.schedule(() -> complete(v), s, TimeUnit.SECONDS); }
+    synchronized void expire() { expired = true; receiver = null; }
+    private void deliver(Consumer<T> r, T value) {
+        try { r.accept(value); }
+        catch (RuntimeException ex) { LOG.log(System.Logger.Level.WARNING, "交付失败 " + value, ex); }   // 规则 7
+    }
+}
+
+enum PayStatus { PAID, UNKNOWN }
+
+final class PendingPayments {                    // 装配：全进程一份
+    private final Map<String, Reply<PayStatus>> waiting = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService timer;
+    private final long timeoutSeconds;
+    private final Semaphore slots;
+    PendingPayments(ScheduledExecutorService timer, long timeoutSeconds, int max) {
+        if (timeoutSeconds <= 0 || max <= 0) throw new IllegalStateException("超时和上限必须大于 0");
+        this.timer = timer;
+        this.timeoutSeconds = timeoutSeconds;
+        this.slots = new Semaphore(max);
+    }
+    Reply<PayStatus> open(String orderId) {
+        Objects.requireNonNull(orderId);             // 拿名额之前查，否则下面抛空指针时名额漏掉
+        if (!slots.tryAcquire()) throw new RejectedExecutionException("等待已满");    // 规则 6
+        Reply<PayStatus> reply = new Reply<>();
+        if (waiting.putIfAbsent(orderId, reply) != null) {                          // 规则 6
+            slots.release();
+            throw new IllegalStateException("已在等待: " + orderId);
+        }
+        // 规则 4
+        try { timer.schedule(() -> finish(orderId, reply, PayStatus.UNKNOWN), timeoutSeconds, TimeUnit.SECONDS); }
+        catch (RejectedExecutionException ex) { remove(orderId, reply); throw ex; }
+        return reply;
+    }
+    boolean finish(String orderId, Reply<PayStatus> reply, PayStatus status) {
+        boolean won = reply.complete(status);
+        remove(orderId, reply);
+        return won;
+    }
+    void abandon(String orderId) {
+        Reply<PayStatus> reply = waiting.get(orderId);
+        if (reply == null) return;
+        reply.expire();                                                             // 规则 8
+        remove(orderId, reply);
+    }
+    Reply<PayStatus> get(String orderId) { return waiting.get(orderId); }
+    private void remove(String orderId, Reply<PayStatus> reply) {
+        if (waiting.remove(orderId, reply)) slots.release();
+    }
+}
+
+interface Orders {
+    boolean recordPaid(String orderId);          // 订单已关闭返回 false；重复回调返回 true
+    String status(String orderId);
+}
+interface Gateway { void pay(String orderId); }
+interface Followup { void refund(String orderId); void pushPaid(String orderId); }
+
+final class PaymentEndpoints {                   // 调用方
+    private final PendingPayments pending;
+    private final Orders orders;
+    private final Gateway gateway;
+    private final Followup followup;
+    PaymentEndpoints(PendingPayments pending, Orders orders, Gateway gateway, Followup followup) {
+        this.pending = pending; this.orders = orders; this.gateway = gateway; this.followup = followup;
+    }
+    void submit(String orderId, Consumer<PayStatus> respond) {
+        Reply<PayStatus> reply = pending.open(orderId);
+        reply.attach(respond);
+        try { gateway.pay(orderId); }
+        catch (RuntimeException ex) { pending.finish(orderId, reply, PayStatus.UNKNOWN); }  // 可能已扣款
+    }
+    void onGatewayPaid(String orderId) {
+        if (!orders.recordPaid(orderId)) { followup.refund(orderId); return; }      // 规则 2：先落库
+        Reply<PayStatus> reply = pending.get(orderId);
+        // 规则 1：没交出去就另行通知
+        if (reply == null || !pending.finish(orderId, reply, PayStatus.PAID)) followup.pushPaid(orderId);
+    }
+    void onClientGone(String orderId) { pending.abandon(orderId); }
+    String query(String orderId) { return orders.status(orderId); }                  // 规则 3
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 规格卡说完成回调「恰好一次」。这里是**最多一次**：请求先过期，接收方一次也不调。
-- 没有取消入口。请求方断开只体现为 `onError` / `onCompletion`。
-- 同步拒绝不抛错，只返回 `false`。
+- 空单号：`open` 一开始就抛空指针。
+- 超时回调在定时线程上调接收方：接收方里不要做慢操作，否则别的超时跟着推迟。
+- 重复回调：`recordPaid` 幂等；第二次找不到等待，可能多推一次通知，推送端要能重复。
+- 回调、超时并发：`Reply` 的锁保证只有一个赢。
+- 上限：见规则 6。已结束的超时任务仍留在定时器里到点空跑。
+- 多实例部署：回调可能落到别的节点。骨架没有处理，业务里要广播结果，或让用户只靠查询。
+- 进程重启：等待全丢，结论靠库里的订单状态。
+
+### 和规格卡不一样的地方
+
+- 规格卡说完成回调恰好一次。框架是**最多一次**：请求先过期就不调。听规格卡的意图，所以结论落库并可查。
+- 规格卡要求声明取消方式。这里只有「对方走了，作废等待」，不撤销支付本身。要撤销听规格卡另加。
+- 规格卡要求提交失败抛异常。框架重复给结果只返回 `false`，**这里照本页**：多个来源抢着给结果是正常情况。

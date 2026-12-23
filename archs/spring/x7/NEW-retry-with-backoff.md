@@ -1,13 +1,13 @@
 # 瞬时故障隔一会儿再试（RetryTemplate）
 
-[← 返回](README.md) · [构形页](../../../shapes/X07-retry-and-escalate.md) · 实例 `Z06-13`，贴合
+[← 返回](README.md) · [构形页](../../../shapes/X07-retry-and-escalate.md) · 实例 `Z06-13`，贴合 · [直接看「照着写」](#照着写)
 
 现有变体都不合适，差在哪：S13 是撞车后整段重做，靠版本之类的凭据发现冲突；这里没有凭据，只看抛了什么异常。S12 是换更重的手段；这里每次做的是同一件事。
 
 ## 什么时候照它写
 
-调用偶尔失败，过一会儿再做一次多半就好。业务例子：支付成功后调物流系统建运单，网络抖动时隔几百毫秒重试。
-什么时候别用：操作不能重做（没有幂等键的扣款）；错误是确定性的（参数不对、余额不足）。
+调用偶尔失败，过一会儿再做一次多半就好，而且有调用者在等结果。业务例子：支付成功后调物流系统建运单，网络抖动时隔几百毫秒重试。超时最麻烦：不知道对方建没建，处理办法见「照着写」规则 3。
+什么时候别用：错误是确定性的（参数不对、余额不足）；要换通道或转人工，改用 [换下一种](S12-transport-fallback.md)；长连接断了要一直连回来，改用 [断线重连](NEW-reconnect-loop.md)。
 
 ## 框架固定的流程
 
@@ -130,43 +130,221 @@ static RetryPolicy withDefaults() {
 
 ## 照着写
 
-1. 可重试的异常用白名单列出来。检查：抛参数错误只执行一次。
-2. 重做的操作带幂等键，键在循环外生成。检查：两次请求的键相同。
-3. 次数和总时限都显式给值，单次调用另设超时。
-4. 间隔递增并加抖动。检查：策略里倍数大于 1、抖动非零。
-5. 不要在持锁或数据库事务里面重试。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 每个失败都归到三类之一：**确定没做**（对方回「繁忙」、连接被拒，请求没发出去）、**确定做不成**（参数不对、余额不足）、**不知道做没做**（超时、发出后连接断开）。认不出的异常按「不知道」。归类见下表。检查：对外接口只声明前两类和超时类，其余异常落进「不知道」。
+2. 「确定没做」退避后重试；「确定做不成」立刻停，记 `REJECTED`。检查：参数错误只调一次。
+3. 「不知道」时先查对方。查询只答「查无记录」算查不出（原请求可能还在路上），只有对方保证它没建单、以后也不会建才算没做。查不出结果，只有对方承诺按幂等键去重才带原键重发；两样都没有就停，记 `UNKNOWN` 待核对。出现过一次「不知道」，后面的「繁忙」「拒绝」不能把结论改回「没做」。检查：不去重的对方，超时后查询答「查无记录」，也只调过一次建单。
+4. 「不发两遍」本方也要记：幂等键由业务事件决定（如 `ship-订单号`），在循环外生成，调用前先按唯一约束占住。抢不到就返回已有状态，并标明是重复请求。检查：同一订单并发调两次，对方只收到一轮请求。
+5. 每条退出路径都把记录改成非「进行中」。进程被杀留下的「进行中」，超时后扫成 `UNKNOWN`，不许直接放回可重发。检查：让每种异常各抛一次，没有记录停在 `SENDING`。
+6. 次数、总时限、单次超时都显式给值，启动时校验；睡完会超过总时限就不睡。扫「进行中」的时限要大于总时限加单次超时。检查：配零或负数，启动失败。
+7. 间隔递增并加抖动。检查：连续几次的间隔一次比一次长，且不完全相同。
+8. 占位和写结果各自独立提交。调对方和睡眠都不在数据库事务里，也不持锁。检查：调用方法上没有事务注解。
 
-<!-- stub: record Order(String id) {} interface Logistics { String create(String key, Order o); } static Logistics logistics; -->
+归类示例（HTTP；状态码的含义以对方文档为准）：
 
-```text
-final class TransientError extends RuntimeException {}
+| 现象 | 归类 | 抛什么 |
+|---|---|---|
+| 连接被拒、连接超时（没连上，请求没发出） | 确定没做 | `NotDone` |
+| 限流 429，且对方写明未受理 | 确定没做 | `NotDone` |
+| 参数错 400、422 | 确定做不成 | `Rejected` |
+| 读超时、发出后连接断开 | 不知道 | `Timeout` |
+| 「单号已存在」409、5xx、其余没列的 | 不知道 | `Timeout` |
 
-static <T> T retry(int maxRetries, Duration budget, Callable<T> once) throws Exception {
-    long deadline = System.nanoTime() + budget.toNanos();
-    long delay = 200;
-    for (int attempt = 0; ; attempt++) {
+客户端分不清连接超时和读超时的，一律按「不知道」。
+
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.*;
+import java.time.Duration;
+import java.util.concurrent.ThreadLocalRandom;
+
+enum State { SENDING, DONE, REJECTED, NOT_DONE, UNKNOWN }
+enum Probe { DONE, NOT_DONE, UNSURE }            // NOT_DONE：对方保证先前发出的请求没建单、以后也不会再建
+// 规则 1：三类失败分开。前两类由适配器认出来，其余一律「不知道」
+class NotDone extends Exception {}
+class Rejected extends Exception {}
+class Timeout extends Exception {}
+
+interface Carrier {
+    void create(String key, String orderId, Duration timeout) throws NotDone, Rejected, Timeout;
+    default boolean dedupesByKey() { return false; }  // 对方书面承诺同键只建一单才返回 true
+    default Probe query(String key, Duration timeout) { return Probe.UNSURE; }
+}
+
+/** 落库实现：表上 key 唯一。每个方法自己开事务、自己提交。 */
+interface SendLog {
+    // insert (key,'SENDING',now)；键已存在时 update set state='SENDING', updated_at=now where key=? and state='NOT_DONE'
+    boolean claim(String key);
+    State state(String key);
+    // update ... set state=? where key=? and state='SENDING'
+    void finish(String key, State state);
+    // update ... set state='UNKNOWN' where state='SENDING' and updated_at < ?
+    int expireStuck(Duration olderThan);
+}
+
+record Policy(int maxAttempts, Duration budget, Duration callTimeout, Duration firstDelay) {
+    Policy {                                         // 规则 6：启动时校验
+        if (maxAttempts < 1 || !budget.isPositive() || !callTimeout.isPositive() || firstDelay.toMillis() < 2)
+            throw new IllegalArgumentException("重试配置不合法");
+    }
+}
+
+record Result(State state, boolean duplicate) {}
+
+final class ShipmentService {
+    private final Carrier carrier;
+    private final SendLog log;
+    private final Policy policy;
+    ShipmentService(Carrier carrier, SendLog log, Policy policy) {
+        this.carrier = carrier;
+        this.log = log;
+        this.policy = policy;
+    }
+
+    /** 支付成功后调用。规则 8：这个方法上不开事务、不加锁。 */
+    Result createShipment(String orderId) {
+        String key = "ship-" + orderId;              // 规则 4：键在循环外，由业务事件决定
+        if (!log.claim(key)) return new Result(log.state(key), true);
+        State outcome = State.UNKNOWN;
         try {
-            return once.call();
-        } catch (TransientError e) {                         // 白名单
-            long sleep = delay + ThreadLocalRandom.current().nextLong(100);
-            boolean tooLate = System.nanoTime() + sleep * 1_000_000 >= deadline;
-            if (attempt >= maxRetries || tooLate) throw e;
-            Thread.sleep(sleep);                             // 中断直接抛出
+            outcome = attempt(key, orderId);
+        } finally {
+            log.finish(key, outcome);                // 规则 5：任何出口都离开 SENDING
+        }
+        return new Result(outcome, false);
+    }
+
+    private State attempt(String key, String orderId) {
+        long deadline = System.nanoTime() + policy.budget().toNanos();
+        long delay = policy.firstDelay().toMillis();
+        boolean maybeDone = false;
+        for (int n = 1; ; n++) {
+            Duration left = Duration.ofNanos(Math.max(1, deadline - System.nanoTime()));
+            Duration timeout = left.compareTo(policy.callTimeout()) < 0 ? left : policy.callTimeout();
+            try {
+                carrier.create(key, orderId, timeout);
+                return State.DONE;
+            } catch (Rejected e) {                   // 规则 2：做不成，不再试
+                return maybeDone ? State.UNKNOWN : State.REJECTED;
+            } catch (NotDone e) {
+                // 规则 2：确定没做，往下走去退避
+            } catch (Timeout | RuntimeException e) { // 规则 1：认不出的也按「不知道」
+                Probe p = probe(key);                // 规则 3：先查
+                if (p == Probe.DONE) return State.DONE;
+                maybeDone = p == Probe.UNSURE;
+                if (maybeDone && !carrier.dedupesByKey()) return State.UNKNOWN;
+            }
+            State gaveUp = maybeDone ? State.UNKNOWN : State.NOT_DONE;
+            // 规则 7：倍增加抖动
+            long sleep = delay + ThreadLocalRandom.current().nextLong(delay / 2);
+            // 规则 6：次数到了，或睡完就超时，不再睡
+            if (n >= policy.maxAttempts() || sleep * 1_000_000 >= deadline - System.nanoTime()) return gaveUp;
+            try {
+                Thread.sleep(sleep);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return gaveUp;
+            }
             delay *= 2;
+        }
+    }
+
+    private Probe probe(String key) {                // 规则 3：查询抛错也算「查不出」
+        try {
+            return carrier.query(key, policy.callTimeout());
+        } catch (RuntimeException e) {
+            System.getLogger("ship").log(System.Logger.Level.WARNING, "查询失败 " + key, e);
+            return Probe.UNSURE;
         }
     }
 }
 
-void createShipment(Order order) throws Exception {
-    String key = "ship-" + order.id();                       // 循环外生成
-    // logistics 客户端自己要设单次调用超时，超时抛 TransientError
-    retry(3, Duration.ofSeconds(5), () -> logistics.create(key, order));
+/** 适配器：把网关的异常和状态码归类。接别家时照对方文档改。 */
+final class HttpCarrier implements Carrier {
+    private final HttpClient http;
+    private final URI base;                          // 以 / 结尾
+    HttpCarrier(HttpClient http, URI base) {
+        this.http = http;
+        this.base = base;
+    }
+
+    @Override
+    public void create(String key, String orderId, Duration timeout) throws NotDone, Rejected, Timeout {
+        HttpRequest request = HttpRequest.newBuilder(base.resolve("shipments")).timeout(timeout)
+                .header("Idempotency-Key", key).POST(HttpRequest.BodyPublishers.ofString(orderId)).build();
+        int status;
+        try {
+            status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+        } catch (HttpConnectTimeoutException | ConnectException e) {
+            throw new NotDone();                     // 规则 1：没连上
+        } catch (IOException e) {
+            throw new Timeout();                     // 规则 1：读超时、断开
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Timeout();
+        }
+        if (status / 100 == 2) return;
+        if (status == 429) throw new NotDone();      // 前提：对方限流时不受理
+        if (status == 400 || status == 422) throw new Rejected();
+        throw new Timeout();
+    }
+
+    @Override
+    public Probe query(String key, Duration timeout) {
+        HttpRequest request = HttpRequest.newBuilder(base.resolve("shipments/" + key)).timeout(timeout).build();
+        try {
+            int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+            // 规则 3：404「查无记录」不是 NOT_DONE
+            return status == 200 ? Probe.DONE : Probe.UNSURE;
+        } catch (IOException e) {
+            return Probe.UNSURE;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Probe.UNSURE;
+        }
+    }
+}
+
+final class Wiring {
+    static ShipmentService shipments(URI base, SendLog log) {
+        // 连接超时要小于单次超时，没连上才认得出来
+        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
+        Policy p = new Policy(4, Duration.ofSeconds(10), Duration.ofSeconds(2), Duration.ofMillis(200));
+        return new ShipmentService(new HttpCarrier(http, base), log, p);
+    }
+    /** 定时任务每分钟调一次。规则 5、6：时限远大于总时限加单次超时。 */
+    static void sweep(SendLog log) {
+        log.expireStuck(Duration.ofMinutes(5));
+    }
 }
 ```
 
-和构形页不一样的地方（这个变体还没有规格卡）：
+本页的占位够用的情形：只要保证「这件事不发两遍」，记录只由这个方法和扫描任务改。
+下面任一条成立，必须再读 [用 CAS 推进提交状态](../x8/P02-cas-advance.md) 的第二块骨架：别的入口也改这张单（取消、改地址、改金额）；过了某一步数据不许再改；`UNKNOWN` 要程序自动查单收尾；失败后带新请求号重交。
 
-- 判定依据是异常类型，不是冲突凭据，也没有升级阶梯。
-- 构形页要求「保证可以重做」，这里框架只写循环，不检查。
+### 边界情况
+
+- 空输入或 null：骨架没有处理，业务入口要先校验订单号，否则会占住键 `ship-null`。
+- 重复或重入：抢不到键，返回已有状态和 `duplicate=true`。`NOT_DONE` 的记录可以被下一次请求重新占用。
+- 并发：靠唯一键和条件更新，多实例也成立。
+- 失败或超时后结果不明：记 `UNKNOWN`，不再自动重发。骨架没有处理核对，业务里要用任务或人工查清后改状态。对方的去重通常有有效期，过期后带原键重发也可能重复（推断）。
+- 查询本身抛错：按「查不出」处理，对方按键去重才带原键重发，否则记 `UNKNOWN`。`query` 的实现要遵守传入的超时，总耗时最多是总时限再加一次查询超时。
+- 写结果失败：`finish` 抛错时记录停在 `SENDING`，由 `sweep` 转成 `UNKNOWN`。
+- 数量或时间上限：次数、总时限、单次超时都有。单次超时要靠 `Carrier` 实现遵守，循环不会打断卡住的调用。
+- 长时间运行：等待占着当前线程。要等几分钟以上的，记下次执行时间交给定时任务（骨架没有处理）。
+
+### 和规格卡不一样的地方
+
+这个变体没有规格卡，对照构形页。
+
+- 判定依据是异常类型，没有冲突凭据，也没有升级阶梯。听本页。
+- 构形页要求「保证可以重做」。框架只写循环，不检查；这里听构形页：靠幂等键、本方记录和查询来保证。
+- 框架默认什么异常都重试。这里照本页骨架：只有归得出类的才重发。

@@ -1,0 +1,513 @@
+{
+ "unit": "V20",
+ "results": [
+  {
+   "id": "Z05-18",
+   "verdict": "fix",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractRetryInterceptor.java:97-139 建 RetryPolicy 交 RetryTemplate，:168-195 走 retryWhen，归类对。说明漏了两点：命令式路径在 RetryPolicy.java:117-130、:306 还会对负值和小于 1 的倍数断言失败；响应式路径只有重试耗尽才是耗尽异常，timeout（:180-191）是另一种超时异常。",
+   "fix": {
+    "fixed": "取到 MethodRetrySpec 后：命令式方法建 RetryPolicy 交 RetryTemplate，每次用克隆的调用链重做；响应式返回值改用 Reactor 的 retryWhen。每次失败和最终放弃经应用事件发 MethodRetryEvent。放弃时命令式路径抛原异常；响应式路径重试耗尽时抛 Reactor 的重试耗尽异常、原异常在 cause 里，总超时（套在 retryWhen 外面的 timeout）抛超时异常，不该重试的异常原样抛出。",
+    "check": "运行时（调用时）：字符串值解析失败、判断器实例化失败抛异常；命令式路径建 RetryPolicy 时，次数或延迟为负、倍数小于 1、maxDelay 非正数会断言失败。被重试的方法是否可重复执行无人查。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/resilience/retry/AbstractRetryInterceptor.java",
+     109,
+     140
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/resilience/retry/SimpleRetryInterceptor.java",
+     16,
+     34
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/resilience/annotation/RetryAnnotationBeanPostProcessor.java",
+     110,
+     121
+    ]
+   }
+  },
+  {
+   "id": "Z06-13",
+   "verdict": "fix",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "RetryTemplate.java:138-181 是循环本体，顺序与说明一致；check 漏了 RetryPolicy 构建时的断言：RetryPolicy.java:469-475 自带 BackOff 又设次数或延迟会抛 IllegalStateException，:117-130、:306 拦负值和小于 1 的倍数。",
+   "fix": {
+    "check": "构建策略时：自带 BackOff 又设 maxRetries、delay、jitter、multiplier 或 maxDelay 抛 IllegalStateException；负的次数或时长、小于 1 的倍数断言失败。编译器：execute 抛受检异常 RetryException，必须处理。运行时：超时只在两次尝试之间检查，不打断正在跑的一次。「操作可重复执行」无检查，仅约定。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java",
+     138,
+     173
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/retry/support/RetryTask.java",
+     91,
+     107
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/retry/RetryPolicy.java",
+     468,
+     487
+    ]
+   }
+  },
+  {
+   "id": "Z18-08",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "DefaultMessageListenerContainer.java:1357-1399 出错后清资源、首次不等、记号一致者才恢复；:1143-1192 恢复环按 BackOff 等，STOP 则 stop()；:1431 任务全挂起记 error。循环自写，退避接口留给使用者，归 X07/NEW 贴合成立。",
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+     1370,
+     1399
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+     1259,
+     1285
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java",
+     1186,
+     1193
+    ]
+   }
+  },
+  {
+   "id": "Z19-32",
+   "verdict": "move",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ReactorNettyTcpClient.java:203-229 两路重连按策略取间隔；但唯一的拦法是 :193-194 的非空断言，而且是在调用 connectAsync 时，没有次数、间隔下限的任何检查；框架内的调用者 StompBrokerRelayMessageHandler.java:458 写死了 FixedIntervalReconnectStrategy(5000)。按从严标准降为部分。",
+   "fix": {
+    "gap": "现有变体没有“瞬时故障退避重试”（长期连接恢复型）。缺规则检查：只断言策略非空，返回 0 紧密重连无人拦；没有次数和总时限上限（自带实现永不返回 null）。STOMP 中继写死每 5 秒一次，只有直接用 TcpOperations 的人能换策略。",
+    "check": "调用 connectAsync 时：策略为 null 断言失败。运行时：无；返回 0 会紧密重连，无人查。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+     203,
+     229
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/tcp/FixedIntervalReconnectStrategy.java",
+     14,
+     33
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java",
+     192,
+     199
+    ]
+   }
+  },
+  {
+   "id": "Z30-17",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "DefaultCacheAwareContextLoaderDelegate.java:141-147 次数达到阈值即抛，:168 失败时计数；:113 断言阈值为正；ContextCache.java:195-212 默认方法不计数，DefaultContextCache.java:363-373 计数。只限再试次数、没有重试环，X07/NEW 部分合适。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+     149,
+     169
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/cache/DefaultContextCache.java",
+     362,
+     371
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+     141,
+     148
+    ]
+   }
+  },
+  {
+   "id": "Z08-11",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S12",
+   "fit": "部分",
+   "why": "拿不准：MBeanClientInterceptor.java:344-349 捕获后交 :364-378，开关开着就 prepare() 再调一次。它贴近“一次性的 if”；S12 与“同一调用重做”之间也两可。因为有可覆盖的 protected 方法、且先换更重的手段（重建连接）再调，暂维持 S12 部分。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+     337,
+     350
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+     364,
+     379
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/jmx/access/MBeanClientInterceptor.java",
+     235,
+     244
+    ]
+   }
+  },
+  {
+   "id": "Z20-34",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S12",
+   "fit": "部分",
+   "why": "DefaultTransportRequest.java:204-220 用 compareAndSet 只处理一次并接 fallbackRequest；SockJsClient.java:298-322 过滤 WebSocket、串链，空链抛 IllegalStateException（在 execute:244-248 里转成 future 异常），末级不设超时。S12 部分成立。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/DefaultTransportRequest.java",
+     204,
+     231
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/WebSocketTransport.java",
+     57,
+     80
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+     297,
+     309
+    ]
+   }
+  },
+  {
+   "id": "R12+1",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "WriteResultPublisher.java:146-231 按常量覆盖信号，:233-270 默认实现对 subscribe、request 抛异常、其余用 compareAndSet 进 COMPLETED；唯一可填的是构造传入的取消动作。说明与代码一致。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+     241,
+     265
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+     54,
+     66
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/WriteResultPublisher.java",
+     233,
+     240
+    ]
+   }
+  },
+  {
+   "id": "Z20-31",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractSockJsSession.java:44、:131、:167 与 AbstractHttpSendingTransportHandler.java:62-85 对得上服务端说法；AbstractClientSockJsSession.java:141、:227-245 客户端只有 NEW 收打开帧、只有 OPEN 能发；状态直接赋值，部分合适。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/handler/AbstractHttpSendingTransportHandler.java",
+     62,
+     85
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/session/WebSocketServerSockJsSession.java",
+     214,
+     226
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/AbstractClientSockJsSession.java",
+     137,
+     144
+    ]
+   }
+  },
+  {
+   "id": "Z20-37",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "拿不准：状态只是 :633 的布尔量加连接是否为空，离“一个 if”很近，因 forward(:869-884) 确按状态分别处理而维持部分。slot 写错：:621、:975 两个类都是 private 内部类，使用者覆盖不了。",
+   "fix": {
+    "slot": "框架内部封闭：连接处理器是私有内部类，只有框架自己的系统会话子类覆盖 afterStompConnected、initHeartbeats、handleInboundMessage、handleTcpConnectionFailure、forward。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+     680,
+     693
+    ],
+    "slot": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+     981,
+     990
+    ],
+    "check": [
+     "spring-messaging/src/main/java/org/springframework/messaging/simp/stomp/StompBrokerRelayMessageHandler.java",
+     869,
+     884
+    ]
+   }
+  },
+  {
+   "id": "Z21-12",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "converter/multipart/MultipartParser.java:95-108 确经 changeState；但 PartGenerator.java:79、:82、:319 直接给 state 赋值，不 dispose 旧状态，说明里“换状态统一走 changeState”只对解析器成立。",
+   "fix": {
+    "fixed": "当前状态是一个 State 对象，数据交给它处理。解析器换状态走 changeState（先 dispose 旧状态、把剩余数据交给新状态）：前导→头→正文→头…→废弃。生成器直接给状态字段赋新对象：初始→表单字段/内存→文件。出错统一 handleException 并清理。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+     95,
+     109
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+     260,
+     279
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/converter/multipart/MultipartParser.java",
+     85,
+     93
+    ]
+   }
+  },
+  {
+   "id": "Z22-09",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "codec/multipart/MultipartParser.java:133-153 CAS 换状态、dispose 旧状态、交剩余字节；:180-186 有下游需求才 request(1)；:340-343、:521-525 缺边界或头结束符报 DecodingException。取消和出错用 getAndSet 直接进 DISPOSED。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+     133,
+     154
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+     321,
+     345
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/codec/multipart/MultipartParser.java",
+     521,
+     531
+    ]
+   }
+  },
+  {
+   "id": "Z22-10",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "codec/multipart/PartGenerator.java:149-161 CAS 换状态，失败只记警告；:507-510、:703-706 建文件和写盘时不收数据；:375-379 超磁盘上限报 DataBufferLimitException。转移与说明一致。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+     149,
+     173
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+     574,
+     589
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/codec/multipart/PartGenerator.java",
+     372,
+     381
+    ]
+   }
+  },
+  {
+   "id": "Z23-15",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractServerHttpResponse.java:220-235 第二个提交者拿到 Mono.empty()，不抛异常；“二次写正文抛异常”只在 AbstractListenerServerHttpResponse.java:47-49。",
+   "fix": {
+    "check": "运行时：提交后加 Cookie 抛 IllegalStateException，setStatusCode 返回 false。监听式适配器第二次写正文抛 IllegalStateException；基类里第二个提交请求只得到空结果、不抛异常。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+     218,
+     248
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerServerHttpResponse.java",
+     38,
+     56
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractServerHttpResponse.java",
+     124,
+     135
+    ]
+   }
+  },
+  {
+   "id": "Z23-16",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractListenerReadPublisher.java:297-506 状态与说明一致，:461-467 默认抛异常。slot 里的“本区实现”是清点分区用语，读者看不懂；实现在 ServletServerHttpRequest.java:325 和 AbstractListenerWebSocketSession.java:234。",
+   "fix": {
+    "slot": "子类实现 checkOnDataAvailable、read、readingPaused、discardData，并把容器回调转到 onDataAvailable/onAllDataRead/onError。框架自带 Servlet 请求体和 WebFlux WebSocket 会话两个实现。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerReadPublisher.java",
+     382,
+     409
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/ServletServerHttpRequest.java",
+     339,
+     357
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerReadPublisher.java",
+     461,
+     468
+    ]
+   }
+  },
+  {
+   "id": "Z23-17",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractListenerWriteProcessor.java:335-396 依次 request(1)、RECEIVED、WRITING，写完回 REQUESTED、写不完回 RECEIVED；:444-448 没要就来的数据丢弃并报错；实现在 ServletServerHttpResponse.java:346 和 WebSocket 会话。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteProcessor.java",
+     373,
+     402
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/ServletServerHttpResponse.java",
+     352,
+     382
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteProcessor.java",
+     440,
+     448
+    ]
+   }
+  },
+  {
+   "id": "Z23-18",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractListenerWriteFlushProcessor.java:298-314 每段写完 flush 后回到 REQUESTED 要下一段；只有 :325-329 源已结束且还有待冲刷时才进 FLUSHING。原状态链写成每段都经 FLUSHING 到完成，是错的。",
+   "fix": {
+    "fixed": "状态 UNSUBSCRIBED→REQUESTED⇄RECEIVED：每段新建一个写处理器，写完调 flush，回到 REQUESTED 要下一段。源已结束时，还有待冲刷的才进 FLUSHING、等可写再 flush 一次，然后 COMPLETED；否则直接 COMPLETED。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteFlushProcessor.java",
+     298,
+     337
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/ServletServerHttpResponse.java",
+     319,
+     341
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/AbstractListenerWriteFlushProcessor.java",
+     387,
+     406
+    ]
+   }
+  },
+  {
+   "id": "Z23-27",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "InMemoryWebSessionStore.java:313-316 invalidate 清属性，之后 :246 isStarted() 为假，:260 跳过，save 静默返回空；:273-276 的报错只在属性非空时走到。:292-300 changeSessionId 不查状态，作废会话会被放回表里。",
+   "fix": {
+    "fixed": "start() 把 NEW 改成 STARTED；写了属性后 isStarted() 即为真，save 时改状态。invalidate 置 EXPIRED、清属性、移出表；超时检查只置 EXPIRED，由调用处移出表。save 放入后再查状态，已作废则移除并报错。",
+    "check": "运行时：save 只在会话仍算已开始（状态 STARTED 或属性非空）时发现已作废并报 IllegalStateException；invalidate 之后没再写属性的，save 静默什么都不做。changeSessionId 不查状态，作废会话调用它会被放回表里。其它语义仅约定。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+     251,
+     280
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+     312,
+     323
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+     273,
+     280
+    ]
+   }
+  },
+  {
+   "id": "Z29-12",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "拿不准：状态只是 handler 是否为空和 complete 布尔量，也像 X11/S19（先记账、接手时补发）。事实错误：ResponseBodyEmitter.java:422-446 超时、出错、完成回调置 complete 时不拿 writeLock，“所有操作持 writeLock”不对。",
+   "fix": {
+    "fixed": "未接手时 send 先记账；initialize 时补发积压，已 complete 的直接结束，否则挂超时、出错、完成回调；complete / completeWithError / 超时 / 出错都置完成标志，之后再 send 断言失败。send、complete、登记回调持 writeLock；超时、出错回调置标志时不加锁。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyEmitter.java",
+     112,
+     141
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/SseEmitter.java",
+     58,
+     66
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyEmitter.java",
+     190,
+     198
+    ]
+   }
+  }
+ ]
+}

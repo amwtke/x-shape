@@ -1,59 +1,82 @@
-# X17 缓存与失效：Spring Framework 里的实例
+# X17 缓存与失效：在 Spring Framework 里怎么写
 
-[← 总览](../README.md) · [构形说明](../../../shapes/X17-cache-and-invalidation.md) · [速查](../../SHAPES.md)
+[← 总览](../README.md) · [构形说明](../../../shapes/X17-cache-and-invalidation.md)
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
 **回答的问题**：算过或取回来的结果想留一份下次直接用：源头变了，这一份怎样作废？谁来发现它过期了？
 
-共 65 处，其中 10 处贴合。「贴合」是框架、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。
+**一句话**：缓存这张表归框架管：没有的时候由框架调业务给的填充函数，同一份同时只填一次；源头变了，要么由改的一方通过统一入口通知各份副本作废，要么给源头一个版本号，用的人每次用之前比一下。业务不自己攒一个 Map，也不自己决定什么时候清。
 
-## 先选变体，再看例子
+**选之前先问自己**：这份结果的来源会不会改？会改的话，改的人能不能通知到缓存？取一次贵不贵、查的键能不能被外部随便造？
 
-| 变体 | 什么时候选它 | 照着写的例子 | 全部实例 |
-|---|---|---|---|
-| [S38 未命中填充（Fill on Miss）](../../../shapes/S38-fill-on-miss.md) | 先定怎么填：没有就由框架去取，同一份同时只取一次。另外两种都建在它上面。 | [同一个键只让一个调用去取（Cache.get(key, valueLoader)）](S38-cache-get-loader.md)<br>[按键缓存对象，连“没有”一起记（AbstractCachingViewResolver）](S38-view-cache.md) | [贴合 6，部分 39](S38.md) |
-| [S39 改时通知失效（Invalidate on Change）](../../../shapes/S39-invalidate-on-change.md) | 改源头的地方数得过来，改的一方找得到所有副本：改的时候通知它们作废。 | [改配置走统一方法，顺手清缓存并通知（AdvisedSupport）](S39-advice-changed.md)<br>[改了定义，派生的缓存全部作废（DefaultListableBeanFactory）](S39-cascade-reset.md) | [贴合 2，部分 10](S39.md) |
-| [S40 用时校验（Validate on Use）](../../../shapes/S40-validate-on-use.md) | 改的一方找不到副本（太多，或者在别的进程、别的机器上）：源头只管把版本号加一，用的人每次用之前比一下。 | [过了期限才比时间戳，一人刷新别人用旧的（ReloadableResourceBundleMessageSource）](S40-message-reload.md)<br>[隔一会儿看文件改没改，改了才重建（RefreshableScriptTargetSource）](S40-refreshable-script.md) | [贴合 2，部分 6](S40.md) |
+## 选写法
 
-## 可以再分细的地方
+对上「需求里出现什么」那一列，就打开那一行的例子页，照它最后一节「照着写」写。
 
-复核者提出的建议，只有这一个框架的证据，还没有并进规格卡。
+| 写法 | 需求里出现什么 | 别用的时候 | 照着写 | 这个框架里的实例 |
+|---|---|---|---|---|
+| **读的时候没有就查，改的时候作废**<br>属于 S38 未命中填充（Fill on Miss） | 商品详情、用户资料、配置放缓存；读多改少；后台改了价、改了标题，前台要看到新的；改完删缓存；查库慢要加缓存，同一个商品并发只查一次、查不到的别反复打库，同时运营改了要作废。<br>数据在库里，改它的入口数得过来。只要会改，即使还要求并发只查一次、查不到也挡住，也走这一行（例子页里一起做了）。绝大多数业务缓存需求是这一种，同时用到 S38 和 S39。 | 扣款扣库存以当前值为准：直接读库。内容生成后再也不改：下面几行。 | [读时没有就查，改了就作废（CacheAspectSupport）](S38-load-and-evict.md) | [1 处](S38.md#读的时候没有就查改的时候作废) |
+| **同一个键只让一个请求去取**<br>属于 S38 未命中填充（Fill on Miss） | 热点过期瞬间大量请求同时查库；防击穿；调下游又贵又慢，相同请求要合并；第一次用到才建一个，之后一直用。<br>取一次很贵或会打垮下游，内容不需要主动作废。 | 数据会被改、改完要看到新的：上一行。结果纯内存就能算出来：最后一行。 | [同一个键只让一个调用去取（Cache.get(key, valueLoader)）](S38-cache-get-loader.md) | [9 处](S38.md#同一个键只让一个请求去取) |
+| **查不到也记着，条数有上限**<br>属于 S38 未命中填充（Fill on Miss） | 有人拿不存在的编号反复查；防穿透；键是用户传进来的，内存不能无限涨。<br>键能被外部随便造，或者取值种类很多。 | 改了要立刻看到：第一行。键是有限的几个类型、枚举：最后一行。 | [按键缓存对象，连“没有”一起记（AbstractCachingViewResolver）](S38-view-cache.md) | [7 处](S38.md#查不到也记着条数有上限) |
+| **不会变的东西算一次记着（先查后放）**<br>属于 S38 未命中填充（Fill on Miss） | 解析注解、编译表达式、反射查方法这类结果反复用；运行中不变；重复算一遍也没关系。<br>结果只由键决定、没有副作用、键的总数有限。表只增不删，至多整表清。 | 算一次很贵、会打下游或有副作用：第二行。来源会改：第一行。 | [不会变的解析结果，算一次记着（事务属性缓存）](S38-derived-table.md) | [26 处](S38.md#不会变的东西算一次记着先查后放) |
+| **改对象的方法里顺手清掉它算出的缓存**<br>属于 S39 改时通知失效（Invalidate on Change） | 改了规则节点，算好的审批链、拦截链要重算；缓存和源数据在同一个对象里。<br>源数据只能经这个对象的方法改，缓存是它自己的派生表。 | 数据在库里：下面第三行。派生结果散在几个模块：下一行。 | [改配置走统一方法，顺手清缓存并通知（AdvisedSupport）](S39-advice-changed.md) | [8 处](S39.md#改对象的方法里顺手清掉它算出的缓存) |
+| **改一处，登记过的各方和下级都作废**<br>属于 S39 改时通知失效（Invalidate on Change） | 改了价格方案，试算缓存、继承它的子方案都要跟着失效；依赖它的地方不止一处。<br>几个模块各持一份派生结果，或有父子依赖链。 | 只有一份缓存：上一行或下一行。改的地方收不拢：用时校验。 | [改了定义，派生的缓存全部作废（DefaultListableBeanFactory）](S39-cascade-reset.md) | [2 处](S39.md#改一处登记过的各方和下级都作废) |
+| **改数据库的方法写完后删对应缓存**<br>属于 S39 改时通知失效（Invalidate on Change） | 运营改了商品、管理员改了权限，缓存里那条要删掉；改完没生效。<br>改数据的接口数得过来，每个都经统一入口删缓存。 | 别的系统直接改库、你拿不到通知：S40。 | [读时没有就查，改了就作废（CacheAspectSupport）](S38-load-and-evict.md) | [1 处](S39.md#改数据库的方法写完后删对应缓存) |
+| **隔一阵看一眼版本，变了才重读**<br>属于 S40 用时校验（Validate on Use） | 改完文件或规则不重启就生效；允许旧几秒；改的人不会通知你。<br>源头能便宜地给出版本号或修改时间。 | 改的人能通知你：S39。一刻也不能旧：每次用都比版本，取不到就报错。 | [过了期限才比时间戳，一人刷新别人用旧的（ReloadableResourceBundleMessageSource）](S40-message-reload.md)<br>另见 [隔一会儿看文件改没改，改了才重建（RefreshableScriptTargetSource）](S40-refreshable-script.md) | [3 处](S40.md#隔一阵看一眼版本变了才重读) |
+| **请求方带版本号来问，没变就不重发**<br>属于 S40 用时校验（Validate on Use） | 客户端或浏览器手上有一份；App 反复拉同一个详情，没变别重发；ETag、If-None-Match、304；省流量；客户端改的时候带上版本号，别覆盖别人的修改（If-Match、412）。<br>副本在调用方手里，你只负责回答变没变、它带的版本还能不能写。 | 缓存在自己服务里：上一行或第一行。 | [客户端带版本号来问，没变就不重发（checkNotModified）](S40-conditional-request.md) | [2 处](S40.md#请求方带版本号来问没变就不重发) |
+| **用的时候发现不对了才丢掉重取**<br>属于 S40 用时校验（Validate on Use） | 缓存的访问令牌、连接、地址用的时候对方回「无效」「不存在了」，丢掉重新拿一次再试。<br>没有版本号可比，但用错了会立刻报错且重试安全。 | 用了旧值不会报错（价格、权限）：隔一阵看版本那一行。扣款这类超时后不知道处理没处理的，别靠它重试。只是下游偶尔超时、缓存的东西没坏：去 x7 的重试。 | [用坏了才丢掉重取，只再试一次（AutowiredFieldElement）](S40-drop-on-failure.md) | [4 处](S40.md#用的时候发现不对了才丢掉重取) |
 
-| 变体 | 写法 | 怎么区分 | 证据 |
-|---|---|---|---|
-| S38 | **单飞填充（原子取或建，或锁内二次检查）** | 两个线程同时未命中同一键时，填充函数是否保证只调一次？ | `Z01-01` 单例按名只创建一次、`Z01-15` FactoryBean 产品缓存、`Z05-03` 同键单次加载 Cache.get、`Z12-09` 一次性惰性单例 SingletonSupplier、`Z29-16` 视图对象缓存、`Z30-15` 测试上下文缓存、`Z04-19` 注解表达式的解析缓存 CachedExpressionEvaluator、`Z09-16` 切点匹配结果缓存、`Z15-14` 按 DataSource 缓存错误码表 SQLErrorCodesFactory、`Z21-15` JAXBContext 按类型缓存、`Z11-12` 声明文件解析结果缓存：SpringFactoriesLoader.cache |
-| S38 | **先查后放、重复算无害** | 填充是否纯函数、结果可互换，因而并发时允许各算一遍再留一份？ | `Z05-10` 按、`Z16-08` 事务属性解析结果缓存、`Z21-18` 转换器的「先查后放」元数据缓存、`Z24-10` 参数的命名值信息缓存、`Z25-22` 按参数缓存解析结论、`Z10-24` 桥接方法与类型变量解析结果缓存、`Z02-06` 类内省结果缓存、`Z14-10` 反射成员与类型的解析缓存 |
-| S38 | **连“没有”一起记** | 查无结果时是否放一个占位值，让下次直接得到“没有”？ | `Z29-16` 视图对象缓存、`Z25-34` 异常匹配结果缓存、`Z05-10` 按、`Z16-08` 事务属性解析结果缓存、`Z04-23` MessageFormat 解析结果缓存、`Z05-13` JSR-107 异常结果缓存 |
-| S38 | **有界缓存（淘汰或停用）** | 键的取值能否被外部输入撑大，需要容量上限？ | `Z12-08` 定容缓存 ConcurrentLruCache、`Z29-16` 视图对象缓存、`Z30-15` 测试上下文缓存、`Z15-15` 命名参数 SQL 解析结果缓存 NamedParameterJdbcTemplate、`Z25-34` 异常匹配结果缓存、`Z10-19` 元数据读取结果缓存 |
-| S38 | **生命周期节点整表清** | 缓存是否不跟踪源变化，只在固定节点（上下文刷新完、单例建完）整体丢弃？ | `Z10-06` 注解内省结果缓存与统一清空、`Z10-12` 泛型类型解析的实例缓存与清空、`Z12-07` 反射结果静态缓存与统一清空 ReflectionUtils / ClassUtils、`Z02-06` 类内省结果缓存、`Z09-16` 切点匹配结果缓存 |
-| S39 | **改源方法里直接清自己的派生表** | 失效是否只清改源对象自己手里的那张表，而不经任何登记的回调？ | `Z01-08` 后处理器分类缓存随列表变更失效、`Z04-14` 按、`Z07-02` 转换器匹配结果缓存 |
-| S39 | **登记回调、逐个通知** | 缓存持有者能否另行登记，让改源入口挨个回调它作废？ | `Z01-11` 改定义时的级联失效、`Z09-06` 代理配置改动与链缓存失效 |
-| S39 | **定点作废或就地修补** | 改源时是否只处理受影响的键（删掉或改写），而不是整表清？ | `Z01-12` 按类型查名字的缓存、`Z20-08` 订阅目的地缓存、`Z18-28` 目的地缓存与失效 CachingDestinationResolver |
-| S40 | **用前比版本或时间戳** | 使用前能否从源头读到版本/修改时间来比？ | `Z04-22` 资源文件消息的缓存与按时间戳重载、`Z08-15` 脚本修改检查与热刷新 RefreshableScriptTargetSource / ScriptSource.isModified、`Z25-07` 条件请求判定 |
-| S40 | **先用，用坏了才丢** | 过期是否靠使用时出错（或现场类型核对失败）才发现，然后走慢路重取？ | `Z02-12` 注入实参解析缓存、`Z14-09` AST 节点上的访问器命中缓存、`Z14-12` 解释转编译的升级与回退 SpelExpression.checkCompile / compileExpression |
+## 需求里还带着别的事
+
+- 缓存清除或写入要等事务提交后再做 → [事务提交后才发消息（`@TransactionalEventListener`）](../x11/S19-transactional-event-listener.md)
+- 改完还要通知别的模块做别的事 → [发事件通知大家，默认一错全停（ApplicationEventPublisher）](../x12/S20-application-event.md)
+- 下游偶尔超时，加载要重试 → [X07 重试与升级：在 Spring Framework 里怎么写](../x7/README.md)
+- 要限制同时打到下游的请求数 → [X13 限额与流控：在 Spring Framework 里怎么写](../x13/README.md)
+- 缓存故障要降级、下游不通要换一条路 → [一种连不上就换下一种（SockJsClient）](../x7/S12-transport-fallback.md)
+
+## 别和这些混
+
+- 和 X07 的乐观重试环（S13）：都在比版本号。S13 比完是整段重做自己的修改；S40 比完是丢掉旧副本重新取。
+- 和 X12 的事件通知链（S20）：S39 的通知走的就是通知链，多出来的规矩是：改源头只能走统一入口，回调里只作废、不重建。
+- 和 X16 的心跳与租约（S37）：给缓存项一个过期时间最省事，但它只保证「最多旧这么久」；要求改了马上看到，用 S39 或 S40。
+- 和 X10 发布与下线：缓存项被作废时可能还有人正拿着用，先摘掉、等用完再释放，照 X10。
+- S39 和 S40：S39 是推，改的人负责通知，漏通知一处就留下一份旧的；S40 是拉，改的人只改版本号，代价是每次用都要比一下。
+
+## 证据：这个框架里的全部实例
+
+共 63 处，9 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
+
+- [S38 未命中填充（Fill on Miss）](S38.md)：贴合 6，部分 37
+- [S39 改时通知失效（Invalidate on Change）](S39.md)：贴合 2，部分 9
+- [S40 用时校验（Validate on Use）](S40.md)：贴合 1，部分 8
 
 ## 主要归在别处，但也用到它
 
-- `Z01-09` 合并定义后处理与重置通知（MergedBeanDefinitionPostProcessor） → X12/NEW
-- `Z01-16` 自定义作用域 SPI（Scope / registerScope） → X01/S02
-- `Z03-03` 构建期组件索引（spring.components / CandidateComponentsIndex） → X02/S32
-- `Z03-17` 配置类 CGLIB 增强：@Bean 方法互调改为向容器要（ConfigurationClassEnhancer） → OUT
-- `Z05-15` 事务内缓存写延后到提交后 TransactionAwareCacheDecorator → X11/S19
-- `Z16-02` 按限定名查找并缓存事务管理器（TransactionAspectSupport.determineTransactionManager） → X01/S02
-- `Z17-16` 绑定标记抽象与命名参数展开（BindMarkers / NamedParameterExpander） → X04/S07
-- `Z17-25` Hibernate 组件由容器创建并回退（SpringBeanContainer） → OUT
-- `Z18-08` 监听连接恢复与退避 recoverAfterListenerSetupFailure → X07/NEW
-- `Z18-10` 单连接共享代理 SingleConnectionFactory → X12/S41
-- `Z18-22` @JmsListener 扫描与端点登记 → X02/S32
-- `Z19-21` 异常处理方法解析（@MessageExceptionHandler 与全局建议） → X01/S02
-- `Z23-03` 容器过滤器代理到 Spring bean（DelegatingFilterProxy） → OUT
-- `Z23-28` 会话空闲过期与清扫（ExpiredSessionChecker） → X16/S37
-- `Z26-33` 资源版本策略 VersionStrategy → X01/S02
-- `Z26-35` 静态资源响应流程 ResourceWebHandler → X05/P01
-- `Z27-12` ServerResponse 写出模板（AbstractServerResponse.writeTo → writeToInternal） → X05/P01
-- `Z29-08` @ExceptionHandler 查找与回退（ExceptionHandlerExceptionResolver） → X01/S02
-- `Z30-14` 上下文定制器（ContextCustomizerFactory / ContextCustomizer） → X12/NEW
-- `Z30-16` 上下文缓存的容量淘汰（DefaultContextCache.evictLruContextIfNecessary） → X13/NEW
-- `Z30-17` 加载失败次数阈值（failureThreshold） → X07/NEW
-- `Z30-21` 上下文层级（@ContextHierarchy 与父上下文链） → X02/S14
+- [合并定义后处理与重置通知（MergedBeanDefinitionPostProcessor）](../x12/cases/Z01-09.md) `Z01-09` → X12/NEW
+- [自定义作用域 SPI（Scope / registerScope）](../x1/cases/Z01-16.md) `Z01-16` → X01/S02
+- 类型转换的认领顺序（TypeConverterDelegate） `Z02-04` → [对不上的](../out.md)
+- [构建期组件索引（spring.components / CandidateComponentsIndex）](../x2/cases/Z03-03.md) `Z03-03` → X02/S32
+- 配置类 CGLIB 增强：@Bean 方法互调改为向容器要（ConfigurationClassEnhancer） `Z03-17` → [对不上的](../out.md)
+- [事务内缓存写延后到提交后 TransactionAwareCacheDecorator](../x11/cases/Z05-15.md) `Z05-15` → X11/S19
+- 按方法名约定的转换（ObjectToObjectConverter / IdToEntityConverter） `Z07-07` → [对不上的](../out.md)
+- [切面与 Advisor 的自动发现（BeanFactoryAspectJAdvisorsBuilder / BeanFactoryAdvisorRetrievalHelper）](../x2/cases/Z09-11.md) `Z09-11` → X02/S32
+- [异步方法执行支撑（AsyncExecutionAspectSupport）](../x11/cases/Z09-20.md) `Z09-20` → X11/S18
+- [按限定名查找并缓存事务管理器（TransactionAspectSupport.determineTransactionManager）](../x1/cases/Z16-02.md) `Z16-02` → X01/S02
+- [绑定标记抽象与命名参数展开（BindMarkers / NamedParameterExpander）](../x4/cases/Z17-16.md) `Z17-16` → X04/S07
+- Hibernate 组件由容器创建并回退（SpringBeanContainer） `Z17-25` → [对不上的](../out.md)
+- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/NEW
+- [单连接共享代理 SingleConnectionFactory](../x12/cases/Z18-10.md) `Z18-10` → X12/S41
+- [JMS 会话缓存池 CachingConnectionFactory](../x5/cases/Z18-12.md) `Z18-12` → X05/S09
+- [@JmsListener 扫描与端点登记](../x2/cases/Z18-22.md) `Z18-22` → X02/S32
+- [异常处理方法解析（@MessageExceptionHandler 与全局建议）](../x1/cases/Z19-21.md) `Z19-21` → X01/S02
+- 容器过滤器代理到 Spring bean（DelegatingFilterProxy） `Z23-03` → [对不上的](../out.md)
+- [会话空闲过期与清扫（ExpiredSessionChecker）](../x16/cases/Z23-28.md) `Z23-28` → X16/S37
+- [资源版本策略 VersionStrategy](../x1/cases/Z26-33.md) `Z26-33` → X01/S02
+- [静态资源响应流程 ResourceWebHandler](../x5/cases/Z26-35.md) `Z26-35` → X05/P01
+- [ServerResponse 写出模板（AbstractServerResponse.writeTo → writeToInternal）](../x5/cases/Z27-12.md) `Z27-12` → X05/P01
+- [@ExceptionHandler 查找与回退（ExceptionHandlerExceptionResolver）](../x1/cases/Z29-08.md) `Z29-08` → X01/S02
+- [上下文定制器（ContextCustomizerFactory / ContextCustomizer）](../x12/cases/Z30-14.md) `Z30-14` → X12/NEW
+- [上下文缓存的容量淘汰（DefaultContextCache.evictLruContextIfNecessary）](../x13/cases/Z30-16.md) `Z30-16` → X13/NEW
+- [加载失败次数阈值（failureThreshold）](../x7/cases/Z30-17.md) `Z30-17` → X07/NEW
+- [上下文层级（@ContextHierarchy 与父上下文链）](../x2/cases/Z30-21.md) `Z30-21` → X02/S14

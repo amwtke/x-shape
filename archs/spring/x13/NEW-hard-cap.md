@@ -1,6 +1,6 @@
 # 单次操作设死上限，超了就停（MaxAttemptsCharSequence）
 
-[← 返回](README.md) · [构形说明](../../../shapes/X13-limits-and-backpressure.md) · 实例 `Z25-40`，部分
+[← 返回](README.md) · [构形说明](../../../shapes/X13-limits-and-backpressure.md) · 实例 [`Z25-40`](cases/Z25-40.md)，部分 · [直接看「照着写」](#照着写)
 
 现有变体都不合适：三个变体都是对跨请求的占用记账或停放。这里只管一次操作自己花了多少，超了就抛错，不归还。说它「部分」，是因为没有可填的扩展点，忘了包也没人查。
 
@@ -8,7 +8,7 @@
 
 | 到上限后 | 什么时候选 | 页 |
 |---|---|---|
-| 让新来的等，或当场拒 | 限同时在场的个数，走一个腾一个 | [名额闸](NEW-concurrency-throttle.md) |
+| 让新来的有界地等，或当场拒；长任务受理后排队 | 限同时在场的个数，走一个腾一个 | [名额闸](NEW-concurrency-throttle.md) |
 | 停收，下游再要时续收 | 下游要多少给多少，上游能暂停 | [按需放行](NEW-demand-backpressure.md) |
 | 这一次直接失败 | 限单个请求自己的大小或步数，不跨请求记账 | [单次死上限](NEW-hard-cap.md) |
 | 换个地方继续收，再越一条线才拒 | 内容必须收下，内存放不下 | [越线转存](NEW-spill-to-disk.md) |
@@ -91,52 +91,144 @@ if (this.constraintPattern != null) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 每次操作新建计数器，不跨请求复用。
-2. 计数放在最底层的必经点（读一个字符、走一个节点），不放在外层循环。
-3. 子操作、递归共用同一个计数器，不许各开一个。
-4. 超限抛专门的异常，整次作废，不返回半截结果。
-5. 绕过计数器的入口要收掉：引擎只接收带计数的对象。
+1. 每次操作新建计数器，不跨请求复用。检查：连跑两次同样的输入，结果一样。
+2. 计数放在最底层的必经点（走一个节点、读一个字符），不放在外层。检查：只有求值函数入口计数，且每个节点都经过它。
+3. 子操作、递归共用同一个计数器。检查：递归参数传的是同一个对象。
+4. 超限抛专门的异常，整次作废，调用方不能当成「条件不满足」。检查：超限的单子停在原状态。
+5. 新节点类型绕不过计数：节点只是数据，只有引擎能求值。检查：加一种节点不改引擎就编译不过。
+6. 递归和分配之前先查静态大小（嵌套深度、清单长度）。检查：超大输入在开始求值前就被拒。
+7. 上限从配置来，启动时校验大于 0。检查：配 0 时启动失败。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-<!-- stub: record Expense(long cents) {} interface Node { List<Node> children(); boolean test(Expense e); } -->
-<!-- stub: static class BudgetExceededException extends RuntimeException { BudgetExceededException(String m) { super(m); } } -->
+示意，已编译，未运行（Java 21）。
 
-```text
+<!-- skel -->
+```java
+import java.util.*;
+
+record Expense(String id, long cents, String category) {}
+
+sealed interface Node permits OverAmount, InCategory, AllOf, AnyOf {}
+record OverAmount(long cents) implements Node {}
+record InCategory(Set<String> categories) implements Node {}
+record AllOf(List<Node> parts) implements Node {}
+record AnyOf(List<Node> parts) implements Node {}
+
+class LimitExceededException extends RuntimeException {
+    LimitExceededException(String message) { super(message); }
+}
+
+record RuleLimits(int maxSteps, int maxDepth, int maxItems) {
+    RuleLimits {
+        // 规则 7：启动时查
+        if (maxSteps <= 0 || maxDepth <= 0 || maxItems <= 0) {
+            throw new IllegalArgumentException("上限必须大于 0");
+        }
+    }
+}
+
 final class StepBudget {
-    private int used;
     private final int max;
+    private int used;
 
     StepBudget(int max) { this.max = max; }
 
     void step() {
         if (++used > max) {
-            throw new BudgetExceededException("超过 " + max + " 步");
+            throw new LimitExceededException("超过 " + max + " 步");   // 规则 4：专门的异常
         }
     }
 }
 
-final class RuleEvaluator {
-    boolean eval(Node node, Expense expense) {
-        return walk(node, expense, new StepBudget(10_000));
+/** 唯一的求值入口。 */
+final class RuleEngine {
+    private final RuleLimits limits;
+
+    RuleEngine(RuleLimits limits) { this.limits = Objects.requireNonNull(limits); }
+
+    /** 保存规则时调，求值前也调。规则 6：先查静态大小。 */
+    void checkShape(Node node, int depth) {
+        if (depth > limits.maxDepth()) {
+            throw new LimitExceededException("嵌套太深");
+        }
+        List<Node> parts = switch (node) {
+            case OverAmount a -> List.of();
+            case InCategory c -> {
+                requireSize(c.categories().size());
+                yield List.of();
+            }
+            case AllOf all -> all.parts();
+            case AnyOf any -> any.parts();
+        };
+        requireSize(parts.size());
+        parts.forEach(p -> checkShape(p, depth + 1));
     }
 
-    private boolean walk(Node node, Expense expense, StepBudget budget) {
-        budget.step();
-        for (Node child : node.children()) {
-            if (!walk(child, expense, budget)) {
-                return false;
-            }
+    private void requireSize(int size) {
+        if (size > limits.maxItems()) {
+            throw new LimitExceededException("清单太长: " + size);
         }
-        return node.test(expense);
+    }
+
+    boolean matches(Node rule, Expense expense) {
+        checkShape(rule, 1);
+        // 规则 1：每次求值一个新计数器
+        return eval(rule, expense, new StepBudget(limits.maxSteps()));
+    }
+
+    // 规则 5：switch 要穷尽所有节点类型，新节点漏写编译不过
+    private boolean eval(Node node, Expense e, StepBudget budget) {
+        budget.step();                       // 规则 2：每个节点都从这里过
+        return switch (node) {
+            case OverAmount a -> e.cents() > a.cents();
+            case InCategory c -> c.categories().contains(e.category());
+            case AllOf all -> all.parts().stream().allMatch(p -> eval(p, e, budget));   // 规则 3
+            case AnyOf any -> any.parts().stream().anyMatch(p -> eval(p, e, budget));   // 规则 3
+        };
+    }
+}
+
+enum Route { AUTO_PASS, MANAGER, RULE_BROKEN }
+
+/** 调用方：审批流决定要不要主管审批。 */
+final class ApprovalService {
+    private final RuleEngine engine;
+    private final Node needManager;
+
+    ApprovalService(RuleEngine engine, Node needManager) {
+        this.engine = engine;
+        this.needManager = Objects.requireNonNull(needManager);
+        engine.checkShape(needManager, 1);   // 装配时就拒掉超大的规则
+    }
+
+    Route route(Expense expense) {
+        try {
+            return engine.matches(needManager, Objects.requireNonNull(expense))
+                    ? Route.MANAGER : Route.AUTO_PASS;
+        } catch (LimitExceededException e) {
+            return Route.RULE_BROKEN;        // 规则 4：不能当“不满足”放行
+        }
+    }
+
+    static ApprovalService start(Node rule) {
+        return new ApprovalService(new RuleEngine(new RuleLimits(10_000, 20, 1_000)), rule);
     }
 }
 ```
 
-和构形页不一样的地方：
+### 边界情况
 
-- 不记账、不归还、不让上游变慢，超了直接失败。
-- 上限由框架写死，业务没有可填的位置。
-- 「必须走计数器」只是约定。
+- 空输入或 null：规则、单据为 null 抛错；空的 `AllOf` 为真、空的 `AnyOf` 为假，保存规则时业务里要拒掉空清单。
+- 重复或重入：每次求值独立，可重复。
+- 并发：引擎和规则只读，计数器是局部的。规则里的集合要传不可变的。
+- 失败或超时后结果不明：超限是明确失败。
+- 数量或时间上限：限步数、深度、清单长度。不限时间；节点里要是调外部接口，另设超时。
+- 长时间运行：不涉及：单次操作很短。
+
+### 和规格卡不一样的地方
+
+- 变体是 `NEW`，没有规格卡。和[构形页](../../../shapes/X13-limits-and-backpressure.md)比：不记账、不归还、不让上游变慢，超了直接失败。业务代码照本页。
+- Spring 把上限写死，「必须走计数器」只是约定。业务代码照规则 5 和 7，用编译器挡。

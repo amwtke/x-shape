@@ -1,6 +1,6 @@
 # 全局缺省策略，单处可按名换（KeyGenerator）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S03-switchable-policy.md) · 实例 `Z05-07`，部分
+[← 返回](README.md) · [规格卡](../../../shapes/S03-switchable-policy.md) · 实例 [`Z05-07`](cases/Z05-07.md)，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -100,45 +100,137 @@
 
 ## 照着写
 
-1. 缓存名一个方法一类结果。要共用就在键里写明结果类型。
-2. 键只用不可变值。参数对象要有正确的 `equals`/`hashCode`。
-3. 影响结果的东西都进键。租户、语言这类不在参数里的也要进。
-4. 按名选策略时，启动时就把每个名字解析一遍，缺了启动失败。
-5. 表达式和策略二选一，同时给就报错。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 一个缓存名只放一个操作的结果。检查：缓存名写在操作枚举上，启动时查重。
+2. 键只用不可变值：字符串、整数、布尔、枚举、字段都不可变的 record；数组和列表先转成这些。检查：键里没有调用方还能改的对象。
+3. 影响结果的东西都进键，租户这类不在参数里的也要进。检查：换租户同参数得到不同的键。
+4. 每个操作的键算法在启动时解析齐；点的名字不存在就启动失败。检查：配错名字时启动报错。
+5. 单处写死的算法和按名字点，二选一。检查：同一操作两者都给时启动报错。
+6. 算出的键为 null 就报错，不拿 null 当键。检查：有测试。
+7. 业务代码只经缓存入口读，不自己拼键。检查：缓存的 Map 是私有字段。
 
-```text
-interface KeyMaker { Object make(String operation, Object[] args); }
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Supplier;
+
+// 规则 1：操作和缓存名一一对应
+enum Op {
+    ORDER_QUERY("order"), QUOTE_QUERY("quote");
+    final String cacheName;
+    Op(String cacheName) { this.cacheName = cacheName; }
+}
+
+interface KeyMaker { Object make(String tenant, List<Object> args); }
 
 final class KeyMakers {
-    private final Map<String, KeyMaker> byName;
-    private final Map<String, KeyMaker> chosen = new HashMap<>();
-    private final KeyMaker fallback = (op, args) -> List.of(op, Arrays.asList(args.clone()));  // 允许 null 参数
+    private final Map<Op, KeyMaker> chosen = new EnumMap<>(Op.class);
 
-    KeyMakers(Map<String, KeyMaker> byName, Map<String, String> nameByOperation,
-              Map<String, KeyMaker> expressionByOperation) {   // 单处写死的算法，相当于 key 表达式
-        this.byName = byName;
-        chosen.putAll(expressionByOperation);
-        nameByOperation.forEach((op, name) -> {                // 启动时查
-            if (chosen.put(op, require(name)) != null) throw new IllegalStateException("二选一 " + op);
-        });
+    KeyMakers(Map<String, KeyMaker> byName, Map<Op, String> nameByOp, Map<Op, KeyMaker> inline) {
+        // 规则 2：args 是拷贝出来的不可变列表；规则 3：租户进键
+        KeyMaker fallback = (tenant, args) -> List.of(tenant, args);
+        for (Op op : Op.values()) {
+            String name = nameByOp.get(op);
+            KeyMaker fixed = inline.get(op);
+            // 规则 5：二选一
+            if (name != null && fixed != null) throw new IllegalStateException("键算法给了两个 " + op);
+            // 规则 4：启动时解析，缺了就失败
+            if (name != null) {
+                fixed = byName.get(name);
+                if (fixed == null) throw new IllegalStateException("没有键算法 " + name);
+            }
+            chosen.put(op, fixed != null ? fixed : fallback);
+        }
+        // 规则 1：缓存名不许两个操作共用
+        if (Arrays.stream(Op.values()).map(o -> o.cacheName).distinct().count() != Op.values().length) {
+            throw new IllegalStateException("缓存名重复");
+        }
     }
-    private KeyMaker require(String name) {
-        KeyMaker m = byName.get(name);
-        if (m == null) throw new IllegalStateException("没有键策略 " + name);
-        return m;
+
+    Object key(Op op, String tenant, Object... args) {
+        Objects.requireNonNull(tenant, "tenant");
+        // 规则 2：只收不可变类型（record 的字段也要不可变）；List.of 会拷贝，也拒绝 null 参数
+        for (Object a : args) {
+            if (!(a instanceof String || a instanceof Integer || a instanceof Long || a instanceof Boolean
+                    || a instanceof Enum<?> || a instanceof Record)) {
+                throw new IllegalArgumentException("参数不能直接进键 " + op);
+            }
+        }
+        Object key = chosen.get(op).make(tenant, List.of(args));
+        // 规则 6：null 键报错
+        if (key == null) throw new IllegalStateException("键为空 " + op);
+        return key;
     }
-    Object key(String operation, Object... args) {
-        Object k = chosen.getOrDefault(operation, fallback).make(operation, args);
-        if (k == null) throw new IllegalStateException("键为空 " + operation);
-        return k;
+}
+
+final class QueryCache {
+    // 规则 7：只有这个类能碰缓存
+    private final Map<String, Map<Object, Object>> caches = new ConcurrentHashMap<>();
+    private final KeyMakers keys;
+
+    QueryCache(KeyMakers keys) { this.keys = keys; }
+
+    <T> T get(Class<T> type, Op op, String tenant, Supplier<T> load, Object... args) {
+        Map<Object, Object> cache = caches.computeIfAbsent(op.cacheName, n -> new ConcurrentHashMap<>());
+        Object key = keys.key(op, tenant, args);
+        Object hit = cache.get(key);
+        if (hit != null) return type.cast(hit);
+        T value = load.get();                 // 不在锁里查库
+        if (value != null) cache.putIfAbsent(key, value);
+        return value;
+    }
+
+    // 规则 7：失效也走这里，用同一套键算法
+    void evict(Op op, String tenant, Object... args) {
+        Map<Object, Object> cache = caches.get(op.cacheName);
+        if (cache != null) cache.remove(keys.key(op, tenant, args));
+    }
+}
+
+record Quote(String sku, int quantity, long cents) {}
+
+final class QuoteService {
+    private final QueryCache cache;
+    QuoteService(QueryCache cache) { this.cache = cache; }
+
+    Quote quote(String tenant, String sku, int quantity) {
+        return cache.get(Quote.class, Op.QUOTE_QUERY, tenant,
+                () -> new Quote(sku, quantity, 100L * quantity), sku, quantity);
+    }
+
+    // 报价改了（事务提交后）删缓存
+    void changed(String tenant, String sku, int quantity) {
+        cache.evict(Op.QUOTE_QUERY, tenant, sku, quantity);
+    }
+}
+
+final class App {
+    // 装配：按名字的算法、每个操作点了谁、单处写死的算法
+    static QuoteService wire() {
+        Map<String, KeyMaker> byName = Map.of("byOrderNo", (tenant, args) -> List.of(tenant, args.get(0)));
+        KeyMakers keys = new KeyMakers(byName, Map.of(Op.ORDER_QUERY, "byOrderNo"), Map.of());
+        return new QuoteService(new QueryCache(keys));
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 不是全局同一时刻一家。每个操作可以各点各的。
-- 运行中换缺省，对已经调用过的操作不生效（选择结果已缓存）；也没有出错回退到缺省。
-- 名字借 Bean 容器查，没有专门的策略注册表。
+- 空输入或 null：租户或参数为 null 直接报错；查询结果为 null 不缓存，下次还会查。
+- 重复或重入：同一键重复查命中缓存。
+- 并发：同一键同时未命中时会各查一次库，先写入的留下。要只查一次得另做。
+- 失败或超时后结果不明：查库抛错就不写缓存。查询是只读的，可以重试。
+- 数量或时间上限：骨架没有处理。业务里要给缓存设容量和过期时间。
+- 长时间运行：数据改了要调 `evict`。删之前已开始的查询可能把旧值写回来，骨架没有处理，业务里靠过期时间兜底。
+
+### 和规格卡不一样的地方
+
+- 规格卡是同一时刻一个生效策略；这里每个操作各点各的。这里照本页：不同操作的键本来就不一样。
+- 规格卡要求在线切换和出错回退。这里启动时定死。这里照本页：运行中换键算法等于整个缓存作废。
+- 规格卡说名字用枚举或常量。业务代码听规格卡：示例里的 `byOrderNo` 在真实代码里应定义成常量。

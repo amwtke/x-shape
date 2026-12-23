@@ -1,6 +1,6 @@
 # 同一个键只让一个调用去取（Cache.get(key, valueLoader)）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S38-fill-on-miss.md) · 实例 `Z05-03`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S38-fill-on-miss.md) · 实例 `Z05-03`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -9,7 +9,7 @@
 - **单飞**：取一次很贵或会打垮下游。用 `cache.get(key, loader)`，Spring 注解里是 `@Cacheable(sync = true)`。本页是这种。
 - **先查后放**（可能重复填）：`get` 没有就自己算，再 `put`。`@Cacheable` 默认就是分开的取和存。计算纯且便宜、结果可互换时用它。要用 `unless`、多个缓存、或和别的缓存注解混用时，也只能用它。
 
-业务例子：秒杀开场，几万个请求查同一个商品详情，只放一个去查库。
+业务例子：很多人同时点“下载发票”，版式文件要向开票系统取，又贵又慢，只放一个去取。值会被后台改的缓存（如商品详情），照 [S38-load-and-evict](S38-load-and-evict.md)。
 
 别用的时候：`loader` 里还要读同一个缓存的别的键（递归）；或你要求**跨机器**只取一次。这里的单飞由缓存实现保证，本地缓存只管本进程（推断）。
 
@@ -137,54 +137,129 @@ Caffeine 版同样的结构，加载函数是：
 
 ## 照着写
 
-1. 热点键用一个 `get(key, loader)`，不要手写 `get` 加 `put`。检查：同键并发 100 次，`loader` 计数为 1。
-2. 换缓存实现时重跑这个并发测试。接口只写了 If possible。
-3. 出错抛异常，不要返回 `null` 冒充“没有”。检查：`loader` 抛一次后再查，会重新加载。
-4. 要记“没有”就用带期限的缓存配置。检查：过期后重新加载。
-5. `loader` 不读写同一个缓存。检查：`loader` 里没有对它的引用。
-6. 缓存故障要么直接失败，要么自己给 `loader` 加限流。检查：关掉缓存服务，下游请求量有上限。
+本页骨架只管“填”：内容生成后不再改。值会被改、改完要看到新的，照 [S38-load-and-evict](S38-load-and-evict.md)。
 
-示意，已编译，未运行（Java）：
+### 规则
 
-<!-- stub: record Product(long id) {} interface ProductRepo { Product findById(long id); } -->
+1. 取值只有一个入口，业务不手写 `get` 加 `put`。检查：下游查询只被缓存调用。
+2. 同一个键同时只加载一次，加载不占全表的锁。检查：同键并发 100 次，加载计数为 1；卡住一个键，别的键照常。
+3. 加载出错不缓存，原异常抛给调用者。检查：抛一次后再查，会重新加载。
+4. “查无此物”记成空结果，期限短；查到的也要有期限。检查：到期后重新加载。
+5. 条数有上限。检查：写入上限加一个键，条数不变。
+6. 等别人加载要有超时。超时报忙，不返回空。检查：卡住加载，第二个请求按时失败。
+7. 加载函数不回头读同一个缓存，且自带超时。（不在骨架里）
 
-```text
-class ProductQuery {
-    private final LoadingTable<Long, Product> table;       // 按键单飞的表
-    private final ProductRepo repo;
-    ProductQuery(ProductRepo repo, LoadingTable<Long, Product> table) {
-        this.repo = repo;
-        this.table = table;
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.*;
+
+record Invoice(String orderNo, byte[] pdf) {}
+interface InvoiceGateway {                       // 开票系统：贵、慢；票一经生成不再变
+    Optional<Invoice> fetch(String orderNo);     // 自带超时；空=还没开票，出错抛异常
+}
+final class BusyException extends RuntimeException {
+    BusyException(Throwable cause) { super("取票繁忙", cause); }
+}
+
+final class SingleFlightCache<K, V> {
+    private static final class Slot<V> {
+        final CompletableFuture<Optional<V>> result = new CompletableFuture<>();
+        volatile long expiresAt;
+        boolean stale() { return result.isDone() && System.nanoTime() - expiresAt >= 0; }
+    }
+    private final Map<K, Slot<V>> slots;
+    private final Function<K, Optional<V>> loader;
+    private final Duration foundTtl, missingTtl, waitLimit;
+
+    SingleFlightCache(Function<K, Optional<V>> loader, int maxEntries,
+                      Duration foundTtl, Duration missingTtl, Duration waitLimit) {
+        if (maxEntries <= 0 || !missingTtl.isPositive() || !foundTtl.isPositive() || !waitLimit.isPositive())
+            throw new IllegalArgumentException("缓存参数不对");
+        this.loader = Objects.requireNonNull(loader);
+        this.foundTtl = foundTtl; this.missingTtl = missingTtl; this.waitLimit = waitLimit;
+        // 规则 5：按最近使用淘汰
+        this.slots = new LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<K, Slot<V>> e) { return size() > maxEntries; }
+        };
     }
 
-    Optional<Product> find(long id) {
-        // 只缓存查到的；“没有”和查库异常都不缓存
-        return table.get(id, () -> Optional.ofNullable(repo.findById(id)));
+    Optional<V> get(K key) {
+        Objects.requireNonNull(key);
+        Slot<V> slot; boolean mine = false;
+        synchronized (slots) {                   // 规则 2：锁里只占位
+            slot = slots.get(key);
+            if (slot == null || slot.stale()) {
+                slot = new Slot<>();
+                slots.put(key, slot);
+                mine = true;
+            }
+        }
+        if (mine) load(key, slot);
+        return await(slot);
+    }
+
+    private void load(K key, Slot<V> slot) {
+        try {
+            Optional<V> value = loader.apply(key);   // 规则 2：查下游在锁外
+            // 规则 4：“没有”期限短，查到的也过期
+            slot.expiresAt = System.nanoTime() + (value.isPresent() ? foundTtl : missingTtl).toNanos();
+            slot.result.complete(value);
+        } catch (Throwable ex) {
+            synchronized (slots) { slots.remove(key, slot); }   // 规则 3：出错撤掉占位
+            slot.result.completeExceptionally(ex);
+        }
+    }
+
+    private Optional<V> await(Slot<V> slot) {
+        try {
+            return slot.result.get(waitLimit.toNanos(), TimeUnit.NANOSECONDS);   // 规则 6
+        } catch (TimeoutException ex) {
+            throw new BusyException(ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new BusyException(ex);
+        } catch (ExecutionException ex) {        // 规则 3：原样抛出
+            if (ex.getCause() instanceof RuntimeException r) throw r;
+            if (ex.getCause() instanceof Error e) throw e;
+            throw new IllegalStateException(ex.getCause());
+        }
     }
 }
 
-class LoadingTable<K, V> {
-    private final ConcurrentHashMap<K, CompletableFuture<Optional<V>>> map = new ConcurrentHashMap<>();
-
-    Optional<V> get(K key, Supplier<Optional<V>> loader) {
-        var mine = new CompletableFuture<Optional<V>>();
-        var old = map.putIfAbsent(key, mine);              // 占位
-        if (old != null) return old.join();                // 别人在取，等结果
-        try {
-            var value = loader.get();                      // 表锁外面加载
-            if (value.isEmpty()) map.remove(key, mine);    // “没有”不长期记
-            mine.complete(value);
-        }
-        catch (Throwable ex) { map.remove(key, mine); mine.completeExceptionally(ex); }
-        return mine.join();
+/** 装配和调用方。 */
+final class InvoiceService {
+    private final SingleFlightCache<String, Invoice> cache;
+    InvoiceService(InvoiceGateway gateway) {
+        cache = new SingleFlightCache<>(gateway::fetch, 2_000,
+                Duration.ofHours(1), Duration.ofSeconds(10), Duration.ofSeconds(3));
+    }
+    byte[] download(String orderNo) {            // 规则 1：只从缓存取
+        return cache.get(orderNo).map(Invoice::pdf)
+                .orElseThrow(() -> new IllegalStateException("还没开票"));
     }
 }
 ```
 
-骨架没做期限和容量上限。真实项目优先用 Caffeine。
+### 边界情况
 
-和规格卡不一样的地方：
+- 空输入或 null：键为 null 直接抛；加载返回 `null` 会按出错处理。
+- 重复或重入：加载函数回头读同一个键，会等自己直到超时。
+- 并发：同键共享一次结果，等待者收到同一个值对象，当只读用。
+- 失败或超时：发起加载的线程靠下游自己的超时；下游一直不返回，这个键一直报忙，直到占位被淘汰。
+- 数量或时间上限：2000 条；超过时在途占位也可能被淘汰，同键会多取一次。
+- 长时间运行：过期项在再次访问或淘汰时才走，内存以条数为界。
+- 多实例：只管本进程；几台机器就可能取几次。
 
-- “只填一次”交给缓存实现，框架不强制，也不检查。
-- 负结果没有单独的期限。`null` 和普通值一视同仁。
-- 没有等待超时。
+用 Spring 而不自己写时，期限和上限配在缓存实现上：`new CaffeineCacheManager("invoices")` 后调 `setCacheSpecification("maximumSize=2000,expireAfterWrite=1h")`。这个字符串只给整个缓存一个写入后期限，“没有”不能单独设短（Caffeine 的语法，本仓库源码里没有它，未核实）。
+
+### 和规格卡不一样的地方
+
+- Spring 的“只填一次”交给缓存实现，框架不强制也不检查。听规格卡和本页骨架。
+- Spring 里 `null` 和普通值同一个期限，且没有等待超时。听本页骨架。

@@ -1,0 +1,567 @@
+{
+ "unit": "V04",
+ "results": [
+  {
+   "id": "Z22-05",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "EncoderHttpMessageWriter.java:130、:170、:214 和 DecoderHttpMessageReader.java:154 都用 instanceof 探测可选接口，探不到就不冲刷、给空 hints；KotlinSerializationStringEncoder.java:49-92 确实有 streamingMediaTypes 却只实现 Encoder。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/codec/EncoderHttpMessageWriter.java",
+     113,
+     141
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/codec/AbstractJacksonEncoder.java",
+     371,
+     393
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z22-13",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "DefaultRestClient.java:547-595 与 RestTemplate.java:730-763 只经 createRequest、execute、close 使用底层库；另有 AbstractClientHttpRequest.java:79 拒绝重复执行。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+     559,
+     595
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/SimpleClientHttpRequest.java",
+     55,
+     81
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/client/AbstractClientHttpRequest.java",
+     66,
+     80
+    ]
+   }
+  },
+  {
+   "id": "Z22-14",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "JdkClientHttpConnector.java:124 回调完成后才 sendAsync，但 ReactorClientHttpRequest.java:81-91 在回调里的 writeWith 中就经 outbound.send 发出，“回调完成后发送”不是通则。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/client/reactive/JdkClientHttpConnector.java",
+     117,
+     133
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/reactive/JdkClientHttpRequest.java",
+     99,
+     117
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "connect(method, uri, requestCallback)：连接器造请求对象交给回调写，返回响应 Mono。何时真正发出由连接器决定：JDK、Jetty、HttpComponents 在回调完成后发送；Reactor Netty 在回调里写请求时就发出。",
+    "check": "编译器查签名；回调没写完或没提交时的行为无人统一检查。例：JDK 连接器只在 writeWith/setComplete 里设请求方法和请求头，回调两个都没调时不会报错。"
+   }
+  },
+  {
+   "id": "Z23-22",
+   "verdict": "move",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "DefaultCorsProcessor.java:116-174 是写死的顺序步骤：checkOrigin、checkMethods、checkHeaders 三个 protected 子步骤依次执行，任一返回 null 就走同一个 rejectRequest；CorsProcessor 在每个运行栈里只有一个实现，谈不上按规则选一家。按 METHOD.md 固定模板方法加钩子归 X05/P01。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/cors/DefaultCorsProcessor.java",
+     116,
+     143
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/cors/DefaultCorsProcessor.java",
+     181,
+     205
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/cors/CorsConfiguration.java",
+     539,
+     549
+    ]
+   },
+   "fix": {
+    "gap": "步骤写死在 handleInternal 里，不是登记进来的；可换的只是三个 protected 子步骤或整个 CorsProcessor；步骤之间靠局部变量传值，没有共享上下文对象。",
+    "also": [
+     "X01/S01",
+     "X03/S28"
+    ]
+   }
+  },
+  {
+   "id": "Z23-23",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "PreFlightRequestFilter.java:53-57 对 ServletException 和 IOException 原样抛出，只把其余 Throwable 包成 ServletException。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/filter/PreFlightRequestFilter.java",
+     41,
+     59
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/DefaultPreFlightRequestHandler.java",
+     123,
+     147
+    ],
+    "check": null
+   },
+   "fix": {
+    "check": "编译器管签名；处理器抛的 ServletException、IOException 原样抛出，其余异常（含运行时异常）包成 ServletException。"
+   }
+  },
+  {
+   "id": "Z23-26",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "DefaultWebSessionManager.java:81、:90 只调 createWebSession 和 retrieveSession；removeSession、updateLastAccessTime 在 spring-web、spring-webflux 主代码里没有任何调用方。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/server/session/DefaultWebSessionManager.java",
+     74,
+     92
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/server/session/InMemoryWebSessionStore.java",
+     139,
+     161
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "DefaultWebSessionManager 对存储只调两个方法：按请求里的 id 逐个 retrieveSession，取不到就 createWebSession；响应提交前由会话对象自己的 save 保存。接口里的 removeSession、updateLastAccessTime 管理器并不调用。"
+   }
+  },
+  {
+   "id": "Z24-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "RestTemplate.java:786-799 先 hasError 再 handleError；ResponseErrorHandler.java:48 的 handleError 是空默认方法；DefaultResponseErrorHandler 与 NoOpResponseErrorHandler 两份实现。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/client/RestTemplate.java",
+     786,
+     801
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultResponseErrorHandler.java",
+     73,
+     89
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-06",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "DefaultRestClient.java:604、:677 之外，DefaultWebClient.java:491、:518 同样调用这两个方法，说明只写了一半的接入方。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+     599,
+     607
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultApiVersionInserter.java",
+     81,
+     96
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultApiVersionInserter.java",
+     41,
+     53
+    ]
+   },
+   "fix": {
+    "fixed": "DefaultRestClient 和 WebFlux 的 DefaultWebClient 都在组 URI 时调 URI 版 insertVersion、组请求头时调 HttpHeaders 版；版本取请求级、否则默认值。接口两个方法默认什么都不做。"
+   }
+  },
+  {
+   "id": "Z24-17",
+   "verdict": "move",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "HttpServiceProxyRegistryFactoryBean.java:137-183 按 ClientType 这个键建表、查表、查不到断言失败，每组自带键，是按钥匙选实现（S02）而不是定义接口表；表里两项是写死的类名。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceProxyRegistryFactoryBean.java",
+     137,
+     154
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/client/support/RestClientHttpServiceGroupAdapter.java",
+     20,
+     37
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/HttpServiceProxyRegistryFactoryBean.java",
+     171,
+     183
+    ]
+   },
+   "fix": {
+    "gap": "没有对外登记口：键是枚举，两项实现按写死的类名反射加载，也没有重复键检查。"
+   }
+  },
+  {
+   "id": "Z24-26",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "SessionAttributesHandler.java:119、:150、:166 只经三个方法访问存储；RequestMappingHandlerAdapter.java:465 的 setSessionAttributeStore 是替换口。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/SessionAttributesHandler.java",
+     116,
+     129
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/bind/support/DefaultSessionAttributeStore.java",
+     39,
+     62
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-33",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "HttpRequestHandlerAdapter.java:30-40 用 instanceof 认出后调唯一的 handleRequest，接口没有可选方法。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/HttpRequestHandlerAdapter.java",
+     30,
+     41
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/HttpRequestHandler.java",
+     49,
+     62
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-31",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "HandlerMethodValidationException.java:225-226 的 requestBodyValidationResult 是空的 default 方法，并非都靠编译器强制；:166-167 还有运行时断言。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+     114,
+     136
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+     176,
+     212
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/HandlerMethodValidationException.java",
+     157,
+     169
+    ]
+   },
+   "fix": {
+    "check": "抽象方法由编译器强制实现；requestBodyValidationResult 是空的默认方法，不覆盖时落到它的请求体错误被静默丢掉。模型对象、上传部分的结果不是 ParameterErrors 时 Assert.state 抛异常。"
+   }
+  },
+  {
+   "id": "Z25-36",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "MultipartFilter.java:116-119 和 DispatcherServlet.java:1128-1132 都在结束时调 cleanupMultipart，这是固定流程的一步，原文漏了。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/multipart/support/MultipartFilter.java",
+     97,
+     120
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/multipart/support/StandardServletMultipartResolver.java",
+     93,
+     118
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/multipart/support/StandardMultipartHttpServletRequest.java",
+     104,
+     123
+    ]
+   },
+   "fix": {
+    "fixed": "isMultipart 为真才 resolveMultipart 包装请求；处理完（MultipartFilter 在 finally 里，DispatcherServlet 在请求收尾时）调 cleanupMultipart 删临时文件。可延迟到首次访问才解析；超限异常按消息关键字归一成 MaxUploadSizeExceededException。"
+   }
+  },
+  {
+   "id": "Z26-30",
+   "verdict": "move",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "spring-web*/src/main 里没有 RequestDataValueProcessor 的任何实现，RequestContext.java:224-226、AbstractView.java:303-304 只按固定名取一个，没有“选哪一家”；WebFlux 的 Java 代码只在 RedirectView.java:201 调了 processUrl。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/FormTag.java",
+     644,
+     664
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/support/RequestDataValueProcessor.java",
+     29,
+     64
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "框架没有自带实现，也不在多家之间做选择，只认固定名字的一个 Bean；四个方法全部必须实现，没有缺省行为。更像一个单一的改写钩子。",
+    "fixed": "按固定 Bean 名 requestDataValueProcessor 取它。MVC 在表单标签（action、字段值、隐藏字段）、URL 标签和 RedirectView 处调用；WebFlux 的 Java 代码只在 RedirectView 里调 processUrl，另经 RequestContext 暴露给页面。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z27-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "RouterFunctions.java:1299-1407 各节点的 accept 按固定方式回调，RouterFunction.java:147-148 默认走 unknown；三个实现中 ChangePathPatternParserVisitor.java:58 的 unknown 为空。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctions.java",
+     1344,
+     1351
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/ChangePathPatternParserVisitor.java",
+     35,
+     65
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-10",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "BodyInserter.java:36、BodyExtractor.java:34 各只有一个方法；DefaultServerResponseBuilder.java:387 传 Context 调用；BodyInserters.java:89 断言非响应式、:428 找不到编解码器返回错误。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/DefaultServerResponseBuilder.java",
+     385,
+     402
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyInserters.java",
+     374,
+     382
+    ],
+    "check": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/BodyInserters.java",
+     87,
+     94
+    ]
+   }
+  },
+  {
+   "id": "Z29-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "Servlet 的 RequestMappingInfo.java:468-473 有 HEAD 先比方法，WebFlux 的 RequestMappingInfo.java:278-311 没有这一步。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/RequestMappingInfo.java",
+     465,
+     497
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/condition/RequestCondition.java",
+     25,
+     58
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/condition/RequestConditionHolder.java",
+     77,
+     92
+    ]
+   },
+   "fix": {
+    "fixed": "每个条件实现 combine、getMatchingCondition、compareTo 三个方法。RequestMappingInfo 逐个条件组合；匹配时任一条件返回 null 就整体不匹配；比较按固定先后（路径、params、headers、consumes、produces、version、方法、自定义）直到分出胜负，仅 Servlet 侧对 HEAD 请求多一步先比方法。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z30-11",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "SmartContextLoader.java:148-166 的旧接口默认方法只在被调用时抛异常，不是启动检查；框架在 DefaultCacheAwareContextLoaderDelegate.java:235 用 instanceof 避开它。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+     231,
+     245
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/support/AnnotationConfigContextLoader.java",
+     69,
+     90
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java",
+     265,
+     275
+    ]
+   },
+   "fix": {
+    "check": "SmartContextLoader 上的旧接口方法一旦被调用就抛 UnsupportedOperationException；AOT 运行时加载器不是 AotContextLoader、或没造出 GenericApplicationContext，抛 TestContextAotException。"
+   }
+  },
+  {
+   "id": "Z31-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "AbstractRequestExpectationManager.java:91 转给 DefaultRequestExpectation.java:86-89，没有登记 ResponseCreator 时 Assert.state 失败；接口只有一个方法。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+     74,
+     92
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/client/response/ExecutingResponseCreator.java",
+     53,
+     62
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java",
+     83,
+     90
+    ]
+   }
+  },
+  {
+   "id": "Z31-11",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "JsonComparator.java:40-45 有默认方法 assertIsMatch，原 gap 说“没有缺省行为”不实；AbstractJsonContentAssert.java:480 直接调 compare，不经 assertIsMatch。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+     475,
+     496
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/json/JsonAssertJsonComparator.java",
+     42,
+     57
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/json/JsonComparatorUtils.java",
+     42,
+     54
+    ]
+   },
+   "fix": {
+    "fixed": "框架调 compare 得 JsonComparison，不匹配抛 AssertionError（默认方法 assertIsMatch 做这件事，AssertJ 断言自己判结果）；按 JsonCompareMode 取实现时按类路径固定先后挑库，JsonUnit 优先。",
+    "gap": "只有一个必须实现的方法，另有一个默认方法，但没有可选能力，谈不上一张表"
+   }
+  },
+  {
+   "id": "Z31-12",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "AbstractJsonContentAssert.java:117-122、AbstractJsonValueAssert.java:192 经接口调 read/map，缺委托抛异常；DefaultJsonConverterDelegate 与 JsonEncoderDecoder.java:118 两份实现。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+     115,
+     129
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/JsonEncoderDecoder.java",
+     120,
+     141
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/json/AbstractJsonContentAssert.java",
+     115,
+     122
+    ]
+   }
+  },
+  {
+   "id": "Z01-16",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "AbstractBeanFactory.java:366-380 按名查表调 get，:1068 拒绝替换内置作用域；但 :1071-1075 同名再登记直接覆盖、只记 debug；SimpleThreadScope.java:70-72 登记销毁回调只打 warn。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+     361,
+     385
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/support/SimpleThreadScope.java",
+     50,
+     73
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+     1064,
+     1075
+    ]
+   },
+   "fix": {
+    "check": "登记时：替换 singleton/prototype 抛 IllegalArgumentException，但同名自定义作用域重复登记会直接覆盖、只记 debug 日志；运行时：未注册的作用域名抛 IllegalStateException，不活跃抛 ScopeNotActiveException。实现是否真的回调销毁无人检查。"
+   }
+  }
+ ]
+}

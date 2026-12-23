@@ -1,0 +1,100 @@
+{
+ "pages": [
+  {
+   "page": "x17/S40-conditional-request.md",
+   "claims": 24,
+   "wrong": [
+    {
+     "was": "请求没带 If-Match 时写操作照样放行",
+     "now": "往下还看另外三个条件头；什么条件头都没带才照样放行",
+     "proof": "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java:199-210,283-295"
+    },
+    {
+     "was": "If-Match 带 W/ 永远对不上",
+     "now": "任一边带 W/ 对不上；客户端发 * 除外",
+     "proof": "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java:243-247"
+    },
+    {
+     "was": "etag 为空时读全部重发",
+     "now": "带 If-None-Match 的读全部重发且不再看 If-Modified-Since；只带后者的仍按时间比",
+     "proof": "spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java:206-209,226-233"
+    },
+    {
+     "was": "过滤器默认处理 GET、2xx、非 no-store",
+     "now": "还要求未提交；只有 200 会回 304",
+     "proof": "ShallowEtagHeaderFilter.java:142-156；spring-web/src/main/java/org/springframework/web/context/request/ServletWebRequest.java:190-192"
+    },
+    {
+     "was": "缺版本号回 428 是听规格卡的精神",
+     "now": "规格卡没管这种情况，这里照本页",
+     "proof": "shapes/S40-validate-on-use.md 第 2、7 节"
+    }
+   ],
+   "skel": [
+    "代码逻辑未改：版本比较、条件更新、读写两条路核过没问题；只在接口注释补“返回行与写入同一语句或事务”",
+    "边界情况补：内存版重启后序号归零、网关把 ETag 改弱（仓库外行为）；If-Match:* 的含义写明"
+   ],
+   "unsure": [
+    "nginx 等网关改弱 ETag 是仓库外行为，未核实"
+   ]
+  },
+  {
+   "page": "x17/S40-drop-on-failure.md",
+   "claims": 20,
+   "wrong": [
+    {
+     "was": "用缓存时靠名字直取，名字没了或类型不对就抛",
+     "now": "只有上次恰好一个名字类型匹配的 Bean 才记名字；类型不对先尝试转换；其他情况缓存的是描述符，照常完整解析",
+     "proof": "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java:758-772,908-911；AbstractBeanFactory.adaptBeanInstance"
+    },
+    {
+     "was": "没缓存时失败不重试（只有用缓存这条路有 catch）",
+     "now": "没缓存那条路也有 catch，只包装抛出不重试",
+     "proof": "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java:752-757"
+    },
+    {
+     "was": "Z18-28 是「连接」版",
+     "now": "缓存的是消息目的地；恢复是按退避反复重连，不是只试一次",
+     "proof": "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java:1118-1127,1204-1212"
+    },
+    {
+     "was": "要实现 removeFromCache 和 clearCache（恢复流程清缓存）",
+     "now": "自写解析器才要实现；恢复流程只调 removeFromCache",
+     "proof": "spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java:1209"
+    },
+    {
+     "was": "重解析再失败时第一次原因只在 debug（推断）",
+     "now": "源码证实，去掉推断",
+     "proof": "spring-beans/src/main/java/org/springframework/beans/factory/annotation/AutowiredAnnotationBeanPostProcessor.java:729-733,755-756"
+    },
+    {
+     "was": "名字类型仍对但该选别人时不重取（推断）",
+     "now": "源码证实（限记了名字的情况），去掉推断",
+     "proof": "DefaultListableBeanFactory.doResolveDependency Step 1"
+    }
+   ],
+   "skel": [
+    "重取凭据失败时原来的 TokenRejected 丢了：改为包一层 IllegalStateException，cause 是签发异常、suppressed 挂被拒异常；不往共享的签发异常上挂",
+    "第二次仍被拒时把第一次挂到 suppressed",
+    "边界情况补：可关闭对象丢弃时骨架不处理、多实例互顶令牌"
+   ],
+   "unsure": [
+    "并发行为只做推演，未运行：existing.isDone() 读得晚时，刚取的值可能被当成早先缓存的，最多多试一次，未改"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "App 反复拉详情想省流量 → 版本号来问，对",
+   "两人同时改价别互相覆盖（客户端带版本号）→ 原三栏没提写路径，选不出；补措辞后到版本号来问，对",
+   "缓存的物流商令牌被提前吊销 → 原 signal 没提令牌，补后到用坏才丢，对",
+   "扣款超时了想重试 → 用坏才丢的 not 现在明确排除，对",
+   "后台改了权限、本地旧副本用着不报错 → 用坏才丢的 not 指向隔一阵看版本，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "请求方带版本号来问：signal、when",
+   "用的时候发现不对了才丢掉重取：signal、not"
+  ]
+ }
+}

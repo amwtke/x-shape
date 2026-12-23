@@ -1,6 +1,6 @@
 # 隔一会儿看文件改没改，改了才重建（RefreshableScriptTargetSource）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S40-validate-on-use.md) · 实例 `Z08-15`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S40-validate-on-use.md) · 实例 `Z08-15`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -112,50 +112,102 @@ Groovy（BeanShell 版也一样）多看一个标志：类型检查时已经读�
 
 ## 照着写
 
-1. 取对象只走 `get()`。调用方不长期持有返回值。检查：没有把它存进字段的代码。
-2. 先读版本，再读内容。检查：读内容途中改文件，下次仍会重建。
-3. 版本用“不相等”比，不用“大于”。检查：回滚旧文件能生效。
-4. **重建成功后才记新版本**。失败继续用旧对象，记错误日志，下个间隔重试。检查：放一个坏脚本，日志持续报错。
-5. 间隔写成显式配置，并告诉业务“最多旧这么久”。
-6. 重建慢就让别的线程先用旧对象（见同目录的 S40-message-reload）。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 取对象只走 `get()`，调用方不长期持有返回值。检查：没有代码把它存进字段。
+2. 启动时先建成一次。检查：坏脚本启动直接失败。
+3. 先读版本，再读内容。检查：读内容途中改文件，下次仍会重建。
+4. 版本用“不相等”比。检查：回滚旧文件能生效。
+5. 重建成功后才记新版本；失败沿用旧对象、记错误，下个间隔重试。检查：放一个坏脚本，日志持续报错。
+6. 间隔写成显式配置，并告诉业务“最多旧这么久”。检查：间隔是构造参数。
+7. 重建慢时不照本页的整段加锁，改用 [S40-message-reload](S40-message-reload.md) 的抢锁。（不在骨架里）
 
-<!-- stub: record Rule(String text) {} static Rule compile(String s) { return new Rule(s); } -->
-<!-- stub: interface Log { void error(String m, Throwable e); } static Log log; -->
+### 骨架
 
-```text
-class RuleHolder {
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.nio.file.*;
+import java.time.Duration;
+import java.util.function.*;
+
+interface RiskRule { boolean reject(long amountCents); }
+
+final class Reloading<T> {
     private final Path file;
-    private final long delayMillis;
-    private Rule rule;                       // 上一次成功的对象
-    private long version = -1, lastCheck;
-    RuleHolder(Path file, long delayMillis) { this.file = file; this.delayMillis = delayMillis; }
+    private final Function<String, T> compiler;     // 编译不过就抛
+    private final long delayNanos;
+    private T current;                              // 上一次成功的对象
+    private long version;
+    private long lastCheck;
 
-    synchronized Rule get() {                // 重建时别人会等；重建慢见规则 6
-        long now = System.currentTimeMillis();
-        if (rule == null || now - lastCheck > delayMillis) {
+    Reloading(Path file, Function<String, T> compiler, Duration delay) {   // 规则 6
+        if (delay.isNegative()) throw new IllegalArgumentException("间隔不能为负");
+        this.file = file;
+        this.compiler = compiler;
+        this.delayNanos = delay.toNanos();
+        try {                                       // 规则 2
+            rebuild(modified());
+        } catch (Exception ex) {
+            throw new IllegalStateException("规则首次加载失败：" + file, ex);
+        }
+        lastCheck = System.nanoTime();
+    }
+
+    synchronized T get() {
+        long now = System.nanoTime();
+        if (now - lastCheck >= delayNanos) {
             lastCheck = now;
             try {
-                long v = Files.getLastModifiedTime(file).toMillis();   // 先读版本
-                if (rule == null || v != version) {
-                    Rule fresh = compile(Files.readString(file));      // 再读内容
-                    rule = fresh;
-                    version = v;                                       // 成功才记
-                }
-            }
-            catch (Exception ex) {
-                if (rule == null) throw new IllegalStateException(ex);
-                log.error("规则重载失败，继续用旧的", ex);
+                long v = modified();                // 规则 3：先读版本
+                if (v != version) rebuild(v);       // 规则 4
+            } catch (Exception ex) {                // 规则 5：版本没记，下个间隔再试
+                System.getLogger("rule").log(System.Logger.Level.ERROR, "规则重载失败，沿用旧的", ex);
             }
         }
-        return rule;
+        return current;
+    }
+
+    private long modified() throws java.io.IOException {
+        return Files.getLastModifiedTime(file).toMillis();
+    }
+
+    private void rebuild(long v) throws java.io.IOException {
+        T fresh = compiler.apply(Files.readString(file));
+        current = java.util.Objects.requireNonNull(fresh);
+        version = v;                                // 规则 5：成功才记
+    }
+}
+
+/** 装配和调用方。 */
+final class OrderRisk {
+    private final Reloading<RiskRule> rule;
+    OrderRisk(Path file) {
+        rule = new Reloading<>(file, text -> {
+            long limit = Long.parseLong(text.strip());
+            return amount -> amount > limit;
+        }, Duration.ofSeconds(5));
+    }
+    boolean accept(long amountCents) {
+        return !rule.get().reject(amountCents);     // 规则 1：每次现取
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 版本是文件修改时间，不是只增的计数。
-- 不是每次使用都比，有最小间隔。
-- 版本在重建成功之前就记下了，失败后不重试（推断）。
+- 空输入或 null：空文件编译抛异常，沿用旧规则；编译结果为 null 同样处理。
+- 重复或重入：编译函数里不要调 `get`。
+- 并发：`get` 整段加锁，只有一个线程重建，别人等。
+- 失败或超时：文件不见了、坏了都沿用旧规则并记错误。没有超时，编译要快。
+- 数量或时间上限：最多旧一个间隔。连续失败没有最长限制，要配告警。
+- 长时间运行：只留一个对象。
+- 修改时间精度有限，同一刻改两次可能漏掉第二次。写文件用“写临时文件再改名”，避免读到半个。
+- 多实例：各看各的文件。
+
+### 和规格卡不一样的地方
+
+- 版本是文件修改时间，不是只增的计数。单机文件听本页。
+- 不是每次使用都比，有最小间隔。要求马上生效的听规格卡。
+- 框架在重建成功前就记下版本，失败后不重试（推断）。听本页规则 5。

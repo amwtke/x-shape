@@ -1,6 +1,6 @@
 # 扫描方法注解登记任务，对象销毁时撤掉（@Scheduled）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S32-self-registration.md) · 实例 `Z06-11`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S32-self-registration.md) · 实例 `Z06-11`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -104,52 +104,144 @@ catch (IllegalArgumentException ex) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 登记时按「宿主对象」记账；宿主销毁时按账撤销，一个不漏。
-2. 声明不合法就启动失败，报出类名和方法名。
-3. 关闭某个任务用显式开关值，并打一条日志说明「已关闭」。
-4. 取消不打断正在执行的一次时，任务本身要能幂等重跑。
-5. 写一个测试列出全部已登记任务，和预期清单对比，防止漏扫。
+1. 登记时按「宿主对象」记账；宿主下线时按账撤销，一个不漏。检查：撤销后这个宿主名下没有任务还在排期。
+2. 声明不合法（有参数、静态方法、周期不是正数）就启动失败，报出类名和方法名。检查：写一个带参数的任务，启动抛错。
+3. 关闭某个任务只用显式开关值 `-1`，并打日志说明「已关闭」。检查：日志里能看到被关掉的任务名。
+4. 任务抛出的任何错都要接住并记下，不能漏给线程池。漏出去后这个任务就不再执行。检查：第一次抛错的任务，下一周期仍会跑。
+5. 任务本身可重复执行：改状态一律带「旧状态」条件。检查：同一个任务连跑两次，结果和跑一次一样。
+6. 启动时把扫到的任务名和预期清单对比，不一致就启动失败。检查：删掉一个注解，启动失败。
+7. 全部扫完、核对通过后才开始排期。检查：核对失败时没有任何任务跑过。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-@Retention(RetentionPolicy.RUNTIME) @interface Every { long seconds(); }
+示意，已编译，未运行（Java 21）。
 
-final class JobRegistry {
-    private final Map<Object, List<ScheduledFuture<?>>> byOwner = new IdentityHashMap<>();
+<!-- skel -->
+```java
+import java.lang.annotation.*;
+import java.lang.reflect.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.stream.*;
+
+@Retention(RetentionPolicy.RUNTIME) @Target(ElementType.METHOD)
+@interface Every { long seconds(); }                  // -1 表示关闭
+
+record Job(String name, Object owner, Method method, long seconds) {}
+
+final class JobRegistry implements AutoCloseable {
+    private final Map<Object, List<Job>> jobs = new IdentityHashMap<>();
+    private final Map<Object, List<ScheduledFuture<?>>> running = new IdentityHashMap<>();
     private final ScheduledExecutorService pool = Executors.newScheduledThreadPool(2);
+    private boolean started;
 
     synchronized void register(Object owner) {
-        if (byOwner.containsKey(owner)) throw new IllegalStateException("重复登记: " + owner);
-        for (Method m : owner.getClass().getDeclaredMethods()) {
-            Every e = m.getAnnotation(Every.class);
-            if (e == null) continue;
-            if (e.seconds() == -1) { System.out.println("已关闭: " + m); continue; }  // 显式开关
-            if (m.getParameterCount() != 0 || e.seconds() <= 0)
-                throw new IllegalStateException("非法任务: " + m);
-            m.setAccessible(true);
-            byOwner.computeIfAbsent(owner, k -> new ArrayList<>()).add(
-                pool.scheduleWithFixedDelay(() -> run(owner, m),
-                    e.seconds(), e.seconds(), TimeUnit.SECONDS));
-        }
+        if (jobs.containsKey(owner)) throw new IllegalStateException("重复登记: " + owner);
+        List<Job> found = scan(owner);                // 整个对象都合法才记账
+        jobs.put(owner, found);                       // 规则 1：按宿主记账
+        if (started) schedule(owner, found);          // 启动后才建的对象当场排期
+    }
+    synchronized void start(Set<String> expected) {
+        if (started) throw new IllegalStateException("重复启动");
+        Set<String> actual = jobs.values().stream().flatMap(List::stream)
+                .map(Job::name).collect(Collectors.toSet());
+        // 规则 6：和预期清单对比
+        if (!actual.equals(expected))
+            throw new IllegalStateException("任务清单不符，扫到 " + actual + "，预期 " + expected);
+        started = true;                               // 规则 7：核对通过才排期
+        jobs.forEach(this::schedule);
     }
     synchronized void unregister(Object owner) {
-        List<ScheduledFuture<?>> jobs = byOwner.remove(owner);
-        if (jobs != null) jobs.forEach(f -> f.cancel(false));
+        jobs.remove(owner);                           // 规则 1：按账撤销
+        List<ScheduledFuture<?>> list = running.remove(owner);
+        if (list != null) list.forEach(f -> f.cancel(false));   // 不打断正在跑的那一次
     }
-    private void run(Object owner, Method m) {
-        try { m.invoke(owner); }
-        catch (Exception ex) {                                            // 不让任务停掉
-            System.err.println(m + " 失败: " + (ex instanceof InvocationTargetException t ? t.getCause() : ex));
+    private List<Job> scan(Object owner) {
+        List<Job> found = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Class<?> c = owner.getClass(); c != Object.class; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                Every every = m.getAnnotation(Every.class);
+                if (every == null || m.isBridge()) continue;
+                String sig = m.getName() + Arrays.toString(m.getParameterTypes());   // 带参数类型，重载不会被吞
+                String key = Modifier.isPrivate(m.getModifiers()) ? c.getName() + sig : sig;
+                if (!seen.add(key)) continue;         // 父子类同一方法只登记一次
+                String name = owner.getClass().getSimpleName() + "." + m.getName();
+                // 规则 3：显式关闭要留日志
+                if (every.seconds() == -1) { System.out.println("任务已关闭: " + name); continue; }
+                // 规则 2：非法声明启动失败
+                if (m.getParameterCount() != 0 || Modifier.isStatic(m.getModifiers()) || every.seconds() <= 0)
+                    throw new IllegalStateException("非法任务: " + name);
+                m.setAccessible(true);
+                found.add(new Job(name, owner, m, every.seconds()));
+            }
         }
+        return found;
+    }
+    private void schedule(Object owner, List<Job> list) {
+        running.put(owner, list.stream().<ScheduledFuture<?>>map(j -> pool.scheduleWithFixedDelay(
+                () -> run(j), j.seconds(), j.seconds(), TimeUnit.SECONDS)).toList());
+    }
+    private void run(Job j) {
+        // 规则 4：任何错都接住（方法里抛的 Error 也包在 InvocationTargetException 里）
+        try { j.method().invoke(j.owner()); }
+        catch (InvocationTargetException e) { System.err.println(j.name() + " 失败: " + e.getCause()); }
+        catch (Exception e) { System.err.println(j.name() + " 调不起来: " + e); }
+    }
+    @Override public void close() {
+        pool.shutdown();                              // 周期任务不再触发
+        try {
+            if (!pool.awaitTermination(30, TimeUnit.SECONDS)) pool.shutdownNow();
+        } catch (InterruptedException e) { pool.shutdownNow(); Thread.currentThread().interrupt(); }
+    }
+}
+
+final class OrderService {
+    private record Order(String state, Instant createdAt) {}
+    private final Map<String, Order> orders = new ConcurrentHashMap<>();
+
+    void place(String id) { orders.putIfAbsent(id, new Order("PENDING", Instant.now())); }
+    boolean pay(String id) {
+        Order o = orders.get(id);
+        return o != null && o.state().equals("PENDING")
+                && orders.replace(id, o, new Order("PAID", o.createdAt()));
+    }
+    @Every(seconds = 60) void closeUnpaid() {
+        Instant deadline = Instant.now().minus(Duration.ofMinutes(30));
+        orders.forEach((id, o) -> {
+            // 规则 5：只有仍是 PENDING 的那一条会被关掉
+            if (o.state().equals("PENDING") && o.createdAt().isBefore(deadline))
+                orders.replace(id, o, new Order("CLOSED", o.createdAt()));
+        });
+    }
+}
+
+final class App {                                     // 装配
+    static OrderService boot() {
+        JobRegistry registry = new JobRegistry();
+        OrderService orderService = new OrderService();
+        registry.register(orderService);
+        registry.start(Set.of("OrderService.closeUnpaid"));
+        Runtime.getRuntime().addShutdownHook(new Thread(registry::close));
+        return orderService;                          // 调用方照常 place / pay
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 声明单位是方法，登记时机是每个对象建好之后，不是启动时一次扫完。
-- 多了撤销：按宿主记账，宿主销毁时取消。规格卡的登记是一次性的。
-- 任务之间没有级别和先后。
+- 空对象：`register(null)` 在取类型时抛 `NullPointerException`。没有注解的对象记一个空账。
+- 重复登记：同一个对象第二次登记抛错。同一个类的两个实例会各跑一份，任务名相同，清单核对分不出来。
+- 重入与并发：`register`、`unregister`、`start` 互斥。同一个任务用固定间隔排期，上一次没完不会开下一次。`unregister` 返回时正在跑的那一次可能还没结束。
+- 失败与结果不明：错误只记日志，下一周期再来。任务里调外部系统超时，骨架没有处理，业务里要自己查结果再改状态。
+- 上限与长时间运行：线程固定 2 个，任务卡死会占住线程，骨架没有单次超时。停机最多等 30 秒。
+- 多个应用实例：每个实例都会跑一遍。靠规则 5 保证结果对；不能重复发的动作（发短信）要另加分布式锁或发送记录。
+
+### 和规格卡不一样的地方
+
+- 规格卡要求用标记接口加级别注解声明。这里声明单位是方法，没有级别。**这里照本页**：定时任务之间没有先后，级别无意义。任务之间一旦有先后，听规格卡，或改成一个任务里顺序调用。
+- 规格卡要求记录每个入口的结果和耗时。骨架只记了失败。**听规格卡**，上线前在 `run` 里补耗时和成功记录。
+- 多了按宿主撤销，规格卡的登记是一次性的。对象会下线时照本页。

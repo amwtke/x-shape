@@ -1,0 +1,254 @@
+{
+ "unit": "M10",
+ "searches": [
+  {
+   "re": "isRunning|isActive|isClosed|shutdown|awaitTermination|paus|drain|activeCount|inFlight|AtomicBoolean",
+   "uncovered": 87,
+   "looked": 0,
+   "note": "起步式超过 60，太宽，没有逐个看，拆成下面几式"
+  },
+  {
+   "re": "isRunning|isActive\\b|isActive\\(|isClosed|awaitTermination|paus|drain|activeCount|inFlight",
+   "uncovered": 51,
+   "looked": 51,
+   "note": "看了命中处上下文。多数是状态查询；websocket 一串 start/stop 逐层转发给 Lifecycle 子组件、ConnectionManagerSupport 模板没有现存条目"
+  },
+  {
+   "re": "(closed|active|stopped|running|initialized|shutdown|destroyed|disposed|accepting) = true|false；.xxx.set(",
+   "uncovered": 34,
+   "looked": 13,
+   "note": "只看了前一式没看过的 13 个，其余只看命中行；CachingConnectionFactory.resetConnection 用 active 当闸"
+  },
+  {
+   "re": "resetConnection|resetTarget|\\w*reset\\w*Connection|hotswap|\\.swap\\(|refreshTarget",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "换连接、换目标：都是加锁换引用，不等在用者"
+  },
+  {
+   "re": "lifecycleMonitor|connectionMonitor|startStopMonitor|shutdownMonitor|lifecycleLock|connectionLock",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "消息处理器的订阅通道式启停；AbstractBrokerMessageHandler 带 running 闸"
+  },
+  {
+   "re": "Assert.state(!closed/initialized/...)|already (been )?(closed|initialized|started|shut down|destroyed)",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "配置期防重复设置和关闭后拒用，没有新机制"
+  },
+  {
+   "re": "frozen|freeze|setImmutable|immutable = true|readOnly = true|sealed",
+   "uncovered": 18,
+   "looked": 8,
+   "note": "sealed 关键字和常量对象占多数，只看了冻结相关的几个"
+  },
+  {
+   "re": "ReadWriteLock|writeLock\\(\\)|readLock\\(\\)|StampedLock|Semaphore|Phaser",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只剩 Quartz 的 SimpleSemaphore"
+  },
+  {
+   "re": "addShutdownHook|removeShutdownHook|RejectedExecutionException|TaskRejectedException",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "都是把拒绝翻译成异常或回落同步执行，没有停机机制"
+  },
+  {
+   "re": "startedCount|\\+\\+started|decrementAndGet() == 0",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "SingleConnectionFactory 按使用者计数启停，已记 Z18-10"
+  },
+  {
+   "re": "void destroy()|public void close()",
+   "uncovered": 88,
+   "looked": 0,
+   "note": "太宽，只扫了文件清单，单点的逐个销毁归 Z01-18"
+  },
+  {
+   "re": "retain(|release(|refCount|usageCount|activeSessions|AtomicInteger",
+   "uncovered": 97,
+   "looked": 0,
+   "note": "太宽（编解码、计数器为主），只扫文件清单；引用计数已有 Z11-16、Z16-13"
+  },
+  {
+   "re": "isBrokerAvailable|brokerAvailable|isAvailable|AvailabilityEvent|acceptingTraffic",
+   "uncovered": 4,
+   "looked": 0,
+   "note": "可用性事件已记 Z20-05，只看命中行"
+  }
+ ],
+ "found": [
+  {
+   "name": "客户端连接启停模板 ConnectionManagerSupport",
+   "what": "随应用启停建立和断开一条对外长连接",
+   "fixed": "final start/stop 在同一把锁里判 running；start 调 startInternal（先置 running 再 openConnection）；stop 调 stopInternal，异常只记日志，finally 里置 running=false；stop(callback) 做完再回调",
+   "slot": "子类实现 openConnection/closeConnection/isConnected（框架自带 WebSocketConnectionManager、EndpointConnectionManager、AnnotatedEndpointConnectionManager）",
+   "check": "编译器：三个抽象方法必须实现；运行时：已在运行的 start、未运行的 stop 被忽略，不报错",
+   "anchors": [
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+     121,
+     "openConnection"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/client/WebSocketConnectionManager.java",
+     134,
+     "openConnection"
+    ]
+   ],
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "gap": "先置 running 再建连接（建连是异步的，不是建好才露面）；下线不等在途消息",
+   "also": [],
+   "why": "清点记过 Z20-28（X05/P01），按「没有步骤链」删掉，从启停角度没人再看；final 启停加子类钩子、三个实现，和 Z18-01 同类。可能与 DROPPED 复核单元重叠",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/client/ConnectionManagerSupport.java",
+     106,
+     143
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/client/WebSocketConnectionManager.java",
+     133,
+     151
+    ],
+    "check": null
+   }
+  },
+  {
+   "name": "WebSocket/SockJS 组件启停逐层转发（子组件实现 Lifecycle 就跟着启停）",
+   "what": "映射器、处理器、SockJS 服务、传输层层嵌套，外层启停时里层一起启停",
+   "fixed": "start：未运行才置 running，再对持有的子组件判 instanceof Lifecycle 调 start；stop 反向置 false 后逐个 stop",
+   "slot": "可替换的握手处理器、传输处理器、客户端传输、底层客户端实现 Lifecycle 即被接入",
+   "check": "无，仅约定：没实现 Lifecycle 的子组件静默跳过，每个外层类各抄一遍",
+   "anchors": [
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+     169,
+     "Lifecycle"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/SockJsClient.java",
+     192,
+     "Lifecycle"
+    ],
+    [
+     "spring-websocket/src/main/java/org/springframework/web/socket/server/support/WebSocketHandlerMapping.java",
+     83,
+     "Lifecycle"
+    ]
+   ],
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "gap": "没有公共引擎；先置 running 再启子组件；子组件启动失败不回退；停机不等在途",
+   "also": [],
+   "why": "这些文件账本上按分派、握手或 ext:Lifecycle 归了别处，跨类重复的启停级联没有条目",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/transport/TransportHandlingSockJsService.java",
+     164,
+     186
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/sockjs/client/WebSocketTransport.java",
+     84,
+     106
+    ],
+    "check": null
+   }
+  }
+ ],
+ "also_add": [
+  {
+   "id": "Z20-04",
+   "shape": "X10",
+   "variant": "S15",
+   "why": "AbstractBrokerMessageHandler.java:205-217 订阅通道、startInternal 之后才置 running，:277 未运行时丢弃消息；停机不排空"
+  },
+  {
+   "id": "Z18-12",
+   "shape": "X10",
+   "variant": "S16",
+   "why": "CachingConnectionFactory.java:201-224 置 active=false 关闸、关缓存会话、重置连接、再置 true；不等借出的会话归还，开闸也不在 finally 里"
+  },
+  {
+   "id": "Z04-03",
+   "shape": "X10",
+   "variant": "S15",
+   "why": "取 bean 前检查 active/closed，是使用者进入前的「尝试进入」；没有在途计数"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-websocket/src/main/java/org/springframework/web/socket/messaging/SubProtocolWebSocketHandler.java",
+    287,
+    "running"
+   ],
+   "why_not": "先置 running=false、退订出站通道，再逐个关会话，顺序像下线；但单个类写死、没有别人填的位置，也不等在途"
+  },
+  {
+   "at": [
+    "spring-messaging/src/main/java/org/springframework/messaging/simp/user/UserDestinationMessageHandler.java",
+    165,
+    "running"
+   ],
+   "why_not": "订阅两个通道后置 running，停时反向；具体类写死，handleMessage 之外没有钩子（SimpAnnotationMethodMessageHandler 同样）"
+  },
+  {
+   "at": [
+    "spring-aop/src/main/java/org/springframework/aop/target/HotSwappableTargetSource.java",
+    71,
+    "swap"
+   ],
+   "why_not": "synchronized 换引用，不关闸不等旧对象用完，也没有扩展点；已算在 Z09-09 的实现里"
+  },
+  {
+   "at": [
+    "spring-r2dbc/src/main/java/org/springframework/r2dbc/connection/SingleConnectionFactory.java",
+    193,
+    "compareAndSet"
+   ],
+   "why_not": "CAS 摘掉共享连接再关，只摘牌不等在用者，没有扩展点"
+  },
+  {
+   "at": [
+    "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+    746,
+    "startedCount"
+   ],
+   "why_not": "按使用者计数决定真连接何时 start/stop，像引用计数，但只管启停不管释放，属 Z18-10 代理的内部细节"
+  },
+  {
+   "at": [
+    "spring-tx/src/main/java/org/springframework/jca/endpoint/GenericMessageEndpointManager.java",
+    282,
+    "endpointActivation"
+   ],
+   "why_not": "单个类的激活/停用开关，实际流程在外部 JCA 适配器里"
+  },
+  {
+   "at": [
+    "spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerFactoryBean.java",
+    791,
+    "standby"
+   ],
+   "why_not": "只是把 Lifecycle 启停转给 Quartz 的 standby/shutdown，流程在 Quartz 里"
+  },
+  {
+   "at": [
+    "spring-jdbc/src/main/java/org/springframework/jdbc/datasource/lookup/AbstractRoutingDataSource.java",
+    127,
+    "resolvedDataSources"
+   ],
+   "why_not": "反例：重新 initialize 时先把空表赋给字段再填，读者能看到半成品"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

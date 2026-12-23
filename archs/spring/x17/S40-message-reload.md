@@ -1,6 +1,6 @@
 # 过了期限才比时间戳，一人刷新别人用旧的（ReloadableResourceBundleMessageSource）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S40-validate-on-use.md) · 实例 `Z04-22`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S40-validate-on-use.md) · 实例 [`Z04-22`](cases/Z04-22.md)，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -131,53 +131,112 @@
 
 ## 照着写
 
-1. 缓存项记三样：值、源头时间戳、上次检查时刻。检查：时间戳没变时不重新解析。
-2. **新内容解析成功才替换**。失败保留旧值并告警。检查：写坏文件后仍返回旧值。
-3. 有旧值时用 `tryLock`，没旧值时 `lock`。检查：刷新卡住时，别的请求不阻塞。
-4. 拿锁后再查一次。检查：并发过期只读一次文件。
-5. 旧值最长能用多久写进配置和文档。连续失败要报警。
-6. 由值派生的缓存放在同一个缓存项里，一起换。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 缓存项记三样：值、源头版本、上次检查时刻。检查：版本没变时不重新解析。
+2. 启动时先加载成功一次。检查：坏文件启动直接失败。
+3. 新内容解析成功才替换，失败保留旧值并告警。检查：写坏文件后仍返回旧值。
+4. 有旧值时抢不到刷新锁就用旧值。检查：刷新卡住时，别的请求不阻塞。
+5. 拿锁后再看一次期限。检查：并发过期只读一次文件。
+6. 先读版本，再读内容；版本用“不相等”比。检查：回滚成旧文件能生效。
+7. 旧值最长用多久写进配置，超过就报错。检查：一直刷新失败，到点后不再返回旧值。
+8. 由值派生的缓存放在同一个缓存项里一起换。（不在骨架里）
 
-<!-- stub: static final long TTL = 60_000; static long mtime() { return 0; } static Map<String, BigDecimal> parse() { return Map.of(); } -->
-<!-- stub: interface Log { void warn(String m, Throwable e); void error(String m, Throwable e); } static Log log; -->
+### 骨架
 
-```text
-class RateTable {
-    private record Entry(Map<String, BigDecimal> rates, long mtime) {}
-    private final ReentrantLock lock = new ReentrantLock();
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.locks.*;
+
+interface RateSource {
+    long version() throws Exception;                    // 如文件修改时间
+    Map<String, BigDecimal> load() throws Exception;    // 解析不了就抛
+}
+
+final class RateTable {
+    // 规则 1
+    private record Entry(Map<String, BigDecimal> rates, long version, long checkedAt, long confirmedAt) {}
+    private final RateSource source;
+    private final long ttl, maxStale;
+    private final Lock lock = new ReentrantLock();
     private volatile Entry entry;
-    private volatile long checkedAt;
-    private int failures;                            // 只在锁内读写
+
+    RateTable(RateSource source, Duration ttl, Duration maxStale) {
+        if (ttl.compareTo(maxStale) > 0) throw new IllegalArgumentException("期限大于最长旧值时间");
+        this.source = source;
+        this.ttl = ttl.toNanos();
+        this.maxStale = maxStale.toNanos();
+        try {                                           // 规则 2
+            long v = source.version();
+            Map<String, BigDecimal> rates = Map.copyOf(source.load());
+            long now = System.nanoTime();
+            entry = new Entry(rates, v, now, now);
+        } catch (Exception ex) {
+            throw new IllegalStateException("费率首次加载失败", ex);
+        }
+    }
 
     Map<String, BigDecimal> get() {
         Entry e = entry;
-        if (e != null && System.currentTimeMillis() - checkedAt < TTL) return e.rates();
-        if (e == null) lock.lock();                  // 首次：等
-        else if (!lock.tryLock()) return e.rates();  // 有旧值：不等
+        if (System.nanoTime() - e.checkedAt() >= ttl && lock.tryLock()) {   // 规则 4
+            try {
+                if (System.nanoTime() - entry.checkedAt() >= ttl) refresh();   // 规则 5
+            } finally {
+                lock.unlock();
+            }
+        }
+        e = entry;
+        // 规则 7
+        if (System.nanoTime() - e.confirmedAt() > maxStale) throw new IllegalStateException("费率太久没刷新成功");
+        return e.rates();
+    }
+
+    private void refresh() {
+        Entry old = entry;
+        long started = System.nanoTime();
         try {
-            if (entry != null && System.currentTimeMillis() - checkedAt < TTL) return entry.rates();
-            long now = System.currentTimeMillis();
-            long m = mtime();                        // 先读时间戳
-            if (entry == null || m != entry.mtime()) entry = new Entry(parse(), m);
-            checkedAt = now;
-            failures = 0;
+            long v = source.version();                  // 规则 6：先版本后内容
+            Map<String, BigDecimal> rates =
+                    v != old.version() ? Map.copyOf(source.load()) : old.rates();
+            entry = new Entry(rates, v, started, started);
+        } catch (Exception ex) {                        // 规则 3：沿用旧表，下个期限再试
+            entry = new Entry(old.rates(), old.version(), started, old.confirmedAt());
+            System.getLogger("rate").log(System.Logger.Level.WARNING, "费率刷新失败", ex);
         }
-        catch (RuntimeException ex) {
-            if (entry == null) throw ex;
-            checkedAt = System.currentTimeMillis();  // 等下个期限再试
-            log.warn("费率刷新失败，沿用旧表", ex);
-            if (++failures >= 3) log.error("费率连续刷新失败，需要告警", ex);
-        }
-        finally { lock.unlock(); }
-        return entry.rates();
+    }
+}
+
+/** 装配和调用方。 */
+final class CheckoutPage {
+    private final RateTable table;
+    CheckoutPage(RateSource source) {
+        table = new RateTable(source, Duration.ofMinutes(1), Duration.ofMinutes(30));
+    }
+    BigDecimal estimatedFee(String region, BigDecimal amount) {
+        BigDecimal rate = table.get().get(region);
+        if (rate == null) throw new IllegalArgumentException("没有这个地区的费率：" + region);
+        return amount.multiply(rate);                   // 只用于展示，扣款另查
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 版本是文件时间戳，且只在期限过后才比。
-- 刷新期间别的线程用旧值。规格卡要求对不上不得先用着。
-- 读取出 `IOException` 时缓存成空，不向上报错。
+- 空输入或 null：解析结果含 null 会在 `Map.copyOf` 处抛，按刷新失败处理。
+- 重复或重入：`load` 里不要调 `get`。
+- 并发：只有一个线程刷新，其他人用旧表。
+- 失败或超时：刷新失败沿用旧表；超过 30 分钟没成功就报错。`load` 要自带超时。
+- 数量或时间上限：一张表；正常最多旧一个期限加一次刷新时间。
+- 长时间运行：很久没人访问后，第一个请求刷新；别的并发请求若已超过最长时间会报错。
+- 连续失败只记 warn，告警规则要在业务里配。
+- 多实例：各自检查，短时间内新旧可能不同。
+
+### 和规格卡不一样的地方
+
+- 只在期限过后才比版本，刷新期间别人用旧值。规格卡要求对不上不得先用着。允许旧几秒的展示数据听本页，其他听规格卡。
+- 框架读文件出 `IOException` 时缓存成空。听本页骨架，保留旧值。

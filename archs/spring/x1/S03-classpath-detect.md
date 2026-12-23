@@ -1,6 +1,6 @@
 # 没指定就按依赖探测缺省实现（DefaultRestClientBuilder）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S03-switchable-policy.md) · 实例 `Z24-34`，部分
+[← 返回](README.md) · [规格卡](../../../shapes/S03-switchable-policy.md) · 实例 [`Z24-34`](cases/Z24-34.md)，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -84,42 +84,113 @@
 
 ## 照着写
 
-1. 生产代码显式指定实现，探测只当开箱缺省。
-2. 启动时记一行日志：选了哪家，是显式还是探测。
-3. 有两家以上可用又没指定，对要紧的业务就启动失败。
-4. 探测顺序只写在一处，并有测试固定它。
-5. 启动时选一次，对象建好后不换。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 生产环境显式指定通道；探测只当开箱缺省。指定的名字不认识就启动失败，不落回探测。检查：配错名字时启动报错。
+2. 没指定时，可用的通道必须恰好一家；零家或多家都启动失败。检查：类路径上放两家时启动报错。
+3. 候选清单只在一处声明，名字不重复。检查：重名时启动报错。
+4. 启动时记一行日志：选了哪家、显式还是探测。检查：日志里能看到。
+5. 启动时把实现建好，之后不换；建不出来就启动失败。检查：字段是 final，建造返回 null 时报错。
+6. 发送带业务幂等键（订单号）。超时后结果不明，只能用同一家、同一键查询或重发。检查：没有「换一家再发」的代码。
+7. 开票在订单事务提交之后做，不在事务里调外部接口。检查：调用方的顺序。
 
-<!-- stub: interface Logger { void info(String s); } -->
+### 骨架
 
-```text
-interface InvoiceSender { void send(String invoice); }
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.function.Supplier;
+
+interface InvoiceSender { void send(String orderNo, long cents); }
 
 record Candidate(String name, String markerClass, Supplier<InvoiceSender> create) {}
 
-static InvoiceSender choose(InvoiceSender explicit, List<Candidate> ordered, Logger log) {
-    if (explicit != null) {
-        log.info("发票通道：显式指定 " + explicit.getClass().getName());
-        return explicit;
+final class InvoiceSenders {
+    static InvoiceSender choose(String configured, List<Candidate> candidates) {
+        // 规则 3：候选只从这一个清单来，重名启动失败
+        Map<String, Candidate> byName = new LinkedHashMap<>();
+        for (Candidate c : candidates) {
+            if (byName.put(c.name(), c) != null) throw new IllegalStateException("通道重名 " + c.name());
+        }
+        Candidate chosen;
+        String how;
+        if (configured != null && !configured.isBlank()) {
+            // 规则 1：显式指定优先，名字不认识或依赖没装都失败，不落回探测
+            chosen = byName.get(configured.strip());
+            if (chosen == null || !present(chosen.markerClass())) {
+                throw new IllegalStateException("发票通道不可用：" + configured + "，已知 " + byName.keySet());
+            }
+            how = "显式指定";
+        } else {
+            // 规则 2：探测结果必须恰好一家
+            List<Candidate> found = byName.values().stream().filter(c -> present(c.markerClass())).toList();
+            if (found.size() != 1) throw new IllegalStateException("请显式指定发票通道，探测到 " + found.size() + " 家");
+            chosen = found.get(0);
+            how = "探测";
+        }
+        // 规则 5：启动时建好
+        InvoiceSender sender = Objects.requireNonNull(chosen.create().get(), "通道建造返回 null");
+        // 规则 4：记下选了哪家、怎么选的
+        System.getLogger("invoice").log(System.Logger.Level.INFO, "发票通道 " + chosen.name() + "（" + how + "）");
+        return sender;
     }
-    List<Candidate> found = ordered.stream()
-            .filter(c -> present(c.markerClass())).toList();
-    if (found.size() != 1) {
-        throw new IllegalStateException("请显式指定发票通道，探测到 " + found.size() + " 家");
+
+    private static boolean present(String className) {
+        try {
+            Class.forName(className, false, InvoiceSenders.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
     }
-    log.info("发票通道：探测到 " + found.get(0).name());
-    return found.get(0).create().get();
 }
 
-static boolean present(String className) {
-    try { Class.forName(className, false, Thread.currentThread().getContextClassLoader()); return true; }
-    catch (ClassNotFoundException e) { return false; }
+record Order(String orderNo, long cents) {}
+
+interface OrderStore { void markPaid(String orderNo); }   // 实现内部开事务并提交
+
+final class PaymentService {
+    private final OrderStore orders;
+    private final InvoiceSender invoices;   // 规则 5：final，运行中不换
+
+    PaymentService(OrderStore orders, InvoiceSender invoices) {
+        this.orders = orders;
+        this.invoices = invoices;
+    }
+
+    void paid(Order order) {
+        Objects.requireNonNull(order, "order");
+        // 规则 7：先提交订单状态，再调外部开票
+        orders.markPaid(order.orderNo());
+        // 规则 6：订单号就是幂等键；这里抛错时不换通道
+        invoices.send(order.orderNo(), order.cents());
+    }
+}
+
+final class App {
+    // 装配：清单和配置在这里，启动时调一次
+    static PaymentService wire(Map<String, String> config, OrderStore orders) {
+        List<Candidate> candidates = List.of(
+                new Candidate("alpha", "com.example.alpha.InvoiceClient", () -> (no, cents) -> {}),
+                new Candidate("beta", "com.example.beta.InvoiceClient", () -> (no, cents) -> {}));
+        return new PaymentService(orders, InvoiceSenders.choose(config.get("invoice.channel"), candidates));
+    }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 没有按名字的注册表，候选和顺序写死在 `if` 链里。
-- 选一次就固定，不能在线切换，出错不回退。
+- 空输入或 null：配置缺失或空白走探测；订单为 null 直接报错。
+- 重复或重入：骨架只传订单号当幂等键；对方要按它去重，支付回调重复到达时靠这个。
+- 并发：启动时选一次，之后只读。发送实现要自己保证线程安全。
+- 失败或超时后结果不明：异常抛给调用方，订单已是已支付。骨架没有处理补发，业务里要记「待开票」并按同一订单号补偿。记录要和订单状态同一事务写，并记下通道名；重启后通道变了不许直接补发。超时时间在通道实现里设。
+- 数量或时间上限：不涉及：候选是固定的几家。
+- 长时间运行：不换通道。要换就改配置重启。
+
+### 和规格卡不一样的地方
+
+- 规格卡要求内置默认策略、按名字在线切换、出错回退。这里启动时定死一家。这里照本页：发票通道换错或自动换家会重复开票。需求明确要在线切换时听规格卡。
+- 规格卡说名字用枚举或常量。候选名来自配置，照规格卡的意思把清单集中一处声明并查重；代码里要引用通道名时用常量。
+- 规格卡要求切换和回退写审计。这里没有切换，只记启动日志。

@@ -1,6 +1,6 @@
 # 按路径模式处理尾斜杠，首条命中生效（UrlHandlerFilter）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S23-rule-table.md) · 实例 `Z23-07`，部分
+[← 返回](README.md) · [规格卡](../../../shapes/S23-rule-table.md) · 实例 [`Z23-07`](cases/Z23-07.md)，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -87,52 +87,136 @@ response.setHeader(HttpHeaders.LOCATION, location);
 response.flushBuffer();
 ```
 
-- 模式匹配的是完整路径（第 80 行传的是整个 `path`），部署在非根上下文时，具体前缀的模式要带上上下文路径。这是从类型推断的，没有运行验证。
+- 模式匹配的是完整路径，含上下文路径：第 80 行传的是整个 `path`，它的 `elements()` 返回全部段（`DefaultRequestPath`），只有 `supports` 用应用内路径。部署在非根上下文时，具体前缀的模式要带上上下文路径。读源码得出，没有运行。
 - 过滤器次序靠约定：类注释要求排在安全过滤器之前。
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 规则按从具体到宽泛登记；启动时用样例请求断言每条都能被命中。
-2. 动作是闭集枚举，构造行时就校验参数（重定向码必须是 3xx）。
-3. 建表接口做到「没给动作就编译不过」。
-4. 不命中走明确的默认动作。
-5. 建好后只读；要改就整表换。
+1. 按登记次序第一条命中生效，具体的写前面；启动时发现某条被前面的完全盖住就失败（框架里静默轮不到）。检查：把宽前缀挪到前面，启动报错。
+2. 动作是闭集枚举，建行时校验参数：重定向只许 307、308（保留请求方法和请求体）或 301、302（只给 GET 页面用）。检查：填 200 建行失败。
+3. 每行必须带动作和行号，不存在「只有条件」的半行（框架分开写时会静默丢掉）。检查：动作为 null 抛错。
+4. 不命中走显式的默认结论。检查：查表永远返回非 null。
+5. 只拿应用内路径（去掉部署前缀）去匹配，在一处剥离。检查：换部署前缀，规则不用改。
+6. 结论带命中的规则号，记日志。检查：日志里能看到是哪一行。
+7. 表建好只读，改规则整表替换，一次请求只读一次当前表。检查：没有单行修改方法。
+8. 重定向地址保留查询串，开头的多个 `/` 压成一个（否则可能跳到站外）。检查：`//evil.com/` 不会原样进 `Location`。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.atomic.*;
+
 enum Action { REDIRECT, REWRITE, PASS }
-record Rule(String prefix, Action action, int status) {
+
+record Rule(String id, String prefix, Action action, int status) {
     Rule {
-        if (action == Action.REDIRECT && status / 100 != 3)
-            throw new IllegalArgumentException("重定向状态码不对: " + status);
+        // 规则 3：缺一样都建不出来
+        Objects.requireNonNull(id);
+        Objects.requireNonNull(action);
+        if (prefix == null || !prefix.startsWith("/") || !prefix.endsWith("/"))
+            throw new IllegalArgumentException("前缀要以 / 开头和结尾: " + id);
+        // 规则 2：参数在建行时校验
+        if (action == Action.REDIRECT && !Set.of(301, 302, 307, 308).contains(status))
+            throw new IllegalArgumentException("重定向状态码不对: " + id + " " + status);
+    }
+}
+record Decision(String ruleId, Action action, int status, String target) {}
+
+final class RuleTable {
+    private final List<Rule> rules;
+
+    RuleTable(List<Rule> list) {
+        rules = List.copyOf(list);   // 规则 7：建好只读
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < rules.size(); i++) {
+            Rule r = rules.get(i);
+            if (!ids.add(r.id())) throw new IllegalStateException("规则号重复: " + r.id());
+            // 规则 1：被前面的宽前缀盖住就启动失败
+            for (Rule before : rules.subList(0, i))
+                if (r.prefix().startsWith(before.prefix()))
+                    throw new IllegalStateException(r.id() + " 永远轮不到，被 " + before.id() + " 盖住");
+        }
+    }
+
+    Decision decide(String path, String query) {
+        if (path.length() > 1 && path.endsWith("/")) {
+            String target = path.substring(0, path.length() - 1);
+            for (Rule r : rules)
+                if (path.startsWith(r.prefix()))
+                    // 改写只改路径，查询参数还在原请求上；带查询串的只有重定向地址
+                    return new Decision(r.id(), r.action(), r.status(),
+                            r.action() == Action.REDIRECT ? withQuery(target, query) : target);
+        }
+        // 规则 4：没命中也给明确结论
+        return new Decision("default", Action.PASS, 0, path);
+    }
+
+    // 规则 8：压掉开头多余的 / 和 \（浏览器把 \ 当 /），保留查询串
+    private static String withQuery(String target, String query) {
+        String safe = target.replaceFirst("^[/\\\\]{2,}", "/");
+        return query == null || query.isEmpty() ? safe : safe + "?" + query;
     }
 }
 
-final class SlashRules {
-    private final List<Rule> rules;
+interface Exchange {
+    String contextPath();
+    String requestPath();
+    String query();
+    void redirect(int status, String location);
+    // 换路径后继续走后面的过滤器链。别用 Servlet 的 forward：默认不再经过鉴权过滤器
+    void proceed(String pathInApp);
+}
 
-    SlashRules(List<Rule> list) {
-        rules = List.copyOf(list);
-        for (int i = 0; i < rules.size(); i++)
-            for (int j = 0; j < i; j++)
-                if (rules.get(i).prefix().startsWith(rules.get(j).prefix()))
-                    throw new IllegalStateException("永远轮不到: " + rules.get(i));
+final class SlashFilter {   // 调用方：放在鉴权之前
+    private final AtomicReference<RuleTable> table;
+    SlashFilter(RuleTable initial) { table = new AtomicReference<>(initial); }
+
+    // 规则 7：整表换，校验在构造里已经做完
+    void publish(RuleTable next) { table.set(Objects.requireNonNull(next)); }
+
+    void handle(Exchange ex) {
+        // 规则 5：只在这里去掉部署前缀
+        String inApp = ex.requestPath().substring(ex.contextPath().length());
+        Decision d = table.get().decide(inApp, ex.query());
+        // 规则 6：记下命中哪条
+        System.getLogger("slash").log(System.Logger.Level.DEBUG, "命中 " + d.ruleId() + " " + inApp);
+        switch (d.action()) {
+            case REDIRECT -> ex.redirect(d.status(), ex.contextPath() + d.target());
+            case REWRITE -> ex.proceed(d.target());
+            case PASS -> ex.proceed(inApp);
+        }
     }
+}
 
-    Rule decide(String pathInApp) {
-        if (pathInApp.length() > 1 && pathInApp.endsWith("/"))
-            for (Rule r : rules)
-                if (pathInApp.startsWith(r.prefix())) return r;
-        return new Rule("", Action.PASS, 0);
+final class Wiring {   // 装配
+    static SlashFilter build() {
+        return new SlashFilter(new RuleTable(List.of(
+                new Rule("pay-callback", "/pay/callback/", Action.REWRITE, 0),
+                new Rule("pay", "/pay/", Action.REDIRECT, 308),
+                new Rule("orders", "/orders/", Action.REWRITE, 0))));
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 条件只有路径模式加「带尾斜杠」，动作只有两种且不可扩展。
-- 没有整表校验、计数、跳转，构建后不能替换。
-- Servlet 和响应式各写了一份，流程相同。
+- 空输入或 null：查询串可为 null；路径为 null 会直接抛；根路径 `/` 不处理。
+- 重复或重入：规则号重复、同一前缀登记两次都启动失败。
+- 并发：整表原子替换，一次请求用同一张表。
+- 失败或超时后结果不明：不涉及，查表没有外部调用。
+- 数量或时间上限：逐行扫描，几十行够用；上千行要换前缀树。
+- 长时间运行：不涉及。
+- 301、302 只给 GET 页面：骨架不看请求方法，没有拦。写接口的行一律用 307 或 308。
+- 路径编码、`;` 参数、`..` 段：骨架没有处理，业务里要在查表前规范化。
+
+### 和规格卡不一样的地方
+
+- 框架这张表条件只有路径模式、动作只有两种。需求里条件带金额、次数、时间等，**听规格卡**：条件和动作做成种类，引擎求值。
+- 框架没有装载校验、缺省裁决声明、整表替换。**听规格卡**：都要有。
+- 需求只是处理尾斜杠、规则启动时定、团队已用 Spring 时，**这里照本页**直接用 `UrlHandlerFilter`，理由是尾斜杠处理它已经写好；要自己补样例请求测试查遮挡，非根上下文的模式带上下文路径。鉴权、限流这类别的路径规则它做不了，仍听规格卡。

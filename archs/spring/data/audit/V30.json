@@ -1,0 +1,518 @@
+{
+ "unit": "V30",
+ "results": [
+  {
+   "id": "R22+1",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AntPathMatcher.java:390-410、446-465 是先查并发表、没有就现算再 put；:398、:454 条目达 65536 且未显式设置时停用并清表。两个方法是 protected，填法本身写死。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/util/AntPathMatcher.java",
+     390,
+     410
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/util/AntPathMatcher.java",
+     446,
+     465
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z01-01",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "DefaultSingletonBeanRegistry.java:250 先 tryLock，:253 才查 singletonObjects，原文「查缓存→拿锁」写反了；:299、:360、:393 是记创建中、调 ObjectFactory、登记，同名重入在 :530 抛错。",
+   "fix": {
+    "fixed": "先按线程身份决定是否尝试拿 singletonLock（tryLock），再查缓存；没有且没拿到锁时，按线程身份决定阻塞等锁还是宽松创建→beforeSingletonCreation 记“创建中”→调 ObjectFactory→afterSingletonCreation→addSingleton 入缓存；同名正被别的线程创建时在条件变量上等结果，并查等待环。原型 bean 另用 ThreadLocal 记“创建中”。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+     355,
+     394
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+     331,
+     345
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultSingletonBeanRegistry.java",
+     528,
+     544
+    ]
+   }
+  },
+  {
+   "id": "Z01-10",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AbstractBeanFactory.java:1402-1411 在整表锁内复查缓存和 stale，:1446-1447 父定义复制后用子定义覆盖，:1465-1466 按条件入缓存，:1469-1470 搬旧副本的类型信息。子类能改的只是入缓存这一步。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+     1445,
+     1473
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+     1025,
+     1032
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractBeanFactory.java",
+     1437,
+     1444
+    ]
+   }
+  },
+  {
+   "id": "Z01-13",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ConstructorResolver.java:138-151 在 constructorArgumentLock 下取缓存，:292-293 仅无显式参数时 storeCache（:1367-1377），缓存参数取失败时在 :824 起的 catch 里重解析。填法由框架写死。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+     138,
+     156
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+     1417,
+     1431
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z01-15",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "FactoryBeanRegistrySupport.java:135-151 在工厂对象锁内查、调 getObject、后处理、放入；单例锁只在 lockFlag 允许且拿到时才持有（该方法开头），不是必持。:194-207 对取值失败和创建中返回 null 抛异常，原 check 写「无」不全。",
+   "fix": {
+    "fixed": "单例工厂（且已是单例 bean）才走缓存：按线程身份决定是否持单例锁，再对工厂对象加锁，查 factoryBeanObjectCache，没有就调 getObject、做后处理、放入；removeSingleton、clearSingletonCache 时一起清。SmartFactoryBean 不缓存。",
+    "slot": "工厂实现 FactoryBean.getObject 作为填充函数，用 isSingleton 声明要不要缓存；子类覆盖 postProcessObjectFromFactoryBean。",
+    "check": "运行时：getObject 抛错转成 BeanCreationException 且不入缓存；创建中返回 null 抛 BeanCurrentlyInCreationException（否则记 NullBean）。isSingleton 填错不会被发现。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+     135,
+     155
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/config/AbstractFactoryBean.java",
+     135,
+     143
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/FactoryBeanRegistrySupport.java",
+     190,
+     209
+    ]
+   }
+  },
+  {
+   "id": "Z02-06",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CachedIntrospectionResults.java:131-156 查强表、软表，没有就构造后 putIfAbsent；:116-122 按类加载器清除，AbstractApplicationContext 在 :994、:1018、:1206 调到。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+     131,
+     157
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/CachedIntrospectionResults.java",
+     116,
+     123
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z04-19",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CachedExpressionEvaluator.java:74-75 以元素键加表达式 computeIfAbsent 调 parseExpression；缓存表由子类传入（EventExpressionEvaluator.java:32、:49），框架内没有子类覆盖解析。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/expression/CachedExpressionEvaluator.java",
+     71,
+     85
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/event/EventExpressionEvaluator.java",
+     30,
+     51
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z04-23",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "MessageSourceSupport.java:117-124 只缓存 JVM 地区，:146-153 只有默认文本路径把坏格式记成哨兵；ResourceBundleMessageSource.java:327 与 Reloadable:729 直接调 createMessageFormat，坏格式照样抛出，原 check 没限定路径。",
+   "fix": {
+    "check": "运行时：默认文本路径上 alwaysUseMessageFormat 时坏格式抛 IllegalArgumentException，否则静默原样返回；按代码取的两条路径直接调 createMessageFormat，坏格式一律抛出。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+     111,
+     132
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+     163,
+     179
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/context/support/MessageSourceSupport.java",
+     142,
+     155
+    ]
+   }
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "CacheAspectSupport.java:461 只调 get(key, loader)，:466 拆出原异常；:771-787 拒绝与其它操作混用、多缓存、unless；ConcurrentMapCache.java:136 用 computeIfAbsent 单次装载。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+     455,
+     470
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/cache/concurrent/ConcurrentMapCache.java",
+     134,
+     144
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+     770,
+     788
+    ]
+   }
+  },
+  {
+   "id": "Z05-04",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "拿不准：AbstractCacheManager.java:90-95 是锁内复查仍缺才 decorateCache 再登记，原文顺序反了。按名现建、建完不过期不淘汰，也接近 S38 规格卡指给 S02 的「按名字加载并登记进表」；因 get→没有→子类填→复查登记的形状仍在，暂留。",
+   "fix": {
+    "fixed": "getCache(name)：先查表；没有就调 getMissingCache，拿到非空结果后在锁内复查，仍缺才经 decorateCache 装饰并登记。启动时 afterPropertiesSet 调 loadCaches 装表。resetCaches 是整库作废的统一入口，各实现自己决定清空还是丢掉现建的缓存。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/cache/support/AbstractCacheManager.java",
+     79,
+     100
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/cache/support/SimpleCacheManager.java",
+     27,
+     45
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheResolver.java",
+     76,
+     85
+    ]
+   }
+  },
+  {
+   "id": "Z05-10",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AbstractFallbackCacheOperationSource.java:92-107 查表、解析、空结果放标记；RetryAnnotationBeanPostProcessor.java:92 找不到注解直接 return null 不缓存，缓存写在它自己的 getRetrySpec 里（:106），所以 getRetrySpec 不是框架缓存调用的填充函数。",
+   "fix": {
+    "fixed": "以 MethodClassKey 查 ConcurrentHashMap；没有就解析后放入；缓存与 JCache 的 OperationSource 对空结果放占位标记。重试注解处理器另写了一份类似缓存 MethodRetrySpec，但不记「没有」。",
+    "slot": "子类实现 findCacheOperations / findCacheOperation 作为填充函数。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/cache/interceptor/AbstractFallbackCacheOperationSource.java",
+     91,
+     110
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/cache/annotation/AnnotationCacheOperationSource.java",
+     112,
+     120
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z05-11",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CacheAspectSupport.java:408-414 先做前置清除再查；:556-564 有 @CachePut 时命中也照调原方法；:569-586 回填后还做后置清除。原 fixed 漏了后两点。",
+   "fix": {
+    "fixed": "execute：先做 beforeInvocation 清除，按 condition 算键查各缓存；命中且没有要执行的 @CachePut 就直接返回，否则调原方法；再做回填（未命中的 @Cacheable 按 unless，外加 @CachePut），最后做调用后的 @CacheEvict。Optional、CompletableFuture、响应式返回值各有固定处理。sync=true 改走单次加载（见同键单次加载那条）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+     401,
+     417
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/cache/interceptor/CacheInterceptor.java",
+     38,
+     58
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/cache/interceptor/CacheAspectSupport.java",
+     716,
+     723
+    ]
+   }
+  },
+  {
+   "id": "Z05-13",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CacheResultInterceptor.java:45-50 主缓存未命中后查异常缓存并重抛，:58-61 抛错时按类型过滤写入；AbstractCacheInterceptor.java:74 解析出多个缓存时抛错。没有合并并发调用。",
+   "cite": {
+    "fixed": [
+     "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/CacheResultInterceptor.java",
+     45,
+     63
+    ],
+    "slot": [
+     "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/SimpleExceptionCacheResolver.java",
+     34,
+     45
+    ],
+    "check": [
+     "spring-context-support/src/main/java/org/springframework/cache/jcache/interceptor/AbstractCacheInterceptor.java",
+     66,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z07-05",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "FormattingConversionService.java:261-267 按（注解, 字段类型）get、调工厂 getPrinter、put；cachedPrinters 是服务级字段（:48），全文件没有清除它的地方。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/format/support/FormattingConversionService.java",
+     261,
+     269
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/format/number/NumberFormatAnnotationFormatterFactory.java",
+     36,
+     44
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z08-13",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "JndiObjectTargetSource.java:120-128 按开关直接取或加锁首次查找；JndiObjectFactoryBean.java:321-323 仅当既无 proxyInterface 又无 expectedType 时才拒绝关掉启动查找，原 check 只说了接口。",
+   "fix": {
+    "check": "启动时：缺 jndiName、关掉启动查找却既不给 proxyInterface 也不给 expectedType、defaultObject 与代理并用，都抛异常。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/jndi/JndiObjectTargetSource.java",
+     118,
+     135
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/jndi/JndiObjectFactoryBean.java",
+     303,
+     312
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/jndi/JndiObjectFactoryBean.java",
+     316,
+     324
+    ]
+   }
+  },
+  {
+   "id": "Z09-16",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AspectJExpressionPointcut.java:456-463 查表、锁住表达式对象再查，:520 放入；AspectJAwareAdvisorAutoProxyCreator.java:105、:110 在单例建完和销毁时清空。",
+   "cite": {
+    "fixed": [
+     "spring-aop/src/main/java/org/springframework/aop/aspectj/AspectJExpressionPointcut.java",
+     454,
+     463
+    ],
+    "slot": [
+     "spring-aop/src/main/java/org/springframework/aop/aspectj/ShadowMatchUtils.java",
+     32,
+     47
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z10-06",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AnnotationUtils.java:1333-1337 只清五处，:109、:895 的 defaultValuesCache 不在其中，原 fixed「依次清各缓存」和这个锚点的归属不对。",
+   "fix": {
+    "fixed": "各缓存未命中时现算后放入（软引用并发表）；清空入口是 AnnotationUtils.clearCache，它依次清注解映射、扫描器、属性方法、可重复容器、顺序值五处缓存，同类里的 defaultValuesCache 不在清单里；上下文刷新时调用。",
+    "check": "无，仅约定（漏加清空行没人发现，defaultValuesCache 就不在清单里）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/annotation/AnnotationUtils.java",
+     1328,
+     1338
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/annotation/AnnotationTypeMappings.java",
+     292,
+     302
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z10-12",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ResolvableType.java:1539-1545 非 Class 类型查缓存、没有就放入并复用解析结果；:1553-1555 同时清 SerializableTypeWrapper.cache。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+     1538,
+     1547
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/ResolvableType.java",
+     1549,
+     1556
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z10-19",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CachingMetadataReaderFactory.java:145-147 对共享缓存并不清空，而是 setCacheLimit 换成一个新的本地 LRU，原文「整体清空」不对。",
+   "fix": {
+    "fixed": "按 Resource 查缓存，没有就调被包装的工厂读取并放入；资源加载器是 DefaultResourceLoader 时共用它的资源缓存，否则用容量 256 的 LRU；clearCache 只清本地 LRU，共享缓存则不动它、改换成新的本地 LRU。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+     112,
+     134
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/type/classreading/CachingMetadataReaderFactory.java",
+     89,
+     104
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z10-24",
+   "verdict": "drop",
+   "why": "BridgeMethodResolver.java:102-117、GenericTypeResolver.java:251-255 各是一个算法结果的 get→算→put，没有扩展点、没有清除入口、没有并发或容量规矩，属于单个算法的记忆化，够不上一条机制。"
+  },
+  {
+   "id": "Z11-10",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "PathMatchingResourcePatternResolver.java:868-869 命中 jar 条目表就不重扫，:962-964 按 useCaches 写入，:392-395 整体清空；先查后放，填法写死。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+     868,
+     885
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/io/support/PathMatchingResourcePatternResolver.java",
+     389,
+     396
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z11-12",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "SpringFactoriesLoader.java:311-314 两级 computeIfAbsent（ConcurrentReferenceHashMap.java:380-386 在任务内复查后才调映射函数），读法是静态调用，换不了。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+     307,
+     316
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+     320,
+     335
+    ],
+    "check": null
+   }
+  }
+ ]
+}

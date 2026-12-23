@@ -4,7 +4,7 @@
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
-共 51 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
+共 46 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
 
 ## 反复出现的主题
 
@@ -19,6 +19,7 @@
 
 | 机制 | 解决什么 | 为什么对不上 | 位置 |
 |---|---|---|---|
+| **协程上下文沿交换属性下传（CoWebFilter.COROUTINE_CONTEXT_ATTRIBUTE）** `D16+1` | Java 的响应式过滤器链会丢掉 Kotlin 协程上下文：过滤器里放进协程上下文的东西，要让后面的挂起处理器和异常处理器也拿得到。 | 解决的是跨 Java 响应式边界传请求级上下文：S31 管调用前提并检查违例，S09 要进出成对归还（这里只写不还原），S41 的套层链已由 Z23-05 记录。没有构形的问题对得上。 | `CoWebFilter.kt:31`、`CoRouterFunctionDsl.kt:828`、`CoWebExceptionHandler.kt:23` |
 | **全局开关的统一读取（SpringProperties）** `R24+1` | 框架各模块的 JVM 级开关要能用系统属性设，也能用类路径上的 spring.properties 设。 | 最接近 C13 分层覆盖的参数来源（两层、固定优先级）；没有表驱动引擎或多家实现，17 个构形对不上。账本原记 none:UTIL。 | `SpringProperties.java:95`、`SpringProperties.java:99`、`CandidateComponentsIndexLoader.java:52` |
 | **单例提前暴露解开循环引用（singletonFactories / getEarlyBeanReference）** `Z01-02` | 两个单例互相引用时，让对方先拿到尚未装配完的引用。 | 都不接近。沾边的是 X10/S15，但这里是故意让半成品先露面；C06 惰性物化问的是首次访问才填充，也不是一回事。 | `AbstractAutowireCapableBeanFactory.java:583`、`DefaultSingletonBeanRegistry.java:215`、`AbstractAutowireCapableBeanFactory.java:957` |
 | **父子工厂逐级查找** `Z01-32` | 子容器找不到时问父容器，本地同名遮住父级。 | AbstractBeanFactory.java:268-281 与 DefaultListableBeanFactory.java:550-560 只是本地没有就交给唯一的父工厂，固定两级委托。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `AbstractBeanFactory.java:269`、`AbstractBeanFactory.java:273`、`DefaultListableBeanFactory.java:552` |
@@ -30,7 +31,6 @@
 | **解析期策略对象的受限实例化（ParserStrategyUtils）** `Z03-20` | 容器还没建好时就要创建选择器、注册器、分组、过滤器，它们能拿到的东西必须限定。 | 都不接近：是容器未就绪时的一段受限依赖注入，总表里没有问「扩展对象能拿到什么」的候选。 | `ParserStrategyUtils.java:45`、`ParserStrategyUtils.java:107`、`ConfigurationClassParser.java:587` |
 | **消息查找的逐级回落（多代码、多基名、公共消息、父消息源、默认值）** `Z04-21` | 一个消息可能在几处，按固定次序挨个找，都没有给统一结果。 | AbstractMessageSource.java:159-175、233-238 是代码、公共消息、父源、默认值的固定层级回落；能增减的是基名和代码这些数据。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `AbstractMessageSource.java:159`、`AbstractMessageSource.java:238`、`AbstractMessageSource.java:170` |
 | **线程绑定的地区与时区上下文 LocaleContextHolder** `Z04-24` | 请求链上任何地方要拿当前语言和时区而不逐层传参。 | 都不接近：没有登记归还（非 S09），没有调用前提检查（非 S31）。 | `LocaleContextHolder.java:103`、`LocaleContextHolder.java:126`、`LocaleContext.java:30` |
-| **运行环境探测选织入器 DefaultContextLoadTimeWeaver** `Z04-26` | 使用者不知道自己在哪种容器里，框架挨个认。 | DefaultContextLoadTimeWeaver.java:70-84、98-104 是写死的 if-else 环境探测，95 行只能整体覆盖一步。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `DefaultContextLoadTimeWeaver.java:95`、`DefaultContextLoadTimeWeaver.java:70`、`DefaultContextLoadTimeWeaver.java:83` |
 | **按方法名约定的转换（ObjectToObjectConverter / IdToEntityConverter）** `Z07-07` | 目标类型自带转换办法时不用写转换器：框架按约定的方法名或构造器找。 | ObjectToObjectConverter.java:131-137 按写死顺序反射找 toXxx、静态工厂、构造器，没有登记的认领者。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `ObjectToObjectConverter.java:131`、`ObjectToObjectConverter.java:133`、`ObjectToObjectConverter.java:177` |
 | **线程绑定的日期时间上下文（DateTimeContextHolder）** `Z07-08` | 让当前线程的历法、时区设置在解析和打印日期时生效，而不改共享的 DateTimeFormatter。 | 都不接近：沿线程隐式传参数，同 Z04-24。 | `DateTimeContextHolder.java:68`、`DateTimeContextHolder.java:44`、`TemporalAccessorPrinter.java:39` |
 | **远程 MBean 客户端代理 MBeanClientInterceptor** `Z08-10` | 把远程 MBean 当本地接口调用。 | 最接近 C12（把处理交给进程外实现），但 C12 是引擎在自己决定不了时上抛请求，这里只是单一后端的远程代理。 | `MBeanClientInterceptor.java:389`、`MBeanClientInterceptor.java:465`、`MBeanProxyFactoryBean.java:87` |
@@ -41,13 +41,10 @@
 | **资源代理解包成同一个钥匙（InfrastructureProxy）** `Z10-15` | 同一资源有时拿到代理、有时拿到真身，按钥匙绑定和查找时要当成一个。 | InfrastructureProxy 只有 getWrappedObject()，TransactionSynchronizationUtils.java:56 用它把代理解成真身做钥匙。抹平的是对象身份，不是格式、能力或版本。 | `InfrastructureProxy.java:30`、`TransactionSynchronizationUtils.java:40`、`LocalSessionFactoryBuilder.java:371` |
 | **名字别名登记表（AliasRegistry、SimpleAliasRegistry）** `Z10-23` | 一个对象可有多个名字，别名可以链式指向，最终归到一个规范名。 | 都不接近：是一张带一致性规则的名字映射。 | `SimpleAliasRegistry.java:46`、`SimpleAliasRegistry.java:201`、`SimpleAliasRegistry.java:214` |
 | **Profile 选择与表达式：AbstractEnvironment、Profiles、ProfilesParser** `Z11-03` | 由配置决定哪一批定义生效：激活集、默认集，以及带 ! & \| 和括号的条件表达式。 | AbstractEnvironment.java:396-400 是对激活集做谓词判断，ProfilesParser.java:36 解析布尔表达式；可同时激活多个，没有「多套算法选一套」的接口和实现。它是条件装配(Z03-10)里 ProfileCondition 用的求值器。 | `AbstractEnvironment.java:261`、`AbstractEnvironment.java:396`、`ProfilesParser.java:36` |
-| **占位符递归替换 PropertyPlaceholderHelper / PlaceholderResolver** `Z12-06` | 把字符串里的 ${名字:默认值} 换成实际值，支持嵌套、转义，并拦住循环引用。这套写法（嵌套、缺省值、转义）是框架各处配置字符串共用的约定。 | 最接近 X01/S01（单方法回调），但主体是嵌套解析算法，问的不是多家怎么接、怎么选。 | `PlaceholderParser.java:109`、`PlaceholderParser.java:351`、`PropertyPlaceholderHelper.java:93` |
-| **空值与调用契约注解（JSpecify @NullMarked、@Contract、@CheckReturnValue）** `Z12-11` | 哪些值可为 null、什么参数下必定抛异常、返回值必须使用，写成声明供静态检查。 | @NullMarked、lang/Contract.java:69、lang/CheckReturnValue.java:33 是声明，gradle/spring-module.gradle:9 用 io.spring.nullability 插件接检查，形式上像 S31，但约束的是值和返回值用法，和事务、锁、线程这类场合无关（X14 页「别用错」：查代码有没有放在对的地方调用）。 | `package-info.java:5`、`Contract.java:69`、`Assert.java:66` |
+| **空值与调用契约注解（JSpecify @NullMarked、@Contract、@CheckReturnValue）** `Z12-11` | 哪些值可为 null、什么参数下必定抛异常、返回值必须使用，写成声明供静态检查。 | @NullMarked、Contract.java:69、CheckReturnValue.java:33 是声明，gradle/spring-module.gradle:9 用 io.spring.nullability 插件接检查，形式上像 S31，但约束的是值和返回值用法，和事务、锁、线程这类场合无关（X14 页「别用错」：查代码有没有放在对的地方调用）。 | `package-info.java:5`、`Contract.java:69`、`Assert.java:66` |
 | **StAX 与 SAX 桥接模板 AbstractStaxHandler / AbstractStaxXMLReader** `Z12-12` | JAXP 转换等只认 SAX 的 Source/Result，要把 StAX 的读写器接进去。 | AbstractStaxHandler.java:32、AbstractStaxXMLReader.java:36 都是包私有，只接 StAX 一族、翻成 JDK 的 SAX；一方对一方且外人接不进来，是单纯适配器。 | `AbstractStaxHandler.java:72`、`AbstractStaxHandler.java:243`、`AbstractStaxXMLReader.java:164` |
 | **运行时提示登记簿 RuntimeHints 与原生配置写出** `Z13-02` | 把来自各处的反射、资源、代理、JNI 需求汇成一份与输出格式无关的登记簿，最后翻译成 GraalVM 的 reachability-metadata.json。 | 最接近 X03/S30（一份清单生成产物），但清单是代码运行中累加出来的，不是写一次的表。 | `RuntimeHints.java:23`、`ReflectionHints.java:88`、`ConditionalHint.java:37` |
-| **运算符重载 OperatorOverloader** `Z14-06` | 让算术运算符能用在内置类型之外的对象上。 | ExpressionState.java:219-228 只有一个 overloader 位置：内置类型、重载器、报错三段固定。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `ExpressionState.java:220`、`ExpressionState.java:228`、`OperatorOverloader.java:30` |
 | **错误码表 SpelMessage（异常携带码与插值参数）** `Z14-15` | 每种解析和求值错误有固定编号，调用方和测试按编号判断，不比字符串。 | SpelMessage:31 起是带编号和文案的枚举，只在 332-340 自己格式化；没有从它展开的第二份清单。规格卡写明只在一处使用的清单只是枚举，不是 S30。 | `SpelMessage.java:31`、`SpelMessage.java:332`、`SpelEvaluationException.java:67` |
-| **共享 EntityManager / Session 代理（SharedEntityManagerCreator、SharedSessionCreator）** `Z17-09` | 让单例里能注入一个线程安全的 EntityManager/Session，实际对象按当前事务路由。 | SharedEntityManagerCreator.java:307-400 是框架写死的一个动态代理（固定拦若干方法，其余每次现取事务内目标），使用者没有接进来的位置，不能叠层。 | `SharedEntityManagerCreator.java:307`、`SharedEntityManagerCreator.java:360`、`SharedEntityManagerCreator.java:389` |
 | **Hibernate 组件由容器创建并回退（SpringBeanContainer）** `Z17-25` | Hibernate 要实例化监听器、转换器等组件时交给 Spring，好让它们能注入依赖。 | SpringBeanContainer.java:140-207 只有 Spring 与 Hibernate fallbackProducer 两方，失败回退（206-207 行）。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `SpringBeanContainer.java:94`、`SpringBeanContainer.java:207`、`SpringBeanContainer.java:179` |
 | **消费者动态伸缩 scheduleNewInvokerIfAppropriate** `Z18-04` | 按忙闲在 concurrentConsumers 与 maxConcurrentConsumers 之间增减消费任务。 | 最接近 X13（S27 按水位控制），但这里不拒绝也不让上游停，只增减工人；总表候选没有问并发数伸缩的。 | `DefaultMessageListenerContainer.java:969`、`DefaultMessageListenerContainer.java:994`、`DefaultMessageListenerContainer.java:357` |
 | **用户目的地改写（UserDestinationMessageHandler / UserDestinationResolver）** `Z20-16` | 把 /user/... 这类逻辑地址改写成每个会话独有的真实目的地，发给客户端时再换回原地址；多机时解析不到的广播给别的服务器 | 都不接近：按用户名寻址的改写与还原。 | `UserDestinationMessageHandler.java:202`、`UserDestinationMessageHandler.java:220`、`UserDestinationResolver.java:29` |
@@ -66,12 +63,16 @@
 | **模板引擎配置对象按类型查找（FreeMarkerConfig / GroovyMarkupConfig / ScriptTemplateConfig）** `Z29-19` | 视图实例很多，引擎配置只应有一份；视图自己去容器里按类型拿。 | FreeMarkerView.java:225-232、GroovyMarkupView.java:79-85 只是按类型找唯一的配置 bean，取引擎和设置；没有在多套算法里选一套，属于依赖查找。 | `FreeMarkerView.java:225`、`GroovyMarkupView.java:79`、`ScriptTemplateView.java:357` |
 | **分层测试注解的查找与继承合并（TestContextAnnotationUtils / @NestedTestConfiguration）** `Z30-09` | 配置注解可以写在父类、接口、组合注解和外层类上，各类注解要按同一套规矩决定继承还是覆盖。 | 都不接近；C13 分层覆盖的参数来源只沾一点，C13 是固定来源逐层覆盖，这里是沿类层级找注解。 | `TestContextAnnotationUtils.java:272`、`TestContextAnnotationUtils.java:548`、`ActiveProfilesUtils.java:107` |
 | **委派加载器认领资源（AbstractDelegatingSmartContextLoader）** `Z30-12` | 使用者不指明是 XML 还是配置类时，由框架判断交给哪个加载器。 | AbstractDelegatingSmartContextLoader.java:296-311 candidates 是写死的两元素数组，不能增减。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `AbstractDelegatingSmartContextLoader.java:296`、`AbstractDelegatingSmartContextLoader.java:311`、`AbstractDelegatingSmartContextLoader.java:78` |
-| **查找测试用的事务管理器和数据源（TestContextTransactionUtils）** `Z30-26` | 上下文里可能有多个事务管理器或数据源，要定出一个。 | TestContextTransactionUtils.java 的 retrieveTransactionManager 按名字、Configurer、唯一、类型、默认名固定回落。 统一尺度：没有一组可增减、由引擎按序问的认领者，移出认领链。 | `TestContextTransactionUtils.java:170`、`TestContextTransactionUtils.java:199`、`SqlScriptsTestExecutionListener.java:328` |
 | **构建期记、运行期读的属性仓（AotTestAttributes）** `Z30-34` | 构建期算出的小结论要带到运行期。 | 都不接近：构建期到运行期传值的键值表。 | `DefaultAotTestAttributes.java:33`、`DefaultAotTestAttributes.java:35`、`AotTestAttributesCodeGenerator.java:83` |
 | **期望次数账本与事后核对（expect / verify）** `Z31-02` | 先声明“期望哪些请求、各几次”，调用过程中记账，测试末尾统一核对有没有漏掉或出过错的请求。 | 最接近 X11/S19，但没有框架掌握的安全点；是测试替身的记账验收。 | `AbstractRequestExpectationManager.java:84`、`AbstractRequestExpectationManager.java:138`、`DefaultRequestExpectation.java:98` |
-| **客户端交换录制（WiretapConnector / WiretapInterceptor）** `Z31-15` | 断言要看实际发出和收到的内容，而请求体、响应体只流过一次。 | WiretapConnector.java:61-83 是测试客户端写死装上的一层旁路记录，不开放登记、不叠层，别的模块没有接进来的位置。 | `WiretapConnector.java:60`、`WiretapConnector.java:77`、`WiretapConnector.java:86` |
 
 ## 完整位置
+
+- `D16+1` 协程上下文沿交换属性下传（CoWebFilter.COROUTINE_CONTEXT_ATTRIBUTE）
+  - `spring-web/src/main/kotlin/org/springframework/web/server/CoWebFilter.kt:31` `COROUTINE_CONTEXT_ATTRIBUTE`
+  - `spring-webflux/src/main/kotlin/org/springframework/web/reactive/function/server/CoRouterFunctionDsl.kt:828` `COROUTINE_CONTEXT_ATTRIBUTE`
+  - `spring-web/src/main/kotlin/org/springframework/web/server/CoWebExceptionHandler.kt:23` `COROUTINE_CONTEXT_ATTRIBUTE`
+  - `spring-webflux/src/main/java/org/springframework/web/reactive/result/method/InvocableHandlerMethod.java:325` `COROUTINE_CONTEXT_ATTRIBUTE`
 
 - `R24+1` 全局开关的统一读取（SpringProperties）
   - `spring-core/src/main/java/org/springframework/core/SpringProperties.java:95` `getProperty`
@@ -138,12 +139,6 @@
   - `spring-context/src/main/java/org/springframework/context/i18n/LocaleContext.java:30` `getLocale`
   - `spring-context/src/main/java/org/springframework/context/i18n/LocaleContextThreadLocalAccessor.java:33` `getValue`
 
-- `Z04-26` 运行环境探测选织入器 DefaultContextLoadTimeWeaver
-  - `spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java:95` `createServerSpecificLoadTimeWeaver`
-  - `spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java:70` `isInstrumentationAvailable`
-  - `spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java:83` `IllegalStateException`
-  - `spring-context/src/main/java/org/springframework/context/weaving/DefaultContextLoadTimeWeaver.java:123` `removeTransformers`
-
 - `Z07-07` 按方法名约定的转换（ObjectToObjectConverter / IdToEntityConverter）
   - `spring-core/src/main/java/org/springframework/core/convert/support/ObjectToObjectConverter.java:131` `determineToMethod`
   - `spring-core/src/main/java/org/springframework/core/convert/support/ObjectToObjectConverter.java:133` `determineFactoryMethod`
@@ -200,12 +195,6 @@
   - `spring-core/src/main/java/org/springframework/core/env/ProfilesParser.java:36` `parse`
   - `spring-core/src/main/java/org/springframework/core/env/Profiles.java:32` `matches`
 
-- `Z12-06` 占位符递归替换 PropertyPlaceholderHelper / PlaceholderResolver
-  - `spring-core/src/main/java/org/springframework/util/PlaceholderParser.java:109` `replacePlaceholders`
-  - `spring-core/src/main/java/org/springframework/util/PlaceholderParser.java:351` `visitedPlaceholders`
-  - `spring-core/src/main/java/org/springframework/util/PropertyPlaceholderHelper.java:93` `PlaceholderResolver`
-  - `spring-core/src/main/java/org/springframework/util/SystemPropertyUtils.java:90` `implements PropertyPlaceholderHelper.PlaceholderResolver`
-
 - `Z12-11` 空值与调用契约注解（JSpecify @NullMarked、@Contract、@CheckReturnValue）
   - `spring-core/src/main/java/org/springframework/util/package-info.java:5` `@NullMarked`
   - `spring-core/src/main/java/org/springframework/lang/Contract.java:69` `Contract`
@@ -227,23 +216,11 @@
   - `spring-core/src/main/java/org/springframework/aot/nativex/NativeConfigurationWriter.java:56` `writeTo`
   - `spring-core/src/main/java/org/springframework/aot/nativex/FileNativeConfigurationWriter.java:27` `NativeConfigurationWriter`
 
-- `Z14-06` 运算符重载 OperatorOverloader
-  - `spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java:220` `overridesOperation`
-  - `spring-expression/src/main/java/org/springframework/expression/spel/ExpressionState.java:228` `OPERATOR_NOT_SUPPORTED_BETWEEN_TYPES`
-  - `spring-expression/src/main/java/org/springframework/expression/OperatorOverloader.java:30` `overridesOperation`
-  - `spring-expression/src/main/java/org/springframework/expression/spel/support/StandardOperatorOverloader.java:20` `StandardOperatorOverloader`
-
 - `Z14-15` 错误码表 SpelMessage（异常携带码与插值参数）
   - `spring-expression/src/main/java/org/springframework/expression/spel/SpelMessage.java:31` `TYPE_CONVERSION_ERROR`
   - `spring-expression/src/main/java/org/springframework/expression/spel/SpelMessage.java:332` `formatMessage`
   - `spring-expression/src/main/java/org/springframework/expression/spel/SpelEvaluationException.java:67` `getMessageCode`
   - `spring-expression/src/main/java/org/springframework/expression/spel/ast/OpInc.java:94` `getMessageCode`
-
-- `Z17-09` 共享 EntityManager / Session 代理（SharedEntityManagerCreator、SharedSessionCreator）
-  - `spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java:307` `invoke`
-  - `spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java:360` `doGetTransactionalEntityManager`
-  - `spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java:389` `TransactionRequiredException`
-  - `spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SharedSessionCreator.java:137` `currentSessionSupplier`
 
 - `Z17-25` Hibernate 组件由容器创建并回退（SpringBeanContainer）
   - `spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SpringBeanContainer.java:94` `getBean`
@@ -359,11 +336,6 @@
   - `spring-test/src/main/java/org/springframework/test/context/support/AbstractDelegatingSmartContextLoader.java:78` `getXmlLoader`
   - `spring-test/src/main/java/org/springframework/test/context/web/WebDelegatingSmartContextLoader.java:26` `WebDelegatingSmartContextLoader`
 
-- `Z30-26` 查找测试用的事务管理器和数据源（TestContextTransactionUtils）
-  - `spring-test/src/main/java/org/springframework/test/context/transaction/TestContextTransactionUtils.java:170` `TransactionManagementConfigurer`
-  - `spring-test/src/main/java/org/springframework/test/context/transaction/TestContextTransactionUtils.java:199` `DEFAULT_TRANSACTION_MANAGER_NAME`
-  - `spring-test/src/main/java/org/springframework/test/context/jdbc/SqlScriptsTestExecutionListener.java:328` `retrieveDataSource`
-
 - `Z30-34` 构建期记、运行期读的属性仓（AotTestAttributes）
   - `spring-test/src/main/java/org/springframework/test/context/aot/DefaultAotTestAttributes.java:33` `assertNotInAotRuntime`
   - `spring-test/src/main/java/org/springframework/test/context/aot/DefaultAotTestAttributes.java:35` `isTrue`
@@ -375,9 +347,3 @@
   - `spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java:138` `verifyInternal`
   - `spring-test/src/main/java/org/springframework/test/web/client/DefaultRequestExpectation.java:98` `incrementAndValidate`
   - `spring-test/src/main/java/org/springframework/test/web/client/ExpectedCount.java:120` `between`
-
-- `Z31-15` 客户端交换录制（WiretapConnector / WiretapInterceptor）
-  - `spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java:60` `connect`
-  - `spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java:77` `exchanges`
-  - `spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java:86` `remove`
-  - `spring-test/src/main/java/org/springframework/test/web/servlet/client/DefaultRestTestClient.java:524` `requestContentMap`

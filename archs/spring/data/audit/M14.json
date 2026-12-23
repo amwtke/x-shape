@@ -1,0 +1,257 @@
+{
+ "unit": "M14",
+ "searches": [
+  {
+   "re": "ThreadLocal<|NamedThreadLocal|NamedInheritableThreadLocal",
+   "uncovered": 18,
+   "looked": 18,
+   "note": "看了命中处：多为绑定/取用或重入检测；ConstructorResolver 的 currentInjectionPoint 取不到就抛异常，记入 found"
+  },
+  {
+   "re": "(Assert|throw) ... must be called / can only be / may only be / outside of / no thread-bound",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "prepare() 顺序、注解互斥，都不是场合前提"
+  },
+  {
+   "re": "Thread.currentThread() 比较|checkThread|holdsLock|isInNonBlockingThread|NonBlocking|isInEventLoop",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "没有按线程身份拒绝调用的新代码"
+  },
+  {
+   "re": "\"... after/once started|initialized|committed|frozen ...\"",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "全框架无新命中"
+  },
+  {
+   "re": "\"already committed|closed|started|called|initialized|bound\" 等提示语",
+   "uncovered": 23,
+   "looked": 23,
+   "note": "多为对象状态机与一次性使用；DataBinder 的配置次序断言已记在 Z07-12"
+  },
+  {
+   "re": "\"No current|not initialized|call ... first\" 等提示语",
+   "uncovered": 58,
+   "looked": 58,
+   "note": "绝大多数是漏调初始化的空指针式防护；ConstructorResolver:895 是场合缺失"
+  },
+  {
+   "re": "(assert|check|ensure|verify)(Not|Active|Open|State|...)\\w*( 方法名",
+   "uncovered": 24,
+   "looked": 24,
+   "note": "已关闭检查、值校验；assertNotInAotRuntime 属 Z30-34"
+  },
+  {
+   "re": "frozen|freeze|committed|sealed|mutable|writable 布尔量",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "AdvisedSupport/JmsResourceHolder 的冻结开关；后者已在 Z18-14 的 check 里"
+  },
+  {
+   "re": "isSynchronizationActive|isActualTransactionActive|hasResource(|currentTransactionStatus",
+   "uncovered": 17,
+   "looked": 17,
+   "note": "都是按当前事务分路（资源绑定、延后执行），不拒绝调用"
+  },
+  {
+   "re": "\"cannot/not allowed ... after|while|during|inside|outside\"",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "销毁中禁止建 bean 已记在 Z01-18 的 check 里"
+  },
+  {
+   "re": "deferContextual|contextWrite(|ContextRegistry|ContextSnapshot|TaskDecorator",
+   "uncovered": 27,
+   "looked": 0,
+   "note": "只看了命中行：全是上下文传递或装饰器接线，没有前提检查"
+  },
+  {
+   "re": "@DslMarker|annotation class \\w+Dsl|contract {",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只有 BeanRegistrarDsl 一处，见 near"
+  },
+  {
+   "re": "isSingletonCurrentlyInCreation|currentInjectionPoint|getCurrentlyInvokedFactoryMethod|ProxyCreationContext|isCurrentThreadAllowedToHoldSingletonLock",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "锁策略已记 Z01-20；注入点上下文为新条目"
+  },
+  {
+   "re": "TransactionSystemException(|IllegalTransactionStateException(|TransactionRequiredException(",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "RestrictedTransactionalEventListenerFactory:40 启动时查注解组合，已记在 Z16-12"
+  },
+  {
+   "re": "\"cannot be changed|modified|added|set ... / not allowed to\"",
+   "uncovered": 46,
+   "looked": 46,
+   "note": "多为值校验、只读实现；无新的场合前提"
+  },
+  {
+   "re": "isMutable()|setImmutable|makeReadOnly|readOnlyHttpHeaders|isReadOnly())",
+   "uncovered": 51,
+   "looked": 0,
+   "note": "只看了命中行：消息头冻结属 Z19-01，其余是事务只读标志或只读视图"
+  },
+  {
+   "re": "Holder.(get|current|require|obtain)\\w*(",
+   "uncovered": 72,
+   "looked": 0,
+   "note": "太宽，只看了命中行：值持有对象或上下文取用带默认值，没再收窄出新东西"
+  }
+ ],
+ "found": [
+  {
+   "name": "当前注入点上下文：InjectionPoint 参数只在依赖解析期间可用（ConstructorResolver.currentInjectionPoint）",
+   "what": "工厂方法或构造器想知道自己是为哪个注入点而被调用。这个信息只在解析某个依赖的过程中存在。",
+   "fixed": "框架解析依赖前把描述符写进线程变量并记下旧值，在 finally 里换回；解析参数时，类型是 InjectionPoint 的参数从线程变量取。",
+   "slot": "在 @Bean 工厂方法或构造器上声明一个 InjectionPoint 类型的参数（通常用于原型 bean）。",
+   "check": "运行时：不在解析过程中创建（线程变量为空）就抛 IllegalStateException(No current InjectionPoint available)；编译期不查。",
+   "anchors": [
+    [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+     92,
+     "currentInjectionPoint"
+    ],
+    [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+     895,
+     "No current InjectionPoint"
+    ],
+    [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+     450,
+     "setCurrentInjectionPoint"
+    ],
+    [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/DefaultListableBeanFactory.java",
+     1663,
+     "setCurrentInjectionPoint"
+    ]
+   ],
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "gap": "前提只由参数类型隐含表达，没有单独的声明或静态检查；只在运行期取不到时报错。",
+   "also": [
+    "X05/S09"
+   ],
+   "why": "和 Z09-19（AopContext）同一种写法：引擎建立场合、扩展点只读、场合缺失就抛。第一遍把这几处当作依赖解析内部细节（Z01-13、Z01-27 的说明都没提它）。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+     448,
+     457
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/InjectionPoint.java",
+     46,
+     58
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+     889,
+     898
+    ]
+   }
+  }
+ ],
+ "also_add": [
+  {
+   "id": "Z07-12",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "DataBinder.java:270-297、389-425 一组 setter 用 Assert.state(bindingResult == null) 要求“必须在初始化绑定结果之前调用”。"
+  },
+  {
+   "id": "Z01-18",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "销毁进行中禁止取新单例，DefaultSingletonBeanRegistry.getSingleton 抛 BeanCreationNotAllowedException，前提是“不得在 destroy 回调里要 bean”。"
+  },
+  {
+   "id": "Z16-12",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "RestrictedTransactionalEventListenerFactory.java:33-43 启动时拒绝提交后监听方法上标 REQUIRED 类 @Transactional，是对调用场合声明的检查。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-beans/src/main/kotlin/org/springframework/beans/factory/BeanRegistrarDsl.kt",
+    415,
+    "DslMarker"
+   ],
+   "why_not": "编译期限制嵌套作用域里隐式调用外层接收者，确是场合限制；但只有这一个 DSL 用，属语言特性的一行标注，没有框架自己的流程。"
+  },
+  {
+   "at": [
+    "spring-context/src/main/java/org/springframework/context/support/PostProcessorRegistrationDelegate.java",
+    405,
+    "BeanPostProcessor"
+   ],
+   "why_not": "“后处理器装齐之前不该建普通 bean”这个前提只记 warn 不拦，且已在 Z04-06。"
+  },
+  {
+   "at": [
+    "spring-aop/src/main/java/org/springframework/aop/framework/AdvisedSupport.java",
+    318,
+    "isFrozen"
+   ],
+   "why_not": "冻结后禁止改 advisor；是使用者自选的优化开关，不是扩展点声明的调用场合。"
+  },
+  {
+   "at": [
+    "spring-test/src/main/java/org/springframework/test/context/aot/DefaultAotTestAttributes.java",
+    53,
+    "useGeneratedArtifacts"
+   ],
+   "why_not": "“只能在构建期写”有运行期检查，但只护这一个内部属性仓（Z30-34）的两个写方法，没有可复用的声明。"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/web/context/request/ServletRequestAttributes.java",
+    133,
+    "isRequestActive"
+   ],
+   "why_not": "请求结束后不许再访问请求属性：对象自身的有效期检查，是 Z25-05 同一套绑定的细节。"
+  },
+  {
+   "at": [
+    "spring-web/src/main/java/org/springframework/web/context/request/async/StandardServletAsyncWebRequest.java",
+    130,
+    "isAsyncSupported"
+   ],
+   "why_not": "启动异步要求整条链开了 async 支持；单点断言，已在 Z25-08 的 check 里。"
+  },
+  {
+   "at": [
+    "spring-test/src/main/java/org/springframework/test/web/client/AbstractRequestExpectationManager.java",
+    67,
+    "Cannot add more expectations"
+   ],
+   "why_not": "“发出请求后不许再加期望”是单个对象的阶段守卫，没有别人填的场合声明。"
+  },
+  {
+   "at": [
+    "spring-context/src/main/java/org/springframework/context/annotation/ConfigurationClassPostProcessor.java",
+    296,
+    "IllegalStateException"
+   ],
+   "why_not": "防同一注册表处理两次，是一次性 if。"
+  }
+ ],
+ "empty": {},
+ "out_claim": [
+  {
+   "id": "Z17-09",
+   "variant": "S31",
+   "why": "SharedEntityManagerCreator.java:65 用 transactionRequiringMethods 集合声明哪些方法必须在事务里调，:384-392 代理在调用前统一检查并抛 TransactionRequiredException；第一遍已把它列在 also。"
+  }
+ ]
+}

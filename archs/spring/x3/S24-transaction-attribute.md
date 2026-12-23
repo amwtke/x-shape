@@ -1,6 +1,6 @@
 # 每个方法的事务参数写成声明数据（TransactionAttributeSource）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S24-operation-table.md) · 实例 `Z16-07`，部分
+[← 返回](README.md) · [规格卡](../../../shapes/S24-operation-table.md) · 实例 [`Z16-07`](cases/Z16-07.md)，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -10,7 +10,7 @@
 
 ## 框架固定的流程
 
-按固定次序找，先找到的整条算数，不合并：目标方法、声明它的类、接口方法、接口。
+注解这类来源按固定次序找，先找到的整条算数，不合并：目标方法、声明它的类、接口方法、接口。按方法名配置的两种表（`NameMatch`、`MethodMap`）不走这个次序。
 
 <!-- src: spring-tx/src/main/java/org/springframework/transaction/interceptor/AbstractFallbackTransactionAttributeSource.java:162-189 -->
 ```java
@@ -101,7 +101,7 @@ return attr;
 
 ## 写错了谁来拦
 
-`timeout` 和 `timeoutString` 同时给，解析时抛错（上面第 69-70 行）。类型错误由编译器拦。
+`timeout` 和 `timeoutString` 同时给，解析时抛错（上面第 69-70 行）。`timeoutString` 不是整数也抛错。类型错误由编译器拦。
 
 拦不住的几种：
 
@@ -114,42 +114,135 @@ return attr;
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 每个对外写操作都必须有一行；启动时扫一遍，缺的就失败。需要「不要事务」也显式写。
-2. 查找次序写成一段代码，先中先用，不做字段级合并。
-3. 继承来的方法按实际调用的类查，或禁止靠子类注解改行为。
-4. 名字模式不用时就不要用；用了就要求每个模式至少匹配到一个方法。
-5. 拦截只在一个入口做，业务内部需要另一种参数时，走另一个对象。
+1. 每个操作恰好一行；启动时遍历操作枚举，缺行、重复行、缺处理函数都失败。不要事务的也显式写 `NONE`。检查：删一行，启动报错。
+2. 只按操作枚举查表，不靠方法名模式、继承、类级默认去猜（框架里漏标就静默没有事务）。检查：入口里只有一次按键取行，取不到就拒绝。
+3. 一行写全所有列，整条生效，不把两处声明拼起来（框架里方法上的空注解会顶掉类上的只读）。检查：行类型没有默认构造。
+4. 行里的值启动时校验：超时大于 0、事务管理器名存在、`NONE` 不能标只读、写操作必须有事务且不能只读。检查：写一个坏行，启动报错。
+5. 事务只在这一个入口开。处理函数拿不到入口和事务管理器；要另一套参数就登记另一个操作（框架里同一对象内部调用不走代理，参数不生效）。检查：处理函数签名里没有这两样。
+6. 写操作必须带请求号，去重记录和业务数据在同一个事务里写。检查：同一请求号调两次，处理函数只执行一次。
+7. 提交结果不明时不换请求号重试，回给调用方「处理中」，用原请求号再来。检查：调用方对这个异常有单独分支。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-record TxRow(boolean required, boolean readOnly, int timeoutSec) {}
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.function.*;
+
+enum Op { PLACE_ORDER, QUERY_ORDER, APPROVE_ORDER }
+enum TxMode { NONE, REQUIRED, REQUIRES_NEW }
+
+// 规则 3：每一列都必须写出来
+record TxRow(Op op, boolean writes, TxMode mode, boolean readOnly, int timeoutSec, String manager) {
+    TxRow {
+        Objects.requireNonNull(op);
+        Objects.requireNonNull(mode);
+        // 规则 4：行内自相矛盾的直接拒绝
+        if (timeoutSec <= 0) throw new IllegalStateException("超时必须大于 0: " + op);
+        if (mode == TxMode.NONE && readOnly) throw new IllegalStateException("没有事务却标只读: " + op);
+        if (writes && (mode == TxMode.NONE || readOnly))
+            throw new IllegalStateException("写操作要有可写的事务: " + op);
+    }
+}
+record OrderRequest(String orderId, String requestId) {
+    OrderRequest {
+        if (orderId == null || orderId.isBlank()) throw new IllegalArgumentException("缺少订单号");
+    }
+}
+class CommitUnknownException extends RuntimeException {}
+
+interface TxManager {
+    // 实现要求：work 抛异常就回滚；提交时断线抛 CommitUnknownException
+    <T> T execute(TxMode mode, boolean readOnly, int timeoutSec, Supplier<T> work);
+}
+interface DoneRequests {   // 表上对 (op, requestId) 建唯一约束，并发重复时后写的回滚
+    Optional<String> find(Op op, String requestId);
+    void save(Op op, String requestId, String result);
+}
+// 规则 5：处理函数只拿到请求
+interface Handler extends Function<OrderRequest, String> {}
 
 final class OrderOps {
-    enum Op { PLACE, QUERY, APPROVE }
+    private final Map<Op, TxRow> rows = new EnumMap<>(Op.class);
+    private final Map<Op, Handler> handlers;
+    private final Map<String, TxManager> managers;
+    private final DoneRequests done;
 
-    private static final Map<Op, TxRow> TABLE = new EnumMap<>(Map.of(
-            Op.PLACE,   new TxRow(true,  false, 5),
-            Op.QUERY,   new TxRow(true,  true,  2),
-            Op.APPROVE, new TxRow(true,  false, 10)));
-
-    static {
+    OrderOps(List<TxRow> list, Map<Op, Handler> handlers, Map<String, TxManager> managers, DoneRequests done) {
+        // 规则 1：重复行、缺行、缺处理函数都在启动时失败
+        for (TxRow r : list)
+            if (rows.put(r.op(), r) != null) throw new IllegalStateException("重复行: " + r.op());
         for (Op op : Op.values())
-            if (!TABLE.containsKey(op)) throw new IllegalStateException("缺事务声明: " + op);
+            if (!rows.containsKey(op) || !handlers.containsKey(op))
+                throw new IllegalStateException("缺行或缺处理函数: " + op);
+        // 规则 4：引用的管理器必须存在
+        for (TxRow r : rows.values())
+            if (!managers.containsKey(r.manager())) throw new IllegalStateException("没有管理器: " + r.manager());
+        this.handlers = Map.copyOf(handlers);
+        this.managers = Map.copyOf(managers);
+        this.done = done;
     }
 
-    static <T> T run(Op op, TxRunner tx, Supplier<T> body) {
-        TxRow row = TABLE.get(op);
-        return row.required() ? tx.inTx(row, body) : body.get();
+    String dispatch(Op op, OrderRequest req) {
+        // 规则 2：只按键取行
+        TxRow row = rows.get(Objects.requireNonNull(op, "未知操作"));
+        Handler h = handlers.get(op);
+        if (row.mode() == TxMode.NONE) return h.apply(req);
+        // 规则 5：全系统只有这里开事务
+        return managers.get(row.manager()).execute(row.mode(), row.readOnly(), row.timeoutSec(), () -> {
+            if (!row.writes()) return h.apply(req);
+            // 规则 6：查重、执行、记账在同一个事务里
+            if (req.requestId() == null || req.requestId().isBlank())
+                throw new IllegalArgumentException("写操作缺少请求号");
+            Optional<String> old = done.find(op, req.requestId());
+            if (old.isPresent()) return old.get();
+            String result = h.apply(req);
+            done.save(op, req.requestId(), result);
+            return result;
+        });
     }
-    interface TxRunner { <T> T inTx(TxRow row, Supplier<T> body); }
+}
+
+final class Wiring {   // 装配：清单全在这里
+    static OrderOps build(TxManager main, TxManager approval, DoneRequests done, Map<Op, Handler> handlers) {
+        return new OrderOps(List.of(
+                new TxRow(Op.PLACE_ORDER, true, TxMode.REQUIRES_NEW, false, 5, "main"),
+                new TxRow(Op.QUERY_ORDER, false, TxMode.REQUIRED, true, 2, "main"),
+                new TxRow(Op.APPROVE_ORDER, true, TxMode.REQUIRED, false, 10, "approval")),
+            handlers, Map.of("main", main, "approval", approval), done);
+    }
+}
+
+final class OrderController {   // 调用方
+    private final OrderOps ops;
+    OrderController(OrderOps ops) { this.ops = ops; }
+
+    String approve(String orderId, String requestId) {
+        try {
+            return ops.dispatch(Op.APPROVE_ORDER, new OrderRequest(orderId, requestId));
+        } catch (CommitUnknownException e) {
+            // 规则 7：不换请求号，让调用方带原号重试
+            return "处理中，请用同一请求号重试: " + requestId;
+        }
+    }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 只服务事务一个横切面，不是系统操作总表。
-- 行里没有权限、参数规格，也没有「未知操作」的拒绝：没有行就照常执行。
-- 行是分散声明、按需查找并缓存的。
+- 空输入或 null：订单号空在请求构造时拒绝；写操作请求号空在事务里拒绝；操作为 null 拒绝。
+- 重复或重入：同一请求号返回上次结果。去重键是操作加请求号，不含调用方：多个调用方可能撞号时，键里要加调用方身份，骨架没有处理。同一请求号换了订单号，骨架没有处理，业务里要比对请求内容。
+- 并发：表启动后只读。两个相同请求同时到，靠唯一约束让一个回滚；回滚的那个会收到异常，业务里要让它重查一次。
+- 失败或超时后结果不明：提交断线回「处理中」。超时能否真的中断正在跑的 SQL，取决于 `TxManager` 实现。
+- 数量或时间上限：超时写在行里。去重记录的保留期骨架没有处理，要定清理周期，且长过客户端最长重试时间。
+- 长时间运行：超过几十秒的操作不要放在一个事务里，改异步。
+
+### 和规格卡不一样的地方
+
+- 这页只把事务参数做成表。需求里接口清单带权限、幂等、审计、限流里任意两项，**听规格卡**：一张全系统操作表，一行带全部属性，处理函数里不写这些。
+- 框架里「没有行」就照常执行、不报错。**听规格卡**：未知操作统一拒绝，启动时查齐。
+- 框架允许注解分散在各方法上按需查找。横切参数只有事务一项、且团队已经用 Spring 时，**这里照本页**的框架做法直接写 `@Transactional`，理由是只管一项时够不上规格卡的选用条件（带权限、幂等、审计、限流里任意两项）。这时规则 1 至 4 换成启动扫描或架构测试查漏标，规则 5 变成「不在同一对象内部调用」，规则 6、7 照旧要自己写。其他情况听规格卡。

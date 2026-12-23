@@ -1,0 +1,551 @@
+{
+ "unit": "V17",
+ "results": [
+  {
+   "id": "Z21-02",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractHttpMessageConverter.java:193-223 的 final write 先 addDefaultHeaders，再按是否流式调 writeInternal 并 flush；三个抽象方法在 :309-329，空媒体类型在 :89 断言。步骤写死，部分成立。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+     192,
+     224
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/converter/ByteArrayHttpMessageConverter.java",
+     37,
+     57
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/converter/AbstractHttpMessageConverter.java",
+     88,
+     96
+    ]
+   }
+  },
+  {
+   "id": "Z23-06",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractRequestLoggingFilter.java:289-310 是前钩子、放行、finally 后钩子。拼消息并不固定：createMessage（:337）和 getMessagePayload（:413）都是 protected 可覆盖；:278-280 还让异步分派也走本过滤器，前钩子只在首次分派调用。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/filter/AbstractRequestLoggingFilter.java",
+     289,
+     310
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/filter/CommonsRequestLoggingFilter.java",
+     26,
+     45
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "首次分派且开了记正文时包一层请求体缓存；shouldLog 为真且是首次分派才调 beforeRequest；放行；finally 里 shouldLog 为真且异步未开始时调 afterRequest。异步分派也会进本过滤器（shouldNotFilterAsyncDispatch 返回 false）。",
+    "slot": "子类实现 beforeRequest、afterRequest，可覆盖 shouldLog、createMessage、getMessagePayload；自带 Commons 日志和 ServletContext 日志两个实现。"
+   }
+  },
+  {
+   "id": "Z24-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "DefaultRestClient.java:532-596 顺序与描述一致，但 :593 只在 close 为真时关响应，:568-570 返回流式结果时改为不关；读应答体的 IO 异常在 :231 包成 RestClientException，和 what 里“统一包成 ResourceAccessException”矛盾。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+     558,
+     596
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+     838,
+     856
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/client/DefaultRestClient.java",
+     599,
+     607
+    ]
+   },
+   "fix": {
+    "what": "同步发一次 HTTP 请求：拼 URI、合并默认头与版本、建请求、写请求体、执行、取结果、关响应；发请求阶段的 IO 异常包成 ResourceAccessException。",
+    "fixed": "顺序写死在一个方法里：initUri→cookie/头→createRequest（套拦截器、跑 initializer）→开观测→写体→execute→交给 ExchangeFunction→finally 关观测，且仅当 close 为真、结果不是流（InputStream 类）时关响应；RestTemplate 是 createRequest→requestCallback→execute→handleResponse→extractor→finally close。"
+   }
+  },
+  {
+   "id": "Z24-20",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ApiVersionStrategy.java:60-75 与 DefaultApiVersionStrategy.java:163-172 证实 MVC 流程；并入的响应式版 ApiVersionStrategy.java:95-103 在缺版本且有默认版本时直接返回默认值，不调 validateVersion，两版流程同但这一步不同。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/accept/ApiVersionStrategy.java",
+     60,
+     76
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/accept/SemanticApiVersionParser.java",
+     28,
+     45
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+     159,
+     173
+    ]
+   },
+   "fix": {
+    "fixed": "resolveParseAndValidateVersion：取值→没有用默认值，有则解析（失败包成 InvalidApiVersionException）→validateVersion（必填、是否支持）；处理器选定后 handleDeprecations。调用点在 spring-webmvc 的 AbstractHandlerMapping；响应式平行接口在 spring-webflux，那一版用默认值时不再走 validateVersion。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z24-24",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "DefaultDataBinderFactory.java:83-102 依次 createBinderInstance、名字解析、目标类型、initializer、initBinder、排除重复校验；createBinder 两个重载在 :60、:72 为 final。InitBinderDataBinderFactory 覆盖 initBinder。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/bind/support/DefaultDataBinderFactory.java",
+     79,
+     103
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/InitBinderDataBinderFactory.java",
+     54,
+     65
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-24",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "InvocableHandlerMethod.java:160-181 是解析参数、校验、doInvoke、校验返回值；并入的响应式版 invoke（:170-230）只有 applyArgumentValidation，全 webflux 源码里没有 applyReturnValueValidation。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/method/support/InvocableHandlerMethod.java",
+     160,
+     181
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/SessionStatusMethodArgumentResolver.java",
+     27,
+     38
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/method/support/InvocableHandlerMethod.java",
+     197,
+     214
+    ]
+   },
+   "fix": {
+    "fixed": "逐个解析参数，需要时校验参数，反射调用（含 Kotlin、挂起函数），需要时校验返回值；按名字持有的 Bean 调用前才取实例。响应式版（webflux）这段方法里只校验参数，不校验返回值。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z25-26",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ModelAttributeMethodProcessor.java:98-176 的 final resolveArgument 按取或建、构造、绑定、校验、按需抛错、放回模型执行；五个钩子都是 protected，ServletModelAttributeMethodProcessor 实际覆盖了 createAttribute。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/ModelAttributeMethodProcessor.java",
+     135,
+     170
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ServletModelAttributeMethodProcessor.java",
+     61,
+     75
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/ModelAttributeMethodProcessor.java",
+     161,
+     168
+    ]
+   }
+  },
+  {
+   "id": "Z26-35",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ResourceWebHandler.java:407-467 顺序属实。但经注册表用字符串给的位置先过 initLocationPath（ResourceHandlerUtils.java:87-93）自动补斜杠，不会报错；斜杠断言（:74）只对直接给的 Resource 生效，且 IOException 被吞（:77）。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceWebHandler.java",
+     423,
+     462
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/config/ResourceHandlerRegistration.java",
+     209,
+     227
+    ],
+    "check": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/resource/ResourceHandlerUtils.java",
+     49,
+     79
+    ]
+   },
+   "fix": {
+    "check": "启动时：直接给的 Resource 位置不以斜杠结尾、或 ClassPathResource 指向整个 classpath 报错（PathResource 不查）；用字符串给的位置缺斜杠只自动补上并告警。运行时 NoResourceFoundException、MethodNotAllowedException。"
+   }
+  },
+  {
+   "id": "Z27-12",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractServerResponse.java:69-88 写状态头、安全方法走 checkNotModified、否则 writeToInternal，异常进 handleError；MVC 下有实体、渲染、SSE、流式、写函数五类实现，响应式版在 DefaultServerResponseBuilder.java:317-327 同流程。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/AbstractServerResponse.java",
+     69,
+     89
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/DefaultServerResponseBuilder.java",
+     206,
+     224
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z28-03",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "webmvc 版 AbstractHandlerMapping.java:531 是 final，步骤与描述一致；并入的 webflux 版 getHandler（:176）不是 final，也没有默认处理器这一步，“getHandler 不能覆盖”只对 webmvc 成立。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+     531,
+     555
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/support/RouterFunctionMapping.java",
+     195,
+     203
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/handler/AbstractHandlerMapping.java",
+     534,
+     543
+    ]
+   },
+   "fix": {
+    "check": "编译器：抽象方法 getHandlerInternal 必须实现；webmvc 版 getHandler 是 final 不能覆盖（webflux 版不是 final）；运行时：版本错误抛异常。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z28-06",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "DispatcherServlet.java:935-991 依次为上传解析、找处理器、preHandle、适配器执行、异步早退、默认视图名、postHandle、结果处理，finally 清理上传；缺处理器在 :1165 抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+     940,
+     977
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/SimpleControllerHandlerAdapter.java",
+     30,
+     39
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+     1174,
+     1185
+    ]
+   }
+  },
+  {
+   "id": "Z28-16",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractDispatcherServletInitializer.java:68-96 顺序属实。直接继承它还必须实现父类的抽象方法 createRootApplicationContext（AbstractContextLoaderInitializer.java:71）；注解版给两个配置类方法后仍要实现 getServletMappings。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractDispatcherServletInitializer.java",
+     68,
+     97
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractAnnotationConfigDispatcherServletInitializer.java",
+     62,
+     69
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/support/AbstractDispatcherServletInitializer.java",
+     79,
+     86
+    ]
+   },
+   "fix": {
+    "slot": "直接继承要实现 createRootApplicationContext（可返回 null）、createServletApplicationContext、getServletMappings；注解版实现 getRootConfigClasses、getServletConfigClasses，另外仍要实现 getServletMappings。"
+   }
+  },
+  {
+   "id": "Z29-09",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ResponseEntityExceptionHandler.java:128-199 按类型分派，除 handleAsyncRequestNotUsableException（:555 返回 null）外都调 handleExceptionInternal（:611-636）；DefaultHandlerExceptionResolver.java:221-256 与描述一致。属模板加逐类钩子。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java",
+     611,
+     637
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java",
+     447,
+     455
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/ResponseEntityExceptionHandler.java",
+     184,
+     199
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z29-14",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractController.java:143-166 依次 OPTIONS、checkRequest、prepareResponse、按会话加锁、handleRequestInternal；方法不支持或缺会话在 WebContentGenerator.java:253-259 抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/AbstractController.java",
+     143,
+     167
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/ParameterizableViewController.java",
+     135,
+     166
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/support/WebContentGenerator.java",
+     250,
+     261
+    ]
+   }
+  },
+  {
+   "id": "Z29-15",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractView.java:294-296 三步；合并次序在 :316-322；AbstractTemplateView.java:107、Xls/Pdf/Feed 基类把中间步 final，AbstractJacksonView 留 filterModel 抽象；重名在 AbstractTemplateView.java:114-139 抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractView.java",
+     285,
+     297
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/InternalResourceView.java",
+     127,
+     162
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/AbstractTemplateView.java",
+     112,
+     127
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z29-17",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "UrlBasedViewResolver.java:438-466 先 canHandle，再认 redirect/forward，否则走 loadView（:522-526，checkResource 失败返回 null）；缺 viewClass 在 :415、类型不符在 :136 抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/UrlBasedViewResolver.java",
+     438,
+     466
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/InternalResourceViewResolver.java",
+     90,
+     104
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/view/UrlBasedViewResolver.java",
+     411,
+     418
+    ]
+   }
+  },
+  {
+   "id": "Z29-22",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractFormTag.java:74-75 的 final doStartTagInternal 转到 writeTagContent；AbstractHtmlElementBodyTag.java:36-87 为 shouldRender、expose、体内容或默认内容、remove；AbstractHtmlElementTag.java:390-392 拒绝非法动态属性。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractHtmlElementBodyTag.java",
+     36,
+     66
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/TextareaTag.java",
+     271,
+     282
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/tags/form/AbstractHtmlElementTag.java",
+     386,
+     395
+    ]
+   }
+  },
+  {
+   "id": "Z30-08",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractTestContextBootstrapper.java:297-348 顺序属实。getDefaultTestExecutionListeners（:194）属于监听器装配（:102 起），不在这段合并配置流程里；本流程另一个填的位置是 ContextCustomizerFactory（:354-359）。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+     328,
+     348
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/web/WebTestContextBootstrapper.java",
+     53,
+     62
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+     330,
+     337
+    ]
+   },
+   "fix": {
+    "slot": "子类覆盖 getDefaultContextLoaderClass、processMergedContextConfiguration 两个钩子；另可提供 ContextCustomizerFactory 产出定制器，SmartContextLoader.processContextConfiguration 补默认位置和类。"
+   }
+  },
+  {
+   "id": "Z30-13",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractGenericContextLoader.java:224-249 中 validate 和 createContext 在 try 之外，失败不会包成 ContextLoadException；:241-244 做 AOT 时不 refresh。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/support/AbstractGenericContextLoader.java",
+     224,
+     250
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/support/GenericXmlContextLoader.java",
+     34,
+     46
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/support/AbstractContextLoader.java",
+     146,
+     157
+    ]
+   },
+   "fix": {
+    "fixed": "校验→建上下文→挂父→准备（profile、属性、初始化器）→定制 BeanFactory→读定义→注册注解处理器→定制上下文→refresh（AOT 处理时不 refresh）；建好上下文之后任一步异常包成带半成品上下文的 ContextLoadException。"
+   }
+  },
+  {
+   "id": "Z31-08",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractMockMvcBuilder.java:167-207 的 final build 与描述一致；MockMvcBuilderSupport.java:60-72 建 TestDispatcherServlet、跑 customizer、init，失败抛异常。三个子类各实现 initWebAppContext。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/setup/AbstractMockMvcBuilder.java",
+     168,
+     207
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/setup/DefaultMockMvcBuilder.java",
+     47,
+     67
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/MockMvcBuilderSupport.java",
+     60,
+     72
+    ]
+   }
+  },
+  {
+   "id": "Z31-09",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "“同时给出被拒绝”不成立：DefaultWebTestClientBuilder.java:112 的断言在私有构造器里，仅有的调用（:101、:106）都让 connector 为 null；之后 clientConnector()（:264）可设连接器，:271-275 让它直接优先于处理器链。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/AbstractMockServerSpec.java",
+     82,
+     94
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/DefaultControllerSpec.java",
+     129,
+     148
+    ],
+    "check": null
+   },
+   "fix": {
+    "check": "编译器强制实现抽象方法 initHttpHandlerBuilder。启动时没有拦冲突配置的有效检查：私有构造器里“处理器链和连接器不能都给”的断言公开用法碰不到，事后 clientConnector() 给的连接器会直接盖过处理器链。"
+   }
+  }
+ ]
+}

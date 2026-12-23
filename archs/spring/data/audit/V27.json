@@ -1,0 +1,452 @@
+{
+ "unit": "V27",
+ "results": [
+  {
+   "id": "Z18-10",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "SingleConnectionFactory.java:603-739 代理拦 close/start/stop/createSession 等，其余下传；:626-628 同值 setClientID 直接忽略并不抛；带用户名建连是工厂方法 :229 抛，不在代理上；:283-299 createContext 直达目标工厂，绕过共享。",
+   "fix": {
+    "fixed": "createConnection 惰性建一条真连接，每次返回一个动态代理；代理拦 close、start、stop（按引用计数）、setClientID、异常监听器的读写、createSession，其余原样下传；resetConnection 关掉真连接，下次再建。createContext 系列直接转给目标工厂，不走共享连接。",
+    "check": "启动时：没给目标连接也没给目标工厂抛 IllegalArgumentException。运行时：代理上 setClientID 传了与现有不同的值抛 IllegalStateException（同值忽略）；工厂的带用户名建连方法一律抛 IllegalStateException。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+     679,
+     702
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/CachingConnectionFactory.java",
+     230,
+     256
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/SingleConnectionFactory.java",
+     624,
+     635
+    ]
+   }
+  },
+  {
+   "id": "Z18-11",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "TransactionAwareConnectionFactoryProxy.java:258-281 只有拿到事务内会话才替换；:326-331 拦 commit/rollback/close 的是会话代理不是 Connection；该类没有 afterPropertiesSet，缺目标只在 :111 使用时 Assert 失败。",
+   "fix": {
+    "fixed": "每层实现同一个 ConnectionFactory 接口包住下一层，大多数调用下传；事务层再代理 Connection：有事务内会话时 createSession 返回它的代理，该会话代理挡住 commit、rollback，并让 close 不做事；没有事务时照常下传。",
+    "check": "启动时：DelegatingConnectionFactory 和 UserCredentials 适配器在 afterPropertiesSet 里缺 targetConnectionFactory 抛 IllegalArgumentException；事务代理没有启动检查，缺目标要到使用时 Assert 失败。运行时：受管事务里 commit/rollback 抛 TransactionInProgressException。层序只靠装配约定。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+     258,
+     289
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/UserCredentialsConnectionFactoryAdapter.java",
+     175,
+     183
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/connection/TransactionAwareConnectionFactoryProxy.java",
+     321,
+     332
+    ]
+   }
+  },
+  {
+   "id": "Z20-24",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "WebSocketMessageBrokerConfigurationSupport.java:87,114-119 使用者的工厂只套在 STOMP 消息代理的处理器上；WebSocketHttpRequestHandler.java:83 的异常与日志两层在其外面，所以工厂层是里层。",
+   "fix": {
+    "fixed": "装饰器基类默认原样下传；STOMP 消息代理场景先按登记顺序用使用者的工厂逐个包（后登记的在外），请求处理器再在最外面套异常处理、其内套日志；unwrap 剥到最里层。",
+    "slot": "继承 WebSocketHandlerDecorator；用 STOMP 消息代理时实现 WebSocketHandlerDecoratorFactory，经 WebSocketTransportRegistration.addDecoratorFactory 登记（普通 WebSocketHandler 注册不走这些工厂，要自己包）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebSocketMessageBrokerConfigurationSupport.java",
+     105,
+     119
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/LoggingWebSocketHandlerDecorator.java",
+     40,
+     54
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/handler/ExceptionWebSocketHandlerDecorator.java",
+     44,
+     52
+    ]
+   }
+  },
+  {
+   "id": "Z22-18",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "InterceptingClientHttpRequest.java:65-71 按列表顺序组合，末端 :87-91 建请求发送；按 @Order 排序只在已弃用的 InterceptingHttpAccessor.java:62（RestTemplate），DefaultRestClientBuilder.java:300-309 的 RestClient 不排序。",
+   "fix": {
+    "slot": "实现 intercept(request, body, execution)。RestClient 用 requestInterceptor / requestInterceptors 登记，按列表顺序，先登记的在外层，不按 @Order 排；只有 RestTemplate 的 setInterceptors（7.1 起弃用的基类）按 @Order 排序。",
+    "check": "编译器查签名；登记单个拦截器或 setInterceptors 时拒绝 null；不调 execution 即短路，无人检查。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/client/InterceptingClientHttpRequest.java",
+     65,
+     93
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/support/BasicAuthenticationInterceptor.java",
+     62,
+     73
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/client/support/InterceptingHttpAccessor.java",
+     56,
+     64
+    ]
+   }
+  },
+  {
+   "id": "Z22-19",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "ClientHttpRequestDecorator 与 HttpRequestWrapper 默认全部转发；AbstractClientHttpRequestFactoryWrapper.java:42-44 的 createRequest 是 final，只把下层交给抽象方法，工厂包装没有默认转发。",
+   "fix": {
+    "fixed": "请求、响应的包装类持有同接口的下一层，默认逐个方法转发；工厂包装不同：createRequest 是 final，只把下层工厂传给子类必须实现的抽象方法。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/client/reactive/ClientHttpRequestDecorator.java",
+     83,
+     106
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/client/BufferingClientHttpRequestFactory.java",
+     57,
+     65
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-01",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "OncePerRequestFilter.java:81-111 的判断顺序与记号、finally 清除都对得上，:217 是抽象的 doFilterInternal；链和层序由容器定，本类只是写一层的模板，判部分合适。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+     85,
+     111
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/filter/HiddenHttpMethodFilter.java",
+     64,
+     82
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/filter/OncePerRequestFilter.java",
+     81,
+     88
+    ]
+   }
+  },
+  {
+   "id": "Z23-04",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "CompositeFilter.java:115-127 按下标取下一个过滤器，走完接回原链；:79-98 反序 destroy 并合并异常；每层自己决定调不调 chain。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/filter/CompositeFilter.java",
+     110,
+     127
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/filter/HiddenHttpMethodFilter.java",
+     64,
+     82
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-05",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "DefaultWebFilterChain.java:60-67 从后往前串链，:92-96 到头才调 WebHandler；WebHttpHandlerBuilder.java:168-171 按 orderedStream 收集过滤器。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/server/handler/DefaultWebFilterChain.java",
+     60,
+     97
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/filter/reactive/HiddenHttpMethodFilter.java",
+     64,
+     77
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-10",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "WebHttpHandlerBuilder.java:273-276 组合装饰函数，:447 套在适配器外；:180-182 按 bean 次序登记。输入输出都是 HttpHandler。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+     416,
+     448
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+     178,
+     185
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-13",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "ServerHttpResponseDecorator.java:47-105 全部转发，:116-127 剥不到原生对象抛 IllegalArgumentException；HttpHeadResponseDecorator 只改写出的两个方法。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/ServerHttpResponseDecorator.java",
+     87,
+     105
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/HttpHeadResponseDecorator.java",
+     35,
+     56
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/server/reactive/ServerHttpResponseDecorator.java",
+     116,
+     127
+    ]
+   }
+  },
+  {
+   "id": "Z24-14",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "HttpServiceProxyFactory.java:169-172 用 andThen 累积，:233-236 在 build 时套一次；HttpExchangeAdapterDecorator 全部转发；Reactor 版 :38-40 强制类型转换。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/service/invoker/HttpServiceProxyFactory.java",
+     233,
+     240
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/client/support/NotFoundRestClientAdapterDecorator.java",
+     35,
+     43
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/service/invoker/ReactorHttpExchangeAdapterDecorator.java",
+     37,
+     46
+    ]
+   }
+  },
+  {
+   "id": "Z25-20",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "DecoratingNavigationHandler.java:63-65 final 入口带原始处理器进抽象方法，:119-140 依次交给下一装饰器、被装饰者或原始处理器。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+     119,
+     140
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/jsf/DecoratingNavigationHandler.java",
+     81,
+     88
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-05",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "RouterFunctionBuilder.java:360,373 错误处理器用 add(0,…)，:411-414 接在过滤器之后做 andThen，所以它们在最里层，只兜处理函数的错，兜不到外层过滤器抛的错。",
+   "fix": {
+    "fixed": "filter(request, next) 自己决定是否调 next；andThen 定嵌套顺序；Builder.build() 按登记顺序串过滤器（先登记的在外层），错误处理器接在其后即更里层（后登记的 onError 反而在外），整体只包住匹配到的处理函数。所以 onError 兜不住过滤器自己抛的错。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctionBuilder.java",
+     402,
+     417
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunctionBuilder.java",
+     342,
+     350
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-06",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "DefaultWebClientBuilder.java:295-297 build 时 andThen，DefaultWebClient.java:439-441 观测过滤器接在最里层，:456 用 switchIfEmpty 报错。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+     439,
+     456
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/ExchangeFilterFunctions.java",
+     98,
+     105
+    ],
+    "check": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/client/DefaultWebClient.java",
+     449,
+     456
+    ]
+   }
+  },
+  {
+   "id": "Z28-18",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "DefaultResourceResolverChain.java:39-68 从尾到头建链、两个方向同链；ResourceChainRegistration.java:102-110 补 PathResourceResolver；PathResourceResolver.java:36-37 明说不往下传。webflux 版是同一段流程。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceResolverChain.java",
+     39,
+     68
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/EncodedResourceResolver.java",
+     123,
+     155
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z28-19",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "DefaultResourceTransformerChain.java:46-78 串链、到头返回原资源；ResourceChainRegistration.java:114-121 自动插 CssLinkResourceTransformer。webflux 版同一流程。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/DefaultResourceTransformerChain.java",
+     46,
+     78
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/resource/CssLinkResourceTransformer.java",
+     43,
+     69
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z30-30",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "SpringJUnit4ClassRunner.java:290-299 定层序；SpringMethodRule.java:181-200 的 withXxx 是 private，子类覆盖不了；:89、SpringJUnit4ClassRunner.java:89 标了 @Deprecated(since=7.0)；超时重复声明在 :368-373 抛异常。",
+   "fix": {
+    "what": "重复、超时、profile 检查、各回调要一层层包在测试调用外面。JUnit 4 这套支持自 7.0 起已弃用。",
+    "slot": "继承 SpringJUnit4ClassRunner 覆盖 withXxx 方法换掉或增加一层（SpringMethodRule 里的 withXxx 是私有的，不能覆盖）。",
+    "check": "编译器：Statement 接口。运行时：@Timed 与 @Test(timeout) 同时声明抛 IllegalStateException。层序写错没有检查。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/junit4/SpringJUnit4ClassRunner.java",
+     290,
+     299
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/junit4/statements/SpringRepeat.java",
+     70,
+     79
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/junit4/SpringJUnit4ClassRunner.java",
+     365,
+     374
+    ]
+   }
+  },
+  {
+   "id": "Z31-07",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "MockFilterChain.java:80-83 把 Servlet 接在末尾，:108 拒绝重复使用，:114-117 逐个下传；MockMvc.java:188 每次新建；MockMvcFilterDecorator.java:148-153 按条件转交。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+     104,
+     121
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/servlet/setup/MockMvcFilterDecorator.java",
+     141,
+     154
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/mock/web/MockFilterChain.java",
+     104,
+     111
+    ]
+   }
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 # 基类走完主流程，子类只管查文本（MessageSource）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S01-ops-table.md) · 实例 `Z04-20`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S01-ops-table.md) · 实例 `Z04-20`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -10,7 +10,7 @@
 
 ## 框架固定的流程
 
-对外的 `getMessage` 是 `final`。子类改不了它的步骤，但可以覆盖 `protected` 的 `getDefaultMessage` 换兜底文案。
+对外的 `getMessage` 是 `final`。子类能覆盖 `protected` 的 `getDefaultMessage` 换兜底文案。注意下一段的 `getMessageInternal` 也是 `protected`、没加 `final`，子类覆盖它照样能改查找顺序。
 
 <!-- src: spring-context/src/main/java/org/springframework/context/support/AbstractMessageSource.java:137-153 -->
 ```java
@@ -141,46 +141,123 @@
 
 ## 照着写
 
-1. 对外方法标 `final`，子类只实现「按键查原始内容」。
-2. 查不到返回 null，不要抛异常、不要返回占位文字。否则父级和缺省值永远轮不到。
-3. 两个查询方法必须读同一份数据。用同一个键各调一次，对比结果。
-4. 地区回退（`zh_CN` 找不到退 `zh`）要明确写在子类或基类里，并有测试。
-5. 生产环境不要打开「用代码当缺省」；带参数的文案里单引号要写两个。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 对外方法标 `final`，子类只实现「按键查原始内容」。检查：子类里没有第二个对外取文案的方法。
+2. 子类查不到返回 null，不抛异常、不返回占位文字；缺文案的报错只在基类抛一处。检查：子类的 `lookup` 里没有 `throw`。
+3. 带参数和不带参数走同一个 `lookup`、同一套格式化。检查：基类只有一处调 `lookup`、一处格式化。
+4. 地区回退（`zh_CN` 找不到退 `zh`，再问上级）写在基类里，子类只做精确匹配。检查：子类里没有回退逻辑。
+5. 文案里的格式写错要在装载时发现：左花括号没闭上、单引号没写成两个，都让启动失败。检查：文案写 `{0` 或 `it's` 时起不来。
+6. 不开「缺文案就用代码顶上」的兜底。检查：缺文案的测试期望抛错。
+7. 启动时核对必须有的代码在默认地区都查得到。检查：删掉一条文案，启动失败。
+8. 先把文案渲染出来，再做发送、落库这类有副作用的事。检查：缺文案时一条通知也没发出、一条记录也没改。
 
-```text
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.text.MessageFormat;
+import java.util.*;
+
 abstract class Texts {
-    private Texts parent;
-    void setParent(Texts p) { parent = p; }
+    private final Texts parent;                 // 只能在构造时给，链不会成环
 
+    Texts(Texts parent) { this.parent = parent; }
+
+    // 规则 1：对外入口是 final
     public final String text(String code, Locale locale, Object... args) {
+        Objects.requireNonNull(code, "code");
+        Objects.requireNonNull(locale, "locale");
         String t = find(code, locale, args);
-        if (t == null) throw new IllegalStateException("缺文案 " + code);
+        // 规则 2：缺文案只在这里报；规则 6：不拿 code 顶替
+        if (t == null) throw new NoSuchElementException("缺文案 " + code + " " + locale);
         return t;
     }
+
     private String find(String code, Locale locale, Object[] args) {
-        String raw = lookup(code, locale);                 // 子类只做这件事
-        if (raw != null) {
-            return args.length == 0 ? raw : new MessageFormat(raw, locale).format(args);
-        }
-        return parent == null ? null : parent.find(code, locale, args);
+        // 规则 4：先语言加地区（不带脚本等后缀），再退到语言，再问上级
+        String tag = locale.getCountry().isEmpty()
+                ? locale.getLanguage() : locale.getLanguage() + "_" + locale.getCountry();
+        String raw = lookup(code, tag);
+        if (raw == null) raw = lookup(code, locale.getLanguage());
+        if (raw == null) return parent == null ? null : parent.find(code, locale, args);
+        // 规则 3：有参数没参数都过同一套格式化
+        return new MessageFormat(raw, locale).format(args);
     }
-    protected abstract String lookup(String code, Locale locale);
+
+    /** 子类只做这件事：精确匹配，没有返回 null。 */
+    protected abstract String lookup(String code, String localeTag);
 }
 
 final class MemoryTexts extends Texts {
-    private final Map<String, String> data;
-    MemoryTexts(Map<String, String> data) { this.data = Map.copyOf(data); }
-    protected String lookup(String code, Locale locale) {
-        String t = data.get(code + "@" + locale);          // 先 zh_CN，再退 zh
-        return t != null ? t : data.get(code + "@" + locale.getLanguage());
+    private final Map<String, String> data;     // 键是 代码@地区
+
+    MemoryTexts(Texts parent, Map<String, String> data) {
+        super(parent);
+        // 规则 5：装载时就把每条文案按格式解析一遍，写错在启动时抛
+        data.forEach((key, raw) -> {
+            // 单引号在 MessageFormat 里会吞掉后面的占位符，只许成对出现
+            if (raw.replace("''", "").contains("'")) throw new IllegalStateException("单引号要写两个 " + key);
+            try { new MessageFormat(raw); }
+            catch (IllegalArgumentException e) { throw new IllegalStateException("文案格式错 " + key, e); }
+        });
+        this.data = Map.copyOf(data);
+    }
+
+    @Override
+    protected String lookup(String code, String localeTag) { return data.get(code + "@" + localeTag); }
+}
+
+interface Mailer { void send(String to, String body); }
+
+record Approval(String id, String approver, Locale locale) {}
+
+final class ApprovalNotifier {
+    static final Set<String> REQUIRED = Set.of("approval.pending", "approval.rejected");
+    private final Texts texts;
+    private final Mailer mailer;
+
+    ApprovalNotifier(Texts texts, Mailer mailer, Locale fallbackLocale) {
+        this.texts = texts;
+        this.mailer = mailer;
+        // 规则 7：启动时逐个取一遍，缺一个就起不来
+        for (String code : REQUIRED) texts.text(code, fallbackLocale, "x");
+    }
+
+    void notifyPending(Approval a) {
+        // 规则 8：先渲染，渲染失败时什么都还没发出去
+        String body = texts.text("approval.pending", a.locale(), a.id());
+        mailer.send(a.approver(), body);
+    }
+}
+
+final class Wiring {
+    static ApprovalNotifier notifier(Mailer mailer) {
+        Texts shared = new MemoryTexts(null, Map.of(
+                "approval.pending@zh", "审批单 {0} 等你处理",
+                "approval.rejected@zh", "审批单 {0} 被驳回"));
+        Texts override = new MemoryTexts(shared, Map.of("approval.pending@zh_CN", "请处理审批单 {0}"));
+        return new ApprovalNotifier(override, mailer, Locale.CHINA);
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 接口表外面套了一个骨架基类，主流程靠 `final` 锁住。
-- 也可以绕开基类直接实现 `MessageSource`，那时这些保证全没有。
-- 没有登记时校验。
+- 空输入或 null：代码、地区为 null 直接抛；参数为空数组照样格式化。
+- 参数给少了：多出来的 `{1}` 原样留在文案里，不报错；启动核对也查不出。骨架没有处理，业务里给每个代码写一条渲染测试。
+- 本骨架不支持用单引号转义花括号，文案里不能出现字面的 `{`。
+- 重复或重入：`text` 无状态，可反复调。同一层里重复的键在 `Map.of` 处就抛错。
+- 并发：数据装载后只读；`MessageFormat` 每次新建，不共享。
+- 失败或结果不明：缺文案在发送前抛。`mailer.send` 超时后是否已发出不明，骨架没有处理，业务里要按审批单号去重再重发。
+- 数量或时间上限：不涉及：文案条数由配置决定，上级链深度固定在装配处。
+- 长时间运行：改文案要重启；要热更新见 [改了文案不用重启](../x17/S40-message-reload.md)。
+- 其他地区缺文案（如 `fr`）：启动核对只查默认地区，别的地区要么在这条链里备齐，要么请求时报错。
+
+### 和规格卡不一样的地方
+
+- 接口表外面套了一个骨架基类。框架只用 `final` 锁住对外入口，里面的查找方法没锁；骨架把 `find` 写成 `private`，整条流程都锁住。这里照本页：查找顺序和缺失处理不该由各个来源各写一遍。
+- 框架可以绕开基类直接实现 `MessageSource`，那样这些保证全没有。业务代码听本页：来源一律继承基类。
+- 框架没有登记时校验。业务代码听规格卡：必须有的东西启动时查（规则 5、7）。

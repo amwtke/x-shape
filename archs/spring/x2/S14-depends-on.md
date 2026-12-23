@@ -1,6 +1,6 @@
 # 声明「先建它再建我」，销毁反过来（depends-on）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S14-deferred-readiness.md) · 实例 `Z01-19`，部分
+[← 返回](README.md) · [规格卡](../../../shapes/S14-deferred-readiness.md) · 实例 `Z01-19`，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -94,56 +94,143 @@ if (bean != null) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 能用构造器参数表达的依赖，不另外声明。
-2. 声明用常量做名字，找不到名字就启动失败。
-3. 启动时查环，报出整条依赖路径。
-4. 停机顺序用同一张依赖表反过来走，不另写一份。
-5. 异步就绪的依赖，让它的初始化方法阻塞到真正可用，并设超时；超时就启动失败。
+1. `dependsOn` 只写看不见的依赖（建表、装证书这类副作用）；拿对象引用的依赖走构造器参数。检查：声明的每一项都说得出是哪个副作用。
+2. 名字用常量；找不到、重名都启动失败。检查：写错一个名字，启动抛错。
+3. 启动前先查环，报出整条依赖路径。检查：造一个环，没有任何部件被启动。
+4. 停机按实际启动顺序反过来走，不另写一份清单。检查：停机日志和启动日志正好相反。
+5. `start()` 返回「何时真正可用」，启动器带超时地等；超时就启动失败。检查：让它永不完成，启动报出是谁超时。
+6. 启动到一半失败，把已经动过的部件停掉再抛错。检查：第三个抛错，前两个和它自己都收到 `stop()`。
+7. 某个部件停止失败只记下，继续停别的。检查：让一个 `stop()` 抛错，其余仍被停。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-// start() 要阻塞到真正可用，超时就抛异常
-interface Component { String name(); List<String> dependsOn(); void start(); void stop(); }
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+interface Component {
+    String name();
+    default List<String> dependsOn() { return List.of(); }
+    CompletionStage<Void> start();                    // 完成 = 真正可用
+    void stop();                                      // 没启动成功也能调
+}
+
+final class Names { static final String SCHEMA = "schema", CERT = "gateway-cert", CONSUMER = "consumer"; }
 
 final class Launcher {
-    private final Map<String, Component> all = new HashMap<>();
+    private final Map<String, Component> all = new LinkedHashMap<>();
     private final Deque<Component> started = new ArrayDeque<>();
-    private final Set<String> done = new HashSet<>(), path = new LinkedHashSet<>();
-    Launcher(List<Component> list) {
-        for (Component c : list) if (all.put(c.name(), c) != null) throw new IllegalStateException("重名: " + c.name());
-    }
+    private final Duration timeout;
+    private boolean used;
 
-    void startAll() {
-        try { all.keySet().forEach(this::start); }
-        catch (RuntimeException | Error e) { stopAll(); throw e; }   // 停掉已启动的
+    Launcher(List<Component> list, Duration timeout) {
+        this.timeout = timeout;
+        for (Component c : list)                      // 规则 2：重名启动失败
+            if (all.put(c.name(), c) != null) throw new IllegalStateException("重名: " + c.name());
     }
-
-    private void start(String name) {
+    synchronized void startAll() {
+        if (used) throw new IllegalStateException("只能启动一次");
+        used = true;
+        List<Component> order = new ArrayList<>();    // 规则 3：先排完序、查完环，再启动
+        Set<String> done = new HashSet<>();
+        all.keySet().forEach(n -> visit(n, new ArrayList<>(), done, order));
+        try {
+            for (Component c : order) {
+                started.push(c);                      // 规则 6：动过就记账
+                await(c);
+            }
+        } catch (RuntimeException | Error e) { stopAll(); throw e; }
+    }
+    private void visit(String name, List<String> path, Set<String> done, List<Component> order) {
         if (done.contains(name)) return;
         Component c = all.get(name);
-        if (c == null) throw new IllegalStateException("找不到依赖: " + name);
-        if (!path.add(name)) throw new IllegalStateException("循环依赖: " + path + " -> " + name);
-        c.dependsOn().forEach(this::start);
-        c.start();
-        path.remove(name);
-        started.push(c); done.add(name);
+        // 规则 2：找不到依赖启动失败
+        if (c == null) throw new IllegalStateException("找不到依赖: " + name + "，路径 " + path);
+        if (path.contains(name)) throw new IllegalStateException("循环依赖: " + path + " -> " + name);
+        path.add(name);
+        c.dependsOn().forEach(d -> visit(d, path, done, order));
+        path.remove(path.size() - 1);
+        done.add(name);
+        order.add(c);
     }
-    void stopAll() {
-        while (!started.isEmpty()) {
-            Component c = started.pop();
-            try { c.stop(); }
-            catch (RuntimeException e) { System.err.println("停止失败 " + c.name() + ": " + e); }
+    private void await(Component c) {
+        try {                                         // 规则 5：带超时地等
+            c.start().toCompletableFuture().get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new IllegalStateException(c.name() + " 在 " + timeout + " 内没就绪", e);
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(c.name() + " 启动失败", e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("启动被中断: " + c.name(), e);
         }
-        done.clear(); path.clear();
+    }
+    synchronized void stopAll() {
+        while (!started.isEmpty()) {                  // 规则 4：按启动顺序倒着停
+            Component c = started.pop();
+            try { c.stop(); }                         // 规则 7：一个失败不挡别的
+            catch (RuntimeException | Error e) { System.err.println("停止失败 " + c.name() + ": " + e); }
+        }
+    }
+}
+
+final class Schema implements Component {
+    public String name() { return Names.SCHEMA; }
+    public CompletionStage<Void> start() { return CompletableFuture.runAsync(() -> { /* 建表 */ }); }
+    public void stop() { }
+}
+final class GatewayCert implements Component {
+    public String name() { return Names.CERT; }
+    public CompletionStage<Void> start() { return CompletableFuture.runAsync(() -> { /* 装证书 */ }); }
+    public void stop() { }
+}
+final class OrderStore {                              // 规则 1：拿引用的依赖走构造器
+    private final Set<String> handled = ConcurrentHashMap.newKeySet();
+    boolean markHandled(String orderId) { return handled.add(orderId); }
+}
+final class OrderConsumer implements Component {
+    private final OrderStore store;
+    private volatile boolean running;
+    OrderConsumer(OrderStore store) { this.store = Objects.requireNonNull(store); }
+    public String name() { return Names.CONSUMER; }
+    public List<String> dependsOn() { return List.of(Names.SCHEMA, Names.CERT); }   // 只写副作用依赖
+    public CompletionStage<Void> start() { running = true; return CompletableFuture.completedFuture(null); }
+    public void stop() { running = false; }
+    void onPaid(String orderId) {                     // 业务方法
+        if (!running) throw new IllegalStateException("消费者没在运行");   // 让消息重投
+        if (store.markHandled(orderId)) System.out.println("发货 " + orderId);
+    }
+}
+
+final class App {                                     // 装配和调用方
+    static OrderConsumer boot() {
+        OrderConsumer consumer = new OrderConsumer(new OrderStore());
+        Launcher launcher = new Launcher(
+                List.of(consumer, new Schema(), new GatewayCert()), Duration.ofSeconds(30));
+        launcher.startAll();
+        Runtime.getRuntime().addShutdownHook(new Thread(launcher::stopAll));
+        return consumer;                              // 消息层拿它调 onPaid
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 没有「稍后再试」和挂起名单：是当场递归先建依赖，建不出来就失败。
-- 没有聚合装配：不存在「多个部件到齐才整体启动」这一步。
-- 依赖全靠事先声明或注入发现，没有超时。
+- 空清单：什么都不启动，不报错。`dependsOn()` 返回 null 会抛 `NullPointerException`。
+- 重复或重入：`startAll` 第二次抛错；`stopAll` 重复调无害。部件的 `start()` 里不要调启动器。
+- 并发：启动和停止互斥。停机钩子在启动成功后才挂上；启动途中进程被杀，不会走 `stop()`。
+- 超时：只停掉并报错，超时的那个后台任务可能还在跑。它的 `stop()` 要能打断自己，骨架没有处理。
+- 数量与深度：依赖链用递归排序，几百个部件没问题。
+- 消息重复：`markHandled` 去重，记录在内存里。业务里要落库。发货在记号之后失败会丢，业务里要把两者放进同一个事务或出件表。
+
+### 和规格卡不一样的地方
+
+- 规格卡要求缺依赖返回「未就绪」、挂名单、依赖到了再重试，不许睡眠等待。这里是排好序、阻塞着等。**这里照本页**：只限进程启动期、依赖都在本进程清单里、就绪时间有上限的场合。依赖由别的系统在不确定时刻产生时，听规格卡。
+- 规格卡有「部件撤回时整体拆掉」。这里只有停机时整体停。运行中部件会离开的，听规格卡。
+- 规格卡要求超时后报出缺哪些部件。这里报的是超时的那一个，下游没启动的不列。需要完整清单时听规格卡。

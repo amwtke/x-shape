@@ -1,54 +1,46 @@
-# 现有变体都不合适：Spring Framework 里的全部实例
+# 规格卡以外的新写法：Spring Framework 里的全部实例
 
 [← X07 重试与升级](README.md)
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
-## 贴合（4）
+共 5 处。点实例名看它的卡片：说明、逐字源码、归类依据。要写代码，看每种写法下面列的例子页。
 
-| 实例 | 解决什么 | 固定的流程 | 你填什么 | 写错了谁来拦 | 位置 |
-|---|---|---|---|---|---|
-| **方法级重试 @Retryable / AbstractRetryInterceptor** `Z05-18` | 声明式地给方法加失败重试，循环、退避和超时归框架。 | 取到 MethodRetrySpec 后：命令式方法建 RetryPolicy 交 RetryTemplate，每次用克隆的调用链重做；响应式返回值改用 Reactor 的 retryWhen。每次失败和最终放弃经应用事件发 MethodRetryEvent，放弃时命令式路径抛原异常，响应式路径抛 Reactor 的重试耗尽异常、原异常在 cause 里。 | 写 @Retryable（次数、延迟、抖动、倍数、超时、异常包含排除），可给 MethodRetryPredicate；或子类实现 getRetrySpec（SimpleRetryInterceptor）。用 @EnableResilientMethods 接入（proxyTargetClass、order）。 | 运行时（首次调用）：字符串值解析失败、判断器实例化失败抛异常。被重试的方法是否可重复执行无人查。 | `AbstractRetryInterceptor.java:122`、`AbstractRetryInterceptor.java:156`、`MethodRetryPredicate.java:27` |
-| **重试循环 RetryTemplate** `Z06-13` | 失败后要不要再试、隔多久、试到什么时候为止，由框架持有循环，业务只给「做一次」。 | 执行一次→失败则记异常→循环：策略判定可重试→查总超时（含即将睡眠的时间）→问 BackOff 间隔→睡眠→重试；成功返回，耗尽、超时、被中断各抛带全部异常的 RetryException。 | 传 Retryable（或 invoke 传 Supplier、Runnable）；配 RetryPolicy、RetryListener；RetryTask 把任务包成可重试的 Callable 或 Runnable。 | 编译器：execute 抛受检异常 RetryException，必须处理。运行时：超时只在两次尝试之间检查，不打断正在跑的一次。「操作可重复执行」无检查，仅约定。 | `RetryTemplate.java:115`、`RetryTemplate.java:138`、`Retryable.java:30` |
-| **监听连接恢复与退避 recoverAfterListenerSetupFailure** `Z18-08` | 连接或消费者坏掉后自动重建，避免多个消费任务同时重复恢复，恢复不了就停。 | 任务出错先清自己的资源；首次立即走恢复，连续失败按 BackOff 等待；只有记号与当前一致的那个任务做恢复（清目的地缓存、刷新连接并试建消费者验证），完成后换记号；退避给出 STOP 则任务退出或容器 stop。SimpleMessageListenerContainer 在 onException 里刷新连接重建消费者一次。 | 使用者给 BackOff 或 recoveryInterval、ExceptionListener；子类可覆盖 handleListenerSetupFailure、recoverAfterListenerSetupFailure、refreshConnectionUntilSuccessful、applyBackOffTime。 | 运行时：退避耗尽记 error 并停容器；所有任务挂起时记 error，要求人工 start()。 | `DefaultMessageListenerContainer.java:1142`、`DefaultMessageListenerContainer.java:1386`、`DefaultMessageListenerContainer.java:279` |
-| **断线重连循环与间隔策略 ReconnectStrategy** `Z19-32` | 连接失败或断开后由客户端反复重连，间隔由策略决定。 | 失败走 retryWhen、正常断开走 repeatWhen，都按第几次尝试问策略要等多久；返回 null 停止。 | 实现 getTimeToNextAttempt(attemptCount)（自带 FixedIntervalReconnectStrategy）。 | 启动时：策略为 null 断言失败。运行时：无；返回 0 会紧密重连，无人查。 | `ReactorNettyTcpClient.java:210`、`ReactorNettyTcpClient.java:227`、`ReconnectStrategy.java:24` |
+## 有人等结果的退避重试
 
-## 部分（1）
+「调第三方超时了重试几次」「对方限流、繁忙，过一会儿再发」「网络抖动」「发送失败要重试，但不能发两遍」。 别用的时候：错误是确定性的（参数不对、余额不足）不重试。没人等结果的长连接看「断线重连」那行。要换通道或转人工看 S12。要隔几分钟以上再试、进程重启后还得接着试的，光靠内存里的循环不够，另看 X15。
 
-| 实例 | 解决什么 | 和标准写法差在哪 | 位置 |
-|---|---|---|---|
-| **加载失败次数阈值（failureThreshold）** `Z30-17` | 同一配置加载必然失败时，不让每个测试类都重启一次上下文再失败。 | 只管“还能不能再试”：框架不持循环、无间隔、无升级；与“瞬时故障退避重试”不是一种写法。ContextCache 默认方法不计数。 | `DefaultCacheAwareContextLoaderDelegate.java:142`、`DefaultCacheAwareContextLoaderDelegate.java:168`、`ContextCache.java:195` |
+照着写：[瞬时故障隔一会儿再试（RetryTemplate）](NEW-retry-with-backoff.md)、[给方法贴注解就带重试（Retryable）](NEW-declarative-retry.md)
 
-## 完整位置
+**贴合（2）**
 
-- `Z05-18` 方法级重试 @Retryable / AbstractRetryInterceptor
-  - `spring-context/src/main/java/org/springframework/resilience/retry/AbstractRetryInterceptor.java:122` `execute`
-  - `spring-context/src/main/java/org/springframework/resilience/retry/AbstractRetryInterceptor.java:156` `getRetrySpec`
-  - `spring-context/src/main/java/org/springframework/resilience/retry/MethodRetryPredicate.java:27` `shouldRetry`
-  - `spring-context/src/main/java/org/springframework/resilience/retry/SimpleRetryInterceptor.java:30` `getRetrySpec`
-  - `spring-context/src/main/java/org/springframework/resilience/annotation/Retryable.java:117` `maxRetries`
+| 实例 | 解决什么 | 写错了谁来拦 |
+|---|---|---|
+| [方法级重试 @Retryable / AbstractRetryInterceptor](cases/Z05-18.md) `Z05-18` | 声明式地给方法加失败重试，循环、退避和超时归框架。 | 运行时（调用时）：字符串值解析失败、判断器实例化失败抛异常；命令式路径建 RetryPolicy 时，次数或延迟为负、倍数小于 1、maxDelay 非正数会断言失败。被重试的方法是否可重复执行无人查。 |
+| [重试循环 RetryTemplate](cases/Z06-13.md) `Z06-13` | 失败后要不要再试、隔多久、试到什么时候为止，由框架持有循环，业务只给「做一次」。 | 构建策略时：自带 BackOff 又设 maxRetries、delay、jitter、multiplier 或 maxDelay 抛 IllegalStateException；负的次数或时长、小于 1 的倍数断言失败。编译器：execute 抛受检异常 RetryException，必须处理。运行时：超时只在两次尝试之间检查，不打断正在跑的一次。「操作可重复执行」无检查，仅约定。 |
 
-- `Z06-13` 重试循环 RetryTemplate
-  - `spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java:115` `execute`
-  - `spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java:138` `shouldRetry`
-  - `spring-core/src/main/java/org/springframework/core/retry/Retryable.java:30` `execute`
-  - `spring-core/src/main/java/org/springframework/core/retry/RetryTemplate.java:189` `retryException`
-  - `spring-core/src/main/java/org/springframework/core/retry/support/RetryTask.java:93` `execute`
+**部分（1）**
 
-- `Z18-08` 监听连接恢复与退避 recoverAfterListenerSetupFailure
-  - `spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java:1142` `refreshConnectionUntilSuccessful`
-  - `spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java:1386` `currentRecoveryMarker`
-  - `spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java:279` `setBackOff`
-  - `spring-jms/src/main/java/org/springframework/jms/listener/DefaultMessageListenerContainer.java:1259` `applyBackOffTime`
-  - `spring-jms/src/main/java/org/springframework/jms/listener/SimpleMessageListenerContainer.java:247` `onException`
+| 实例 | 解决什么 | 和标准写法差在哪 |
+|---|---|---|
+| [加载失败次数阈值（failureThreshold）](cases/Z30-17.md) `Z30-17` | 同一配置加载必然失败时，不让每个测试类都重启一次上下文再失败。 | 只管“还能不能再试”：框架不持循环、无间隔、无升级；与“瞬时故障退避重试”不是一种写法。ContextCache 默认方法不计数。 |
 
-- `Z19-32` 断线重连循环与间隔策略 ReconnectStrategy
-  - `spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java:210` `retryWhen`
-  - `spring-messaging/src/main/java/org/springframework/messaging/tcp/reactor/ReactorNettyTcpClient.java:227` `getTimeToNextAttempt`
-  - `spring-messaging/src/main/java/org/springframework/messaging/tcp/ReconnectStrategy.java:24` `getTimeToNextAttempt`
-  - `spring-messaging/src/main/java/org/springframework/messaging/tcp/FixedIntervalReconnectStrategy.java:29` `getTimeToNextAttempt`
 
-- `Z30-17` 加载失败次数阈值（failureThreshold）
-  - `spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java:142` `failureThreshold`
-  - `spring-test/src/main/java/org/springframework/test/context/cache/DefaultCacheAwareContextLoaderDelegate.java:168` `incrementFailureCount`
-  - `spring-test/src/main/java/org/springframework/test/context/cache/ContextCache.java:195` `getFailureCount`
+## 没人等结果的断线重连
+
+「订阅断了自动重连」「消息队列连不上要自己恢复」「长连接掉线后接着收」「恢复后补上漏掉的」。 别用的时候：一次性的请求失败重试，看「退避重试」那行。
+
+照着写：[长连接断了按间隔一直重连到能用（DefaultMessageListenerContainer）](NEW-reconnect-loop.md)
+
+**贴合（1）**
+
+| 实例 | 解决什么 | 写错了谁来拦 |
+|---|---|---|
+| [监听连接恢复与退避 recoverAfterListenerSetupFailure](cases/Z18-08.md) `Z18-08` | 连接或消费者坏掉后自动重建，避免多个消费任务同时重复恢复，恢复不了就停。 | 运行时：退避耗尽记 error 并停容器；所有任务挂起时记 error，要求人工 start()。 |
+
+**部分（1）**
+
+| 实例 | 解决什么 | 和标准写法差在哪 |
+|---|---|---|
+| [断线重连循环与间隔策略 ReconnectStrategy](cases/Z19-32.md) `Z19-32` | 连接失败或断开后由客户端反复重连，间隔由策略决定。 | 现有变体没有“瞬时故障退避重试”（长期连接恢复型）。缺规则检查：只断言策略非空，返回 0 紧密重连无人拦；没有次数和总时限上限（自带实现永不返回 null）。STOMP 中继写死每 5 秒一次，只有直接用 TcpOperations 的人能换策略。 |
+

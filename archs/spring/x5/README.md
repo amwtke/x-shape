@@ -1,85 +1,108 @@
-# X05 步骤链与撤销：Spring Framework 里的实例
+# X05 步骤链与撤销：在 Spring Framework 里怎么写
 
-[← 总览](../README.md) · [构形说明](../../../shapes/X05-steps-and-undo.md) · [速查](../../SHAPES.md)
+[← 总览](../README.md) · [构形说明](../../../shapes/X05-steps-and-undo.md)
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
 **回答的问题**：一件事要分好几步完成：步骤的顺序谁定？中途失败时已经做了的怎么办？
 
-共 102 处，其中 2 处贴合。「贴合」是框架、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。
+**一句话**：把一件事拆成有固定顺序的步骤，由框架挨个执行；需要回退时，每一步配一个撤销动作，框架按相反的顺序把已经做过的撤掉。业务只写每一步做什么、怎么撤。
 
-## 先选变体，再看例子
+**选之前先问自己**：步骤会不会由别的模块加进来？某一步失败时，前面做过的是照样算数、要退回去，还是只要把拿到的东西还掉？
 
-| 变体 | 什么时候选它 | 照着写的例子 | 全部实例 |
-|---|---|---|---|
-| [P01 MyLuncher 顺序步骤链](../../../shapes/examples/P01-myluncher.md) | 只往前走，不撤销：步骤按声明的顺序执行，靠上下文传话。 | [步骤写死，可变处传回调（DefaultRestClient）](P01-fixed-steps-with-callback.md)<br>[步骤写死，子类覆盖几步（DataBinder）](P01-fixed-steps-with-overrides.md)<br>[步骤登记成清单逐个跑（InjectionMetadata）](P01-listed-steps.md) | [贴合 1，部分 62](P01.md) |
-| [S08 可逆步骤梯（Reversible Step Ladder）](../../../shapes/S08-reversible-step-ladder.md) | 步骤事先就能列成一张表，失败时要把已经做过的撤回来。 | [启动失败就停掉已启动的（DefaultLifecycleProcessor）](S08-lifecycle-rollback-on-failure.md) | 没有 |
-| [S09 作用域资源（Scope-bound Resource）](../../../shapes/S09-scoped-resource.md) | 事先不知道会拿到哪些资源，只能边拿边登记，离开时统一归还。 | [按依赖倒序销毁（DefaultSingletonBeanRegistry）](S09-destroy-in-dependency-order.md)<br>[请求结束时归还（AbstractRequestAttributes）](S09-request-destruction-callback.md) | [贴合 1，部分 38](S09.md) |
+## 选写法
 
-## 可以再分细的地方
+对上「需求里出现什么」那一列，就打开那一行的例子页，照它最后一节「照着写」写。
 
-复核者提出的建议，只有这一个框架的证据，还没有并进规格卡。
+| 写法 | 需求里出现什么 | 别用的时候 | 照着写 | 这个框架里的实例 |
+|---|---|---|---|---|
+| **不用搭：一个方法顺序调用**<br>不搭框架 | 「先……再……最后」、注册或下单就固定这几步（建账号、发邮件、送积分、记日志）、发欢迎邮件和送积分失败了也算成功。<br>默认写法。步骤固定、没有别的模块要加步骤；后面附带动作失败只记下来以后补，一条都不许丢就用页里的可靠版。 | 要别的模块加步骤用清单；做过的必须退回去用 S08；后续动作要等事务提交用提交后再做（S19）。 | [步骤固定就写一个方法，不搭框架（JavaMailSenderImpl）](P01-plain-sequence.md) | [4 处](P01.md#不用搭一个方法顺序调用) |
+| **步骤登记成清单逐个跑**<br>属于 P01 MyLuncher 顺序步骤链 | 「以后还会加环节」、各部门或各模块各自加一步、检查项会增减、某些单子跳过某几项。<br>步骤个数和内容会变，加一步时不想改主流程。 | 几步就在一个类里、改代码即可增减时直接写一个方法。 | [步骤登记成清单逐个跑（InjectionMetadata）](P01-listed-steps.md) | [5 处](P01.md#步骤登记成清单逐个跑) |
+| **步骤写死，子类覆盖几步**<br>属于 P01 MyLuncher 顺序步骤链 | 「流程一样，只是商户端和客服端某一步不同」、按业务类型有自己的校验。<br>主干和顺序谁都不许改，少数几步按固定的几种类型不同。 | 几种差异要自由组合时传回调。 | [步骤写死，子类覆盖几步（DataBinder）](P01-fixed-steps-with-overrides.md) | [43 处](P01.md#步骤写死子类覆盖几步) |
+| **步骤写死，处理逻辑传回调**<br>属于 P01 MyLuncher 顺序步骤链 | 「连接、发送、关闭都一样，报文和结果处理每个场景不同」、调第三方的统一封装。<br>主干固定，变化的部分由每次调用或装配时给。 | 调用方要插入新步骤或改顺序时用清单。 | [步骤写死，可变处传回调（DefaultRestClient）](P01-fixed-steps-with-callback.md) | [11 处](P01.md#步骤写死处理逻辑传回调) |
+| **S08 可逆步骤梯** | 「任何一步失败，前面做过的都要退回去」、回滚、补偿、开通与注销倒着做一遍、启动失败不能留半套。<br>步骤事先列得全，每步能说清怎么撤；撤销清单在内存里就够。例子页讲的是组件启动，别的流程照它的做和撤销成对的表写。 | 附带动作失败不该推翻主结果时不要撤销；整件事在一个数据库事务里就交给事务；重启也不许丢时看 X15。 | [启动失败就停掉已启动的（DefaultLifecycleProcessor）](S08-lifecycle-rollback-on-failure.md) | 没有 |
+| **借来用一下，当场就还（业务只写中间那步）**<br>属于 S09 作用域资源（Scope-bound Resource） | 取个连接查一下、发条消息、调一次外部会话，用完必须关掉；「加个锁处理完就放开」「不能让每个调用方自己记得关」「出错也不能漏还」。<br>资源在一个方法里借、同一个方法里还，业务只需要拿到手以后做什么。 | 只有一两处用、不涉及池和异常翻译：直接写 try-with-resources。资源要活到请求结束或停机时：看「边做边登记归还」「常驻组件」两行。 | [借来用一下当场就还（JdbcTemplate.execute）](S09-template-borrow-return.md) | [17 处](S09.md#借来用一下当场就还业务只写中间那步) |
+| **一次操作里多处要用同一份资源**<br>属于 S09 作用域资源（Scope-bound Resource） | 「同一笔业务里几个方法要走同一个连接/会话」「内层调用别再开一个」「整个请求里用同一个」。<br>几层方法各自都会去取资源，但整次操作只该有一份，最外层结束时才还。 | 只有一个方法用：用上一行。跨线程的异步处理：绑在线程上的东西带不过去。 | [借来用一下当场就还（JdbcTemplate.execute）](S09-template-borrow-return.md) | [5 处](S09.md#一次操作里多处要用同一份资源) |
+| **临时换掉身份或上下文，做完换回原来的**<br>属于 S09 作用域资源（Scope-bound Resource） | 「以某个租户/用户的身份跑一段」「这一步临时改只读/隔离级别/语言」「线程池里串了上一个请求的数据」「异步任务里拿不到当前租户」。<br>要还的不是一个外部资源，而是一个原值：线程变量、当前对象、连接设置。 | 要还的是锁、连接、文件这类东西：看「借来用一下」等另外几行。能把值当参数传下去时，就直接传参，不用换上下文。 | [临时换身份或上下文做完换回（FrameworkServlet）](S09-restore-previous-context.md) | [8 处](S09.md#临时换掉身份或上下文做完换回原来的) |
+| **边做边登记归还，请求或会话结束时一起还**<br>属于 S09 作用域资源（Scope-bound Resource） | 「按订单里的商品逐个占库存」「过程中生成几个临时文件，结束时删掉」「会话断开时清理」；拿几个事先不知道。<br>资源在处理过程中陆续拿到，归还时机是某个范围结束，不是某一步。 | 步骤固定、每步撤销不一样：看 S08。进程级的常驻组件：看下一行。 | [请求结束时归还（AbstractRequestAttributes）](S09-request-destruction-callback.md) | [6 处](S09.md#边做边登记归还请求或会话结束时一起还) |
+| **常驻组件建好就登记，停机按依赖倒序关**<br>属于 S09 作用域资源（Scope-bound Resource） | 「优雅停机」「先停消费者再关连接池」「应用下线时把注册过的都撤掉」。<br>进程里陆续建出一批要关的东西，彼此有依赖，活到应用停止。 | 资源只活一次请求：用上一行。 | [按依赖倒序销毁（DefaultSingletonBeanRegistry）](S09-destroy-in-dependency-order.md) | [4 处](S09.md#常驻组件建好就登记停机按依赖倒序关) |
 
-| 变体 | 写法 | 怎么区分 | 证据 |
-|---|---|---|---|
-| P01 | **步骤写死在模板方法里，子类覆盖方法填空** | 加一步必须改框架这个方法，且别人靠继承覆盖某几步来填？ | `Z01-03` Bean 创建步骤链、`Z02-17` 标签解析器模板链、`Z04-01` 应用上下文启动固定流程 AbstractApplicationContext.refresh、`Z04-04` BeanFactory 的建立与装载、`Z08-07` 反射组装模板 AbstractReflectiveMBeanInfoAssembler、`Z09-08` 自动代理创建模板、`Z09-17` 给 bean 追加一个固定 Advisor 的后处理模板、`Z10-21` 沿类层级匹配的过滤器模板、`Z15-05` 列到属性的自动映射 BeanPropertyRowMapper、`Z19-08` 转换器固定模板 AbstractMessageConverter、`Z21-02` AbstractHttpMessageConverter 读写模板及各格式族子模板、`Z26-16` 按名取值的参数声明 AbstractNamedValueArgumentResolver、`Z28-03` AbstractHandlerMapping 固定取处理器模板、`Z29-15` AbstractView 渲染模板、`Z30-13` 上下文加载模板、`Z31-08` MockMvc 装配固定步骤 |
-| P01 | **步骤写死在流程方法里，每步交给注入或传入的对象** | 加一步必须改框架方法，但别人不用继承，只换策略对象、监听器或回调？ | `Z28-06` DispatcherServlet.doDispatch 请求处理固定流程、`Z24-01` 客户端一次请求的固定流程、`Z24-20` 服务端 API 版本处理流程、`Z18-07` 监听执行与确认模板 executeListener、`Z04-30` 上下文的 AOT 刷新与初始化代码生成 ApplicationContextAotGenerator / refreshForAotProcessing |
-| P01 | **步骤登记成清单逐个跑** | 加一步只需往清单里登记一个元素、框架的循环不用改？ | `Z02-08` 注入元素清单、`Z04-28` 类字节的转换器链、`Z01-25` 内嵌值解析器链、`Z02-18` 定义装饰流水 |
-| S09 | **模板借还** | 资源是不是在同一个模板方法里取、在它的 finally 或 usingWhen 里还，业务只拿到回调参数？ | `Z15-01` JDBC 执行模板 JdbcTemplate.execute 与回调接口、`Z15-32` 借连接读元数据的模板 JdbcUtils.extractDatabaseMetaData、`Z17-17` 连接作用域回调 DatabaseClient.inConnection、`Z18-15` JmsTemplate 执行模板与回调、`Z08-12` JNDI 上下文取用归还模板 JndiTemplate、`Z16-06` 事务边界模板 |
-| S09 | **事务绑定资源** | 资源是不是按键绑在当前事务上复用、由事务同步回调解绑归还？ | `Z15-06` 事务绑定连接的取与还 DataSourceUtils / ConnectionHolder、`Z16-13` 事务内资源绑定与归还、`Z17-08` 事务绑定的持久化资源取用、`Z18-14` 事务内 JMS 会话绑定 ConnectionFactoryUtils.doGetTransactionalSession |
-| S09 | **按名登记销毁回调** | 归还动作是不是在用的过程中登记到某个作用域对象上、作用域结束时统一执行？ | `Z01-18` 销毁登记与按依赖顺序关停、`Z25-01` 请求级销毁回调、`Z25-02` 会话级销毁回调、`Z25-03` 应用作用域销毁与 ServletContext 属性清理、`Z20-19` 会话级属性与销毁回调 |
-| S09 | **绑定后还原** | 要还的是不是一个原值或原上下文（线程变量、栈顶对象、页面变量、连接设置），而不是一个外部资源？ | `Z06-19` Quartz 组件的配置期线程局部传递、`Z10-10` 协程恢复时的线程上下文搬运、`Z14-16` 嵌套求值的作用域压栈 ExpressionState、`Z15-31` 连接设置改动与还原 prepareConnectionForTransaction / resetConnectionAfterTransaction、`Z16-03` 事务挂起与恢复、`Z28-08` 请求级上下文的绑定与归还、`Z29-24` 标签临时改页面/请求变量，结束时还原、`Z30-05` 每个测试方法的线程环境装上与还原 |
-| S09 | **就地手写归还（与框架代还相对）** | 漏掉归还时，是不是只因为某个使用点自己没写 finally/doOnDiscard，框架没有任何一处会兜底？ | `Z11-17` 缓冲区每条出口都释放的约定：doOnDiscard、finally、releaseAndClear、`Z14-16` 嵌套求值的作用域压栈 ExpressionState、`Z29-24` 标签临时改页面/请求变量，结束时还原 |
+## 需求里还带着别的事
+
+- 后面的动作要等事务提交成功才做，回滚了就不做 → [事务提交后才发消息（`@TransactionalEventListener`）](../x11/S19-transactional-event-listener.md)
+- 要通知好几方，一方出错不能连累别人 → [通知时一个出错不连累别人（ApplicationContextFailureProcessor）](../x12/S20-isolated-listeners.md)
+- 某一步调外部偶尔超时，要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/NEW-retry-with-backoff.md)
+- 进程中途没了也要能接着做完 → [X15 恢复与对账：在 Spring Framework 里怎么写](../x15/README.md)
+- 下一步取决于事件，能停在中间等外部结果 → [X08 状态机：在 Spring Framework 里怎么写](../x8/README.md)
+- 边做边拿资源，拿几样事先说不准，结束时都要还 → [请求结束时归还（AbstractRequestAttributes）](../x5/S09-request-destruction-callback.md)
+- 步骤固定，失败要按每步各自的撤销办法倒着退 → [启动失败就停掉已启动的（DefaultLifecycleProcessor）](../x5/S08-lifecycle-rollback-on-failure.md)
+- 进程中途没了，占在外面的锁和额度也要能收回 → [X16 期限与心跳：在 Spring Framework 里怎么写](../x16/README.md)
+- 归还失败了要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/NEW-retry-with-backoff.md)
+
+## 别和这些混
+
+- 和 X06 先验后提交：已经做了再撤回来（补偿），用 X05；没确认之前不真做（预留），用 X06。
+- 和 X08 状态机：每次都按同一个顺序走，用步骤链；下一步去哪儿取决于事件和条件，用状态机。
+- 和 X09 数据流图：一次处理一个请求，用步骤链；成批的数据、要缓冲和并行，用数据流图。
+- 和 X15 恢复与对账：X05 的撤销清单在内存里，进程中途没了就丢了；要扛得住重启，动手前把意图记到持久的地方，用 X15。
+
+## 证据：这个框架里的全部实例
+
+共 103 处，1 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
+
+- [P01 MyLuncher 顺序步骤链](P01.md)：贴合 0，部分 63
+- S08 可逆步骤梯（Reversible Step Ladder）：没有
+- [S09 作用域资源（Scope-bound Resource）](S09.md)：贴合 1，部分 39
 
 ## 主要归在别处，但也用到它
 
-- `Z01-11` 改定义时的级联失效（registerBeanDefinition → resetBeanDefinition） → X17/S39
-- `Z01-16` 自定义作用域 SPI（Scope / registerScope） → X01/S02
-- `Z02-01` 属性访问器骨架（AbstractNestablePropertyAccessor / PropertyHandler） → X01/S01
-- `Z02-21` 解析问题上报（ProblemReporter + ParseState） → X01/S03
-- `Z03-14` 按 AdviceMode 在代理与织入两套实现间选（AdviceModeImportSelector） → X01/S03
-- `Z04-02` 应用上下文关闭流程与 JVM 关闭钩子 close / doClose / registerShutdownHook → X10/S15
-- `Z04-10` Lifecycle 分级启动 DefaultLifecycleProcessor.startBeans → X02/S32：只有启动失败时倒序停掉已启动的（DefaultLifecycleProcessor.onRefresh）；start()、onRestart() 失败不撤。
-- `Z04-26` 运行环境探测选织入器 DefaultContextLoadTimeWeaver → OUT
-- `Z06-04` 执行器的建立与停机模板 ExecutorConfigurationSupport → X10/S15
-- `Z06-11` @Scheduled 就地声明定时任务（ScheduledAnnotationBeanPostProcessor） → X02/S32
-- `Z08-02` MBean 导出的上线与下线流程 MBeanExporter → X10/S15
-- `Z09-09` 目标源（TargetSource） → X01/S01
-- `Z09-19` 调用上下文暴露（AopContext / ExposeInvocationInterceptor） → X14/S31
-- `Z13-11` 调用记录发布与断言 RecordedInvocationsPublisher → X12/S20
-- `Z15-18` 编译一次、之后复用的操作对象 RdbmsOperation / AbstractJdbcInsert / AbstractJdbcCall → X10/S15
-- `Z15-26` 脚本初始化 DatabasePopulator / DataSourceInitializer → X01/S01
-- `Z15-30` LOB / XML 存取的数据库差异层 LobHandler / SqlXmlHandler（已弃用） → X01/S01
-- `Z17-02` JPA 方言 JpaDialect（事务钩子与 JDBC 连接借用） → X01/S01
-- `Z17-10` 临时 EntityManager 随查询终结关闭（DeferredQueryInvocationHandler） → X11/S19
-- `Z17-11` 扩展 EntityManager 加入事务（ExtendedEntityManagerCreator） → X11/S19
-- `Z17-19` ConnectionFactory 套层（DelegatingConnectionFactory 及子类） → X12/S41
-- `Z18-01` 监听容器生命周期模板 AbstractJmsListeningContainer → X10/S15
-- `Z18-12` JMS 会话缓存池 CachingConnectionFactory → X17/S38
-- `Z18-20` 监听容器工厂 JmsListenerContainerFactory → X01/S02
-- `Z19-05` 通道拦截链 ChannelInterceptor → X12/S22
-- `Z19-06` 处理线程侧拦截 ExecutorChannelInterceptor / MessageHandlingRunnable → X12/S22
-- `Z20-21` 握手拦截器链（HandshakeInterceptor / HandshakeInterceptorChain） → X12/S22
-- `Z21-11` Jackson ObjectMapper 的装配：模块发现、mixin、特性开关、处理器实例化与后置定制 → X02/S32
-- `Z22-03` 内置编解码器按类路径探测与具名槽位替换（BaseDefaultCodecs/DefaultCodecs） → X01/S03
-- `Z22-10` multipart 部分生成状态机（PartGenerator.State） → X08/P02
-- `Z22-15` 阻塞请求只能执行一次的模板（client.AbstractClientHttpRequest） → X14/S31
-- `Z22-16` 响应式请求的提交点与提交前动作（reactive.AbstractClientHttpRequest.doCommit/beforeCommit） → X11/S19
-- `Z22-17` 响应体只能消费一次、取消后要排掉（AbstractClientHttpResponse.SingleSubscriberPublisher） → X14/S31
-- `Z22-21` 客户端底层资源的启停与所有权（ReactorResourceFactory/JettyResourceFactory/JdkHttpClientResourceFactory） → X10/S15
-- `Z22-24` 客户端请求观测约定（ClientRequestObservationConvention/ClientHttpObservationDocumentation） → X01/S03
-- `Z22-25` multipart 部分超过内存线转存磁盘（PartGenerator.switchToFile 与 DefaultParts.Content） → X13/NEW
-- `Z23-02` 过滤器初始化参数绑定成 bean 属性（GenericFilterBean） → X03/S28
-- `Z23-04` 组合过滤器的虚拟链（CompositeFilter） → X12/S41
-- `Z23-15` 响应提交状态：提交后状态码和头不可改 → X08/P02
-- `Z24-03` ResponseErrorHandler 两段式错误判定（RestTemplate） → X01/S01
-- `Z24-15` HTTP 服务按组登记与代理注册（AbstractHttpServiceRegistrar / HttpServiceProxyRegistry） → X02/S32
-- `Z24-25` 各类请求数据归一后绑定（WebDataBinder 及 Servlet/WebRequest/WebExchange 子类） → X04/S07
-- `Z25-11` 异步处理拦截器链（Callable、DeferredResult ProcessingInterceptor） → X12/S22
-- `Z25-14` 根上下文启动与关闭（ContextLoader、ContextLoaderListener） → X10/S15
-- `Z26-16` 按名取值的参数声明 AbstractNamedValueArgumentResolver → X03/S28
-- `Z26-22` 数据绑定器的建造与 @InitBinder → X12/NEW
-- `Z28-07` HandlerInterceptor 拦截链（HandlerExecutionChain + MappedInterceptor） → X12/S22
-- `Z29-06` 请求体/响应体改写切面（RequestBodyAdvice / ResponseBodyAdvice） → X12/NEW
-- `Z30-01` 测试执行监听器链（TestContextManager / TestExecutionListener） → X12/S20
-- `Z31-05` 模拟请求构造流水线（RequestBuilder 与 RequestPostProcessor） → X12/NEW
+- [改定义时的级联失效（registerBeanDefinition → resetBeanDefinition）](../x17/cases/Z01-11.md) `Z01-11` → X17/S39
+- [自定义作用域 SPI（Scope / registerScope）](../x1/cases/Z01-16.md) `Z01-16` → X01/S02
+- [属性访问器骨架（AbstractNestablePropertyAccessor / PropertyHandler）](../x1/cases/Z02-01.md) `Z02-01` → X01/S01
+- [解析问题上报（ProblemReporter + ParseState）](../x1/cases/Z02-21.md) `Z02-21` → X01/S03
+- [按 AdviceMode 在代理与织入两套实现间选（AdviceModeImportSelector）](../x1/cases/Z03-14.md) `Z03-14` → X01/S03
+- [应用上下文关闭流程与 JVM 关闭钩子 close / doClose / registerShutdownHook](../x10/cases/Z04-02.md) `Z04-02` → X10/S15
+- [Lifecycle 分级启动 DefaultLifecycleProcessor.startBeans](../x2/cases/Z04-10.md) `Z04-10` → X02/S32
+- [运行环境探测选织入器 DefaultContextLoadTimeWeaver](../x1/cases/Z04-26.md) `Z04-26` → X01/S03
+- [执行器的建立与停机模板 ExecutorConfigurationSupport](../x10/cases/Z06-04.md) `Z06-04` → X10/S15
+- [@Scheduled 就地声明定时任务（ScheduledAnnotationBeanPostProcessor）](../x2/cases/Z06-11.md) `Z06-11` → X02/S32
+- [MBean 导出的上线与下线流程 MBeanExporter](../x10/cases/Z08-02.md) `Z08-02` → X10/S15
+- [目标源（TargetSource）](../x1/cases/Z09-09.md) `Z09-09` → X01/S01
+- [调用上下文暴露（AopContext / ExposeInvocationInterceptor）](../x14/cases/Z09-19.md) `Z09-19` → X14/S31
+- [调用记录发布与断言 RecordedInvocationsPublisher](../x12/cases/Z13-11.md) `Z13-11` → X12/S20
+- [编译一次、之后复用的操作对象 RdbmsOperation / AbstractJdbcInsert / AbstractJdbcCall](../x10/cases/Z15-18.md) `Z15-18` → X10/S15
+- [脚本初始化 DatabasePopulator / DataSourceInitializer](../x1/cases/Z15-26.md) `Z15-26` → X01/S01
+- [LOB / XML 存取的数据库差异层 LobHandler / SqlXmlHandler（已弃用）](../x1/cases/Z15-30.md) `Z15-30` → X01/S01
+- [JPA 方言 JpaDialect（事务钩子与 JDBC 连接借用）](../x1/cases/Z17-02.md) `Z17-02` → X01/S01
+- [临时 EntityManager 随查询终结关闭（DeferredQueryInvocationHandler）](../x11/cases/Z17-10.md) `Z17-10` → X11/S19
+- [扩展 EntityManager 加入事务（ExtendedEntityManagerCreator）](../x11/cases/Z17-11.md) `Z17-11` → X11/S19
+- [ConnectionFactory 套层（DelegatingConnectionFactory 及子类）](../x12/cases/Z17-19.md) `Z17-19` → X12/S41
+- [监听容器生命周期模板 AbstractJmsListeningContainer](../x10/cases/Z18-01.md) `Z18-01` → X10/S15
+- [监听容器工厂 JmsListenerContainerFactory](../x1/cases/Z18-20.md) `Z18-20` → X01/S02
+- [通道拦截链 ChannelInterceptor](../x12/cases/Z19-05.md) `Z19-05` → X12/S22
+- [处理线程侧拦截 ExecutorChannelInterceptor / MessageHandlingRunnable](../x12/cases/Z19-06.md) `Z19-06` → X12/S22
+- [握手拦截器链（HandshakeInterceptor / HandshakeInterceptorChain）](../x12/cases/Z20-21.md) `Z20-21` → X12/S22
+- [Jackson ObjectMapper 的装配：模块发现、mixin、特性开关、处理器实例化与后置定制](../x2/cases/Z21-11.md) `Z21-11` → X02/S32
+- [内置编解码器按类路径探测与具名槽位替换（BaseDefaultCodecs/DefaultCodecs）](../x1/cases/Z22-03.md) `Z22-03` → X01/S03
+- [multipart 部分生成状态机（PartGenerator.State）](../x8/cases/Z22-10.md) `Z22-10` → X08/P02
+- [阻塞请求只能执行一次的模板（client.AbstractClientHttpRequest）](../x14/cases/Z22-15.md) `Z22-15` → X14/S31
+- [响应式请求的提交点与提交前动作（reactive.AbstractClientHttpRequest.doCommit/beforeCommit）](../x11/cases/Z22-16.md) `Z22-16` → X11/S19
+- [响应体只能消费一次、取消后要排掉（AbstractClientHttpResponse.SingleSubscriberPublisher）](../x14/cases/Z22-17.md) `Z22-17` → X14/S31
+- [客户端底层资源的启停与所有权（ReactorResourceFactory/JettyResourceFactory/JdkHttpClientResourceFactory）](../x10/cases/Z22-21.md) `Z22-21` → X10/S15
+- [客户端请求观测约定（ClientRequestObservationConvention/ClientHttpObservationDocumentation）](../x1/cases/Z22-24.md) `Z22-24` → X01/S03
+- [multipart 部分超过内存线转存磁盘（PartGenerator.switchToFile 与 DefaultParts.Content）](../x13/cases/Z22-25.md) `Z22-25` → X13/NEW
+- [过滤器初始化参数绑定成 bean 属性（GenericFilterBean）](../x3/cases/Z23-02.md) `Z23-02` → X03/S28
+- [组合过滤器的虚拟链（CompositeFilter）](../x12/cases/Z23-04.md) `Z23-04` → X12/S41
+- [响应提交状态：提交后状态码和头不可改](../x8/cases/Z23-15.md) `Z23-15` → X08/P02
+- [CORS 裁决（CorsProcessor + CorsConfiguration）](../x1/cases/Z23-22.md) `Z23-22` → X01/S01
+- [ResponseErrorHandler 两段式错误判定（RestTemplate）](../x1/cases/Z24-03.md) `Z24-03` → X01/S01
+- [HTTP 服务按组登记与代理注册（AbstractHttpServiceRegistrar / HttpServiceProxyRegistry）](../x2/cases/Z24-15.md) `Z24-15` → X02/S32
+- [各类请求数据归一后绑定（WebDataBinder 及 Servlet/WebRequest/WebExchange 子类）](../x4/cases/Z24-25.md) `Z24-25` → X04/S07
+- [异步处理拦截器链（Callable、DeferredResult ProcessingInterceptor）](../x12/cases/Z25-11.md) `Z25-11` → X12/S22
+- [根上下文启动与关闭（ContextLoader、ContextLoaderListener）](../x10/cases/Z25-14.md) `Z25-14` → X10/S15
+- [按名取值的参数声明 AbstractNamedValueArgumentResolver](../x3/cases/Z26-16.md) `Z26-16` → X03/S28
+- [数据绑定器的建造与 @InitBinder](../x12/cases/Z26-22.md) `Z26-22` → X12/NEW
+- [HandlerInterceptor 拦截链（HandlerExecutionChain + MappedInterceptor）](../x12/cases/Z28-07.md) `Z28-07` → X12/S22
+- [请求体/响应体改写切面（RequestBodyAdvice / ResponseBodyAdvice）](../x12/cases/Z29-06.md) `Z29-06` → X12/NEW
+- [测试执行监听器链（TestContextManager / TestExecutionListener）](../x12/cases/Z30-01.md) `Z30-01` → X12/S20
+- [模拟请求构造流水线（RequestBuilder 与 RequestPostProcessor）](../x12/cases/Z31-05.md) `Z31-05` → X12/NEW

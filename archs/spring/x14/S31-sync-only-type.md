@@ -1,6 +1,6 @@
 # 用类型声明「可在同步场合用」（`SyncHandlerMethodArgumentResolver`）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S31-context-contract.md) · 实例 `Z26-18`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S31-context-contract.md) · 实例 [`Z26-18`](cases/Z26-18.md)，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -105,43 +105,146 @@ return result;
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 当场能返回的插件，一律实现同步子接口。
-2. 只能同步的入口，参数类型写子接口。
-3. 装配时被过滤掉的插件要列出来记日志，或直接启动失败。
-4. 过滤之后不要留「按类型猜」的兜底实现。
-5. 实现同步子接口的类里不许阻塞等远程结果。类型只表示声明，不证明做到了。
+1. 当场能返回的校验器，一律实现 `SyncValidator`。检查：不发远程调用的实现没有只实现 `Validator` 的。
+2. 只能同步的场合，清单的类型写子接口。检查：提交前那一步的字段类型是 `List<SyncValidator>`。
+3. 提交前必须跑的校验要按名字点名，没到齐就启动失败。检查：点名一个只能异步的，装配抛异常。
+4. 被过滤掉的校验器逐个记日志。检查：启动日志能看到它的名字。
+5. 同步段里不许发远程调用。检查：在同步实现里调远程客户端，测试抛错。
+6. 同步段拿到的结果必须已经完成且非空，否则抛错。检查：返回未完成或 `null` 时不会当作通过。
+7. 同步实现不许覆盖 `validate`。检查：覆盖了它的实现装配时被拒。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-interface Resolver {
-    boolean supports(Class<?> type);
-    CompletionStage<Object> resolve(Class<?> type);
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+record Order(String id, long cents) {}
+record Verdict(boolean pass, String reason) {
+    static Verdict ok() { return new Verdict(true, ""); }
 }
-
-interface SyncResolver extends Resolver {
-    Object resolveNow(Class<?> type);
-
-    default CompletionStage<Object> resolve(Class<?> type) {
-        return CompletableFuture.completedFuture(resolveNow(type));
+interface Validator {
+    String name();
+    CompletionStage<Verdict> validate(Order order);
+}
+// 规则 1：当场返回的实现走这个子接口
+interface SyncValidator extends Validator {
+    Verdict validateNow(Order order);
+    default CompletionStage<Verdict> validate(Order order) {
+        return CompletableFuture.completedFuture(validateNow(order));
     }
 }
-
-final class Resolvers {
-    static List<SyncResolver> syncOnly(List<Resolver> all, Consumer<String> log) {
-        List<SyncResolver> result = new ArrayList<>();
-        for (Resolver r : all) {
-            if (r instanceof SyncResolver s) result.add(s);
-            else log.accept("同步场合不可用：" + r.getClass().getName());
+final class SyncSection {
+    static final ThreadLocal<Boolean> ON = ThreadLocal.withInitial(() -> false);
+    // 规则 5：远程客户端每个方法开头调它
+    static void forbidRemote(String what) {
+        if (ON.get()) throw new IllegalStateException("同步段里不许远程调用：" + what);
+    }
+}
+final class RiskClient {
+    CompletionStage<Verdict> query(Order order) {
+        SyncSection.forbidRemote("风控");
+        return CompletableFuture.supplyAsync(Verdict::ok);
+    }
+}
+final class AmountValidator implements SyncValidator {
+    public String name() { return "amount"; }
+    public Verdict validateNow(Order o) {
+        return o.cents() > 0 ? Verdict.ok() : new Verdict(false, "金额必须为正");
+    }
+}
+final class RiskValidator implements Validator {
+    private final RiskClient client = new RiskClient();
+    public String name() { return "risk"; }
+    public CompletionStage<Verdict> validate(Order o) { return client.query(o); }
+}
+final class Validators {
+    private final List<Validator> all;
+    // 规则 2：受限场合的清单只收子接口
+    private final List<SyncValidator> atCommit = new ArrayList<>();
+    Validators(List<Validator> all, Set<String> requiredAtCommit) {
+        this.all = List.copyOf(all);
+        Set<String> names = new HashSet<>();
+        for (Validator v : this.all) {
+            if (!names.add(v.name())) throw new IllegalStateException("重名：" + v.name());
+            if (v instanceof SyncValidator s) {
+                checkNotOverridden(s);
+                atCommit.add(s);
+            } else {
+                // 规则 4：过滤掉的要留记录
+                System.out.println("提交前不会执行：" + v.name());
+            }
         }
-        return result;
+        Set<String> missing = new HashSet<>(requiredAtCommit);
+        atCommit.forEach(v -> missing.remove(v.name()));
+        // 规则 3：点名的没到齐就启动失败，不补兜底实现
+        if (!missing.isEmpty()) throw new IllegalStateException("提交前缺校验器：" + missing);
+    }
+    // 规则 7：不许改掉“包装同步结果”这一步
+    private static void checkNotOverridden(SyncValidator v) {
+        try {
+            var m = v.getClass().getMethod("validate", Order.class);
+            if (m.getDeclaringClass() != SyncValidator.class)
+                throw new IllegalStateException(v.name() + " 覆盖了 validate");
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+    CompletionStage<Verdict> precheck(Order order) {
+        CompletionStage<Verdict> chain = CompletableFuture.completedFuture(Verdict.ok());
+        for (Validator v : all)
+            chain = chain.thenCompose(prev -> prev.pass() ? v.validate(order)
+                    : CompletableFuture.completedFuture(prev));
+        return chain;
+    }
+    Verdict checkBeforeCommit(Order order) {
+        SyncSection.ON.set(true);
+        try {
+            for (SyncValidator v : atCommit) {
+                CompletableFuture<Verdict> f = v.validate(order).toCompletableFuture();
+                // 规则 6：没当场完成或为空，不能算通过
+                if (!f.isDone()) throw new IllegalStateException(v.name() + " 没有当场完成");
+                Verdict r = f.join();
+                if (r == null) throw new IllegalStateException(v.name() + " 返回 null");
+                if (!r.pass()) return r;
+            }
+            return Verdict.ok();
+        } finally {
+            SyncSection.ON.remove();
+        }
+    }
+}
+final class OrderService {
+    private final Validators validators =
+            new Validators(List.of(new AmountValidator(), new RiskValidator()), Set.of("amount"));
+    CompletionStage<String> place(Order order) {
+        Objects.requireNonNull(order, "order");
+        return validators.precheck(order).thenApply(pre -> {
+            if (!pre.pass()) return "拒绝：" + pre.reason();
+            Verdict last = validators.checkBeforeCommit(order);
+            return last.pass() ? "已提交 " + order.id() : "拒绝：" + last.reason();
+        });
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 声明是接口类型，不是注解；编译器直接能查。
-- 不满足声明的实现是被剔除，不是报错。
+- 空输入或 null：`order` 为空直接抛错；校验器返回 `null` 当错误，不当通过。
+- 重复或重入：重名装配失败。同一订单重复提交骨架没有处理，业务里要靠订单号唯一约束。
+- 并发：清单装配后不再改；同步段标记按线程隔离。
+- 换线程：标记不会带过去，同步实现自己另开线程调远程拦不住。`precheck` 之后的 `thenApply` 可能在别的线程跑，租户、事务这类线程变量要显式带过去。
+- 失败或超时：异步校验抛错会让整个结果失败。骨架没有给远程调用设超时，业务里要用 `orTimeout`。
+- 数量或时间上限：不涉及：校验器个数在装配时固定。
+- 长时间运行：同步段标记在 `finally` 里清掉。
+
+### 和规格卡不一样的地方
+
+- 规格卡要求不满足前提时构建失败；本框架是把不合格的实现悄悄滤掉。听规格卡：点名的缺了就启动失败。
+- 规格卡要求扩展点里不许出现远程调用，并要能测出来；接口类型只是声明，证明不了。听规格卡：加线程标记检查。
+- 声明用接口类型而不是契约表。这里照本页，理由：只有“能不能当场返回”这一个前提时，编译器直接能查。前提超过一个就听规格卡。

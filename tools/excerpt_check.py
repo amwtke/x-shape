@@ -10,7 +10,8 @@
 
 本脚本把代码块和源码里那几行逐行比较。只允许两种差别：行尾空白，以及整块统一
 去掉的缩进。块内不许省略、改写、加注释；要跳过几行就结束这一块，另起一块并写
-新的标记。语言标成 text 的代码块（示意图、目录树）不检查。
+新的标记。语言标成 text 的代码块（示意图、目录树）不检查；上方紧挨一行 <!-- skel --> 的
+代码块是页面自己写的骨架，也不检查（archs/ 的例子页用，由 tools/arch_skel.py 另行编译）。
 
 路径的解析：以 MyLuncher/、statemachine/、pipeliner/ 开头的，到源码根的同级目录里找；
 其余的从源码根开始找。
@@ -27,6 +28,7 @@ import re
 import sys
 
 MARK = re.compile(r'^\s*<!--\s*src:\s*(\S+?):(\d+)(?:-(\d+))?\s*-->\s*$')
+SKEL = re.compile(r'^\s*<!--\s*skel\s*-->\s*$')
 FENCE = re.compile(r'^(\s*)(```+|~~~+)\s*([A-Za-z0-9_+-]*)\s*$')
 SIBLINGS = ('MyLuncher', 'statemachine', 'pipeliner')
 EXEMPT = ('text', 'txt', 'mermaid')
@@ -56,6 +58,7 @@ def check_file(root, path, verbose):
     problems = []
     i = 0
     last_mark = None          # (lineno, rel, a, b)
+    skel = False
     while i < len(lines):
         m = MARK.match(lines[i])
         if m:
@@ -63,10 +66,15 @@ def check_file(root, path, verbose):
             last_mark = (i + 1, m.group(1), a, int(m.group(3) or a))
             i += 1
             continue
+        if SKEL.match(lines[i]):
+            skel = True           # 下一个代码块是自己写的骨架，不是源码摘录
+            i += 1
+            continue
         f = FENCE.match(lines[i])
         if not f:
             if lines[i].strip():
                 last_mark = None      # 标记必须紧挨着代码块（中间只许空行）
+                skel = False
             i += 1
             continue
         fence, lang = f.group(2), f.group(3).lower()
@@ -76,6 +84,10 @@ def check_file(root, path, verbose):
             j += 1
         block = lines[start:j]
         i = j + 1
+        if skel:
+            skel = False
+            last_mark = None
+            continue
         if lang in EXEMPT or (not lang and last_mark is None):
             last_mark = None
             continue

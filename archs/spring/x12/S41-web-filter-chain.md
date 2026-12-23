@@ -1,6 +1,6 @@
 # 一层包一层，自己决定往不往下传（WebFilter）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S41-wrapper-stack.md) · 实例 `Z23-05`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S41-wrapper-stack.md) · 实例 `Z23-05`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -87,50 +87,133 @@
 
 ## 照着写
 
-1. 每一层的每条分支都必须二选一：返回「下一步的结果」，或自己写好答复。检查：每个分支都有测试。
-2. 不往下传时写清状态码和原因。
-3. 除专门的重试层外，下一步最多调一次。重试单独做一层，并确认里面的动作可重做。
-4. 层的顺序只在一处声明，加一个测试固定顺序（鉴权必须在审计和业务之前）。
-5. 层里不存请求级的字段，链和层是所有请求共用的。
-6. 「前面做的事」要撤销时，挂在完成、失败、取消三条路上（响应式里请求可能被取消）。
+### 规则
 
-示意，已编译，未运行（Java）（同步写法）：
+1. 每一层的每条分支二选一：返回下一步的结果，或返回带状态码和原因的答复。不返回 null。检查：链对每层的返回值判空，报层名。
+2. 下一步最多调一次，所以这条链里做不了重试。要重发用 [出站过滤器](S41-exchange-filter.md) 那种链。检查：第二次调用抛异常。
+3. 层的顺序只在装配处写一次，有先后要求的在装配时查。检查：把鉴权挪到审计后面，启动失败。
+4. 层有名字，重名、空名、超过层数上限，装配时抛错。检查：重复登记一层，启动失败。
+5. 层和链里不存请求级字段。检查：层类的字段全是 final，且并发安全。
+6. 「前面做了、后面要撤」的事放进 `finally`；收尾自己失败不能盖掉业务结果。检查：让审计抛错，下单结果不变。
 
-<!-- stub: record Order(String id, String userId) {} record Reply(String body) { static Reply rejected(String why) { return new Reply(why); } } -->
-<!-- stub: interface AuditLog { void write(String id); } static AuditLog auditLog; -->
-<!-- stub: interface OrderService { Reply create(Order o); } static OrderService orderService; -->
+### 骨架
 
-```text
-interface OrderHandler { Reply handle(Order o); }
-interface OrderLayer { Reply handle(Order o, OrderHandler next); }
+示意，已编译，未运行（Java 21）。同步写法。
 
-static OrderHandler wrap(List<OrderLayer> layers, OrderHandler target) {
-    OrderHandler chain = target;
-    for (int i = layers.size() - 1; i >= 0; i--) {
-        OrderLayer layer = layers.get(i);
-        OrderHandler next = chain;
-        chain = o -> layer.handle(o, next);
-    }
-    return chain;
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+record OrderRequest(String orderId, String userId) {
+    OrderRequest { Objects.requireNonNull(orderId, "orderId"); }
+}
+record Reply(int status, String body) {}
+
+interface OrderHandler { Reply handle(OrderRequest request); }
+
+interface OrderFilter {
+    String name();
+    Reply filter(OrderRequest request, OrderHandler next);
 }
 
-OrderLayer auth = (o, next) ->
-        o.userId() == null ? Reply.rejected("未登录") : next.handle(o);
+final class OrderChain {
+    static final int MAX_DEPTH = 8;
 
-OrderLayer audit = (o, next) -> {
-    try {
-        return next.handle(o);
-    } finally {
-        try { auditLog.write(o.id()); }             // 审计失败不能盖掉下单结果
-        catch (RuntimeException e) { System.err.println("审计没写上 " + o.id() + ": " + e); }
+    static OrderHandler build(List<OrderFilter> filters, OrderHandler target) {
+        List<OrderFilter> copy = List.copyOf(filters);
+        // 规则 4：层数、名字在装配时查
+        if (copy.size() > MAX_DEPTH) throw new IllegalStateException("层数超过 " + MAX_DEPTH);
+        List<String> names = copy.stream().map(OrderFilter::name).toList();
+        if (names.stream().anyMatch(String::isBlank) || new HashSet<>(names).size() != names.size())
+            throw new IllegalStateException("层名为空或重复: " + names);
+        // 规则 3：有先后要求的层在这里查
+        int auth = names.indexOf("auth"), audit = names.indexOf("audit");
+        if (auth < 0 || audit < 0 || auth > audit)
+            throw new IllegalStateException("必须有 auth、audit，且 auth 在外: " + names);
+        OrderHandler chain = Objects.requireNonNull(target, "target");
+        for (int i = copy.size() - 1; i >= 0; i--) chain = link(copy.get(i), chain);
+        return chain;
     }
-};
 
-OrderHandler handler = wrap(List.of(auth, audit), orderService::create);
+    private static OrderHandler link(OrderFilter filter, OrderHandler next) {
+        return request -> {
+            AtomicBoolean called = new AtomicBoolean();
+            // 规则 2：守卫是每次请求新建的
+            OrderHandler once = r -> {
+                if (!called.compareAndSet(false, true))
+                    throw new IllegalStateException(filter.name() + " 调了两次下一步");
+                return next.handle(r);
+            };
+            // 规则 1：不许返回 null
+            return Objects.requireNonNull(filter.filter(request, once), () -> filter.name() + " 返回了 null");
+        };
+    }
+}
+
+// 规则 5：字段只放全局共享、并发安全的东西
+record AuthFilter(String name) implements OrderFilter {
+    public Reply filter(OrderRequest request, OrderHandler next) {
+        // 规则 1：拦下时写清状态码和原因
+        if (request.userId() == null || request.userId().isBlank()) return new Reply(401, "未登录");
+        return next.handle(request);
+    }
+}
+
+record LimitFilter(String name, Semaphore permits) implements OrderFilter {
+    public Reply filter(OrderRequest request, OrderHandler next) {
+        if (!permits.tryAcquire()) return new Reply(429, "下单太多，稍后再试");
+        // 规则 6：拿到的名额一定归还
+        try { return next.handle(request); }
+        finally { permits.release(); }
+    }
+}
+
+record AuditFilter(String name, Consumer<String> log) implements OrderFilter {
+    public Reply filter(OrderRequest request, OrderHandler next) {
+        String outcome = "异常";
+        try {
+            Reply reply = next.handle(request);
+            outcome = String.valueOf(reply.status());
+            return reply;
+        } finally {
+            // 规则 6：审计失败只记下来
+            try { log.accept(request.orderId() + " " + outcome); }
+            catch (RuntimeException e) { System.err.println("审计没写上 " + request.orderId() + ": " + e); }
+        }
+    }
+}
+
+final class OrderApi {
+    private final OrderHandler handler;
+
+    OrderApi(OrderHandler createOrder, Consumer<String> auditLog) {
+        // 规则 3：顺序只写在这里，先写的在外层
+        this.handler = OrderChain.build(List.of(
+                new LimitFilter("limit", new Semaphore(100)),
+                new AuthFilter("auth"),
+                new AuditFilter("audit", auditLog)), createOrder);
+    }
+
+    Reply post(String orderId, String userId) {
+        return handler.handle(new OrderRequest(orderId, userId));
+    }
+}
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 没拦的调用不能由框架代转：接口只有一个方法，每层都得自己写转发。
-- 规格卡里的层数上限、下层能力上报，这里没有。
-- 返回的是异步结果，漏接返回值就等于没调。
+- 空输入或 null：`orderId` 为 null 在建请求时抛错；`userId` 为空答 401；层返回 null 抛错并带层名。
+- 重复或重入：同一层第二次调下一步抛错；此时第一次已经执行过（订单可能已建）。层不调下一步又返回成功状态码，骨架查不出。同一订单号提交两次，骨架没有处理，业务里要在 `createOrder` 里按订单号做幂等。
+- 并发：链建好后不变，所有请求共用；守卫每次请求新建；限流用 `Semaphore`。
+- 失败或超时：异常原样穿出各层，`finally` 照常执行。下游超时、结果不明，骨架没有处理，业务里要在 `createOrder` 里给下游设超时并记「待确认」。
+- 数量上限：层数上限 8，同时处理上限 100，都是示例值。
+- 长时间运行：名额在 `finally` 归还，不泄漏；某层卡住会一直占名额，超时要放在最里层。
+
+### 和规格卡不一样的地方
+
+- 规格卡要求不拦的方法由转发基类代做。这里接口只有一个操作，每层自己调 `next`，没有基类。听本页的：单操作接口用不上基类；接口有多个方法时听规格卡，见 [同接口装饰](S41-delegating-decorator.md)。
+- 规格卡有下层能力上报、按相反顺序拆除。这里的层不持有要关闭的资源，骨架没写。层持有资源时听规格卡。
+- Spring 的链不拦「调两次」，也不显式判返回值（返回 null 只会在链接着调 `checkpoint` 时空指针）。听本页的（也符合规格卡「往里传」要可控的要求）：骨架加了守卫。

@@ -1,0 +1,576 @@
+{
+ "unit": "V11",
+ "results": [
+  {
+   "id": "Z09-11",
+   "verdict": "move",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "BeanFactoryAspectJAdvisorsBuilder.java:115 确实抛 IllegalArgumentException，但它在 :98 的 try 里，被 :125 的 catch 接住，只记 debug 日志就丢掉这个切面；percflow 的校验异常（AbstractAspectJAdvisorFactory.java:88-95，经 :103/:121 抛出）同样被吞。原说法「启动时抛异常、拒绝」是错的，声明错了启动照常。",
+   "cite": {
+    "fixed": [
+     "spring-aop/src/main/java/org/springframework/aop/aspectj/annotation/BeanFactoryAspectJAdvisorsBuilder.java",
+     85,
+     111
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/cache/annotation/ProxyCachingConfiguration.java",
+     31,
+     43
+    ],
+    "check": [
+     "spring-aop/src/main/java/org/springframework/aop/aspectj/annotation/BeanFactoryAspectJAdvisorsBuilder.java",
+     112,
+     130
+    ]
+   },
+   "fix": {
+    "fixed": "Advisor bean 按 Advisor 类型查名单；@Aspect 则扫全部 bean 名、用 isAspect 筛，经 AspectJAdvisorFactory 逐方法转成 Advisor。两份名单都缓存；正在创建中的 Advisor bean 跳过。",
+    "check": "基本不拦：不支持的切面模型（percflow 等）、单例 bean 配非单例切面模型，虽然内部抛异常，但发现过程接住后只记 debug 日志、忽略这个切面。只有 Advisor bean 自身创建失败会向外抛。",
+    "gap": "声明写错的 @Aspect 会被静默忽略，启动不报错。"
+   }
+  },
+  {
+   "id": "Z09-15",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "AspectJPrecedenceComparator.java:72-75 先按 AnnotationAwareOrderComparator 比，打平且同一切面才按声明序（含 after 通知时后声明的优先）；AspectJAwareAdvisorAutoProxyCreator.java:68-77 只做一次 PartialOrder.sort，代码里没有「进出两个方向」的排序。",
+   "cite": {
+    "fixed": [
+     "spring-aop/src/main/java/org/springframework/aop/aspectj/autoproxy/AspectJPrecedenceComparator.java",
+     71,
+     110
+    ],
+    "slot": [
+     "spring-aop/src/main/java/org/springframework/aop/support/AbstractPointcutAdvisor.java",
+     37,
+     47
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "先按 order 值（PriorityOrdered 在前）；打平且属于同一切面时按声明顺序定：两者有一个是 after 类通知，则后声明的优先，否则先声明的优先。AspectJ 自动代理对结果做一次偏序排序，排不出时退回只按 order 排。"
+   }
+  },
+  {
+   "id": "Z10-07",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "OrderComparator.java:66-79 先分 PriorityOrdered 再比顺序值，:89-124 先问排序源、再问 Ordered、缺省最低；注解感知版在 AnnotationAwareOrderComparator.java:52-67 补看 @Order/@Priority。没有任何冲突检查，只占「按级别排序」一半，判部分合适。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/OrderComparator.java",
+     66,
+     79
+    ],
+    "slot": [
+     "spring-aop/src/main/java/org/springframework/aop/interceptor/ExposeInvocationInterceptor.java",
+     80,
+     95
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z11-11",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "SpringFactoriesLoader.java:321-332 合并所有资源并去重，:189-195 逐个实例化后排序，:208 检查类型、:213-214 交给 FailureHandler，默认 FailureHandler 抛 IllegalArgumentException（:609-611）。",
+   "cite": {
+    "fixed": [
+     "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+     181,
+     197
+    ],
+    "slot": [
+     "spring-test/src/main/resources/META-INF/spring.factories",
+     3,
+     15
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+     203,
+     217
+    ]
+   }
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "RuntimeHintsBeanFactoryInitializationAotProcessor.java:49-53 装载加注解指名并按类去重，:100-106 挨个 registerHints，流程属实；但 fixed、check 里的「在别的分区」「见本区提示断言」是清点内部用语，会原样上页面。并入的 Z04-32 指的就是这段。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/context/aot/RuntimeHintsBeanFactoryInitializationAotProcessor.java",
+     47,
+     64
+    ],
+    "slot": [
+     "spring-core/src/main/java/org/springframework/aot/hint/support/SpringPropertiesRuntimeHints.java",
+     17,
+     25
+    ],
+    "check": [
+     "spring-core/src/main/java/org/springframework/core/io/support/SpringFactoriesLoader.java",
+     203,
+     217
+    ]
+   },
+   "fix": {
+    "fixed": "AOT 处理器先从 META-INF/spring/aot.factories 装载全部登记器，再加上 bean 上 @ImportRuntimeHints 指名的类（按类去重），然后挨个调 registerHints，写进同一个 RuntimeHints。",
+    "check": "编译器：方法签名。构建期 AOT 处理时：登记器类装载或实例化失败会抛异常。漏登记提示无人拦，要到原生镜像运行时才出错。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z17-07",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "PersistenceManagedTypesScanner.java:119-127 有索引读索引，:134-150 按 :58-68 的固定注解过滤并套 ManagedClassNameFilter，:155-166 读失败抛 PersistenceException；类靠自身注解入册。",
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/PersistenceManagedTypesScanner.java",
+     129,
+     168
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/ManagedClassNameFilter.java",
+     16,
+     26
+    ],
+    "check": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/persistenceunit/PersistenceManagedTypesScanner.java",
+     155,
+     167
+    ]
+   }
+  },
+  {
+   "id": "Z18-22",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "JmsListenerAnnotationBeanPostProcessor.java:208-241 扫方法、:158-194 先调 Configurer 再一次性注册，属实；check 漏了最常见的拦截：JmsListenerEndpointRegistry.java:129-130 端点 id 重复抛 IllegalStateException（id 不写时自动编号，「为空」很少发生）。",
+   "cite": {
+    "fixed": [
+     "spring-jms/src/main/java/org/springframework/jms/annotation/JmsListenerAnnotationBeanPostProcessor.java",
+     158,
+     195
+    ],
+    "slot": [
+     "spring-jms/src/main/java/org/springframework/jms/annotation/JmsListenerConfigurer.java",
+     25,
+     39
+    ],
+    "check": [
+     "spring-jms/src/main/java/org/springframework/jms/config/JmsListenerEndpointRegistry.java",
+     123,
+     137
+    ]
+   },
+   "fix": {
+    "check": "启动时：两个端点 id 相同抛 IllegalStateException；指定的容器工厂找不到抛异常；没给工厂又没默认工厂抛异常。忘了打开开关则注解静默无效。"
+   }
+  },
+  {
+   "id": "Z20-26",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "ServerEndpointExporter.java:113 用 getBeanNamesForAnnotation，带 @ServerEndpoint 的类不是 bean（也没列在 annotatedEndpointClasses）就收不到；SpringConfigurator 只是一个 Configurator 子类，须在注解里指定才会用。原 slot 两点都没说。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServerEndpointExporter.java",
+     105,
+     129
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServerEndpointRegistration.java",
+     86,
+     100
+    ],
+    "check": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/server/standard/ServerEndpointExporter.java",
+     131,
+     147
+    ]
+   },
+   "fix": {
+    "slot": "类上标 @ServerEndpoint 并让它成为 bean（或列进 annotatedEndpointClasses），要按 Spring 方式实例化和注入须在注解里写 configurator = SpringConfigurator.class；或声明 ServerEndpointRegistration（ServerEndpointConfig）bean。"
+   }
+  },
+  {
+   "id": "Z20-27",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "DelegatingWebSocketMessageBrokerConfiguration.java:38-115 注入全部 Configurer 并在每个步骤挨个调，:90-96 任一返回 false 即不加默认转换器；接口方法全是默认空实现，只有编译器查签名。",
+   "cite": {
+    "fixed": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/DelegatingWebSocketMessageBrokerConfiguration.java",
+     88,
+     104
+    ],
+    "slot": [
+     "spring-websocket/src/main/java/org/springframework/web/socket/config/annotation/WebSocketConfigurer.java",
+     14,
+     24
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z21-11",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "Jackson2ObjectMapperBuilder.java:739-745 先加 mixin，:747-752 才是自定义序列化器，:756-757 才是缺省与用户特性，原 fixed 把 mixin 写在特性之后，顺序反了；AbstractJacksonHttpMessageConverter.java:157-160 表明 Jackson 3 默认就做发现，gap 的「默认不开」只对 Jackson 2 成立。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.java",
+     739,
+     770
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.java",
+     563,
+     582
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/converter/json/Jackson2ObjectMapperBuilder.java",
+     806,
+     827
+    ]
+   },
+   "fix": {
+    "fixed": "Jackson 2 的 Jackson2ObjectMapperBuilder.configure 固定顺序：按 ServiceLoader 或固定清单找模块→用户模块按 typeId 覆盖→日期、时区等设置→mixin→自定义序列化器→缺省特性与用户特性→HandlerInstantiator（没给而有 ApplicationContext 时从容器建）→postConfigurer。Jackson 3 转换器用 findModules 发现一次并缓存。",
+    "gap": "自声明收集由 Jackson 完成；Jackson 2 构建器默认不开，用的是框架手写的知名模块清单。"
+   }
+  },
+  {
+   "id": "Z23-09",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "WebHttpHandlerBuilder.java:417-447 是先用过滤器包 webHandler、外面再包异常处理、再适配、最外层装饰，所以请求进来先过装饰和异常处理才到过滤器；原文「过滤→异常处理→适配→装饰」没说方向，会被读成执行顺序。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+     416,
+     448
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/server/WebFilter.java",
+     21,
+     32
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/server/adapter/WebHttpHandlerBuilder.java",
+     163,
+     172
+    ]
+   },
+   "fix": {
+    "fixed": "按类型有序收集 WebFilter、WebExceptionHandler、HttpHandlerDecoratorFactory，按固定 bean 名取会话管理器、编解码配置、区域解析器、转发头处理器；固定从里向外套层：业务 handler→过滤器链→异常处理→适配成 HttpHandler→装饰器。"
+   }
+  },
+  {
+   "id": "Z24-15",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "AbstractHttpServiceRegistrar.java:135-156 final 流程先让子类填、再合并到唯一 registry、再逐接口注册代理；GroupsMetadata.java:135 断言 ClientType 冲突。接口归组由导入方指定，判部分合适。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/AbstractHttpServiceRegistrar.java",
+     135,
+     156
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/ImportHttpServiceRegistrar.java",
+     23,
+     46
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/service/registry/GroupsMetadata.java",
+     130,
+     138
+    ]
+   }
+  },
+  {
+   "id": "Z24-22",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "DefaultApiVersionStrategy.java:88-91 默认判定与两个 TreeSet、:83-85 默认版本自动支持、:170-171 不支持则抛；RequestMappingHandlerMapping.java:285-288 把映射上的版本收进来。只收版本号不拉起部件，部分合适。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+     83,
+     92
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/mvc/method/annotation/RequestMappingHandlerMapping.java",
+     285,
+     292
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/accept/DefaultApiVersionStrategy.java",
+     160,
+     173
+    ]
+   }
+  },
+  {
+   "id": "Z24-32",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "SpringServletContainerInitializer.java:136-148 跳过接口抽象类并实例化、失败抛 ServletException，:152-161 为空只记日志、否则排序后依次 onStartup。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/SpringServletContainerInitializer.java",
+     134,
+     161
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/context/AbstractContextLoaderInitializer.java",
+     36,
+     53
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/SpringServletContainerInitializer.java",
+     136,
+     149
+    ]
+   }
+  },
+  {
+   "id": "Z26-19",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "ControllerMethodResolver.java:264 启动时就为每个通知类建 ExceptionHandlerMethodResolver，ExceptionHandlerMethodResolver.java:136 两个方法映射同一异常会抛 IllegalStateException，:113 没有异常类型也抛，所以 check 写「无」是错的。并入的 Z25-32、Z29-07 是同一套收集（后者是 MVC 版）。",
+   "cite": {
+    "fixed": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/result/method/annotation/ControllerMethodResolver.java",
+     251,
+     269
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/bind/annotation/RestControllerAdvice.java",
+     36,
+     47
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/web/method/annotation/ExceptionHandlerMethodResolver.java",
+     132,
+     139
+    ]
+   },
+   "fix": {
+    "check": "启动时：同一个通知类里两个 @ExceptionHandler 映射同一异常、或方法推不出异常类型，抛 IllegalStateException。适用范围写错不报错，只是不生效。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z27-02",
+   "verdict": "move",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "RouterFunctionMapping.java:145-157（webmvc）取全部 RouterFunction bean 归并，流程和扩展点都在；之后只有 logRouterFunctions，没有任何抛错或拒绝，空集合、路由重叠都不报，三样缺检查，应判部分。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/function/support/RouterFunctionMapping.java",
+     144,
+     158
+    ],
+    "slot": [
+     "spring-webflux/src/main/java/org/springframework/web/reactive/function/server/RouterFunction.java",
+     25,
+     33
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "没有任何检查：没有路由或路由重叠都不报错，重叠时排在前面的先匹配。"
+   }
+  },
+  {
+   "id": "Z28-01",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "DispatcherServlet.java:430-439 固定顺序初始化，:498-526 按类型收集排序、没有则读默认表，:780-788 默认类找不到抛 BeanInitializationException。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+     498,
+     526
+    ],
+    "slot": [
+     "spring-webmvc/src/main/resources/org/springframework/web/servlet/DispatcherServlet.properties",
+     5,
+     16
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/DispatcherServlet.java",
+     775,
+     790
+    ]
+   }
+  },
+  {
+   "id": "Z28-17",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "DelegatingWebMvcConfiguration.java:41-45 收集全部 Configurer，WebMvcConfigurationSupport.java:978-983 空则加默认再 extend，WebMvcConfigurerComposite.java:192-194、208-210 重复即抛；并入的 Z26-36 是 WebFlux 平行版同一流程。",
+   "cite": {
+    "fixed": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurationSupport.java",
+     975,
+     988
+    ],
+    "slot": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurer.java",
+     91,
+     107
+    ],
+    "check": [
+     "spring-webmvc/src/main/java/org/springframework/web/servlet/config/annotation/WebMvcConfigurerComposite.java",
+     186,
+     200
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z30-02",
+   "verdict": "fix",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "AbstractTestContextBootstrapper.java:135-143 只有 MERGE_WITH_DEFAULTS 才并入默认项，而 TestExecutionListeners.java:135 默认值是 REPLACE_DEFAULTS，即照默认写注解就会丢掉默认监听器且无检查；原 check 写成疑问句「会不会丢掉」。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/support/AbstractTestContextBootstrapper.java",
+     130,
+     166
+    ],
+    "slot": [
+     "spring-test/src/main/resources/META-INF/spring.factories",
+     3,
+     15
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/util/TestContextFailureHandler.java",
+     27,
+     62
+    ]
+   },
+   "fix": {
+    "check": "启动时：实例化失败抛异常，缺依赖的类只记 debug 后跳过。@TestExecutionListeners 的 mergeMode 默认是 REPLACE_DEFAULTS，照默认写会替掉默认监听器，没有任何提示级检查。"
+   }
+  },
+  {
+   "id": "Z30-22",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "DynamicPropertiesContextCustomizer.java:59-72 调静态方法并登记基础设施 bean，:93-98 断言静态与参数；DynamicPropertyRegistrarBeanInitializer.java:57-68 提前调 registrar；DynamicValuesPropertySource.java:54、71 读时求值且置首。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/support/DynamicPropertyRegistrarBeanInitializer.java",
+     53,
+     70
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/DynamicPropertyRegistrar.java",
+     71,
+     79
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/support/DynamicPropertiesContextCustomizer.java",
+     92,
+     99
+    ]
+   }
+  },
+  {
+   "id": "Z30-32",
+   "verdict": "ok",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "TestContextAotGenerator.java:170-196 按合并配置分组、生成并写映射，:236-249 部分禁用时抛、:272-275 默认失败即抛；DefaultCacheAwareContextLoaderDelegate.java:306 查不到断言失败。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/aot/TestContextAotGenerator.java",
+     170,
+     197
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/aot/TestClassScanner.java",
+     172,
+     179
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/context/aot/TestContextAotGenerator.java",
+     236,
+     251
+    ]
+   }
+  },
+  {
+   "id": "Z30-33",
+   "verdict": "move",
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "TestContextAotGenerator.java:171→360-365 先调 AotTestExecutionListener（禁用 AOT 的类跳过），:175-181 再调 registrar，之后没有任何检查，应判部分。监听器那半也像 X12/S20，但 registrar 经 aot.factories 收集（:140），与 Z13-01 同样归 S32。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/context/aot/TestContextAotGenerator.java",
+     170,
+     182
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/context/jdbc/SqlScriptsTestExecutionListener.java",
+     183,
+     190
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "生成器对每个测试类先调实现了 AotTestExecutionListener 的监听器（标了 @DisabledInAotMode 的类跳过），再依次调从 aot.factories 装载的 TestRuntimeHintsRegistrar。",
+    "gap": "没有任何检查：漏实现或漏登记提示要到原生运行时才失败。"
+   }
+  }
+ ]
+}

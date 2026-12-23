@@ -1,12 +1,12 @@
 # 发事件通知大家，默认一错全停（ApplicationEventPublisher）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S20-notifier-chain.md) · 实例 `Z04-13`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S20-notifier-chain.md) · 实例 `Z04-13`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
 一件事已经发生了，发的一方不关心谁要知道。以后还会有新的听众，但不想改发的那段代码。
-例子：订单支付成功后，积分、发票、短信各自订阅「已支付」事件。
-别什么时候用：听的一方能决定这件事做不做（要否决，用 S22）；或者某个动作绝对不能丢（默认它只在内存里调一遍，不记账、不重试）。
+例子：下单时记流水、写审计由别的模块订阅「已下单」事件完成，写不进去这一单就不能算成功。
+别什么时候用：几家下游各做各的、谁坏了都不该连累别人（用 [逐个隔离](S20-isolated-listeners.md)）；听的一方能决定这件事做不做（要否决，用 S22）；动作绝对不能丢又不在本事务里（默认它只在内存里调一遍，不记账、不重试）。
 
 **先记住一条**：默认配置下，一个监听者抛错，排在后面的全都收不到，异常直接抛给发布者。
 
@@ -140,44 +140,147 @@
 
 ## 照着写
 
-1. 事件名用过去式（`OrderPaid`），监听者返回 `void`。想让监听者决定「能不能支付」，改用 S22。
-2. 每个监听者自己 `try`/`catch` 到底，记日志并记下失败的单号。或者在广播器上统一配 `ErrorHandler`。二选一，必须选。
-3. 不能丢的动作（记账、发货指令）不要只挂在事件上。要么由主流程直接调，要么先落一张待办表再发事件。
-4. 监听者之间不传数据、不依赖先后。有先后要求的几步，写成一个监听者里的几行代码。
-5. 开了线程池就当它是异步的：发布方不读监听者的结果，监听者不依赖发布方的线程变量和事务。
+本页的写法：监听者是「下单」这件事的一部分，它失败整单失败。下游各做各的、坏了不该连累别人，改照 [逐个隔离](S20-isolated-listeners.md)。
 
-示意，已编译，未运行（Java）：
+### 规则
 
-```text
-record OrderPaid(String orderId, long amount) {}
+1. 事件名用过去式，事件是不可变的 record，监听者返回 `void`。检查：接口上没有返回值，事件类型里没有 setter。
+2. 监听者抛错原样抛给发起方，只记下是哪一个，不吞。检查：让第一个抛错，调用方收到异常，第二个没被调。
+3. 在同一个事务里、状态写完之后、提交之前发布。检查：监听者抛错后订单没有落库。
+4. 这条路上只挂能跟事务一起回滚的写。发短信、调外部接口另登记为「提交后」监听者，逐个 `try`。检查：事务回滚时短信没发。
+5. 清单启动时定死，名字唯一。需求写明「必须发生」的监听者，启动时查它在不在。检查：拿掉它，启动失败。
+6. 监听者之间不传数据、不靠先后。有先后要求的几步写在一个监听者里。（不在骨架里）
+7. 同步调用，不丢线程池：丢出去就脱离了事务，异常也回不来。检查：发布代码里没有 `Executor`。
 
-interface OrderPaidListener { void on(OrderPaid e); }
+没人订是合法的：没有必须项时空清单什么都不做，不报错。
 
-final class OrderPaidBus {
-    private final List<OrderPaidListener> listeners = new CopyOnWriteArrayList<>();
-    private final BiConsumer<OrderPaidListener, Throwable> onError;
+### 骨架
 
-    OrderPaidBus(BiConsumer<OrderPaidListener, Throwable> onError) {
-        this.onError = Objects.requireNonNull(onError); // 必须给，不留默认
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.function.Consumer;
+
+// 规则 1：过去式、不可变
+record OrderPlaced(String orderId, long amountCents) {}
+
+// 规则 1：监听者只返回 void，不表决
+interface OrderPlacedListener {
+    void on(OrderPlaced e);
+}
+
+record Subscriber(String name, OrderPlacedListener listener) {}
+
+interface Tx {
+    void inTransaction(Runnable work);
+}
+
+interface OrderStore {
+    void insert(String orderId, long amountCents);
+}
+
+interface Log {
+    void error(String message, Throwable cause);
+}
+
+final class OrderPlacedEvents {
+    private final List<Subscriber> inTx;
+    private final List<Subscriber> afterCommit;
+    private final Log log;
+
+    OrderPlacedEvents(List<Subscriber> inTx, List<Subscriber> afterCommit,
+                      Set<String> required, Log log) {
+        // 规则 5：清单定死、名字唯一、必须项在场
+        this.inTx = List.copyOf(inTx);
+        this.afterCommit = List.copyOf(afterCommit);
+        this.log = Objects.requireNonNull(log);
+        Set<String> names = new HashSet<>();
+        for (Subscriber s : this.inTx) {
+            if (!names.add(s.name())) throw new IllegalStateException("监听者重名：" + s.name());
+        }
+        if (!names.containsAll(required)) {
+            throw new IllegalStateException("缺少必须的监听者，要求：" + required + "，事务内实有：" + names);
+        }
+        for (Subscriber s : this.afterCommit) {
+            if (!names.add(s.name())) throw new IllegalStateException("监听者重名：" + s.name());
+        }
     }
 
-    void subscribe(OrderPaidListener l) { listeners.add(l); }
-
-    void publish(OrderPaid e) {
-        for (OrderPaidListener l : List.copyOf(listeners)) {
+    // 规则 7：在发起方线程里同步调
+    void publishInTransaction(OrderPlaced e) {
+        for (Subscriber s : inTx) {
             try {
-                l.on(e);
+                s.listener().on(e);
+            } catch (RuntimeException ex) {
+                // 规则 2：记下是谁，原样抛出，后面的不再调
+                log.error("监听者 " + s.name() + " 失败，订单 " + e.orderId(), ex);
+                throw ex;
+            }
+        }
+    }
+
+    // 规则 4：提交后的动作撤不回，一个坏了不影响别的，也不能让下单报失败
+    void publishAfterCommit(OrderPlaced e) {
+        for (Subscriber s : afterCommit) {
+            try {
+                s.listener().on(e);
             } catch (Exception ex) {
-                onError.accept(l, ex);
+                log.error("提交后监听者 " + s.name() + " 失败，订单 " + e.orderId(), ex);
             }
         }
     }
 }
+
+final class PlaceOrderService {
+    private final Tx tx;
+    private final OrderStore store;
+    private final OrderPlacedEvents events;
+
+    PlaceOrderService(Tx tx, OrderStore store, OrderPlacedEvents events) {
+        this.tx = tx;
+        this.store = store;
+        this.events = events;
+    }
+
+    void place(String orderId, long amountCents) {
+        OrderPlaced e = new OrderPlaced(orderId, amountCents);
+        tx.inTransaction(() -> {
+            store.insert(orderId, amountCents);
+            // 规则 3：写完之后、提交之前
+            events.publishInTransaction(e);
+        });
+        // 规则 4：事务抛错就走不到这里
+        events.publishAfterCommit(e);
+    }
+}
+
+final class Wiring {
+    static PlaceOrderService build(Tx tx, OrderStore store, Log log,
+                                   OrderPlacedListener ledger, OrderPlacedListener sms) {
+        OrderPlacedEvents events = new OrderPlacedEvents(
+                List.of(new Subscriber("ledger", ledger)),
+                List.of(new Subscriber("sms", sms)),
+                Set.of("ledger"), log);
+        return new PlaceOrderService(tx, store, events);
+    }
+}
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 异常隔离不是默认行为，要自己配 `ErrorHandler`。业务代码建议默认就隔离，见 [逐个隔离监听者异常](S20-isolated-listeners.md)。
-- 同步还是异步由广播器和监听者两边共同决定，发布方从调用处看不出来。
-- 事件会自动向父容器传播。
-- 规格卡有「事前否决 + 回滚事件」，Spring 事件没有：监听者没有返回值，也没有配对的回滚。
+- 事件字段为空：骨架没有处理，业务里要在 `OrderPlaced` 的构造处校验。
+- 重复下单：事件会再发一次。骨架没有处理，业务里要用订单号做唯一约束，监听者按订单号幂等。
+- 并发：清单不可变，多线程调用安全；监听者自身的状态要自己保护。
+- 失败：事务内监听者抛错，整单回滚。监听者抛 `Error` 一样穿出去。
+- 提交了但进程在发短信前挂掉：短信丢了。一条都不许丢时，在事务内写一张待发表，另起任务发（骨架没有）。
+- 超时与长时间运行：监听者慢会拖长事务，骨架不设超时；事务内监听者只做本库的短写。
+- `place` 外层已经有事务：`inTransaction` 只是加入它，返回时还没提交，「提交后」监听者会提前跑。骨架没有处理，不要在事务里调 `place`，或改用事务同步在真正提交后回调。
+- 监听者里又发同一种事件：会递归，骨架没有防，业务里不要这么写。
+
+### 和规格卡不一样的地方
+
+- 规格卡把事件分「可否决」和「事实」，可否决的要配回滚事件。本页的事件是事实，监听者抛错是故障，不是表决；要否决**听规格卡**，或用 S22。
+- 规格卡允许按优先级排订阅者；本页按装配处清单顺序调，但业务不得依赖它。两者不冲突，**听规格卡**。
+- Spring 默认事件没有「提交后」这一档，要另用 [事务事件监听](../x11/S19-transactional-event-listener.md)。

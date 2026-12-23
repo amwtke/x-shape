@@ -1,45 +1,71 @@
-# X03 表驱动：Spring Framework 里的实例
+# X03 表驱动：在 Spring Framework 里怎么写
 
-[← 总览](../README.md) · [构形说明](../../../shapes/X03-table-driven.md) · [速查](../../SHAPES.md)
+[← 总览](../README.md) · [构形说明](../../../shapes/X03-table-driven.md)
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
 **回答的问题**：有一批同类的业务元素（操作、字段、规则、特例），彼此只是参数不同，怎样做到加一个只加一行？
 
-共 24 处，其中 4 处贴合。「贴合」是框架、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。
+**一句话**：把每个业务元素写成表里的一行数据，由一个通用的引擎解释所有的行。行里只有数据没有逻辑，新需求的改动就是加一行或改一行。
 
-## 先选变体，再看例子
+**选之前先问自己**：表里的一行是什么：一个对外操作（S24）、一个操作里的一个输入字段（S28）、一条「遇到什么情况就做什么」的规则（S23）、某个点名对象或类型和默认不同的地方（S05），还是一份要在好几处保持一致的清单里的一项（S30）？
 
-| 变体 | 什么时候选它 | 照着写的例子 | 全部实例 |
-|---|---|---|---|
-| [S24 操作定义表（Operation Definition Table）](../../../shapes/S24-operation-table.md) | 一行是一个对外的操作（命令、接口）。 | [每个方法的事务参数写成声明数据（TransactionAttributeSource）](S24-transaction-attribute.md) | [贴合 0，部分 7](S24.md) |
-| [S28 声明式字段表（Declarative Field Table）](../../../shapes/S28-declarative-field-table.md) | 一行是一个字段。 | [参数上声明名字、必填、默认值，通用代码统一取值校验（AbstractNamedValueArgumentResolver）](S28-named-value.md) | [贴合 2，部分 4](S28.md) |
-| [S23 规则表（Rule Table）](../../../shapes/S23-rule-table.md) | 一行是一条「条件→动作」的规则，按顺序求值，运行中可改。 | [按路径模式处理尾斜杠，首条命中生效（UrlHandlerFilter）](S23-url-handler-filter.md) | [贴合 0，部分 3](S23.md) |
-| [S05 例外表（Quirk Table）](../../../shapes/S05-quirk-table.md) | 一行是一个例外：某个钥匙对应的特殊标志。 | [个别异常类型不按默认回滚（RuleBasedTransactionAttribute）](S05-rollback-rules.md) | [贴合 2，部分 4](S05.md) |
-| [S30 单一事实源（Single Source of Truth）](../../../shapes/S30-single-source.md) | 表只写一份，枚举、名字、文档都从它生成。它是其余四种共同遵守的要求。 | [一张枚举表同时决定改写哪些调用、怎样断言（InstrumentedMethod）](S30-instrumented-method.md) | [贴合 0，部分 2](S30.md) |
+## 选写法
 
-## 可以再分细的地方
+对上「需求里出现什么」那一列，就打开那一行的例子页，照它最后一节「照着写」写。
 
-复核者提出的建议，只有这一个框架的证据，还没有并进规格卡。
+| 写法 | 需求里出现什么 | 别用的时候 | 照着写 | 这个框架里的实例 |
+|---|---|---|---|---|
+| **S24 对外操作总表（带权限、幂等、审计）** | 开放接口清单，每个接口写着权限、是否幂等、要不要审计、限流档；「所有接口统一鉴权、统一审计」。<br>行是对外能调的操作，全系统一张表，一个分发器按行把关，处理函数只写业务。 | 清单只管事务、缓存一类单一参数：看下一行。行是某个接口的入参字段：用 S28。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S24-operation-table.md) 写 | 没有 |
+| **每个方法声明事务、缓存这类单一横切参数**<br>属于 S24 操作定义表（Operation Definition Table） | 「下单要单独开事务、5 秒超时」「查询只读」「这几个方法结果要缓存」「这些属性要能在管理台看到」。<br>很多方法要同一种横切处理，只是参数不同，由一个拦截器照声明执行。 | 还要管权限、校验、分发：用对外操作总表。只有个别异常要改回滚结论：用 S05。 | [每个方法的事务参数写成声明数据（TransactionAttributeSource）](S24-transaction-attribute.md) | [4 处](S24.md#每个方法声明事务缓存这类单一横切参数) |
+| **声明调外部接口的清单，代码自动生成**<br>属于 S24 操作定义表（Operation Definition Table） | 「对接对方十几个接口，每个有地址、方法、请求头」，不想每个手写一遍调用代码。<br>行是我发出去的请求，没有处理函数和权限列，由通用代理按行发送。 | 别人调我：用对外操作总表。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S24-operation-table.md) 写 | [2 处](S24.md#声明调外部接口的清单代码自动生成) |
+| **固定枚举带几列开关，通用代码来查**<br>属于 S24 操作定义表（Operation Definition Table） | 「消息类型就这几种，有的必须带目的地、有的能带消息体」，种类由我们定死。<br>行是代码里的枚举常量，使用者不加行，各处查同一列而不是各自写 switch。 | 行要能由别的模块或运营新增：用对外操作总表或 S02。要从清单生成文档、字典：用 S30。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S24-operation-table.md) 写 | [2 处](S24.md#固定枚举带几列开关通用代码来查) |
+| **S28 声明字段表：类型、必填、默认值统一校验** | 数据字典、接口参数表：字段名、类型、是否必填、默认值、取值范围；「报错要说是哪个字段」。<br>行是一个接口或一次调用里的字段，通用代码逐行取值、补默认、转类型、校验。 | 跨字段或按业务状态判断：放 S23 或处理函数。启动时查配置齐不齐：看下一行。 | [参数上声明名字、必填、默认值，通用代码统一取值校验（AbstractNamedValueArgumentResolver）](S28-named-value.md) | [4 处](S28.md#s28-声明字段表类型必填默认值统一校验) |
+| **启动时按清单查配置项齐不齐**<br>属于 S28 声明式字段表（Declarative Field Table） | 「缺了哪个配置要启动就报出来」「配置文件里的参数直接绑到组件上」。<br>行是一个配置键，启动时一次查齐所有缺项。 | 每个请求都要校验入参：用上一行。改配置要即时生效：看 X17。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S28-declarative-field-table.md) 写 | [2 处](S28.md#启动时按清单查配置项齐不齐) |
+| **按路径模式查表，先中先用**<br>属于 S23 规则表（Rule Table） | 「带尾斜杠的地址要跳转或改写」「这类地址重定向、那类地址放行」「不同路径用不同的跨域或缓存设置」。<br>条件只看请求路径，规则启动时定好，每个请求查一次，第一条命中生效。例子页以尾斜杠为例；跨域、缓存照它的表结构，结果换成一份配置，骨架里只处理尾斜杠的判断要去掉。 | 条件带金额、次数、状态、用户身份，或运营要在线改：看下一行。 | [按路径模式处理尾斜杠，首条命中生效（UrlHandlerFilter）](S23-url-handler-filter.md) | [3 处](S23.md#按路径模式查表先中先用) |
+| **S23 决策表：条件加动作，可整表校验替换** | 决策表、定价表、风控规则；「金额超过多少且是新客户就转人工」「运营随时改规则」「要知道命中了哪条」。<br>每来一个事件都按行求值，结果是动作或裁决，规则整批生效。 | 只按客户或版本身份决定开关：用 S05。三五条几年不变：直接写代码。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S23-rule-table.md) 写 | 没有 |
+| **按异常或错误码挑处理结果，只记例外**<br>属于 S05 例外表（Quirk Table） | 「余额不足要回滚，发券失败订单照样成立」「这几个状态码不算错」「不同异常显示不同页面」。<br>有一个默认处理，个别异常类型、状态码要不一样，写成表在一个固定点查。 | 判断要看金额、次数等随请求变化的量：用 S23。只改提示文字：看下面的覆盖文案。 | [个别异常类型不按默认回滚（RuleBasedTransactionAttribute）](S05-rollback-rules.md) | [4 处](S05.md#按异常或错误码挑处理结果只记例外) |
+| **点名的版本、客户、型号挂特殊处理**<br>属于 S05 例外表（Quirk Table） | 「某某客户计费不一样」「旧版本接口要带下线提示」「这个型号有毛病要绕过」。<br>例外按对象身份认，主流程不认名字，只查这个对象挂了什么标记。 | 键是异常或状态码：用上一行。还要看金额、次数等随请求变的量：用 S23。超过一半对象都特殊：做成 S02 的正式分类。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S05-quirk-table.md) 写 | [1 处](S05.md#点名的版本客户型号挂特殊处理) |
+| **个别提示文案按固定键名覆盖**<br>属于 S05 例外表（Quirk Table） | 「个别错误的提示语要能改」「没配就用默认文案」。<br>例外只改一句话，按固定规则拼键去消息资源查，查不到用原文。 | 例外会改变流程走向：用前两行。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S05-quirk-table.md) 写 | [2 处](S05.md#个别提示文案按固定键名覆盖) |
+| **S30 清单只写一次，名单和分发都从它展开** | 状态码、单据类型、敏感操作清单在代码、文档、前端各一份且对不上；「新增一种要改好几个地方」。<br>同一份清单有两处以上使用，要加一项只改一处，漏了能在编译或启动时发现。 | 清单只在一处用：普通枚举就行。行是接口入参字段：用 S28。行是对外接口、主要要统一管权限、幂等、审计：用对外操作总表。 | [一张枚举表同时决定改写哪些调用、怎样断言（InstrumentedMethod）](S30-instrumented-method.md) | [1 处](S30.md#s30-清单只写一次名单和分发都从它展开) |
+| **从已有声明反推另一份东西**<br>属于 S30 单一事实源（Single Source of Truth） | 「页面里的链接别手写路径」「接口文档跟着代码走」。<br>声明已经在别处（如路由映射），另一份产物读同一份声明生成。 | 清单还没有唯一出处：先按上一行建一份。反推的读法要有测试对照原来的读法。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S30-single-source.md) 写 | [1 处](S30.md#从已有声明反推另一份东西) |
 
-| 变体 | 写法 | 怎么区分 | 证据 |
-|---|---|---|---|
-| S24 | **单一横切面的方法属性表** | 行是否只给某一个拦截器用（事务、缓存、管理暴露），注解和按方法名集中配置两种写法可换？ | `Z16-07` 声明式事务属性表、`Z05-08` 缓存操作的声明与解析 CacheOperationSource、`Z08-09` 管理注解声明暴露面 @ManagedResource 系列 + JmxAttributeSource |
-| S24 | **出站接口声明表** | 行描述的是我发出去的调用（没有处理函数，实现由代理生成）吗？ | `Z24-07` 声明式 HTTP 接口的操作表与代理、`Z19-28` 声明式 RSocket 服务接口代理 RSocketServiceProxyFactory / RSocketServiceMethod |
-| S24 | **封闭枚举属性表** | 行是否是框架自己定死的枚举常量，带几列开关供通用代码查？ | `Z20-03` STOMP 命令属性表、`Z20-30` 传输类型属性表 |
-| S05 | **按固定键名覆盖文案** | 例外是否只改一句文案：框架按固定规则拼键去消息资源里查，查不到用原文？ | `Z07-11` 错误码分级展开、`Z24-30` 错误详情按消息码覆盖 |
-| S23 | **路径模式首中表** | 条件是否只有路径模式、按登记次序第一条命中生效？ | `Z23-07` 按路径模式处理尾斜杠的规则表、`Z23-21` 按请求取 CORS 配置 |
+## 需求里还带着别的事
+
+- 行里挑的是一整套实现，按键找到对应的实现类 → [X01 插件：在 Spring Framework 里怎么写](../x1/README.md)
+- 清单要让各模块自己登记、启动时收集 → [X02 自注册与装配：在 Spring Framework 里怎么写](../x2/README.md)
+- 校验通过后还要分两步：全部查完再落库 → [X06 先验后提交：在 Spring Framework 里怎么写](../x6/README.md)
+- 失败了要按声明的次数重试 → [X07 重试与升级：在 Spring Framework 里怎么写](../x7/README.md)
+- 几个模块在固定点各自放行或拒绝，不是数据行 → [X12 钩子：在 Spring Framework 里怎么写](../x12/README.md)
+- 表或配置改了要让缓存失效、立即生效 → [X17 缓存与失效：在 Spring Framework 里怎么写](../x17/README.md)
+
+## 别和这些混
+
+- 和 X01 插件：行里只有数据，用表；每一家要写自己的代码，用插件。操作表（S24）的每行会指向一个处理函数，但权限、校验这些共性都在行里声明。
+- 和 X12 的钩子（S22）：检查规则是数据、运营能改，用规则表；检查者是一个个代码模块，用钩子。
+
+## 证据：这个框架里的全部实例
+
+共 26 处，4 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
+
+- [S24 操作定义表（Operation Definition Table）](S24.md)：贴合 0，部分 8
+- [S28 声明式字段表（Declarative Field Table）](S28.md)：贴合 2，部分 4
+- [S23 规则表（Rule Table）](S23.md)：贴合 0，部分 3
+- [S05 例外表（Quirk Table）](S05.md)：贴合 2，部分 5
+- [S30 单一事实源（Single Source of Truth）](S30.md)：贴合 0，部分 2
 
 ## 主要归在别处，但也用到它
 
-- `Z01-22` BeanDefinition 中立表示与注册表 → X04/S07
-- `Z06-11` @Scheduled 就地声明定时任务（ScheduledAnnotationBeanPostProcessor） → X02/S32
-- `Z07-12` 数据绑定固定步骤（DataBinder.bind / doBind） → X05/P01
-- `Z10-01` 组合注解的属性别名与镜像合并（AnnotationTypeMapping、@AliasFor） → X04/S07
-- `Z17-09` 共享 EntityManager / Session 代理（SharedEntityManagerCreator、SharedSessionCreator） → OUT
-- `Z17-23` R2DBC 异常归一 ConnectionFactoryUtils.convertR2dbcException → X04/S07
-- `Z21-03` Jackson 转换器按「目标类型 + 媒体类型」登记专用 mapper → X01/S02
-- `Z22-04` 公共设置与定制回调下发到每个编解码器（initCodec/configureDefaultCodec/DefaultCodecConfig） → X12/NEW
-- `Z23-22` CORS 裁决（CorsProcessor + CorsConfiguration） → X01/S01
-- `Z23-31` 服务端请求观测与命名约定（ServerRequestObservationConvention） → X01/S03
-- `Z24-19` 按键查媒体类型的策略模板（AbstractMappingContentNegotiationStrategy） → OUT
+- [BeanDefinition 中立表示与注册表](../x4/cases/Z01-22.md) `Z01-22` → X04/S07
+- [方法级重试 @Retryable / AbstractRetryInterceptor](../x7/cases/Z05-18.md) `Z05-18` → X07/NEW
+- [@Scheduled 就地声明定时任务（ScheduledAnnotationBeanPostProcessor）](../x2/cases/Z06-11.md) `Z06-11` → X02/S32
+- [数据绑定固定步骤（DataBinder.bind / doBind）](../x5/cases/Z07-12.md) `Z07-12` → X05/P01
+- [组合注解的属性别名与镜像合并（AnnotationTypeMapping、@AliasFor）](../x4/cases/Z10-01.md) `Z10-01` → X04/S07
+- [共享 EntityManager / Session 代理（SharedEntityManagerCreator、SharedSessionCreator）](../x12/cases/Z17-09.md) `Z17-09` → X12/S41
+- [R2DBC 异常归一 ConnectionFactoryUtils.convertR2dbcException](../x4/cases/Z17-23.md) `Z17-23` → X04/S07
+- [Jackson 转换器按「目标类型 + 媒体类型」登记专用 mapper](../x1/cases/Z21-03.md) `Z21-03` → X01/S02
+- [公共设置与定制回调下发到每个编解码器（initCodec/configureDefaultCodec/DefaultCodecConfig）](../x12/cases/Z22-04.md) `Z22-04` → X12/NEW
+- [CORS 裁决（CorsProcessor + CorsConfiguration）](../x1/cases/Z23-22.md) `Z23-22` → X01/S01
+- [服务端请求观测与命名约定（ServerRequestObservationConvention）](../x1/cases/Z23-31.md) `Z23-31` → X01/S03
+- 按键查媒体类型的策略模板（AbstractMappingContentNegotiationStrategy） `Z24-19` → [对不上的](../out.md)
+- [注解方法映射表 AbstractHandlerMethodMapping / RequestMappingHandlerMapping](../x1/cases/Z26-07.md) `Z26-07` → X01/S02

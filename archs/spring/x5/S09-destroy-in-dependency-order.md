@@ -1,6 +1,6 @@
 # 按依赖倒序销毁（DefaultSingletonBeanRegistry）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S09-scoped-resource.md) · 实例 `Z01-18`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S09-scoped-resource.md) · 实例 `Z01-18`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -107,51 +107,115 @@ if (this.singletonsCurrentlyInDestruction) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 「创建成功」和「登记怎么关」写在同一个方法里，调用方拿不到没登记的对象。
-2. 创建时就声明依赖了谁。能查：被依赖者一定已经登记。
-3. 关闭时先关依赖方，再按登记反序。
-4. 单个关闭失败记下来，接着关别的，最后汇总报告。
-5. 初始化函数自己失败时，自己收拾已经打开的部分。
+1. 「创建成功」和「登记怎么关」在同一个方法里。检查：业务代码里没有单独的登记调用。
+2. 创建时声明依赖了谁，被依赖的必须已经登记。检查：依赖写错名字时启动失败。
+3. 关闭时先关依赖方，再按登记反序。检查：消费者的关闭记录早于连接池。
+4. 单个关闭失败记下来接着关，最后汇总。检查：让一个 `close` 抛错，其余仍关闭。
+5. 创建函数自己失败时，自己关掉已经打开的部分。检查：第二步抛错后第一步的东西已关。
+6. 启动到一半失败，把已建好的全部关掉再抛错。检查：让第二个组件创建失败，第一个被关闭。
+7. 开始关闭后不能再建；重复关闭无害。检查：关两次，每个只关一次。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.function.*;
+
 final class Resources {
-    private final Map<String, AutoCloseable> closers = new LinkedHashMap<>();
+    private final LinkedHashMap<String, AutoCloseable> closers = new LinkedHashMap<>();
     private final Map<String, Set<String>> usedBy = new HashMap<>();
     private boolean closing;
 
+    // 规则 1：建和登记一个方法
     synchronized <T extends AutoCloseable> T open(String name, Supplier<T> factory, String... uses) {
+        // 规则 7：关闭开始后不能再建
         if (closing) throw new IllegalStateException("正在关闭，不能再建 " + name);
+        // 规则 2：依赖必须已登记
         if (closers.containsKey(name) || !closers.keySet().containsAll(List.of(uses))) {
             throw new IllegalStateException("重名或依赖未建: " + name);
         }
-        T r = factory.get();
+        T r = Objects.requireNonNull(factory.get(), name);
         closers.put(name, r);
         for (String u : uses) usedBy.computeIfAbsent(u, k -> new LinkedHashSet<>()).add(name);
         return r;
     }
-
-    synchronized List<Throwable> closeAll() {
+    synchronized List<Exception> closeAll() {
         closing = true;
-        List<Throwable> failures = new ArrayList<>();
+        List<Exception> failures = new ArrayList<>();
         List<String> names = new ArrayList<>(closers.keySet());
+        // 规则 3：按登记反序
         for (int i = names.size() - 1; i >= 0; i--) close(names.get(i), failures);
         return failures;
     }
-    private void close(String name, List<Throwable> failures) {
+    private void close(String name, List<Exception> failures) {
+        // 规则 3：先关用它的
         for (String user : usedBy.getOrDefault(name, Set.of())) close(user, failures);
+        // 规则 7：取走即只关一次
         AutoCloseable c = closers.remove(name);
         if (c == null) return;
-        try { c.close(); } catch (Throwable e) { failures.add(e); }
+        // 规则 4：失败记下接着关
+        try { c.close(); }
+        catch (Throwable e) { failures.add(new IllegalStateException("关闭失败: " + name, e)); }
+    }
+}
+
+interface Broker { AutoCloseable connect(); AutoCloseable subscribe(AutoCloseable connection, AutoCloseable db); }
+
+final class OrderConsumer implements AutoCloseable {
+    private final AutoCloseable connection;
+    private final AutoCloseable subscription;
+    private OrderConsumer(AutoCloseable c, AutoCloseable s) { connection = c; subscription = s; }
+
+    static OrderConsumer start(Broker broker, AutoCloseable db) {
+        AutoCloseable c = broker.connect();
+        try {
+            return new OrderConsumer(c, broker.subscribe(c, db));
+        } catch (Throwable e) {
+            // 规则 5：半途失败收掉已打开的
+            try { c.close(); } catch (Throwable closing) { e.addSuppressed(closing); }
+            throw e;
+        }
+    }
+    @Override
+    public void close() throws Exception {
+        try (connection) { subscription.close(); }   // 订阅先关，连接一定关
+    }
+}
+
+final class OrderApp {
+    static Resources start(Supplier<AutoCloseable> dbFactory, Broker broker) {
+        Resources res = new Resources();
+        try {
+            AutoCloseable db = res.open("db", dbFactory);
+            res.open("orderConsumer", () -> OrderConsumer.start(broker, db), "db");
+        } catch (RuntimeException | Error e) {
+            // 规则 6：启动失败整体关掉
+            res.closeAll().forEach(e::addSuppressed);
+            throw e;
+        }
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> res.closeAll()
+                .forEach(f -> System.getLogger("app").log(System.Logger.Level.WARNING, f.getMessage(), f))));
+        return res;
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 顺序不是单纯的获取反序：还叠加了一张依赖表。
-- 释放动作可以抛异常，框架捕获记日志后继续；规格卡的内核实例里释放没有返回值。
-- 没有「所有权转移」这个动作。
+- 空输入或 null：工厂返回 null 抛错；没有依赖就不传 `uses`。
+- 重复或重入：重名抛错；`closeAll` 第二次什么都不做。
+- 并发：`open` 和 `closeAll` 同一把锁，工厂很慢时关闭要等它。
+- 依赖成环：依赖只能指向已登记的，建不出环。
+- 失败或超时后结果不明：某个 `close` 卡住会拖住后面全部，骨架没有处理，业务里要给每个关闭设超时。
+- 长时间运行：进程被强杀时关闭钩子不跑，外部占用要靠对方超时回收。
+
+### 和规格卡不一样的地方
+
+- 顺序除了获取反序，还叠了一张依赖表。这里照本页：常驻组件有框架看不见的使用关系，单靠反序不够明确。
+- 框架里销毁失败只记 warn。听规格卡：记下并让调用方拿到清单。
+- 没有「所有权转移」：这类组件一直归登记簿管。要交出去的资源听规格卡，改用[请求结束时归还](S09-request-destruction-callback.md)的 `keep`。

@@ -1,0 +1,212 @@
+{
+ "unit": "F02",
+ "results": [
+  {
+   "id": "M10+2",
+   "verdict": "drop",
+   "why": "WebSocketHandlerMapping.java:79-100、TransportHandlingSockJsService.java:165-186、SockJsClient.java:188-209 只是各自置 running 后对子组件做一次 instanceof Lifecycle 转发，是 Lifecycle 接口（Z04-10）的组合式实现，没有自己的顺序、失败处理或新扩展点；按 METHOD 应记 ext:Lifecycle，也够不上 X10/S15 的发布与下线。"
+  },
+  {
+   "id": "Z13-02",
+   "verdict": "drop",
+   "why": "RuntimeHints.java:25-77 是几类提示的容器，ReflectionHints.java:88-89 当场合并登记，没有被推迟的动作；末尾写出只是 ContextAotProcessor.java:99 的一句顺序调用（AbstractAotProcessor.java:113 起建 FileNativeConfigurationWriter），提示本身就是产物，不是 S19 的“记一笔、到边界兑现”，维持 OUT。"
+  },
+  {
+   "id": "Z31-15",
+   "verdict": "restore",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "WiretapConnector.java:43 实现 ClientHttpConnector 并持有同接口的 delegate，:65-79 在 connect 前后套住请求与响应旁路记录后照常返回，就是一层同接口套层；DefaultWebTestClient.java:114 写死装上，所以只算部分。",
+   "cite": {
+    "fixed": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+     65,
+     80
+    ],
+    "slot": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/HttpHandlerConnector.java",
+     84,
+     100
+    ],
+    "check": [
+     "spring-test/src/main/java/org/springframework/test/web/reactive/server/WiretapConnector.java",
+     85,
+     94
+    ]
+   },
+   "fix": {
+    "gap": "只有一层，由 DefaultWebTestClient 写死装上，没有层的登记与排序；使用者能换的只是被套的连接器。RestTestClient 那一半走的是请求拦截器。"
+   }
+  },
+  {
+   "id": "Z17-09",
+   "verdict": "restore",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "SharedEntityManagerCreator.java:307-403 的代理与目标同接口，:347-354 拦 close/getTransaction，其余经 :403 转给当前事务或临时建的 EntityManager，与 Z15-08 同形；:384-391 的事务前提检查（X14/S31 的样子）只是其中一段，主干是套层路由。SharedSessionCreator.java:130-139 没有写操作检查。",
+   "cite": {
+    "fixed": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+     360,
+     399
+    ],
+    "slot": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/hibernate/SharedSessionCreator.java",
+     130,
+     144
+    ],
+    "check": [
+     "spring-orm/src/main/java/org/springframework/orm/jpa/SharedEntityManagerCreator.java",
+     384,
+     392
+    ]
+   },
+   "fix": {
+    "gap": "内层对象每次调用按当前事务现取，不能层叠，没有层的登记与顺序；另有按方法名集合做的事务前提检查（接近 X14/S31）。",
+    "fixed": "动态代理：close 空操作、getTransaction 抛异常等固定拦截；其余每次取当前事务的目标再转发。EntityManager 代理没有目标时临时新建、调完关闭，且 persist、merge 等在没有实际事务时抛异常；Session 代理只向 currentSessionSupplier 要目标，自己不做事务检查。"
+   }
+  },
+  {
+   "id": "M13+1",
+   "verdict": "drop",
+   "why": "ContentCachingRequestWrapper.java:204-205 只有一个空钩子，:222-224、:242-246 超限时调它一次；框架里唯一的使用方 AbstractRequestLoggingFilter.java:296 不覆盖它。单个回调加一次性判断，按 METHOD“只有一个钩子、没有步骤”不算机制。"
+  },
+  {
+   "id": "Z18-04",
+   "verdict": "drop",
+   "why": "DefaultMessageListenerContainer.java:969-986 按空闲数和上限加一个调用者，:994-999 决定是否续派，是容器内部的伸缩算法；不记账、不拒绝、不让上游停，上下限只是配置值，X13 三个变体的问题都对不上，维持 OUT。"
+  },
+  {
+   "id": "M14+1",
+   "verdict": "restore",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AbstractAutowireCapableBeanFactory.java:450-455 与 DefaultListableBeanFactory.java:1663/1772 建立并还原线程变量，ConstructorResolver.java:892-895 只读、缺场合就抛；是跨两类的固定流程，任何 @Bean 方法或构造器声明 InjectionPoint 参数即接入，who 查无人记过，和 Z09-19 同形。",
+   "cite": {
+    "fixed": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/AbstractAutowireCapableBeanFactory.java",
+     448,
+     457
+    ],
+    "slot": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/InjectionPoint.java",
+     130,
+     149
+    ],
+    "check": [
+     "spring-beans/src/main/java/org/springframework/beans/factory/support/ConstructorResolver.java",
+     889,
+     898
+    ]
+   },
+   "fix": {
+    "gap": "前提只由参数类型隐含表达，没有单独声明和静态检查，只在运行期取不到时报错；更像按场合注入的值，前置条件单一。"
+   }
+  },
+  {
+   "id": "M16+1",
+   "verdict": "restore",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ShallowEtagHeaderFilter.java:88-120 有自己的固定流程（缓冲、放行、判够格、生成 ETag、比对、写回），:138 与 :160 是 protected 可覆盖位置；Z23-01 只把它列作实现，Z25-07 只管 :115 的比对。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     96,
+     120
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/web/filter/ShallowEtagHeaderFilter.java",
+     160,
+     170
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "版本号在响应整个生成后按内容算，只省传输不省计算；服务端不留缓存项，对不上时没有重新获取回调。"
+   }
+  },
+  {
+   "id": "Z22-02",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "Z24-05 是 RestClientUtils 对 HttpMessageConverter 的认领循环；BaseCodecConfigurer.java:84-107、158-177 是响应式 HttpMessageReader/Writer 的分组与拼序，接口、代码、调用方都不同，不是同一段固定流程，应单独成条。",
+   "cite": {
+    "fixed": [
+     "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+     84,
+     107
+    ],
+    "slot": [
+     "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+     143,
+     156
+    ],
+    "check": [
+     "spring-web/src/main/java/org/springframework/http/codec/support/BaseCodecConfigurer.java",
+     167,
+     177
+    ]
+   },
+   "fix": {
+    "gap": "只是认领链的排队这一半（分段顺序写死在 getReaders/getWriters），认领在 Z22-01；使用者不能指定任意位置。"
+   }
+  },
+  {
+   "id": "Z06-18",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "AbstractAsyncConfiguration.java:61-72 收集唯一的 AsyncConfigurer 供两套配置类使用，与 Z05-17 同形，不属于 Z03-14 的选实现流程，应拆出；AsyncConfigurationSelector.java:34-38 那一半仍归 Z03-14。查抛出时机：executor 供应器到 AsyncExecutionAspectSupport.java:169 才取值，不是启动时。",
+   "cite": {
+    "fixed": [
+     "spring-context/src/main/java/org/springframework/scheduling/annotation/AbstractAsyncConfiguration.java",
+     61,
+     73
+    ],
+    "slot": [
+     "spring-context/src/main/java/org/springframework/scheduling/annotation/AsyncConfigurer.java",
+     34,
+     51
+    ],
+    "check": [
+     "spring-context/src/main/java/org/springframework/scheduling/annotation/AbstractAsyncConfiguration.java",
+     62,
+     69
+    ]
+   },
+   "fix": {
+    "name": "异步执行定制点 AsyncConfigurer",
+    "what": "用一个回调接口给 @Async 提供默认执行器和未捕获异常处理器。",
+    "fixed": "配置类收集 AsyncConfigurer（惰性取值，至多一个）→把两个供应器交给后处理器或切面；返回 null 时回落到内置缺省。XML 的 annotation-driven 不走这个接口，用 executor、exception-handler 属性。",
+    "slot": "实现 AsyncConfigurer，按需覆盖 getAsyncExecutor、getAsyncUncaughtExceptionHandler。",
+    "check": "运行时：多于一个 AsyncConfigurer，在第一次取默认执行器或异常处理器时抛 IllegalStateException，不是启动时。",
+    "gap": "",
+    "anchors": [
+     [
+      "spring-context/src/main/java/org/springframework/scheduling/annotation/AbstractAsyncConfiguration.java",
+      67,
+      "Only one AsyncConfigurer"
+     ],
+     [
+      "spring-context/src/main/java/org/springframework/scheduling/annotation/AsyncConfigurer.java",
+      40,
+      "getAsyncExecutor"
+     ],
+     [
+      "spring-context/src/main/java/org/springframework/scheduling/annotation/ProxyAsyncConfiguration.java",
+      38,
+      "configure"
+     ]
+    ]
+   }
+  }
+ ]
+}

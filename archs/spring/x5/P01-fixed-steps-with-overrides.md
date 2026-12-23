@@ -1,10 +1,10 @@
 # 步骤写死，子类覆盖几步（DataBinder）
 
-[← 返回](README.md) · [规格卡](../../../shapes/examples/P01-myluncher.md) · 实例 `Z07-12`，部分（步骤写死在 `doBind`，不是登记进来的）
+[← 返回](README.md) · [规格卡](../../../shapes/examples/P01-myluncher.md) · 实例 [`Z07-12`](cases/Z07-12.md)，部分（步骤写死在 `doBind`，不是登记进来的） · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
-**先选写法。** 默认直接写一个方法顺序调用，什么框架都别搭。步骤多、流程重要，都不是搭的理由。只有下表某一行的情况整条对得上，才按那一行搭；一行都对不上就别搭。
+**先选写法。** 默认[直接写一个方法顺序调用](P01-plain-sequence.md)，什么框架都别搭。步骤多、流程重要，都不是搭的理由。只有下表某一行的情况整条对得上，才按那一行搭；一行都对不上就别搭。
 
 | 你的情况 | 写法 | 例子页 |
 |---|---|---|
@@ -59,7 +59,7 @@ if (empty) {
 }
 ```
 
-写入阶段，类型转换失败、setter 抛错这类字段错误收集起来记账。嵌套路径中间是 `null`（默认设置下），或关掉 `ignoreUnknownFields` 后写了不存在的字段，异常会直接抛出 `bind`。
+写入阶段，类型转换失败、setter 抛错这类字段错误收集起来记账。关掉自动补齐（`autoGrowNestedPaths`，默认开）后嵌套路径中间是 `null`，或关掉 `ignoreUnknownFields` 后写了不存在的字段，异常会直接抛出 `bind`。
 
 <!-- src: spring-context/src/main/java/org/springframework/validation/DataBinder.java:1645-1654 -->
 ```java
@@ -114,47 +114,131 @@ if (!isAllowed(field.canonicalName())) {
 
 ## 照着写
 
-规则：
+### 规则
 
-1. 总方法声明为 `final`，可变的步骤单独开 `protected` 方法。能查：子类改不了顺序、删不掉步骤。
-2. 子类必须提供的步骤用 `abstract`；可不提供的给默认实现。不要让子类「记得调 super」。
-3. 安全类检查（字段白名单、权限）放在不可覆盖的方法里。
-4. 过程中收集的错误和丢弃项放进返回值，调用方拿得到。
-5. 提前返回要在结果里写明原因，不能和「成功」长得一样。
+1. 总方法声明为 `final`，可变的步骤单独开 `protected` 方法。检查：子类改不了顺序、删不掉步骤。
+2. 子类必须提供的步骤用 `abstract`，可不提供的给默认实现，不靠「记得调 super」。检查：子类里没有必须写的 `super.` 调用。
+3. 字段白名单、金额权限这类安全检查写在 `private` 方法里，子类只能声明名单。检查：覆盖任何钩子都绕不开。
+4. 过程中收集的错误和丢掉的字段放进返回值。检查：结果类型里有这两项。
+5. 有错就不写入，结果和「成功」区分得开，调用方必须先看它再往下走。检查：缺字段时后面的动作不执行。
+6. 入参先复制再改，不动调用方的对象。检查：调用后传入的 Map 不变。
+7. 子类在装配时按来源登记，重复或缺失在启动时报错。检查：少注册一个来源，启动就失败。
 
-示意，已编译，未运行（Java）：
+### 骨架
 
-```text
-record Result(List<String> errors, List<String> dropped) {
-    boolean ok() { return errors.isEmpty(); }
-}
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+
+enum Source { MERCHANT, SUPPORT }
+
+// 规则 4：错误和丢弃项都在结果里
+record IntakeResult(boolean saved, List<String> errors, List<String> dropped) { }
+
+interface Refunds { void insert(Source source, Map<String, String> data); }
 
 abstract class RefundIntake {
-    public final Result accept(Map<String, String> input) {
-        Result r = new Result(new ArrayList<>(), new ArrayList<>());
+    private final Refunds refunds;
+    RefundIntake(Refunds refunds) { this.refunds = Objects.requireNonNull(refunds); }
+
+    abstract Source source();
+
+    // 规则 1：顺序只在这里，子类改不了
+    final IntakeResult accept(Map<String, String> input) {
+        if (input == null || input.isEmpty()) {
+            return new IntakeResult(false, List.of("请求为空"), List.of());
+        }
+        // 规则 6：复制一份再改
         Map<String, String> data = new LinkedHashMap<>(input);
         normalize(data);
-        data.keySet().removeIf(k -> {
-            boolean drop = !allowedFields().contains(k);
-            if (drop) r.dropped().add(k);
-            return drop;
-        });
-        for (String f : requiredFields()) {
-            if (Objects.toString(data.get(f), "").isBlank()) r.errors().add("缺少 " + f);
+        List<String> dropped = dropForbidden(data);
+        List<String> errors = missing(data);
+        errors.addAll(extraChecks(Collections.unmodifiableMap(data)));
+        // 规则 5：有错不写入
+        if (!errors.isEmpty()) {
+            return new IntakeResult(false, List.copyOf(errors), dropped);
         }
-        if (r.ok()) save(data);
-        return r;
+        refunds.insert(source(), Map.copyOf(data));
+        return new IntakeResult(true, List.of(), dropped);
     }
 
+    // 规则 3：白名单和必填检查子类碰不到
+    private List<String> dropForbidden(Map<String, String> data) {
+        List<String> dropped = data.keySet().stream().filter(k -> !allowedFields().contains(k)).toList();
+        data.keySet().removeAll(dropped);
+        data.values().removeIf(Objects::isNull);
+        return dropped;
+    }
+
+    private List<String> missing(Map<String, String> data) {
+        List<String> errors = new ArrayList<>();
+        for (String field : List.of("orderNo", "cents")) {
+            if (data.getOrDefault(field, "").isBlank()) errors.add("缺少 " + field);
+        }
+        return errors;
+    }
+
+    // 规则 2：必须提供的是 abstract，可选的有默认实现
     protected abstract Set<String> allowedFields();
-    protected abstract Set<String> requiredFields();
     protected void normalize(Map<String, String> data) { }
-    protected abstract void save(Map<String, String> data);
+    protected List<String> extraChecks(Map<String, String> data) { return List.of(); }
+}
+
+final class MerchantRefundIntake extends RefundIntake {
+    MerchantRefundIntake(Refunds refunds) { super(refunds); }
+    @Override Source source() { return Source.MERCHANT; }
+    @Override protected Set<String> allowedFields() { return Set.of("orderNo", "cents"); }
+    @Override protected void normalize(Map<String, String> data) {
+        data.replaceAll((k, v) -> v == null ? null : v.strip());
+    }
+}
+
+final class SupportRefundIntake extends RefundIntake {
+    SupportRefundIntake(Refunds refunds) { super(refunds); }
+    @Override Source source() { return Source.SUPPORT; }
+    @Override protected Set<String> allowedFields() { return Set.of("orderNo", "cents", "reason"); }
+    @Override protected List<String> extraChecks(Map<String, String> data) {
+        return data.containsKey("reason") ? List.of() : List.of("客服退款要填原因");
+    }
+}
+
+final class RefundService {
+    private final Map<Source, RefundIntake> intakes = new EnumMap<>(Source.class);
+
+    // 规则 7：装配时查重复和缺失
+    RefundService(List<RefundIntake> all) {
+        for (RefundIntake intake : all) {
+            if (intakes.put(intake.source(), intake) != null) {
+                throw new IllegalStateException("来源重复登记: " + intake.source());
+            }
+        }
+        if (intakes.size() != Source.values().length) {
+            throw new IllegalStateException("有来源没登记: " + intakes.keySet());
+        }
+    }
+
+    String apply(Source source, Map<String, String> input) {
+        IntakeResult result = intakes.get(Objects.requireNonNull(source)).accept(input);
+        // 规则 5：先看结果再往下走
+        if (!result.saved()) return "未受理: " + String.join("，", result.errors());
+        return result.dropped().isEmpty() ? "已受理" : "已受理，忽略了字段 " + result.dropped();
+    }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 步骤是三个方法调用，不是按顺序号排的步骤对象，加一步要改 `doBind`。
-- 步骤之间靠同一个可变的 `MutablePropertyValues` 传话，前一步删掉的后一步就看不到。
-- 缺必填、类型转换这类字段错误不中止，记账后继续。业务骨架里我改成「有错就不写入」，这是另一种取舍。
+- 空输入或 null：整个请求空返回错误；值为 null 的字段当没填。`source` 为 null 直接抛。
+- 重复或重入：骨架没有处理，业务里要给订单号加唯一约束，重复提交按已受理返回。
+- 并发：对象无可变状态；重复写入靠上一条的唯一约束。
+- 失败或超时后结果不明：`insert` 抛错直接向外抛，调用方按订单号查一次再决定是否重提。
+- 数量或时间上限：骨架没有限制字段个数和长度，在接入层限制。
+- 长时间运行：不涉及：不持有跨请求状态。
+
+### 和规格卡不一样的地方
+
+- 步骤是固定的几个方法调用，不是带顺序号的步骤对象，加一步要改总方法。变化点只按业务类型分时照本页。
+- 步骤间靠一个可变的 Map 传话，没有专门的上下文对象。照本页。
+- 框架（`DataBinder`）缺字段、类型错记账后继续写入其余字段。业务代码不照框架：有错整单不写，见规则 5。

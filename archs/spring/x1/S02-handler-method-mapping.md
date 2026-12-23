@@ -1,6 +1,6 @@
 # 注解方法自动进查找表（AbstractHandlerMethodMapping）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S02-registry-match-table.md) · 实例 `Z26-07`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S02-registry-match-table.md) · 实例 `Z26-07`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -118,40 +118,132 @@
 
 ## 照着写
 
-1. 键用值对象，实现好 `equals`/`hashCode`。重复键在启动时抛错，信息写出两个方法。
-2. 启动后打印或断言登记总数和清单。测试里列出应有的键，少一个就失败，用来抓静默漏登。
-3. 扫描时出错要让启动失败，不要吞掉。
-4. 模糊匹配必须有固定的优先级；打平要报错，不许按扫描顺序取。
-5. 有重叠的映射要写请求级测试，因为启动时查不出来。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 键用值对象（`record` 或枚举组合），重复键在启动时抛错，信息写出两个方法。检查：两个方法标同一个键，启动失败。
+2. 启动末尾按精确键核对应支持的键都登记了，有通配兜着不算数。检查：注释掉审批通过方法上的注解，启动失败。
+3. 扫描时发现签名不对、或交来的对象一个标注都没有，让启动失败，不跳过。检查：有这两种错法的测试。
+4. 通配和精确并存时，优先级写死在查找函数里（先精确后通配），不按扫描顺序。检查：打乱对象清单的顺序，结果不变。
+5. 查不到抛错，带上键。检查：传没登记的组合，得到异常。
+6. 有重叠的映射要写请求级测试。（不在骨架里）
+7. 先找到处理方法，再改单据状态。检查：查不到时单据没变。
 
-```text
-record Key(String docType, String action) {}
+单据类型、动作是封闭的一组，别处的流程和表结构也认得它们，所以用枚举。
 
-interface Handler { String handle(String docId); }
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.lang.annotation.*;
+import java.lang.invoke.*;
+import java.lang.reflect.*;
+import java.util.*;
+
+enum DocType { PURCHASE, RETURN }
+enum Action { APPROVE, REJECT, ANY }        // ANY：这类单据其余动作
+
+@Retention(RetentionPolicy.RUNTIME) @Target(ElementType.METHOD)
+@interface Handles { DocType type(); Action action(); }
+
+record Key(DocType type, Action action) {}     // 规则 1：值对象做键
+record Doc(String id, DocType type) {}
 
 final class Dispatcher {
-    private final Map<Key, Handler> table = new HashMap<>();
+    private record Target(Object bean, Method method, MethodHandle call) {}
+    private final Map<Key, Target> table = new HashMap<>();
 
-    void register(Key key, Handler h) {
-        Handler old = table.putIfAbsent(key, h);
-        if (old != null) throw new IllegalStateException("键重复 " + key + ": " + old + " / " + h);
+    Dispatcher(List<Object> beans, Set<Key> required) {
+        for (Object bean : beans) {
+            int found = 0;
+            for (Method m : bean.getClass().getDeclaredMethods()) {
+                Handles h = m.getAnnotation(Handles.class);
+                if (h == null) continue;
+                found++;
+                // 规则 3：签名不对直接抛
+                if (!Arrays.equals(m.getParameterTypes(), new Class<?>[] {Doc.class}) || m.getReturnType() != String.class)
+                    throw new IllegalStateException("签名应为 String f(Doc): " + m);
+                register(new Key(h.type(), h.action()), bean, m);
+            }
+            // 规则 3：交来却一个都没标，多半是忘了写注解
+            if (found == 0) throw new IllegalStateException("没有处理方法 " + bean.getClass());
+        }
+        // 规则 2：核对应支持的键
+        for (Key k : required)
+            if (!table.containsKey(k)) throw new IllegalStateException("没登记 " + k);
     }
-    void verify(Set<Key> expected) {          // 启动末尾调用
-        Set<Key> missing = new HashSet<>(expected);
-        missing.removeAll(table.keySet());
-        if (!missing.isEmpty()) throw new IllegalStateException("没登记 " + missing);
+
+    private void register(Key key, Object bean, Method m) {
+        try {
+            m.setAccessible(true);
+            Target now = new Target(bean, m, MethodHandles.lookup().unreflect(m).bindTo(bean));
+            Target old = table.putIfAbsent(key, now);
+            // 规则 1：报出两个方法
+            if (old != null) throw new IllegalStateException("键重复 " + key + ": " + old.method() + " / " + m);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("取不到方法 " + m, e);   // 规则 3：不吞
+        }
     }
-    String dispatch(Key key, String docId) {
-        Handler h = table.get(key);
-        if (h == null) throw new IllegalArgumentException("无处理方 " + key);
-        return h.handle(docId);
+
+    private Target find(DocType type, Action action) {
+        // 规则 4：先精确，后通配
+        Target t = table.get(new Key(type, action));
+        return t != null ? t : table.get(new Key(type, Action.ANY));
+    }
+
+    MethodHandle require(DocType type, Action action) {
+        // ANY 只用来登记，调用方不许拿它当动作
+        if (action == Action.ANY) throw new IllegalArgumentException("ANY 不是可执行的动作");
+        Target t = find(type, action);
+        // 规则 5：查不到报错
+        if (t == null) throw new IllegalArgumentException("无处理方法 " + type + "/" + action);
+        return t.call();
+    }
+}
+
+interface DocStore { void saveResult(String docId, String result); }
+
+final class ApprovalService {
+    private final Dispatcher dispatcher;
+    private final DocStore store;
+    ApprovalService(Dispatcher dispatcher, DocStore store) { this.dispatcher = dispatcher; this.store = store; }
+
+    void act(Doc doc, Action action) throws Throwable {
+        MethodHandle handler = dispatcher.require(doc.type(), action);   // 规则 7：先找到
+        String result = (String) handler.invoke(doc);
+        store.saveResult(doc.id(), result);                              // 规则 7：后改状态
+    }
+}
+
+final class PurchaseHandlers {
+    @Handles(type = DocType.PURCHASE, action = Action.APPROVE)
+    String approve(Doc d) { return "已下单 " + d.id(); }
+
+    @Handles(type = DocType.PURCHASE, action = Action.ANY)
+    String other(Doc d) { return "退回采购员 " + d.id(); }
+}
+
+final class Wiring {
+    static ApprovalService approvals(DocStore store) {
+        Set<Key> required = Set.of(new Key(DocType.PURCHASE, Action.APPROVE), new Key(DocType.PURCHASE, Action.ANY));
+        return new ApprovalService(new Dispatcher(List.of(new PurchaseHandlers()), required), store);
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 键是一组条件，不是单个值。查表多了「按具体度排序」和「打平报错」。
-- 登记不由实现者发起，由引擎扫描 Bean 完成。
+- 空输入或 null：`type` 或 `action` 为 null 查不到，抛错。外部字符串转枚举在进来处做，转不成就拒绝。
+- 重复或重入：重复键启动时抛。同一单据点两次审批，骨架没有处理，业务里要按单据当前状态做条件更新。
+- 并发：表在构造里填完后只读。处理对象是共享的，不要在字段里放单据数据。
+- 失败或结果不明：处理方法抛错时不保存结果。方法里调了外部系统又超时，结果不明，骨架没有处理。
+- 数量或时间上限：不涉及：方法数量由代码决定。
+- 长时间运行：不涉及：启动后不增删。
+- 代理过的对象：`getDeclaredMethods` 只看本类，父类和代理类上的标注看不到，规则 3 会报出「没有处理方法」。
+
+### 和规格卡不一样的地方
+
+- 框架的键是一组条件，查表要按具体度排序、打平报错。条件真有多个维度时照上面框架流程；只有两个枚举时照骨架，两层查找就够。
+- 登记由引擎扫描完成，不由实现者发起。业务代码照本页，但交给扫描器的对象清单要明写，漏了能报错。
+- 框架对忘标 `@Controller` 的类静默忽略。业务代码听规格卡：启动时核对（规则 2、3）。

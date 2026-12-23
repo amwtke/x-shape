@@ -1,24 +1,48 @@
-# X06 先验后提交：Spring Framework 里的实例
+# X06 先验后提交：在 Spring Framework 里怎么写
 
-[← 总览](../README.md) · [构形说明](../../../shapes/X06-prepare-then-commit.md) · [速查](../../SHAPES.md)
+[← 总览](../README.md) · [构形说明](../../../shapes/X06-prepare-then-commit.md)
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
 **回答的问题**：一次改动涉及多处或多方，怎样保证要么全部生效，要么像没发生过？
 
-共 3 处，其中 0 处贴合。「贴合」是框架、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。
+**一句话**：把改动分成「准备」和「提交」两段。准备阶段可以失败、可以丢弃，不影响现有状态；所有检查都通过之后，提交阶段一次完成，而且不允许失败。
 
-## 先选变体，再看例子
+**选之前先问自己**：失败时只要把草稿扔掉就行，还是有别人手里已经占住的东西要还？
 
-| 变体 | 什么时候选它 | 照着写的例子 | 全部实例 |
-|---|---|---|---|
-| [S11 校验后原子提交（Validate-then-Commit）](../../../shapes/S11-validate-then-commit.md) | 只有一方：改的是自己掌握的一份状态。 | [整体匹配成功才写请求属性（RequestModifyingPredicate）](S11-stage-then-commit.md) | [贴合 0，部分 3](S11.md) |
-| [S10 三段式协商（Three-phase Negotiation）](../../../shapes/S10-three-phase-negotiation.md) | 有多方：每一方都可能说不行，必须全都同意才能做。 | — | 没有 |
+## 选写法
+
+对上「需求里出现什么」那一列，就打开那一行的例子页，照它最后一节「照着写」写。
+
+| 写法 | 需求里出现什么 | 别用的时候 | 照着写 | 这个框架里的实例 |
+|---|---|---|---|---|
+| **S11 校验后原子提交** | 这一批价格或配置要一起生效；整批导入有一条错就全部不生效；先预览再确认；改单后整单重新校验，不过就保持原样；几段判断全通过才把结果记到订单上。<br>改的是自己掌握的一份状态：先在副本或待写清单上改，整体校验通过后一次换上。 | 别的系统各自占着库存、额度，失败要通知它们释放：用 S10。已经真的扣款、发货，失败要倒着撤：用 X05。 | [整体匹配成功才写请求属性（RequestModifyingPredicate）](S11-stage-then-commit.md) | [3 处](S11.md#s11-校验后原子提交) |
+| **S10 三段式协商** | 下单同时占库存、优惠券、信用额度，任何一方不行，已占的要释放；几个子系统都同意才能升级套餐；先冻结再确认。<br>有多个独立参与方，每方都能拒绝，并且各有预占、确认、释放三个动作。 | 状态都在自己手里、放弃只需丢草稿：用 S11。步骤有先后依赖、做的是真事：用 X05。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S10-three-phase-negotiation.md) 写 | 没有 |
+
+## 需求里还带着别的事
+
+- 已经扣款、开通、发货，失败要按相反顺序撤销 → [X05 步骤链与撤销：在 Spring Framework 里怎么写](../x5/README.md)
+- 提交时发现别人改过，要重读重算再提交 → [X07 重试与升级：在 Spring Framework 里怎么写](../x7/README.md)
+- 生效以后要通知别人，或等事务提交后再发消息 → [X11 异步与延后：在 Spring Framework 里怎么写](../x11/README.md)
+- 一张单子有固定的状态流转 → [X08 状态机：在 Spring Framework 里怎么写](../x8/README.md)
+- 确认做到一半进程重启了，要接着做完 → [X15 恢复与对账：在 Spring Framework 里怎么写](../x15/README.md)
+
+## 别和这些混
+
+- 和 X05 步骤链与撤销：X06 在确认之前不真做，所以不需要撤销；X05 是做了再撤。预留做不到的地方（比如已经发出去的短信）只能用 X05。
+- 和 X07 的乐观重试（S13）：X06 保证不出现半成品，S13 处理和别人撞车。两者常连用：校验→提交时发现版本变了→重试。
+
+## 证据：这个框架里的全部实例
+
+共 3 处，0 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
+
+- [S11 校验后原子提交（Validate-then-Commit）](S11.md)：贴合 0，部分 3
+- S10 三段式协商（Three-phase Negotiation）：没有
 
 ## 主要归在别处，但也用到它
 
-- `Z06-21` Quartz 作业与触发器的启动期登记 SchedulerAccessor → X15/S35
-- `Z16-11` 事务同步回调（TransactionSynchronization / TransactionSynchronizationManager，含响应式版与 JTA 适配） → X11/S19
-- `Z18-08` 监听连接恢复与退避 recoverAfterListenerSetupFailure → X07/NEW
-- `Z19-20` 返回值编码模板 AbstractEncoderMethodReturnValueHandler → X05/P01
-- `Z23-15` 响应提交状态：提交后状态码和头不可改 → X08/P02
+- [Quartz 作业与触发器的启动期登记 SchedulerAccessor](../x15/cases/Z06-21.md) `Z06-21` → X15/S35
+- [事务同步回调（TransactionSynchronization / TransactionSynchronizationManager，含响应式版与 JTA 适配）](../x11/cases/Z16-11.md) `Z16-11` → X11/S19
+- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/NEW
+- [返回值编码模板 AbstractEncoderMethodReturnValueHandler](../x5/cases/Z19-20.md) `Z19-20` → X05/P01
+- [响应提交状态：提交后状态码和头不可改](../x8/cases/Z23-15.md) `Z23-15` → X08/P02

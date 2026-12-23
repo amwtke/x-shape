@@ -1,6 +1,6 @@
 # 给出站调用套认证打点等层（ExchangeFilterFunction）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S41-wrapper-stack.md) · 实例 `Z27-06`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S41-wrapper-stack.md) · 实例 `Z27-06`，贴合 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -91,46 +91,139 @@
 
 ## 照着写
 
-1. 请求对象做成不可变，层里改就复制。
-2. 层的顺序写在一处。要想清楚：重试层在签名层外面，每次重试才会重新签名。
-3. 拿了响应就必须二选一：原样或转换后交给外层，或者读完/释放掉再报错。
-4. 重试只包幂等调用；扣款类要带幂等键。
-5. 不往里传时返回一个明确的结果或错误，不返回空。
-6. 凭证之类在建层时传入，层里不存请求级状态。
+### 规则
 
-示意，已编译，未运行（Java）（同步写法）：
+1. 请求对象不可变，层里要改就复制一份往下传。检查：请求是 record，里面的集合做了只读复制。
+2. 层的顺序只写一处，重试层必须在签名层外面（每次重发都重新签名）。检查：顺序写反，装配失败。
+3. 不打算交给外层的响应，丢弃前先关掉。检查：重试三次，前两次的响应都被关。
+4. 只有带幂等键的请求才重试，次数有上限。检查：不带键时最里层只被调一次。
+5. 超时或断线说明结果不明，返回「未知」，不当成失败，也不返回 null。检查：让最里层抛超时，拿到 `UNKNOWN`。
+6. 密钥之类在建层时传入，层里不存请求级状态。检查：层的字段全是 final。
 
-<!-- stub: record PayResult(boolean ok) {} -->
+### 骨架
 
-```text
-record PayCall(String orderId, Map<String, String> headers) {
-    PayCall { headers = Map.copyOf(headers); }
-    PayCall header(String k, String v) {
-        var m = new LinkedHashMap<>(headers);
-        m.put(k, v);
-        return new PayCall(orderId, m);
+示意，已编译，未运行（Java 21）。同步写法。
+
+<!-- skel -->
+```java
+import java.io.UncheckedIOException;
+import java.util.*;
+import java.util.function.Function;
+
+enum PayStatus { OK, DECLINED, BUSY, UNKNOWN }
+
+// 规则 1：不可变，改就复制
+record PayCall(String orderId, long cents, Map<String, String> headers) {
+    PayCall {
+        Objects.requireNonNull(orderId, "orderId");
+        if (cents <= 0) throw new IllegalArgumentException("金额必须大于 0");
+        headers = Map.copyOf(headers);
+    }
+    PayCall header(String key, String value) {
+        Map<String, String> copy = new HashMap<>(headers);
+        copy.put(key, value);
+        return new PayCall(orderId, cents, copy);
     }
 }
 
-interface Gateway { PayResult send(PayCall call); }
-interface GatewayLayer { PayResult send(PayCall call, Gateway next); }
-
-static Gateway apply(List<GatewayLayer> layers, Gateway real) {
-    Gateway chain = real;
-    for (int i = layers.size() - 1; i >= 0; i--) {
-        GatewayLayer layer = layers.get(i);
-        Gateway next = chain;
-        chain = call -> layer.send(call, next);
+record PayReply(PayStatus status, AutoCloseable body) implements AutoCloseable {
+    static PayReply of(PayStatus status) { return new PayReply(status, () -> {}); }
+    @Override public void close() {
+        try { body.close(); } catch (Exception e) { System.err.println("响应没关掉: " + e); }
     }
-    return chain;
 }
 
-GatewayLayer idempotency = (call, next) ->
-        next.send(call.header("Idempotency-Key", call.orderId()));
+interface Gateway { PayReply send(PayCall call); }
+
+interface GatewayLayer {
+    String name();
+    PayReply send(PayCall call, Gateway next);
+}
+
+// 规则 6：字段只有建层时传入的东西
+record IdempotencyLayer(String name) implements GatewayLayer {
+    public PayReply send(PayCall call, Gateway next) {
+        return next.send(call.header("Idempotency-Key", call.orderId()));
+    }
+}
+
+record RetryLayer(String name, int maxAttempts) implements GatewayLayer {
+    public PayReply send(PayCall call, Gateway next) {
+        // 规则 4：没有幂等键只发一次
+        int limit = call.headers().containsKey("Idempotency-Key") ? maxAttempts : 1;
+        PayReply reply = next.send(call);
+        for (int i = 1; i < limit && reply.status() == PayStatus.BUSY; i++) {
+            // 规则 3：丢弃旧响应前先关掉
+            reply.close();
+            reply = next.send(call);
+        }
+        return reply;
+    }
+}
+
+record SignLayer(String name, Function<PayCall, String> signer) implements GatewayLayer {
+    public PayReply send(PayCall call, Gateway next) {
+        return next.send(call.header("Signature", signer.apply(call)));
+    }
+}
+
+final class Gateways {
+    static Gateway build(List<GatewayLayer> layers, Gateway real) {
+        List<String> names = layers.stream().map(GatewayLayer::name).toList();
+        // 规则 2：顺序在装配时查
+        int retry = names.indexOf("retry"), sign = names.indexOf("sign");
+        if (new HashSet<>(names).size() != names.size() || sign < 0 || retry > sign)
+            throw new IllegalStateException("层重名、缺 sign，或 retry 不在 sign 外面: " + names);
+        // 规则 5：最里层把超时、断线转成「未知」，null 直接报错
+        Gateway chain = call -> {
+            try {
+                return Objects.requireNonNull(real.send(call), "渠道实现返回了 null");
+            } catch (UncheckedIOException e) {
+                return PayReply.of(PayStatus.UNKNOWN);
+            }
+        };
+        for (int i = layers.size() - 1; i >= 0; i--) {
+            GatewayLayer layer = layers.get(i);
+            Gateway next = chain;
+            chain = call -> Objects.requireNonNull(layer.send(call, next), () -> layer.name() + " 返回了 null");
+        }
+        return chain;
+    }
+}
+
+final class PaymentService {
+    private final Gateway gateway;
+
+    PaymentService(Gateway real, Function<PayCall, String> signer) {
+        // 规则 2：顺序只写在这里，先写的在外层
+        this.gateway = Gateways.build(List.of(
+                new IdempotencyLayer("idempotency"),
+                new RetryLayer("retry", 3),
+                new SignLayer("sign", signer)), real);
+    }
+
+    PayStatus pay(String orderId, long cents) {
+        // 在数据库事务外面调
+        try (PayReply reply = gateway.send(new PayCall(orderId, cents, Map.of()))) {
+            return reply.status();
+        }
+    }
+}
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 层不是「实现下一层的接口」，而是单独的过滤器接口加一个 `next`；套好以后才又变回同一个接口。
-- 观测层由框架固定放在最里面，用 `filter` 登记的层排不到它里面去。
-- 整个换掉最里层实现是允许的（`exchangeFunction`）。
+- 空输入或 null：订单号为 null、金额不为正在建请求时抛错；任何一层返回 null 抛错并带层名。
+- 重复或重入：除重试层外，每层只许调一次 `next`，调两次就发两次，骨架不拦。幂等层要排在重试层外面，放反了会静默变成不重试。
+- 层抛错：发出之前抛，请求没出去。拿到响应之后抛，这一层要先 `close`，结果按不明处理。
+- 重复提交：幂等键用订单号，渠道要认这个键。一个订单分多笔支付时，键要换成支付单号。
+- 并发：链和层无可变状态，可共用。同一订单并发调用，骨架没有处理，业务里要先抢占支付单状态。
+- 失败或超时：超时返回 `UNKNOWN`，不自动重发；业务里要记「待确认」，再查单或对账。只有渠道明确说「忙」才重发。真实客户端抛的超时、断线要包成 `UncheckedIOException` 才会变成 `UNKNOWN`；别的异常原样抛出，也可能已经发出去了。
+- 数量上限：最多发 3 次。重发之间没有退避，业务里要加间隔，见 [重试](../x7/NEW-retry-with-backoff.md)。
+- 长时间运行：超时要设在真实客户端上，骨架没有处理。
+
+### 和规格卡不一样的地方
+
+- 规格卡让层实现和下层相同的接口。这里层是「过滤器接口加 `next`」，套好后才变回 `Gateway`。听本页的：单操作接口这样写省掉每层一个转发基类。
+- Spring 把观测层固定放在最里面，重试再调 `next` 时里层全部重跑，也不问是否幂等。听本页的规则 4。
+- 规格卡要求层数上限、按相反顺序拆除。骨架没写（层数由装配处的固定清单决定，层不持有资源）。清单来自配置时听规格卡，加上限。

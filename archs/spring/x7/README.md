@@ -1,33 +1,53 @@
-# X07 重试与升级：Spring Framework 里的实例
+# X07 重试与升级：在 Spring Framework 里怎么写
 
-[← 总览](../README.md) · [构形说明](../../../shapes/X07-retry-and-escalate.md) · [速查](../../SHAPES.md)
+[← 总览](../README.md) · [构形说明](../../../shapes/X07-retry-and-escalate.md)
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
 **回答的问题**：操作可能失败，也可能和别人撞车：谁来决定再试、试几次、不行了怎么办？
 
-共 7 处，其中 4 处贴合。「贴合」是框架、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。
+**一句话**：重试的循环和升级的阶梯都放在框架里：业务只提供「做一次」的代码和每一级的手段，并保证做一次的代码可以重做；次数、间隔、什么时候升级、最后怎么收场，由框架统一掌握。
 
-## 先选变体，再看例子
+**选之前先问自己**：失败以后再做的是同一件事，还是换一种办法？同一件事的话：是被别人抢先改了数据，还是对方暂时不行？有没有人在等这次的结果？
 
-| 变体 | 什么时候选它 | 照着写的例子 | 全部实例 |
-|---|---|---|---|
-| [S13 乐观重试环（Optimistic Retry Loop）](../../../shapes/S13-optimistic-retry.md) | 再来的是同一件事：和别人撞车了，整段重做。 | — | 没有 |
-| [S12 升级阶梯（Escalation Ladder）](../../../shapes/S12-escalation-ladder.md) | 要换手段：轻的办法不管用，换更重、影响面更大的办法。 | [一种连不上就换下一种（SockJsClient）](S12-transport-fallback.md) | [贴合 0，部分 2](S12.md) |
-| **现有变体都不合适** | 构形对得上，但没有合适的变体，见下面的细分 | [给方法贴注解就带重试（Retryable）](NEW-declarative-retry.md)<br>[瞬时故障隔一会儿再试（RetryTemplate）](NEW-retry-with-backoff.md) | [贴合 4，部分 1](NEW.md) |
+## 选写法
 
-## 可以再分细的地方
+对上「需求里出现什么」那一列，就打开那一行的例子页，照它最后一节「照着写」写。
 
-复核者提出的建议，只有这一个框架的证据，还没有并进规格卡。
+| 写法 | 需求里出现什么 | 别用的时候 | 照着写 | 这个框架里的实例 |
+|---|---|---|---|---|
+| **有人等结果的退避重试**<br>X07 下的新写法，规格卡里还没有 | 「调第三方超时了重试几次」「对方限流、繁忙，过一会儿再发」「网络抖动」「发送失败要重试，但不能发两遍」。<br>一次调用失败后过一会儿原样再做，有次数和总时限，试完把结论交给调用者（接口请求或当场执行的后台任务都算）。超时要当成「不知道做没做」单独处理。 | 错误是确定性的（参数不对、余额不足）不重试。没人等结果的长连接看「断线重连」那行。要换通道或转人工看 S12。要隔几分钟以上再试、进程重启后还得接着试的，光靠内存里的循环不够，另看 X15。 | [瞬时故障隔一会儿再试（RetryTemplate）](NEW-retry-with-backoff.md)<br>另见 [给方法贴注解就带重试（Retryable）](NEW-declarative-retry.md) | [3 处](NEW.md#有人等结果的退避重试) |
+| **没人等结果的断线重连**<br>X07 下的新写法，规格卡里还没有 | 「订阅断了自动重连」「消息队列连不上要自己恢复」「长连接掉线后接着收」「恢复后补上漏掉的」。<br>目标是让一条长期连接恢复可用：按间隔一直试，只许一个恢复在跑，停机能打断。 | 一次性的请求失败重试，看「退避重试」那行。 | [长连接断了按间隔一直重连到能用（DefaultMessageListenerContainer）](NEW-reconnect-loop.md) | [2 处](NEW.md#没人等结果的断线重连) |
+| **S12 升级阶梯** | 「推送不行发短信，再不行打电话」「主通道失败走备用通道」「重试不行就换个重的办法」「最后转人工」。<br>有几种轻重不同的办法做同一件事，前一种失败才用下一种，最后有收尾动作。 | 只是同一种办法再做一次，看「退避重试」那行。事先就知道对方不支持，直接过滤掉，不用试。 | [一种连不上就换下一种（SockJsClient）](S12-transport-fallback.md) | [2 处](S12.md#s12-升级阶梯) |
+| **S13 乐观重试环** | 「两个人同时改同一条记录」「版本号变了就重新读、重新算、再提交」「并发扣减冲突后重来」。<br>提交时靠版本号一类凭据发现被别人抢先了，丢掉本轮结果，整段重读重做。 | 对方超时、繁忙、网络抖动没有版本号可比，不是这一行，看「退避重试」那行。重做段里已经发了短信、扣了款的也不能用。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S13-optimistic-retry.md) 写 | 没有 |
 
-| 变体 | 写法 | 怎么区分 | 证据 |
-|---|---|---|---|
-| NEW | **瞬时故障退避重试·单次调用型** | 有没有调用者在等这次操作的结果？有：次数或时限耗尽后把异常交回调用者 | `Z06-13` 重试循环 RetryTemplate、`Z05-18` 方法级重试 @Retryable / AbstractRetryInterceptor |
-| NEW | **瞬时故障退避重试·长期连接恢复型** | 没有调用者等结果，目标是让长期连接恢复可用：按间隔一直试，间隔策略返回停止时放弃或停组件 | `Z18-08` 监听连接恢复与退避 recoverAfterListenerSetupFailure、`Z19-32` 断线重连循环与间隔策略 ReconnectStrategy |
+## 需求里还带着别的事
+
+- 同一件事不许做两遍：重复请求、并发点两次，要先占住再做 → [用 CAS 推进提交状态（AbstractServerHttpResponse）](../x8/P02-cas-advance.md)
+- 要隔很久再试，或进程重启后没发完的还要接着发 → [X15 恢复与对账：在 Spring Framework 里怎么写](../x15/README.md)
+- 试完还不行要通知别的模块或发事件转人工 → [X12 钩子：在 Spring Framework 里怎么写](../x12/README.md)
+- 要发现「超时了、好久没动静了」 → [X16 期限与心跳：在 Spring Framework 里怎么写](../x16/README.md)
+- 失败后要把前面做过的步骤撤回来 → [X05 步骤链与撤销：在 Spring Framework 里怎么写](../x5/README.md)
+- 同时在发的数量要限住，免得重试把对方压垮 → [X13 限额与流控：在 Spring Framework 里怎么写](../x13/README.md)
+
+## 别和这些混
+
+- 和 X05 步骤链与撤销：撤销是往回走，重试和升级是继续往前试。
+- 和 X04 的能力协商（S06）：S06 是事先知道不支持，S12 是试过失败了。
+- 和 X16 期限与心跳：发现「超时了、没动静了」是 X16；发现以后再试几次、换什么手段，是 X07。
+
+## 证据：这个框架里的全部实例
+
+共 7 处，3 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
+
+- S13 乐观重试环（Optimistic Retry Loop）：没有
+- [S12 升级阶梯（Escalation Ladder）](S12.md)：贴合 0，部分 2
+- [规格卡以外的新写法](NEW.md)：贴合 3，部分 2
 
 ## 主要归在别处，但也用到它
 
-- `Z06-14` 重试判定 RetryPolicy 与 Builder → X01/S01
-- `Z06-15` 退避算法 BackOff / BackOffExecution → X01/S01
-- `Z14-12` 解释转编译的升级与回退 SpelExpression.checkCompile / compileExpression → X17/S40
-- `Z18-09` 连接异常广播 AggregatedExceptionListener / ChainedExceptionListener → X12/S20
+- [重试判定 RetryPolicy 与 Builder](../x1/cases/Z06-14.md) `Z06-14` → X01/S01
+- [退避算法 BackOff / BackOffExecution](../x1/cases/Z06-15.md) `Z06-15` → X01/S01
+- [AST 节点上的访问器命中缓存（cachedReadAccessor / cachedExecutor / CachedIndexState）](../x17/cases/Z14-09.md) `Z14-09` → X17/S40
+- [解释转编译的升级与回退 SpelExpression.checkCompile / compileExpression](../x17/cases/Z14-12.md) `Z14-12` → X17/S40
+- [连接异常广播 AggregatedExceptionListener / ChainedExceptionListener](../x12/cases/Z18-09.md) `Z18-09` → X12/S20

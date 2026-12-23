@@ -1,6 +1,6 @@
 # 挨个试，返回空就换下一个（ProtocolResolver）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S04-claim-chain.md) · 实例 `Z11-07`，贴合
+[← 返回](README.md) · [规格卡](../../../shapes/S04-claim-chain.md) · 实例 [`Z11-07`](cases/Z11-07.md)，部分 · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
@@ -108,43 +108,135 @@ public interface ProtocolResolver {
 
 ## 照着写
 
-1. 先判断「是不是我的」，不是就立刻返回 null。判断阶段不做任何有副作用的事。
-2. 不认领用 null；是我的但坏了就抛异常，信息里带输入。两者不许混。
-3. 认领条件要窄，用明确前缀或格式。两个解析器的条件不重叠。
-4. 顺序在一处代码里声明，不靠 Bean 加载先后。
-5. 兜底尽量报「无法识别」，不要猜。
+### 规则
 
-示意，已编译，未运行（Java）：
+1. 先判断是不是自己的；不是就立刻返回「不是我的」，之前不做任何有副作用的事。检查：前缀不对时没有查库。
+2. 回答分三种：认领、不是我的、是我的但坏了。不用 null 表示。检查：返回类型是封闭的三种。
+3. 认领条件用明确前缀，两个解析器不重叠。检查：启动时查前缀互不包含。
+4. 顺序只在装配处声明一次。检查：链是不可变列表。
+5. 「坏了」立即停止，不交给后面；解析器意外抛错也带上输入抛出。检查：有测试。
+6. 没人认领就报「无法识别」并计数，不设什么都接的缺省。检查：乱码输入得到错误。
+7. 结果带上是谁认领的。检查：返回值里有 `claimedBy`。
 
-```text
+### 骨架
+
+示意，已编译，未运行（Java 21）。
+
+<!-- skel -->
+```java
+import java.util.*;
+import java.util.concurrent.atomic.LongAdder;
+
 record Doc(String kind, String id) {}
 
-interface DocResolver { Doc resolve(String code); }      // null = 不是我的
+// 规则 2：三种回答
+sealed interface Answer {
+    record Claimed(Doc doc) implements Answer {}
+    record NotMine() implements Answer {}
+    record Broken(String reason) implements Answer {}
+}
+
+interface DocResolver {
+    String prefix();
+    Answer resolve(String code);
+}
+
+final class PrefixResolver implements DocResolver {
+    private final String prefix;
+    private final String kind;
+    PrefixResolver(String prefix, String kind) { this.prefix = prefix; this.kind = kind; }
+    public String prefix() { return prefix; }
+    public Answer resolve(String code) {
+        // 规则 1：先判断，不是就返回
+        if (!code.startsWith(prefix)) return new Answer.NotMine();
+        String id = code.substring(prefix.length());
+        if (!id.matches("[0-9]+")) return new Answer.Broken(kind + " 编号应为数字");
+        return new Answer.Claimed(new Doc(kind, id));
+    }
+}
+
+record Found(Doc doc, String claimedBy) {}
 
 final class DocLookup {
     private final List<DocResolver> chain;
-    DocLookup(List<DocResolver> ordered) { this.chain = List.copyOf(ordered); }
+    final LongAdder unclaimed = new LongAdder();
 
-    Doc find(String code) {
-        for (DocResolver r : chain) {
-            Doc d = r.resolve(code);
-            if (d != null) return d;
+    DocLookup(List<DocResolver> ordered) {
+        // 规则 4：不可变
+        this.chain = List.copyOf(ordered);
+        // 规则 3：前缀非空且互不包含
+        for (int i = 0; i < chain.size(); i++) {
+            String a = chain.get(i).prefix();
+            if (a.isEmpty()) throw new IllegalStateException("前缀为空");
+            for (int j = i + 1; j < chain.size(); j++) {
+                String b = chain.get(j).prefix();
+                if (a.startsWith(b) || b.startsWith(a)) throw new IllegalStateException("前缀重叠 " + a + " " + b);
+            }
         }
+    }
+
+    Found find(String code) {
+        if (code == null || code.isBlank() || code.length() > 64) {
+            throw new IllegalArgumentException("单号为空或过长");
+        }
+        for (DocResolver r : chain) {
+            Answer answer;
+            try {
+                answer = r.resolve(code);
+            } catch (RuntimeException e) {
+                // 规则 5：意外错误带输入抛出，不往后传
+                throw new IllegalStateException("解析出错 " + code, e);
+            }
+            switch (answer) {
+                // 规则 7：带上认领者
+                case Answer.Claimed c -> { return new Found(c.doc(), r.prefix()); }
+                // 规则 5：坏了就停
+                case Answer.Broken b -> throw new IllegalArgumentException(b.reason() + "：" + code);
+                case Answer.NotMine n -> { }
+            }
+        }
+        // 规则 6：统一报无法识别并计数
+        unclaimed.increment();
         throw new IllegalArgumentException("无法识别的单号 " + code);
     }
 }
 
-final class RefundResolver implements DocResolver {
-    public Doc resolve(String code) {
-        if (!code.startsWith("RF-")) return null;
-        String id = code.substring(3);
-        if (id.isEmpty()) throw new IllegalArgumentException("退款单号缺编号 " + code);
-        return new Doc("REFUND", id);
+interface RefundStore { void addNote(String kind, String id, String note); }
+
+final class SupportService {
+    private final DocLookup lookup;
+    private final RefundStore store;
+    SupportService(DocLookup lookup, RefundStore store) { this.lookup = lookup; this.store = store; }
+
+    void note(String code, String text) {
+        Found found = lookup.find(code.strip());   // 认出来以后才写
+        store.addNote(found.doc().kind(), found.doc().id(), text);
+    }
+}
+
+final class App {
+    static SupportService wire(RefundStore store) {
+        // 规则 4：顺序只写在这里
+        DocLookup lookup = new DocLookup(List.of(
+                new PrefixResolver("RF-", "REFUND"),
+                new PrefixResolver("OD-", "ORDER"),
+                new PrefixResolver("EXT-", "EXTERNAL")));
+        return new SupportService(lookup, store);
     }
 }
 ```
 
-和规格卡不一样的地方：
+### 边界情况
 
-- 无人认领不报错，退到缺省规则，而缺省规则什么都接。
-- 没有记录是谁认领的。
+- 空输入或 null：`find` 拒绝；`note` 传 null 单号会在 `strip` 处抛空指针，入口要先校验。
+- 重复或重入：查单号只读。重复加备注骨架没有处理，业务里要带请求号去重。
+- 并发：链不可变，解析器无状态。
+- 失败或超时后结果不明：本例判定不碰外部。要查库的解析器超时应抛异常，不许回答「不是我的」。
+- 数量或时间上限：单号限 64 字符。
+- 长时间运行：加解析器要改装配处并重启。
+
+### 和规格卡不一样的地方
+
+- 框架用 null 表示不认领；规格卡要求三值。业务代码听规格卡，骨架用三值。
+- 框架无人认领时退到什么都接的缺省规则；规格卡要求统一报无法识别。业务代码听规格卡。
+- 框架不记是谁认领的；业务代码听规格卡，结果带 `claimedBy`。
