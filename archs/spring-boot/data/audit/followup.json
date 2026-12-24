@@ -1,0 +1,829 @@
+[
+ {
+  "name": "内嵌服务器静态资源根目录的来源次序（DocumentRoot.getValidDirectory）",
+  "what": "同一个应用可能以 war 包、解开的 war 或源码目录运行，静态资源根目录要按固定先后找一个。",
+  "fixed": "依次取：显式设置的目录、当前代码所在的 .war 文件、解开的 war 里 WEB-INF 的上一级、当前目录下的 src/main/webapp（环境变量 WAR_SOURCE_DIRECTORY 可改名）、public、static；前面有值就不再往后找。",
+  "slot": "用属性或工厂设置给一个目录，排在最前。",
+  "check": "没人拦：显式给的目录在这里不核对是否存在；都找不到返回 null，服务器改用临时目录，只打 debug 日志。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/DocumentRoot.java",
+    66,
+    "getValidDirectory"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/DocumentRoot.java",
+    45,
+    "commonDocRoots"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "几个来源写死在一个方法里，不能登记新来源；没有统一的认领接口，找不到也不报错。",
+  "also": [],
+  "why": "DocumentRoot.java:66-78 是「第一个有值的赢」的来源链，Tomcat 和 Jetty 两个工厂共用；账本记成 none:ALG，第一遍漏了。",
+  "cite": {
+   "fixed": [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/DocumentRoot.java",
+    66,
+    78
+   ],
+   "slot": [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/DocumentRoot.java",
+    42,
+    59
+   ],
+   "check": null
+  },
+  "id": "M01+1",
+  "kind": "found",
+  "from": "M01",
+  "question": "来源次序写死，但有一级是使用者给的，两家服务器共用。按尺度第 3 条「几个来源挨个看、第一个有值的赢」够不够立条？ 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "GraphQL 模式文件按目录收齐（GraphQlAutoConfiguration.resolveSchemaResources）",
+  "what": "给接口加一块类型定义只放一个模式文件，不改任何总清单。",
+  "fixed": "对 spring.graphql.schema.locations 的每个目录和每个扩展名拼成通配模式查资源，全部收齐后再接上 additional-files，一起交给 GraphQlSource 的构建器；解析与合并在 Spring GraphQL / graphql-java 里。",
+  "slot": "把 .graphqls 或 .gqls 文件放进配置的目录（缺省 classpath:graphql/**/）。",
+  "check": "静默：某个位置查资源抛 IOException 时只记 debug 日志、当作空；没有任何模式文件、也没有定制器或自定义 GraphQlSource 时，条件不成立，整套自动配置静默不装。",
+  "anchors": [
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/GraphQlAutoConfiguration.java",
+    85,
+    "resolveSchemaResources"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/GraphQlAutoConfiguration.java",
+    111,
+    "resolveSchemaResources"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/DefaultGraphQlSchemaCondition.java",
+    58,
+    "resolveSchemaResources"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "就地声明的是整个文件，没有级别和先后；Boot 只做收集，合并在库里；一个文件都没找到不报错。和 Z20-20（WSDL、XSD 按目录登记）同一类。",
+  "also": [],
+  "why": "现有 GraphQL 条目（Z16-12 并入 Z22-05）只记定制器链，DefaultGraphQlSchemaCondition 只记成 Condition 的实现，按目录收模式文件这段没有条目。",
+  "cite": {
+   "fixed": [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/GraphQlAutoConfiguration.java",
+    83,
+    100
+   ],
+   "slot": [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/GraphQlAutoConfiguration.java",
+    106,
+    125
+   ],
+   "check": [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/DefaultGraphQlSchemaCondition.java",
+    58,
+    67
+   ]
+  },
+  "id": "M02+1",
+  "kind": "found",
+  "from": "M02",
+  "question": "和已记的 Z20-20（按目录登记 WSDL、XSD）同类。够不够单独一条，还是该并进 Z20-20？并的话写 drop，why 里说明。 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "MIME 类型表：内置缺省行加使用者追加行（MimeMappings）",
+  "what": "静态资源的 Content-Type 按扩展名决定；缺省给一张大表，使用者加一行就能补充或改掉某个扩展名。",
+  "fixed": "缺省表先查内置常用行，未命中才读 mime-mappings.properties；每个服务器工厂拿一份惰性副本，第一次增删时才复制全表；扩展名一律转小写存取，后加的同名行覆盖先前的。Jetty 启动时把全表逐行登记给服务器；内嵌 Tomcat 先问容器自己，查不到才问这张表。",
+  "slot": "配 server.mime-mappings.<扩展名>=<类型>，或在定制器里调 addMimeMappings。",
+  "check": "运行时：add 只拒绝 null；默认属性文件读不了抛 IllegalArgumentException；扩展名或类型写错没人拦，静默生效。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/MimeMappings.java",
+    299,
+    "load"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/MimeMappings.java",
+    86,
+    "add"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/ServerProperties.java",
+    180,
+    "mimeMappings"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    188,
+    "addMimeMapping"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "行是「键→值」的取值表，不是操作、字段、规则，也不是例外标志；现有变体没有「内置缺省行加使用者覆盖行」这一种。整表没有任何内容校验。",
+  "also": [],
+  "why": "清点时按缓存记在 X17（Z19-14），复核以不是缓存为由删掉并提到应按缺省表处理，之后没有条目接手。表和使用者追加行在 MimeMappings.java:86-91、ServerProperties.java:180 都在。",
+  "cite": {
+   "fixed": [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/MimeMappings.java",
+    287,
+    306
+   ],
+   "slot": [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/MimeMappings.java",
+    235,
+    246
+   ],
+   "check": null
+  },
+  "id": "M03+1",
+  "kind": "found",
+  "from": "M03",
+  "question": "第一遍按缓存记（Z19-14）被删掉了。按「内置缺省行加使用者追加行的对照表」看，够不够一条？归 X03/NEW 还是 X03/S05？ 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "定时任务端点按任务类型选描述器（ScheduledTasksEndpoint.TaskType）",
+  "what": "不同种类的定时任务字段不同，端点要按种类给出各自的描述并分组返回。",
+  "fixed": "遍历所有持有者的任务，按枚举声明次序取第一个 isInstance 成立的类型，用它的描述器生成描述，再按描述自带的类型归组；认不出的任务直接不列出。",
+  "slot": "框架内部：新种类要在枚举里加一行（任务类、描述器函数），写描述类，并在返回对象里加一组。",
+  "check": "没人管：认不出的任务类型静默不出现在结果里。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/scheduling/ScheduledTasksEndpoint.java",
+    235,
+    "TaskType"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/scheduling/ScheduledTasksEndpoint.java",
+    65,
+    "forTask"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/scheduling/ScheduledTasksEndpoint.java",
+    223,
+    "CUSTOM_TRIGGER"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表是私有枚举，外部不能登记；匹配用 isInstance 按次序而不是键直查。",
+  "also": [],
+  "why": "和已记的 Z25-14（QuartzEndpoint 的触发器描述器表，X01/S02）同一写法；账本只记了 ext:Endpoint。交补查单元定。",
+  "cite": {
+   "fixed": [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/scheduling/ScheduledTasksEndpoint.java",
+    61,
+    74
+   ],
+   "slot": [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/scheduling/ScheduledTasksEndpoint.java",
+    216,
+    240
+   ],
+   "check": null
+  },
+  "id": "M03+2",
+  "kind": "found",
+  "from": "M03",
+  "question": "和 Z25-14（Quartz 端点按触发器类型选描述器）同一写法。够不够单独一条？ 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "服务端接口版本策略的接线（configureApiVersioning：MVC 与 WebFlux）",
+  "what": "同一套接口新旧版本的调用方并存，要统一决定版本号从哪取、认哪些版本、没带时按哪版、旧版本怎么提示弃用。",
+  "fixed": "框架回调时按固定次序灌进配置器：必带、缺省版本、支持清单、自动探测、取版本的位置（请求头、查询参数、媒体类型参数、路径段），再依次挂上应用的解析器、版本解析格式和弃用处理器。逐请求的取版本、校验、弃用提示在 Spring Framework 的 ApiVersionStrategy 里。",
+  "slot": "配置 spring.mvc.apiversion.* 或 spring.webflux.apiversion.*；登记 ApiVersionResolver、ApiVersionParser、ApiVersionDeprecationHandler 这几种 Bean。",
+  "check": "Boot 自己不检查。库里：配了版本设置却没有任何取版本的方式、或同时设了缺省版本又要求必带，启动时报错；运行时缺版本或版本不在支持范围内抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    368,
+    "configureApiVersioning"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    376,
+    "useVersionResolver"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    378,
+    "setDeprecationHandler"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/WebFluxAutoConfiguration.java",
+    276,
+    "configureApiVersioning"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S29",
+  "fit": "部分",
+  "gap": "版本校验与弃用提示的流程在 Spring Framework 里，Boot 只接线；没有「新版只追加字段、缺省值等于旧行为」这类对接口内容的演进规则，只管版本号。",
+  "also": [],
+  "why": "这是带版本号、不认识的版本明确拒绝、旧版本可提示弃用的接口契约；第一遍只记了客户端侧的版本插入（Z22-08），服务端这段夹在 MVC 自动配置的一堆回调里。",
+  "cite": {
+   "fixed": [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    368,
+    379
+   ],
+   "slot": [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    381,
+    387
+   ],
+   "check": null
+  },
+  "id": "M04+1",
+  "kind": "found",
+  "from": "M04",
+  "question": "校验和弃用提示的循环在 Spring Framework。Boot 这一侧除了把属性和 Bean 接上去，有没有自己的固定流程？只是接线的话写 drop。 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "打包时找主类超时的监听清单（Packager.MainClassTimeoutWarningListener）",
+  "what": "打包库扫描主类太慢时要提醒使用者，但库本身不决定怎么输出，由调用它的构建插件登记监听来处理。",
+  "fixed": "Packager 在清单和参数都没给主类时才扫描 jar，量出耗时，超过阈值后按登记次序逐个调用监听；回调没有返回值。",
+  "slot": "MainClassTimeoutWarningListener.handleTimeoutWarning；Boot 里只有 Maven 插件登记了实现（打日志）。",
+  "check": "没人管：不登记监听就静默不提醒；监听抛异常不隔离，会中断打包。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    347,
+    "mainClassTimeoutListeners"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    116,
+    "addMainClassTimeoutWarningListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "只有一种事件、一个触发点，没有次序声明和出错隔离。",
+  "also": [],
+  "why": "固定触发点加可追加的回调清单，回调不能改结果；账本只把实现类记成某接口的一个实现，没有任何条目记过这份清单。",
+  "cite": {
+   "fixed": [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    342,
+    352
+   ],
+   "slot": [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/LoggingMainClassTimeoutWarningListener.java",
+    20,
+    33
+   ],
+   "check": null
+  },
+  "id": "M12+1",
+  "kind": "found",
+  "from": "M12",
+  "question": "只有一种事件、一个登记者。够不够一条 S20？ 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "gRPC 异常处理器收集成一个组合（grpcGlobalExceptionHandlerInterceptor）",
+  "what": "业务抛出的异常要翻成 gRPC 状态，不同异常由不同模块处理，不能写在一个大分支里。",
+  "fixed": "Boot 把所有 GrpcExceptionHandler Bean 收成数组交给 CompositeGrpcExceptionHandler，再包进一个全局服务端拦截器；逐个询问的循环在 Spring gRPC 库里。",
+  "slot": "GrpcExceptionHandler Bean；@GrpcAdvice 注解方法经 GrpcAdviceExceptionHandler 接入。",
+  "check": "没人管：没有处理器认领时 Boot 不报错；用户自己定义了 GrpcExceptionHandlerInterceptor，这套收集静默不生效。",
+  "anchors": [
+   [
+    "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/GrpcServerAutoConfiguration.java",
+    89,
+    "CompositeGrpcExceptionHandler"
+   ],
+   [
+    "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/GrpcServerAutoConfiguration.java",
+    120,
+    "GrpcAdviceExceptionHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "认领循环和「先认领者胜」的规则在 Spring gRPC 库里，Boot 只做收集和接线。",
+  "also": [],
+  "why": "同一文件只记过服务端工厂挑选和构建器定制链，异常处理这一段没人记；它藏在一个 @Bean 方法里，容易当胶水略过。",
+  "cite": {
+   "fixed": [
+    "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/GrpcServerAutoConfiguration.java",
+    84,
+    92
+   ],
+   "slot": [
+    "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/GrpcServerAutoConfiguration.java",
+    101,
+    123
+   ],
+   "check": null
+  },
+  "id": "M12+2",
+  "kind": "found",
+  "from": "M12",
+  "question": "认领循环在 Spring gRPC 库里。Boot 这一侧有没有自己的固定流程？只是接线的话写 drop；够的话归 X01/S04 还是 X02/S32？ 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "写进内存的内容过线后转存临时文件（InspectedContent / SizeCalculatingEntryWriter）",
+  "what": "打包和造镜像时条目大小事先不知道，要先完整写一遍才能得到长度和摘要，全放内存可能撑爆。",
+  "fixed": "先写进内存缓冲；下一次写入会越过固定的内存线时，建临时文件、把已缓冲的字节倒进去，之后都写文件；边写边累计长度，InspectedContent 还把每一段喂给传入的 Inspector；写完按落点给出字节数组或文件，供以后重放。",
+  "slot": "写内容的一方给写出回调（IOConsumer 或 EntryWriter）；InspectedContent 另收若干 Inspector 做逐段处理（框架自带用法是算摘要）。内存线是写死的常量（约 4KB 和 20KB）。",
+  "check": "无，仅约定：内存线不可配，临时文件由谁删除没有约束。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/io/InspectedContent.java",
+    154,
+    "MEMORY_LIMIT"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/SizeCalculatingEntryWriter.java",
+    99,
+    "THRESHOLD"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/io/InspectedContent.java",
+    107,
+    "Inspector"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/EntryWriter.java",
+    18,
+    "EntryWriter"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "越过内存线不拒绝也不让生产方停，换到磁盘继续收，磁盘侧没有第二条线；没有层级、双水位或多方约束。扩展处只管内容从哪来和逐段看什么，转存这一步换不了。",
+  "also": [],
+  "why": "两个文件账本都记 none:ALG，但流程相同且各有别人填的写出回调；和 Spring 的 multipart 转存磁盘是同一种处置。",
+  "cite": {
+   "fixed": [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/io/InspectedContent.java",
+    152,
+    173
+   ],
+   "slot": [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+    280,
+    297
+   ],
+   "check": null
+  },
+  "id": "M13+1",
+  "kind": "found",
+  "from": "M13",
+  "question": "两个类是不是同一段流程？内存线写死、使用者改不了，按尺度第 9 条（个数或深度上限没有层级的记 X13/NEW）立不立？ 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "资源包存在性条件结果按类加载器和基名缓存（MessageSourceAutoConfiguration.ResourceBundleCondition）",
+  "what": "判断要不要装 MessageSource 得扫类路径找资源文件，同一类加载器下反复建上下文时结论记下来复用。",
+  "fixed": "按类加载器取一张缓存（软引用持有），再按 spring.messages.basename 合成的字符串查；没有就扫描各基名对应的 properties 资源，匹配与不匹配两种结论都存；类加载器为空时不缓存，直接算。",
+  "slot": "填充函数以 Supplier 传给 Cache.computeIfAbsent，只有框架自己这一个；使用者只能用属性改键（基名）。",
+  "check": "无：资源变了不作废；扫描抛异常按没有资源处理。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+    91,
+    "computeIfAbsent"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+    133,
+    "computeIfAbsent"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+    138,
+    "classloaderCaches"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充函数不开放给外面换；没有作废和期限，靠软引用回收。",
+  "also": [],
+  "why": "MessageSourceAutoConfiguration.java:90-91 按键查缓存、缺了才扫描，:119-140 是两级缓存本体，含查无结论；账本只记成 ext:Condition，第一遍因此漏掉。与 Z07-15、Z15-13 同一尺度。",
+  "cite": {
+   "fixed": [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+    119,
+    142
+   ],
+   "slot": [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+    83,
+    92
+   ],
+   "check": null
+  },
+  "id": "M16+1",
+  "kind": "found",
+  "from": "M16",
+  "question": "两级缓存连「没有」也记。它藏在条件注解里，填充函数只有框架自己。按 Z07-15、Z15-13 的尺度够不够一条？ 先用 who 查有没有人记过。"
+ },
+ {
+  "name": "RSocket 挂在现有 Web 端口还是另开端口（按应用类型与属性二选一）",
+  "what": "响应式应用可以把 RSocket 走 WebSocket 复用 HTTP 端口，也可以单独监听。",
+  "fixed": "复用：要同时满足响应式 Web 应用、没配独立端口（或配 false）、配了 mapping-path、transport=websocket，才登记一个路由提供者；另开：配了端口才建工厂和启动器。",
+  "slot": "只靠属性；两套装配写在同一个自动配置里。",
+  "check": "启动时：条件不满足则对应一套静默不装；transport 或 mapping-path 只配一半不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    63,
+    "OnRSocketWebServerCondition"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    89,
+    "spring.rsocket.server.port"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    131,
+    "AllNestedConditions"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    152,
+    "websocket"
+   ]
+  ],
+  "gap": "两套写死在条件里，启动时定一次，运行中不换，不能登记第三套。",
+  "id": "Z20-13",
+  "kind": "unmerge",
+  "target": "Z18-12",
+  "current": "并入 Z18-12",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z18-12，主持人认为不该并：是 RSocket 挂在现有 Web 端口还是另开端口，和链路导出器无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "Jersey 以过滤器还是 Servlet 运行（spring.jersey.type）",
+  "what": "同一份 ResourceConfig 可以两种方式接进 Servlet 容器。",
+  "fixed": "type=filter 注册过滤器（带顺序和上下文路径）；缺省或 servlet 注册 Servlet，同名已存在时忽略失败并只补初始化参数。RequestContextFilter 排在 Jersey 过滤器顺序减一处。",
+  "slot": "改属性；或用同名 bean jerseyFilterRegistration / jerseyServletRegistration 整个替换。",
+  "check": "启动时：没有 ResourceConfig bean 则整个配置不生效；type 写错在属性绑定时报。",
+  "anchors": [
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    99,
+    "filter"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    121,
+    "servlet"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    102,
+    "ServletContainer"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    124,
+    "ServletContainer"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    86,
+    "setOrder"
+   ]
+  ],
+  "gap": "两种写死，启动时定一次。",
+  "id": "Z20-16",
+  "kind": "unmerge",
+  "target": "Z18-12",
+  "current": "并入 Z18-12",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z18-12，主持人认为不该并：是 Jersey 挂成过滤器还是 Servlet，和链路导出器无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "Rabbit 监听容器种类按 spring.rabbitmq.listener.type 挑一种（simple / direct / stream）",
+  "what": "同一个名字 rabbitListenerContainerFactory 背后有三种容器实现，用一个属性决定装哪一种。",
+  "fixed": "三个工厂方法同名 rabbitListenerContainerFactory，各带属性条件，缺省 simple；使用者已定义同名 Bean 时全部让位。选中后套各自的配置器或容器定制器。",
+  "slot": "改属性值；或自己定义名为 rabbitListenerContainerFactory 的 Bean。",
+  "check": "启动时。属性绑到枚举 ContainerType，写了枚举外的值时绑定 RabbitProperties 失败；选了 stream 而类路径没有流客户端时，不会有默认工厂，这里不专门报错。",
+  "anchors": [
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+    79,
+    "spring.rabbitmq.listener.type"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+    107,
+    "direct"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitStreamConfiguration.java",
+    64,
+    "stream"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+    78,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "gap": "候选写死为三个带条件的方法，不能登记第四种；启动时定一次，运行中不换。",
+  "id": "Z26-02",
+  "kind": "unmerge",
+  "target": "Z18-12",
+  "current": "并入 Z18-12",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z18-12，主持人认为不该并：是 Rabbit 监听容器种类三选一，和链路导出器无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "Pulsar 生产者工厂按属性挑缓存版或直建版",
+  "what": "生产者创建开销大，默认用带缓存的工厂，可以用属性关掉。",
+  "fixed": "spring.pulsar.producer.cache.enabled 缺省或为真时建 CachingPulsarProducerFactory（带过期时间、容量上限、初始容量），为 false 时建 DefaultPulsarProducerFactory；两条都在用户没定义 PulsarProducerFactory 时才生效，拿同一套定制器和主题解析器。",
+  "slot": "使用者改属性，或自己定义 PulsarProducerFactory bean。",
+  "check": "启动时：两个 @Bean 的属性条件互补，只会建一个；缓存参数的合法性 Boot 不查。",
+  "anchors": [
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    238,
+    "spring.pulsar.producer.cache.enabled"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    252,
+    "matchIfMissing"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    259,
+    "CachingPulsarProducerFactory"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    261,
+    "getExpireAfterAccess"
+   ]
+  ],
+  "gap": "启动时按属性定一次，运行中不能换；缓存本身在 Pulsar 集成库里。",
+  "id": "Z27-06",
+  "kind": "unmerge",
+  "target": "Z18-12",
+  "current": "并入 Z18-12",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z18-12，主持人认为不该并：是 Pulsar 生产者工厂带不带缓存，和链路导出器无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "会话存储的挑选（Redis / JDBC，索引与否）及属性套用",
+  "what": "会话存哪由类路径、连接 bean、Web 类型和 repository-type 决定，属性再套到选中的仓库上。",
+  "fixed": "Redis 和 JDBC 的自动配置都排在 SessionAutoConfiguration 之前，都以「还没有 SessionRepository」为条件，装上一个后另一个让位；两者之间没有写 before/after（按排序器的缺省次序，属推断）。Redis 再按 repository-type 选缺省或索引实现。属性经最高优先级的 SessionRepositoryCustomizer 套上，使用者的定制器排在其后可覆盖（Servlet 分支标了 @Order）。",
+  "slot": "引对应模块并提供连接 bean；或自己声明 SessionRepository；再用定制器改。",
+  "check": "启动时条件判定；缺省 Redis 仓库配了 cleanup-cron 在建定制器时抛异常（仅 Servlet 分支）。没有任何存储可用时不报错，只是没有会话过滤器。",
+  "anchors": [
+   [
+    "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+    71,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-session-jdbc/src/main/java/org/springframework/boot/session/jdbc/autoconfigure/JdbcSessionAutoConfiguration.java",
+    49,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+    104,
+    "repository-type"
+   ],
+   [
+    "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+    88,
+    "InvalidConfigurationPropertyValueException"
+   ],
+   [
+    "module/spring-boot-session-jdbc/src/main/java/org/springframework/boot/session/jdbc/autoconfigure/JdbcSessionAutoConfiguration.java",
+    66,
+    "HIGHEST_PRECEDENCE"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionRepositoryFilterConfiguration.java",
+    37,
+    "Assert"
+   ]
+  ],
+  "gap": "候选是各模块写死的几套，启动时定一次；Redis 与 JDBC 之间谁优先没有显式声明。",
+  "id": "Z23-11",
+  "kind": "unmerge",
+  "target": "Z23-01",
+  "current": "并入 Z23-01",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z23-01，主持人认为不该并：是会话仓库在 Redis 和 JDBC 之间挑，和默认安全过滤链无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "批处理元数据仓库三套实现挑一套（内存缺省、JDBC、MongoDB）",
+  "what": "任务仓库存哪里取决于类路径和已有 Bean。",
+  "fixed": "使用者自己开了 @EnableBatchProcessing 或给了 DefaultBatchConfiguration 就全部让位；JDBC、Mongo 两套排在缺省那套之前装配，装上任一套后缺省那套因已有 DefaultBatchConfiguration 而退出。",
+  "slot": "加对应模块和依赖 Bean，或自己继承 DefaultBatchConfiguration。",
+  "check": "无：实际装了哪一套不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+    59,
+    "BatchAutoConfiguration"
+   ],
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+    64,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-batch-data-mongodb/src/main/java/org/springframework/boot/batch/mongodb/autoconfigure/BatchDataMongoAutoConfiguration.java",
+    51,
+    "BatchAutoConfiguration"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/BatchAutoConfiguration.java",
+    31,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-batch-data-mongodb/src/main/java/org/springframework/boot/batch/mongodb/autoconfigure/BatchDataMongoAutoConfiguration.java",
+    83,
+    "MongoDefaultBatchConfiguration"
+   ]
+  ],
+  "gap": "靠装配条件在启动时定一套，没有统一的登记表和配置项指定，运行中不能换。",
+  "id": "Z25-10",
+  "kind": "unmerge",
+  "target": "Z23-01",
+  "current": "并入 Z23-01",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z23-01，主持人认为不该并：是批处理元数据仓库三选一，和默认安全过滤链无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "Redis 客户端二选一（LettuceConnectionConfiguration / JedisConnectionConfiguration）",
+  "what": "同一套 RedisConnectionFactory 有 Lettuce、Jedis 两种实现，应用只要一个。",
+  "fixed": "按 @Import 次序先 Lettuce 后 Jedis；spring.data.redis.client-type 缺省时两者都放行，靠类路径和“还没有 RedisConnectionFactory”决定，先到先得。两者共用基类算出连接形态和配置对象。",
+  "slot": "配 client-type=lettuce 或 jedis；或自己定义 RedisConnectionFactory bean 整个替换。",
+  "check": "无：点名的客户端库不在类路径上时只是不建连接工厂，这里没有像缓存那样的专门断言，要等到别处需要连接工厂时才暴露。",
+  "anchors": [
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisAutoConfiguration.java",
+    40,
+    "LettuceConnectionConfiguration"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/LettuceConnectionConfiguration.java",
+    60,
+    "client-type"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/JedisConnectionConfiguration.java",
+    51,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/JedisConnectionConfiguration.java",
+    52,
+    "client-type"
+   ]
+  ],
+  "gap": "只有写死的两个候选和固定次序，不能登记第三种；启动时定一次。",
+  "id": "Z28-05",
+  "kind": "unmerge",
+  "target": "Z24-02",
+  "current": "并入 Z24-02",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z24-02，主持人认为不该并：是 Redis 客户端二选一，和数据源连接池无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "邮件发送器按属性在 JNDI 会话与直连属性之间挑一套（MailSenderAutoConfiguration）",
+  "what": "邮件发送器可以从应用服务器的会话来，也可以按主机、账号自己建。",
+  "fixed": "外层条件：配了 spring.mail.host 或 jndi-name，且用户没有 MailSender。先导入 JNDI 配置（要求有 jndi-name 且 JNDI 可用），再导入属性配置（要求有 host，且还没有 JavaMailSender），所以两者都配时 JNDI 优先。",
+  "slot": "用属性选；或自己声明 MailSender bean 整体接管。",
+  "check": "启动时：JNDI 查不到会话，建 bean 时抛 IllegalStateException。两个属性都没配不报错，只在有人注入 MailSender 时启动失败，并由 NoSuchMailSenderBeanFailureAnalyzer 解释。连通性默认不查，开 spring.mail.test-connection 才在启动时试连。",
+  "anchors": [
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderAutoConfiguration.java",
+    36,
+    "MailSenderJndiConfiguration"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderJndiConfiguration.java",
+    31,
+    "ConditionalOnProperty"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderPropertiesConfiguration.java",
+    40,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderAutoConfiguration.java",
+    43,
+    "MailSenderCondition"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/NoSuchMailSenderBeanFailureAnalyzer.java",
+    52,
+    "description"
+   ]
+  ],
+  "gap": "启动时定一次，运行中不换；候选和先后写死在导入顺序与条件注解里，没有登记表。",
+  "id": "Z16-13",
+  "kind": "unmerge",
+  "target": "Z24-03",
+  "current": "并入 Z24-03",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z24-03，主持人认为不该并：是邮件发送器在 JNDI 会话和直连属性之间挑，不是数据源。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "模板引擎与视图解析器按应用类型挑一套（FreeMarker / Mustache / Thymeleaf）",
+  "what": "同一个模板库在 Servlet、响应式、非 Web 应用里要装配不同的配置器和视图解析器。",
+  "fixed": "引擎自动配置导入几份互斥的配置，按应用类型条件只生效一份。Thymeleaf 的引擎配置先导响应式版，默认版在已有 ISpringTemplateEngine 时让位。",
+  "slot": "用户声明同名或同类型的视图解析器、配置器、引擎 bean 即顶掉默认。",
+  "check": "无：靠条件注解决定，没选上不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-freemarker/src/main/java/org/springframework/boot/freemarker/autoconfigure/FreeMarkerAutoConfiguration.java",
+    34,
+    "FreeMarkerServletWebConfiguration"
+   ],
+   [
+    "module/spring-boot-freemarker/src/main/java/org/springframework/boot/freemarker/autoconfigure/FreeMarkerNonWebConfiguration.java",
+    22,
+    "ConditionalOnNotWebApplication"
+   ],
+   [
+    "module/spring-boot-mustache/src/main/java/org/springframework/boot/mustache/autoconfigure/MustacheAutoConfiguration.java",
+    33,
+    "MustacheReactiveWebConfiguration"
+   ],
+   [
+    "module/spring-boot-thymeleaf/src/main/java/org/springframework/boot/thymeleaf/autoconfigure/ThymeleafAutoConfiguration.java",
+    64,
+    "ReactiveTemplateEngineConfiguration"
+   ],
+   [
+    "module/spring-boot-thymeleaf/src/main/java/org/springframework/boot/thymeleaf/autoconfigure/TemplateEngineConfigurations.java",
+    35,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "gap": "启动时定一次，运行中不换；候选写死在 @Import 和条件注解里，没有登记表。",
+  "id": "Z16-14",
+  "kind": "unmerge",
+  "target": "Z07-16",
+  "current": "并入 Z07-16",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z07-16，主持人认为不该并：是模板引擎按应用类型挑视图解析器，和任务执行器的线程模型无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ },
+ {
+  "name": "JPA 仓库登记器按有无 Envers 二选一（JpaRepositoriesImportSelector）",
+  "what": "类路径上有 Envers 时要换成支持修订查询的仓库登记方式。",
+  "fixed": "静态判断 EnableEnversRepositories 类在不在，ImportSelector 返回两个登记器之一；Envers 版只覆盖 getConfiguration 换一个空配置类。",
+  "slot": "加 spring-data-envers 依赖；自己声明 @EnableJpaRepositories 则整段让位。",
+  "check": "无。",
+  "anchors": [
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesAutoConfiguration.java",
+    91,
+    "determineImport"
+   ],
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesAutoConfiguration.java",
+    92,
+    "ENVERS_AVAILABLE"
+   ],
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/EnversRevisionRepositoriesRegistrar.java",
+    20,
+    "getConfiguration"
+   ],
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesRegistrar.java",
+    40,
+    "getConfiguration"
+   ]
+  ],
+  "gap": "按类路径在两个写死的实现里挑，没有登记表和配置项。",
+  "id": "Z25-18",
+  "kind": "unmerge",
+  "target": "Z04-19",
+  "current": "并入 Z04-19",
+  "proposed": "X01/S03 部分",
+  "from": "V",
+  "question": "第一遍按「写法相似」把它并进了 Z04-19，主持人认为不该并：是 JPA 仓库登记器按有没有审计库二选一，和 JSON 解析器无关。拆出来单独成条，归 X01/S03 部分。请回源码核对说明文字、`check` 写实（多数是「条件不满足就静默不装」）、给出 cite 和 gap；真觉得够不上一条机制就写 drop 并说明。"
+ }
+]

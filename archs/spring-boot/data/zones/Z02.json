@@ -1,0 +1,759 @@
+[
+ {
+  "id": "Z02-01",
+  "name": "配置数据分阶段处理，全部检查完才写进环境（ConfigDataEnvironment.processAndApply）",
+  "what": "后面加载哪些配置取决于前面配置里写的平台和 profile，所以分阶段算；结果先放在旁边的贡献者树上，最后才写进 Environment。",
+  "fixed": "先无激活条件展开一轮，定云平台；再展开一轮，定 profile（附加项、include、group）；带 profile 再展开一轮；每轮后把新的 Binder 登记进引导上下文。写入前依次查禁用属性、查必需位置，通过后按树的优先顺序 addLast，defaultProperties 挪到最后，再设默认和激活 profile。",
+  "slot": "阶段本身不能加；内容由位置解析器、加载器提供，EnvironmentPostProcessor 之外的调用方用 applyTo 进入。",
+  "check": "启动时（环境准备阶段，processAndApply 内）：checkForInvalidProperties、checkMandatoryLocations 抛异常则一条属性源也不写入；profile 名不合法由 ProfilesValidator 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    225,
+    "processAndApply"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    330,
+    "checkForInvalidProperties"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    357,
+    "addLast"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentPostProcessor.java",
+    86,
+    "processAndApply"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "阶段和检查写死在类里，不能登记检查项；不是整份一次替换，而是检查通过后逐个 addLast，途中还回调监听器。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "分阶段推算：后一阶段的输入条件由前一阶段的结果得出"
+ },
+ {
+  "id": "Z02-02",
+  "name": "按 spring.config.import 逐轮展开的不可变贡献者树（ConfigDataEnvironmentContributors.withProcessedImports）",
+  "what": "配置文件里还能再声明导入别的配置，要一直展开到没有新的为止，并保证优先级确定、同一资源只读一次。",
+  "fixed": "循环：按树的遍历顺序取第一个待绑定或已激活且本阶段未展开的节点；待绑定的先绑定 spring.config.*；否则解析并加载它的 import，挂成子节点，整树换一份新的；没有可处理节点就返回。优先级由 ContributorIterator 定：profile 激活后的子节点在前，子节点先于父节点；已加载过的资源跳过。",
+  "slot": "配置数据里写 spring.config.import 即加入清单；初始项来自 spring.config.import、additional-location、location（缺省五个查找位置）。",
+  "check": "启动时：导入项解析不了抛 UnsupportedConfigDataLocationException 或找不到异常；循环导入靠 loaded 集合跳过，不报错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributors.java",
+    94,
+    "withProcessedImports"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributors.java",
+    102,
+    "getNextToProcess"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributors.java",
+    125,
+    "withReplacement"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributor.java",
+    330,
+    "withReplacement"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataImporter.java",
+    115,
+    "loaded"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "声明写在运行时的配置文件里，按声明处递归收集并定优先级；没有级别、也不按级别统一拉起。",
+  "also": [],
+  "refine": "边展开边发现：声明里还能带出新声明，直到不再增加"
+ },
+ {
+  "id": "Z02-03",
+  "name": "配置位置解析器认领链（ConfigDataLocationResolver / ConfigDataLocationResolvers）",
+  "what": "位置字符串有多种写法（文件、classpath、configtree:、env:），每种由一个解析器认领并展开成资源。",
+  "fixed": "从 spring.factories 装入解析器，标准解析器挪到最后；依次问 isResolvable，第一个认领的调 resolve，有 profile 时再调 resolveProfileSpecific 并拼在后面；都不认领抛异常。",
+  "slot": "实现 ConfigDataLocationResolver，登记到 spring.factories；构造参数按类型注入。",
+  "check": "启动时：无人认领抛 UnsupportedConfigDataLocationException（自带的标准解析器恒认领，缺省清单里走不到，写错前缀多半表现为扩展名未知）。前缀撞车无检查，先到先得。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLocationResolvers.java",
+    56,
+    "reorder"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLocationResolvers.java",
+    83,
+    "isResolvable"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLocationResolvers.java",
+    87,
+    "UnsupportedConfigDataLocationException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLocationResolver.java",
+    52,
+    "isResolvable"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigTreeConfigDataLocationResolver.java",
+    37,
+    "PREFIX"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLocationResolver.java",
+    104,
+    "true"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-04",
+  "name": "配置数据加载器按资源类型匹配（ConfigDataLoader / ConfigDataLoaders）",
+  "what": "解析出的每种资源类型由对应加载器读成 ConfigData。",
+  "fixed": "装入加载器并取各自的泛型资源类型；加载时找类型匹配且 isLoadable 的加载器，必须恰好一个，再调 load。",
+  "slot": "实现 ConfigDataLoader<R> 并定义自己的 ConfigDataResource 子类，登记到 spring.factories。",
+  "check": "启动时：泛型解不出、没有加载器、匹配到多个都抛 IllegalStateException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLoaders.java",
+    72,
+    "resolveGeneric"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLoaders.java",
+    97,
+    "isInstance"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLoaders.java",
+    100,
+    "Multiple"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLoader.java",
+    43,
+    "isLoadable"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLoader.java",
+    25,
+    "ConfigDataLoader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-05",
+  "name": "按扩展名挑属性文件加载器（PropertySourceLoader）",
+  "what": "properties、xml、yaml 等格式各写一个加载器，统一产出点号键的扁平属性源，多文档文件每个文档一份。",
+  "fixed": "从 spring.factories 装入；目录位置按「配置名 × 加载器扩展名 × profile」生成候选（后登记的排前面）；文件位置或 [.ext] 提示按扩展名取第一个匹配的加载器。",
+  "slot": "实现 getFileExtensions 和 load，登记到 spring.factories。",
+  "check": "启动时：文件扩展名没有加载器认识时抛 IllegalStateException（可选位置则静默忽略）；两个加载器声明同一扩展名无检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLocationResolver.java",
+    79,
+    "loadFactories"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLocationResolver.java",
+    213,
+    "getLoadableFileExtension"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLocationResolver.java",
+    197,
+    "addFirst"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/SystemEnvironmentConfigDataLocationResolver.java",
+    73,
+    "equalsIgnoreCase"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/PropertySourceLoader.java",
+    32,
+    "getFileExtensions"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/YamlPropertySourceLoader.java",
+    30,
+    "yaml"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-06",
+  "name": "缺了就报错，只有标了 optional: 才放过（ConfigDataNotFoundAction）",
+  "what": "配置位置写错时默认让应用起不来，避免悄悄用缺省值运行。",
+  "fixed": "解析或加载抛找不到异常时：位置或资源标了可选就忽略，否则按 spring.config.on-not-found（缺省 FAIL）处理；写入环境前再核对一遍，已激活节点声明的非可选导入必须都有结果。",
+  "slot": "使用者在位置前加 optional: 或设 on-not-found=ignore；解析器、加载器按约定抛 ConfigData…NotFoundException。",
+  "check": "启动时：handle 里的 FAIL 直接抛异常，FailureAnalyzer 给出位置和出处；checkMandatoryLocations 兜底。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataNotFoundAction.java",
+    27,
+    "throw"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataImporter.java",
+    148,
+    "isOptional"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    137,
+    "FAIL"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    389,
+    "notFoundAction"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigTreeConfigDataLocationResolver.java",
+    47,
+    "ConfigDataLocationNotFoundException"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "缺省从严的缺失策略：没有多家实现可挑，也不是流程、表或状态，17 个构形都不回答「缺了怎么办」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-07",
+  "name": "用未激活文档里的值决定激活条件就报错（InactiveSourceChecker）",
+  "what": "激活条件和 profile 要靠配置本身算出来，写在未生效文档里的相关值会悄悄不起作用，框架改为直接失败。",
+  "fixed": "定云平台、定 profile 时用带 FAIL_ON_BIND_TO_INACTIVE_SOURCE 的 Binder：绑定成功后再扫一遍未激活节点，含同名属性就抛；占位符解析到未激活节点的值同样抛。最后一轮之后登记的引导 Binder 放开。",
+  "slot": "无扩展点，只约束使用者写配置的位置。",
+  "check": "启动时：InactiveConfigDataAccessException，带属性源、位置和出处。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributors.java",
+    318,
+    "throwIfPropertyFound"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributorPlaceholdersResolver.java",
+    74,
+    "InactiveConfigDataAccessException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    97,
+    "FAIL_ON_BIND_TO_INACTIVE_SOURCE"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/InactiveConfigDataAccessException.java",
+    118,
+    "InactiveConfigDataAccessException"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "检查的是配置写在哪里，不是代码在什么场合被调用（X14），也没有钩子或规则表可登记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-08",
+  "name": "废弃和放错位置的配置键清单（InvalidConfigDataPropertyException）",
+  "what": "旧键 spring.profiles 要换成新键；profile 专属文件里不许再写激活、包含 profile 的键。",
+  "fixed": "写入环境前遍历所有贡献者，按两张静态表查键，命中即抛；带替换名的给出新名字。",
+  "slot": "表写死在异常类里，使用者不能加；加载器可用 IGNORE_PROFILES 选项让 profile 专属检查跳过。",
+  "check": "启动时：checkForInvalidProperties 抛异常，带出处和替换名。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/InvalidConfigDataPropertyException.java",
+    33,
+    "spring.profiles"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/InvalidConfigDataPropertyException.java",
+    100,
+    "ERRORS"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/InvalidConfigDataPropertyException.java",
+    109,
+    "PROFILE_SPECIFIC_ERRORS"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    367,
+    "throwIfPropertyFound"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "有「键→替换名」的表和固定检查点，但表写死两张、只用于拒绝，没有扩展点。",
+  "also": [
+   "X04/S29"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-09",
+  "name": "加载器给每份属性源打标志，引擎在固定点查（ConfigData.Options）",
+  "what": "个别来源需要特殊对待：不许再 import、不参与定 profile、按 profile 专属排优先级。",
+  "fixed": "建节点时取该属性源的选项（监听器可改）；绑定时查 IGNORE_IMPORTS，定 profile 时查 IGNORE_PROFILES，带 profile 展开后把 PROFILE_SPECIFIC 节点挪到优先级更高的一段。",
+  "slot": "加载器返回 ConfigData 时给 PropertySourceOptions（按属性源给不同标志）。",
+  "check": "编译器：选项是枚举；标志给错无检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigData.java",
+    262,
+    "IGNORE_IMPORTS"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributor.java",
+    246,
+    "IGNORE_IMPORTS"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    272,
+    "IGNORE_PROFILES"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributor.java",
+    294,
+    "PROFILE_SPECIFIC"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLoader.java",
+    45,
+    "PROFILE_SPECIFIC"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributor.java",
+    438,
+    "onConfigDataOptions"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-10",
+  "name": "配置数据写入过程的监听器（ConfigDataEnvironmentUpdateListener）",
+  "what": "让外部工具知道每份属性源从哪里加进来、最后定了哪些 profile，并能改写来源的选项。",
+  "fixed": "每建一个导入节点调 onConfigDataOptions；每加一个属性源调 onPropertySourceAdded；最后调 onSetProfiles；缺省 NONE。",
+  "slot": "实现接口，经 ConfigDataEnvironmentPostProcessor.applyTo 传入。",
+  "check": "无：回调抛异常直接中断启动。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    358,
+    "onPropertySourceAdded"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+    341,
+    "onSetProfiles"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentUpdateListener.java",
+    57,
+    "onConfigDataOptions"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentPostProcessor.java",
+    154,
+    "ConfigDataEnvironmentUpdateListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "只有一个槽位，不是登记清单，没有次序；正常启动路径上不能接入；onConfigDataOptions 的返回值算数，不纯是通知。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-11",
+  "name": "环境后处理器链（EnvironmentPostProcessor，由 EnvironmentPostProcessorApplicationListener 调用）",
+  "what": "上下文创建前，让各模块按固定次序增删改 Environment 里的属性源（云平台变量、JSON、随机值、系统环境、配置文件）。",
+  "fixed": "收到环境准备事件后，工厂从 spring.factories 装入并按 Ordered 排序，AOT 时把生成的处理器插到最前，逐个调 postProcessEnvironment。",
+  "slot": "实现接口并登记到 spring.factories，用 Ordered 定次序；也可用 with(工厂) 换掉装入方式。",
+  "check": "启动时：实例化失败抛异常；次序只靠各自的 order 常量约定，依赖颠倒无人查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+    125,
+    "postProcessor"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+    158,
+    "postProcessors"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/SpringFactoriesEnvironmentPostProcessorsFactory.java",
+    38,
+    "load"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/SystemEnvironmentPropertySourceEnvironmentPostProcessor.java",
+    63,
+    "replace"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/SpringApplicationJsonEnvironmentPostProcessor.java",
+    148,
+    "addBefore"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentPostProcessor.java",
+    41,
+    "ORDER"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体都对不上：回调就是为了改同一个环境对象（不是 S20），没有裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序清单依次就地修改。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": "就地修改装配中的对象"
+ },
+ {
+  "id": "Z02-12",
+  "name": "日志系统就绪前先攒日志，之后一次重放（DeferredLogFactory / DeferredLogs）",
+  "what": "后处理器、解析器、加载器运行时日志还没按配置初始化，直接打会丢或格式不对。",
+  "fixed": "扩展拿到的是延迟 Log，只记行；ApplicationPreparedEvent 或 ApplicationFailedEvent 时 switchOverAll 按原顺序重放并切到真实目标。DeferredLogs 本体在日志分区。",
+  "slot": "扩展在构造参数里声明 DeferredLogFactory 取 Log。",
+  "check": "启动时：解析器、加载器构造参数要 Log 会抛 IllegalArgumentException；自己用静态 LogFactory 打日志无人拦。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+    139,
+    "switchOverAll"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+    131,
+    "finish"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLogs.java",
+    71,
+    "switchOverAll"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLocationResolvers.java",
+    54,
+    "DeferredLogFactory"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataLoaders.java",
+    56,
+    "DeferredLogFactory"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/SpringFactoriesEnvironmentPostProcessorsFactory.java",
+    34,
+    "DeferredLogFactory"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-13",
+  "name": "配置值带出处，报错指到文件行列（Origin / OriginProvider / OriginLookup）",
+  "what": "配置错了要能说清值来自哪个文件第几行、哪个环境变量。",
+  "fixed": "加载器读值时包成 OriginTrackedValue；属性源取值时剥掉包装、另用 getOrigin 查出处；Origin.from 沿对象和异常 cause 找出处，getParent 串起「文件←导入它的位置」。",
+  "slot": "属性源实现 OriginLookup、值或异常实现 OriginProvider。",
+  "check": "无，仅约定：没实现就没有出处，OriginLookup 内部异常被吞掉返回 null。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/OriginTrackedPropertiesLoader.java",
+    153,
+    "TextResourceOrigin"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/OriginTrackedYamlLoader.java",
+    133,
+    "TextResourceOrigin"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/OriginTrackedMapPropertySource.java",
+    67,
+    "getOrigin"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/origin/Origin.java",
+    55,
+    "OriginProvider"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/origin/OriginLookup.java",
+    40,
+    "OriginLookup"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLoader.java",
+    39,
+    "OriginTrackedResource"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "解决的是诊断信息随数据传递，17 个构形都不回答；只有「可选实现、缺了返回 null」这一点像接口表。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-14",
+  "name": "属性源的可选能力声明（PropertySourceInfo）",
+  "what": "个别属性源不会变或带统一前缀，使用方据此缓存名字映射、剥前缀。",
+  "fixed": "建 ConfigurationPropertySource 时 instanceof 判断，取 getPrefix 套前缀视图；可枚举来源用 isImmutable 决定是否永久缓存映射；没实现按可变、无前缀。",
+  "slot": "属性源实现接口，两个方法都有缺省值。",
+  "check": "无：谎报 isImmutable 会读到旧映射，没人查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributor.java",
+    446,
+    "PropertySourceInfo"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringIterableConfigurationPropertySource.java",
+    195,
+    "isImmutable"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringConfigurationPropertySources.java",
+    62,
+    "withPrefix"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/PropertySourceInfo.java",
+    26,
+    "isImmutable"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/SystemEnvironmentPropertySourceEnvironmentPostProcessor.java",
+    140,
+    "isImmutable"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-15",
+  "name": "云平台识别：配置强制优先，否则按枚举顺序挨个探测（CloudPlatform）",
+  "what": "要知道跑在哪个平台上，用于激活配置文档和决定转发头等行为。",
+  "fixed": "spring.main.cloud-platform 有值时只认它；没有则按枚举顺序调 isDetected，第一个命中；都不中为 null。",
+  "slot": "枚举，使用者只能用属性强制指定，不能加平台。",
+  "check": "无：属性写错名字时所有平台都不激活，不报错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/cloud/CloudPlatform.java",
+    185,
+    "isDetected"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/cloud/CloudPlatform.java",
+    239,
+    "values"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/cloud/CloudPlatform.java",
+    54,
+    "VCAP_APPLICATION"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/cloud/CloudPlatform.java",
+    211,
+    "equalsIgnoreCase"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "有固定顺序的认领，但清单是封闭枚举，不能接入新实现；都不认领返回 null 而不是报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-16",
+  "name": "把容器里声明的转换器收进转换服务（ApplicationConversionService.addBeans）",
+  "what": "应用只要声明 Converter、Formatter 等 bean，绑定和 Web 层就能用。",
+  "fixed": "按六种接口依次取 bean（可按限定名），按 bean 定义上的泛型登记；运行时泛型被擦除的用 BeanAdapter 按声明类型适配。框架自带转换器由 configure 按固定顺序先登记；共享实例不可修改。",
+  "slot": "声明对应类型的 bean。匹配与查找由 Spring 的 GenericConversionService 完成。",
+  "check": "启动时：泛型解不出时 Assert 失败；往共享实例登记抛 UnsupportedOperationException。重复的类型对无检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/ApplicationConversionService.java",
+    302,
+    "forEach"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/ApplicationConversionService.java",
+    327,
+    "Converter"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/ApplicationConversionService.java",
+    381,
+    "hasUnresolvableGenerics"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/ApplicationConversionService.java",
+    228,
+    "addDelimitedStringConverters"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/ApplicationConversionService.java",
+    155,
+    "UnsupportedOperationException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConversionServiceDeducer.java",
+    71,
+    "addBeans"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-17",
+  "name": "字段注解决定单位、格式、分隔符（@DurationUnit / @DurationFormat / @Delimiter 等）",
+  "what": "同样是字符串，不同字段要按不同单位、样式、分隔符解析。",
+  "fixed": "通用转换器从目标字段的 TypeDescriptor 读注解；没写样式时按正则自动识别，没写单位按毫秒、天、字节。",
+  "slot": "在字段或参数上加注解。",
+  "check": "编译器限定注解位置；值不合格式时绑定阶段抛异常。注解加在类型不对的字段上无人查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/StringToDurationConverter.java",
+    44,
+    "DurationFormat"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/StringToDurationConverter.java",
+    54,
+    "detect"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/DelimitedStringToCollectionConverter.java",
+    57,
+    "Delimiter"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/DurationUnit.java",
+    32,
+    "value"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/convert/Delimiter.java",
+    37,
+    "value"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "只声明解析方式这一项，范围、必填、默认值不在这张表里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-18",
+  "name": "配置树文件内容用到才读、只读一次（ConfigTreePropertySource.PropertyFileContent）",
+  "what": "挂载目录里一个文件一个属性，文件可能很大或要求每次重读。",
+  "fixed": "缺省缓存：首次访问加锁、二次检查后读字节并记住；ALWAYS_READ 时每次重读且不缓存；读前检查文件仍在。启动时只建文件清单。",
+  "slot": "用 Option 选是否每次重读；没有填充函数。",
+  "check": "运行时：文件没了抛 IllegalStateException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+    344,
+    "content"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+    342,
+    "lock"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+    188,
+    "ALWAYS_READ"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+    362,
+    "exists"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充写死为读文件，只单飞一个值，不随源头变化作废（要新内容只能关掉缓存）。",
+  "also": [],
+  "refine": ""
+ }
+]

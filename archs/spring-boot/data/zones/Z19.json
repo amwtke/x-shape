@@ -1,0 +1,712 @@
+[
+ {
+  "id": "Z19-01",
+  "name": "内嵌服务器接口表 WebServerFactory / WebServer",
+  "what": "上下文不认具体服务器（Tomcat、Jetty、Netty），只通过工厂接口拿服务器、通过服务器接口启停。",
+  "fixed": "上下文调工厂的 getWebServer 拿到未启动的服务器，之后只调 start / stop / getPort / shutDownGracefully / destroy。shutDownGracefully 默认直接回调 IMMEDIATE，destroy 默认调 stop。服务器无关的设置项（端口、SSL、压缩、错误页等）放在 ConfigurableWebServerFactory，由各家工厂自己翻译。",
+  "slot": "实现 ServletWebServerFactory 或 ReactiveWebServerFactory 和 WebServer，声明成 bean。",
+  "check": "编译器（必须实现的方法）；工厂 bean 缺失或多于一个时，onRefresh 里的 createWebServer 在启动期抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServer.java",
+    49,
+    "shutDownGracefully"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServer.java",
+    57,
+    "destroy"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+    179,
+    "getWebServer"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    152,
+    "getWebServer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-02",
+  "name": "内嵌服务器挑选：按类路径与是否已有工厂装一家",
+  "what": "类路径上是哪种服务器就装哪家的工厂；用户自己定义了工厂就让位。",
+  "fixed": "各服务器模块的自动配置按类路径条件生效，再按“还没有同类工厂”注册工厂 bean；上下文启动时要求该类型的工厂正好一个，0 个抛 MissingWebServerFactoryBeanException，多个抛异常并列出名字。",
+  "slot": "引入服务器模块依赖，或自己声明一个工厂 bean。",
+  "check": "启动时：createWebServer（onRefresh 阶段）里按个数检查。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/servlet/TomcatServletWebServerAutoConfiguration.java",
+    45,
+    "ConditionalOnClass"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/servlet/TomcatServletWebServerAutoConfiguration.java",
+    58,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+    210,
+    "beanNames.length > 1"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/reactive/context/ReactiveWebServerApplicationContext.java",
+    107,
+    "beanNames.length == 0"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只在启动时定一次，运行中不换；候选之间没有优先级，多家同时装上只能报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-03",
+  "name": "内嵌服务器随应用上下文两段式上线与下线",
+  "what": "服务器要在应用的部件都建好后才开始接请求，关闭时先停收、等在途做完、再停、再销毁。",
+  "fixed": "onRefresh 里只创建服务器（不启动），并登记两个 SmartLifecycle：优雅停机（阶段 DEFAULT-1024）和启停（再低 1024），后启先停。启停组件 start 时才启动服务器并发事件。关闭时先发 REFUSING_TRAFFIC，再走生命周期停机（先优雅停机后 stop），最后 destroy。refresh 抛异常时 stop 并 destroy 已建的服务器。响应式版先给服务器一个占位处理器，start 时才换成真正的 HttpHandler（可惰性）。",
+  "slot": "服务器工厂与 WebServer 实现；其它组件用 SmartLifecycle 阶段插在前后。",
+  "check": "启动时（refresh 内）建服务器失败抛 ApplicationContextException；直接调 WebServerGracefulShutdownLifecycle.stop() 运行时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+    182,
+    "webServerGracefulShutdown"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+    163,
+    "REFUSING_TRAFFIC"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/WebServerApplicationContext.java",
+    35,
+    "START_STOP_LIFECYCLE_PHASE"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/WebServerStartStopLifecycle.java",
+    33,
+    "start"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/WebServerGracefulShutdownLifecycle.java",
+    45,
+    "shutDownGracefully"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/reactive/context/WebServerManager.java",
+    43,
+    "initializeHandler"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20",
+   "X02/S32"
+  ],
+  "refine": "两个阶段号固定上下线次序的生命周期对"
+ },
+ {
+  "id": "Z19-04",
+  "name": "Tomcat 优雅停机：停收、等在途、到点放弃",
+  "what": "关服务器时不砍断正在处理的请求。",
+  "fixed": "另起线程：先暂停全部连接器并关掉监听套接字，再每 50ms 查各 Context 的异步在途数和 Servlet 占用数；归零回调 IDLE。外层停机超时后走到 stop()（超时在 Spring 的生命周期处理器里，是推断），置 aborted 让循环退出，若开始时有在途则回调 REQUESTS_ACTIVE。回调在正常路径上只调一次；调用线程等到开始排空才返回。下次 start() 复位标志。",
+  "slot": "调用方给 GracefulShutdownCallback；server.shutdown=graceful 时启用，否则直接回调 IMMEDIATE。时限由外层生命周期阶段超时决定。",
+  "check": "无，仅靠流程；超时放弃只记日志。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+    57,
+    "close"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+    89,
+    "aborted"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+    65,
+    "shutdownComplete"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    345,
+    "abort"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    442,
+    "shutDownGracefully"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有下线这一半（停收、排空），步骤写死在一个类里，别人只能给完成回调；排空判断读 Tomcat 内部计数，没有进入方的“尝试进入”。",
+  "also": [
+   "X11/S18",
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-05",
+  "name": "Tomcat 连接器先摘下、启动成功后才挂回；启动失败清理",
+  "what": "引擎可以先起来（跑初始化器、暴露错误），但端口要到应用就绪才打开；起不来不能留半个服务器。",
+  "fixed": "构造时：在 Context 的 START 事件里摘掉全部连接器、置 bindOnInit=false、启动 Tomcat、重抛延后的启动异常并检查 Context 状态、起一个非守护 await 线程；任一步失败 stop 加 destroy 后抛 WebServerException。start()：挂回连接器、做延后的 loadOnStartup、检查连接器没有 FAILED，端口占用转成 PortInUseException。stop() 再次摘下连接器。",
+  "slot": "步骤固定；额外连接器由工厂的 additionalConnectors 加入。",
+  "check": "启动时：构造和 start() 里检查 Context 与连接器状态，失败抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    113,
+    "removeServiceConnectors"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    175,
+    "bindOnInit"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    225,
+    "addPreviouslyRemovedConnectors"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    137,
+    "stopSilently"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    239,
+    "throwIfPortBindingException"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "步骤写死在 TomcatWebServer 里，没有给别人填的位置；下线只是再摘一次连接器。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-06",
+  "name": "ServletContextInitializer 按固定次序合并、容器启动时执行、异常延后重抛",
+  "what": "过滤器、Servlet、监听器、会话设置用代码登记到 ServletContext，且登记失败要让应用启动失败。",
+  "fixed": "合并次序固定：上下文参数、会话配置、调用方传入的初始化器、工厂设置里的初始化器。Tomcat 用一个 ServletContainerInitializer 按序调 onStartup；异常只记日志并保存，tomcat.start() 返回后由 rethrowDeferredStartupExceptions 重抛。",
+  "slot": "getWebServer 的参数，或 factory.addInitializers 追加 ServletContextInitializer。（bean 的收集与排序在 ServletContextInitializerBeans，属 Z05。）",
+  "check": "启动时：初始化器抛的异常在 TomcatWebServer.initialize 里重抛。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/ServletContextInitializers.java",
+    58,
+    "SessionConfiguringInitializer"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/ServletContextInitializers.java",
+    60,
+    "getInitializers"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/DeferredServletContainerInitializers.java",
+    44,
+    "onStartup"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/DeferredServletContainerInitializers.java",
+    61,
+    "startUpException"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+    192,
+    "rethrow"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-07",
+  "name": "WebServerFactoryCustomizer 按序就地改工厂（及各种同流程的 Customizer）",
+  "what": "服务器起来之前让配置属性和使用者改端口、SSL、阈值等。",
+  "fixed": "后处理器在任何 WebServerFactory bean 初始化前，取出全部定制器，按 @Order/Ordered 排一次并缓存，按泛型参数挑能接这个工厂的逐个调用。属性定制器次序 0，虚拟线程定制器 0+1。另有 ForwardedHeaderFilterCustomizer（最多取一个，用 ifAvailable 调）。",
+  "slot": "声明 WebServerFactoryCustomizer<T> bean；WebSocket、虚拟线程、各服务器属性映射都是这样接入。",
+  "check": "泛型不匹配的由 LambdaSafe 跳过（只记调试日志）；其余无检查。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServerFactoryCustomizerBeanPostProcessor.java",
+    61,
+    "LambdaSafe"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServerFactoryCustomizerBeanPostProcessor.java",
+    70,
+    "sort"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/TomcatVirtualThreadsWebServerFactoryCustomizer.java",
+    33,
+    "ORDER + 1"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/servlet/ServletWebServerFactoryCustomizer.java",
+    106,
+    "customize"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/WebSocketTomcatWebServerFactoryCustomizer.java",
+    24,
+    "WsSci"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "回调就地改对象：能改结果（不是 S20）、没有放行或拒绝裁决（不是 S22）、拿不到下一层（不是 S41）。",
+  "also": [],
+  "refine": "就地修改装配中的对象"
+ },
+ {
+  "id": "Z19-08",
+  "name": "Tomcat 定制接口与固定装配次序（连接器、协议处理器、上下文、服务器）",
+  "what": "属性覆盖不到的地方，让使用者直接改 Tomcat 的原生对象。",
+  "fixed": "工厂按固定次序建服务器：建主连接器，设端口、协议、协议处理器定制器、URI 编码、HTTP/2、SSL、压缩、连接器定制器；装引擎阀门和附加连接器，再跑服务器定制器。上下文：延后初始化器、生命周期监听、阀门、错误页、MIME、会话、Cookie、清引用开关、监听器类名、上下文定制器、postProcessContext。响应式工厂的上下文只走监听、清引用、定制器三步。",
+  "slot": "TomcatConnectorCustomizer、TomcatProtocolHandlerCustomizer<T>、TomcatContextCustomizer、TomcatServerCustomizer 的 bean（按 orderedStream 注入）或工厂的 add 方法；阀门、监听器同理。",
+  "check": "协议处理器定制器按泛型匹配，不匹配跳过；其余无检查。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+    464,
+    "invokeProtocolHandlerCustomizers"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+    477,
+    "getConnectorCustomizers"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+    450,
+    "customize"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    329,
+    "getContextCustomizers"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/servlet/TomcatServletWebServerAutoConfiguration.java",
+    65,
+    "orderedStream"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "回调就地改 Tomcat 对象，没有裁决，也不套层。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "就地修改装配中的对象"
+ },
+ {
+  "id": "Z19-09",
+  "name": "CookieSameSiteSupplier 认领链",
+  "what": "按 Cookie 决定 SameSite 值。",
+  "fixed": "发 Cookie 头时按清单次序问每个提供者，第一个非空的值生效；都返回空走默认处理。会话 Cookie 配置的提供者排在最前。",
+  "slot": "声明 CookieSameSiteSupplier bean，或用 whenHasName 等组合出条件。",
+  "check": "无。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    687,
+    "for"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    679,
+    "super.generateHeader"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/CookieSameSiteSupplier.java",
+    42,
+    "getSameSite"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/CookieSameSiteSupplier.java",
+    98,
+    "predicate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "没人认领时走默认行为，不报统一错误。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-10",
+  "name": "@WebServlet / @WebFilter / @WebListener 扫描自注册",
+  "what": "内嵌服务器下没有容器做注解扫描，由框架补上。",
+  "fixed": "@ServletComponentScan 登记后处理器（多处标注合并包名）；仅当还没有 ServletContext 时扫描，按三种注解各自的处理器把类翻译成注册 bean 定义或监听器登记器，监听器名最后交给工厂。",
+  "slot": "在类上标注解。处理器清单固定为三个。",
+  "check": "启动时：注解属性冲突（value 与 urlPatterns 同时给）由 Assert 抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletComponentRegisteringPostProcessor.java",
+    80,
+    "handle"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletComponentRegisteringPostProcessor.java",
+    98,
+    "addIncludeFilter"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletComponentHandler.java",
+    48,
+    "mutually exclusive"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/WebListenerHandler.java",
+    49,
+    "addWebListeners"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletComponentScanRegistrar.java",
+    38,
+    "updatePostProcessor"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-11",
+  "name": "依赖 jar 里 META-INF/resources 静态资源的发现与挂载",
+  "what": "依赖包带静态文件，不用任何配置就能访问。",
+  "fixed": "扫类路径，挑出含 META-INF/resources 的 jar 或目录；在 Context 的 BEFORE_INIT 事件里按类路径次序逐个挂到根路径，按 URL 形态选资源集实现，再全部设为只读。",
+  "slot": "jar 里放 META-INF/resources 目录即被收入。",
+  "check": "无；挂载异常被忽略。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/StaticResourceJars.java",
+    127,
+    "META-INF/resources"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    494,
+    "addResourceJars"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    527,
+    "NestedJarResourceSet"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    514,
+    "setReadOnly"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "没有级别或顺序声明，只按类路径次序；挂载失败没有统一处理。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-12",
+  "name": "服务器就绪事件 WebServerInitializedEvent",
+  "what": "端口可能是随机的，别的模块要在服务器真正启动后拿到端口。",
+  "fixed": "启停组件 start() 在服务器启动后发事件（Servlet 与响应式各一个子类）；框架自带两个监听者：默认登记的把端口写进 local.<命名空间>.port（含父上下文）；写端口文件的要使用者自己加（失败只告警）。",
+  "slot": "声明 ApplicationListener<WebServerInitializedEvent>；命名空间由上下文的 getServerNamespace 区分多端口。",
+  "check": "无。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/WebServerStartStopLifecycle.java",
+    36,
+    "ServletWebServerInitializedEvent"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/reactive/context/WebServerManager.java",
+    46,
+    "ReactiveWebServerInitializedEvent"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/ServerPortInfoApplicationContextInitializer.java",
+    52,
+    "onApplicationEvent"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/WebServerPortFileWriter.java",
+    76,
+    "onApplicationEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-13",
+  "name": "连接器 SSL 装配：按主机名分证书、证书包更新时重装",
+  "what": "一个端口按 SNI 主机名用不同证书，证书换了不重启。",
+  "fixed": "启动时对默认主机和每个 server-name-bundles 行调同一个装配方法（找到或新建 SSLHostConfig、套上证书包、addSslHostConfig 覆盖）；有名字的证书包向 SslBundles 登记更新回调，回调用同一方法重装对应主机。证书包来自命名 bundle 或内联 PEM/JKS 属性。",
+  "slot": "配置里加一行 serverName→bundle；通知机制本身在 Z05。",
+  "check": "启动时：协议处理器不是 AbstractHttp11Protocol、缺信任材料、SslBundles 缺失由 Assert 抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+    509,
+    "addBundleUpdateHandler"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/SslConnectorCustomizer.java",
+    84,
+    "serverNameSslBundles"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/SslConnectorCustomizer.java",
+    95,
+    "addSslHostConfig"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/SslConnectorCustomizer.java",
+    60,
+    "configureSslHostConfig"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServerSslBundle.java",
+    131,
+    "getBundle"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "只有一个接入点，没有给别人填的失效回调；回调里直接重建而非作废后按需填；在现用的 SSLHostConfig 上就地改，没有先验后换。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-14",
+  "name": "MIME 映射表：常用项直接查、全表懒加载、副本写时复制",
+  "what": "默认 MIME 表很大，多数应用只用到常见几种，也很少改。",
+  "fixed": "默认表查询先看内置常用表，未命中才读 mime-mappings.properties 一次并缓存为只读；每个工厂拿 lazyCopy，第一次增删时才复制全表。Tomcat 侧在 Context 查不到时才回落到这张表。",
+  "slot": "server.mime-mappings 或 addMimeMappings 追加。",
+  "check": "启动或首次查询时：属性文件读不了抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/MimeMappings.java",
+    299,
+    "load()"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/MimeMappings.java",
+    295,
+    "COMMON"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/MimeMappings.java",
+    364,
+    "compareAndSet"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatEmbeddedContext.java",
+    141,
+    "mimeMappings"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "整张表一次装入，填充写死；并发首次加载可能各读一遍；源不变，没有失效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-15",
+  "name": "嵌套 jar 资源集的按需打开与引用计数回收",
+  "what": "可执行 jar 里的嵌套 jar 打开代价高，又不能一直占着。",
+  "fixed": "openJarFile 首次才打开并计数加一，closeJarFile 计数减一，gc() 仅在计数为 0 时关闭并清掉条目缓存；多版本标志双检锁只算一次。",
+  "slot": "由 Tomcat 的 AbstractSingleArchiveResourceSet 调用，框架没有再开放扩展。",
+  "check": "无；开和关靠调用方成对。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/NestedJarResourceSet.java",
+    97,
+    "archiveUseCount++"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/NestedJarResourceSet.java",
+    105,
+    "archiveUseCount--"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/NestedJarResourceSet.java",
+    130,
+    "archiveUseCount == 0"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有“最后一个用完才释放”这一半；没有发布和摘入口，没有别人填的位置。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-16",
+  "name": "服务器临时目录登记与随销毁清理",
+  "what": "每次启动建的临时目录要在服务器销毁后删掉。",
+  "fixed": "TempDirs.createTempDir 建目录即记下路径；CleanTempDirsListener 在 Server 的 AFTER_DESTROY 事件里逐个递归删除。",
+  "slot": "工厂子类在 createTomcat / prepareContext 里通过同一个 TempDirs 申请。",
+  "check": "无；绕过 TempDirs 建的目录不会被清。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/AbstractConfigurableWebServerFactory.java",
+    259,
+    "dirs.add"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/AbstractConfigurableWebServerFactory.java",
+    275,
+    "deleteRecursively"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+    435,
+    "CleanTempDirsListener"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+    563,
+    "cleanup"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只登记目录一种资源，删除不按相反顺序；服务器没走到 destroy 就不清。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-17",
+  "name": "转发请求头处理策略挑选（服务器原生 / 框架过滤器 / 不处理）",
+  "what": "代理后面的应用要决定由谁解读 Forwarded / X-Forwarded-* 头。",
+  "fixed": "读新旧两个属性名，同时给两个报错；没给时按云平台默认（原生或不处理）。原生：把头约定交给工厂（Tomcat 装 RemoteIpValve）；框架：按条件注册过滤器或 Transformer。",
+  "slot": "改配置属性；三种策略固定。",
+  "check": "启动时：新旧属性同时设置抛 MutuallyExclusiveConfigurationPropertiesException；Tomcat 遇到不支持的头约定 Assert 抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/ForwardedHeaderStrategy.java",
+    62,
+    "throwIfMultipleNonNullValuesIn"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/ServerPropertyAdapters.java",
+    52,
+    "isUsingForwardHeaders"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/OnForwardedHeaderStrategyCondition.java",
+    29,
+    "required"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+    525,
+    "forwardedHeaders"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选固定在枚举里，不能登记；启动时定，运行中不换。",
+  "also": [
+   "X04/S29"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-18",
+  "name": "内嵌 Tomcat 缺省从严：静态资源只读、不对外提供启动器类",
+  "what": "文档根是解开的归档时，不能把框架自己的启动器类当静态文件发出去。",
+  "fixed": "有文档根时用 LoaderHidingResourceRoot：取 /org/springframework/boot 下的资源返回空资源，列 Web 应用路径时过滤；资源根设只读；默认 Servlet 关目录列表；堆栈信息设为从不显示时错误页也不带服务器信息。",
+  "slot": "无扩展点。",
+  "check": "无，运行时直接按路径前缀拦。",
+  "anchors": [
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    589,
+    "/org/springframework/boot"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    185,
+    "setReadOnly"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+    263,
+    "listings"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/TomcatWebServerFactoryCustomizer.java",
+    361,
+    "setShowServerInfo"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是安全缺省值和路径屏蔽，没有固定流程上的扩展点，17 个构形回答的问题都对不上（套层只有一层且不可配）。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,595 @@
+{
+ "unit": "V03",
+ "results": [
+  {
+   "id": "Z15-14",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ManagementPortType.java:44-52 按两个端口属性算出三档；OnManagementPortCondition.java:43-47 据此装配；同端口分支在 ManagementContextAutoConfiguration.java:61-71 断言管理专用 SSL 和地址。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementPortType.java",
+     44,
+     52
+    ],
+    "slot": [
+     "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ConditionalOnManagementPort.java",
+     23,
+     35
+    ],
+    "check": [
+     "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementContextAutoConfiguration.java",
+     61,
+     71
+    ]
+   }
+  },
+  {
+   "id": "Z17-03",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "CompositeMeterRegistryConfiguration.java:38-54 是 NoneNestedConditions（没有登记器、唯一可注入）；OnBeanCondition.java:178-180 对多个 primary 判不匹配，于是外层条件成立、组合照建。原文说多个 @Primary 时组合不建，与代码相反。",
+   "fix": {
+    "slot": "类路径上放导出器依赖或自己声明 MeterRegistry bean；恰好一个标 @Primary 时它就是主登记器，组合不建。",
+    "check": "启动时：条件在装配期求值。用户标了多个 @Primary 时不算「唯一可注入」，组合照样建并且也标 @Primary，按类型注入时由 Spring 报不唯一（框架外）。其余情况不会报错。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/CompositeMeterRegistryConfiguration.java",
+     32,
+     54
+    ],
+    "slot": [
+     "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/simple/SimpleMetricsExportAutoConfiguration.java",
+     31,
+     41
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z17-11",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "JvmMetricsAutoConfiguration.java:94、109、135 与 SystemMetricsAutoConfiguration.java:69-71 四处对新旧约定并存报错；否则走旧构造器，或 builder 先开 OTel 约定再按非空单项覆盖（:179-190）。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/jvm/JvmMetricsAutoConfiguration.java",
+     104,
+     122
+    ],
+    "slot": [
+     "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/jvm/JvmMetricsAutoConfiguration.java",
+     179,
+     190
+    ],
+    "check": [
+     "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/system/SystemMetricsAutoConfiguration.java",
+     66,
+     74
+    ]
+   }
+  },
+  {
+   "id": "Z18-12",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "OtlpTracingConfigurations.java:121-160 用 transport 属性二选一建导出器，:98-100 断言传输一致，日志侧同写法。:123 要求有连接信息，没配 endpoint 时一个都不装也不报错。并入的四条是别的主题，只是同为按属性挑。",
+   "fix": {
+    "check": "启动时：取地址时传输不一致断言失败；SSL 包指定了 options 也断言失败。没配 endpoint、也没有自定义连接信息时一个导出器都不装，静默不生效。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/otlp/OtlpTracingConfigurations.java",
+     121,
+     143
+    ],
+    "slot": [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/otlp/OtlpTracingConfigurations.java",
+     145,
+     160
+    ],
+    "check": [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/otlp/OtlpTracingConfigurations.java",
+     96,
+     105
+    ]
+   },
+   "merged_ok": [
+    "Z20-13 不该并：是 RSocket 服务挂在哪个端口（RSocketServerAutoConfiguration.java），与导出器传输方式是两个主题、两套条件。",
+    "Z20-16 不该并：是 Jersey 注册成过滤器还是 Servlet（JerseyAutoConfiguration.java:99-130），与导出器无关。",
+    "Z26-02 不该并：是 Rabbit 监听容器种类（RabbitAnnotationDrivenConfiguration.java:79-108），与导出器无关。",
+    "Z27-06 不该并：是 Pulsar 生产者工厂带不带缓存（PulsarAutoConfiguration.java:238-265），与导出器无关。"
+   ]
+  },
+  {
+   "id": "Z18-13",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "两个桥接 bean 都在没有 Tracer 时才建（OpenTelemetryTracingAutoConfiguration.java:182），NoopTracerAutoConfiguration.java:25-31 兜底。两者之间没有 before/after，AutoConfigurationSorter.java:62 先按类名排序，所以两套都在时结果是确定的 Brave，不是看谁碰巧先建。",
+   "fix": {
+    "check": "无：两套依赖都在时不报错；两个自动配置没声明先后，按类名排序 Brave 先处理，它的 Tracer 生效，OTel 桥接静默不装。",
+    "gap": "没有按名字登记的表；两套依赖都在时靠类名排序定下用哪套，没人提醒。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+     181,
+     189
+    ],
+    "slot": [
+     "module/spring-boot-micrometer-tracing/src/main/java/org/springframework/boot/micrometer/tracing/autoconfigure/NoopTracerAutoConfiguration.java",
+     23,
+     33
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z18-14",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "OpenTelemetryTracingAutoConfiguration.java:126-139 对枚举 switch 出六种 Sampler，已声明 Sampler 时不建；比例型读 sampling.probability。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+     126,
+     139
+    ],
+    "slot": [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+     91,
+     103
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z18-15",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "GrpcServerAutoConfiguration.java:57-59 定导入顺序，MissingNetworkGrpcServerCondition.java:26-34 保证只有一个网络服务端。ServletGrpcServerConfiguration.java:37-48 只建 GrpcServletRegistration，不建工厂也不套工厂回调，原 fixed 对它不成立。",
+   "fix": {
+    "fixed": "按导入顺序 Servlet、重打包 Netty、Netty：都要求还没有 Servlet 注册、也没有非进程内的服务端工厂。Netty 两种：建工厂后套工厂定制回调，把发现到的服务逐个经 configurer 加入，再配带停机宽限期的生命周期。Servlet 方式只建一个 GrpcServletRegistration。进程内工厂在配了名字时另建，步骤同 Netty。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/NettyGrpcServerConfiguration.java",
+     37,
+     54
+    ],
+    "slot": [
+     "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/MissingNetworkGrpcServerCondition.java",
+     20,
+     36
+    ],
+    "check": [
+     "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/ServletGrpcServerConfiguration.java",
+     37,
+     49
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z19-02",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "Tomcat、Jetty、Netty 的工厂 bean 都挂 @ConditionalOnMissingBean(工厂类型)，彼此没有 before/after（AutoConfigurationSorter.java:62 按类名排），两家依赖并存时后处理的静默让位。ServletWebServerApplicationContext.java:210-213 只在工厂 bean 多于一个时抛错，原 gap 说并存只能报错不对。",
+   "fix": {
+    "check": "启动时：createWebServer（onRefresh 阶段）里按工厂 bean 个数检查。类路径上同时有两家服务器不报错。",
+    "gap": "只在启动时定一次，运行中不换；候选之间没有声明先后，类路径上同时有两家时按自动配置类名排序先处理的一家装上、另一家静默让位，只有使用者自己定义出多个工厂 bean 才报错。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+     203,
+     215
+    ],
+    "slot": [
+     "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/reactive/TomcatReactiveWebServerAutoConfiguration.java",
+     38,
+     49
+    ],
+    "check": [
+     "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+     206,
+     213
+    ]
+   }
+  },
+  {
+   "id": "Z19-17",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ForwardedHeaderStrategy.java:62-66 新旧属性互斥；ServerPropertyAdapters.java:49-55 缺省按云平台取原生或不处理；TomcatWebServerFactory.java:522-541 断言头约定并装 RemoteIpValve。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/ServerPropertyAdapters.java",
+     47,
+     57
+    ],
+    "slot": [
+     "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+     519,
+     543
+    ],
+    "check": [
+     "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/ForwardedHeaderStrategy.java",
+     60,
+     67
+    ]
+   }
+  },
+  {
+   "id": "Z22-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ClientHttpRequestFactoryBuilder.java:210-222 与 ClientHttpConnectorBuilder.java:179-191 是两张写死的探测次序；ImperativeHttpClientAutoConfiguration.java:56-62 属性优先、虚拟线程换执行器、再过定制器。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/ClientHttpRequestFactoryBuilder.java",
+     208,
+     223
+    ],
+    "slot": [
+     "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/imperative/ImperativeHttpClientAutoConfiguration.java",
+     51,
+     63
+    ],
+    "check": [
+     "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/reactive/ClientHttpConnectorBuilder.java",
+     178,
+     192
+    ]
+   }
+  },
+  {
+   "id": "Z22-11",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "HttpMessageConvertersAutoConfiguration.java:52-54 定导入顺序，Gson 和 JSON-B 的条件看前几家定制器是否缺席。JacksonHttpMessageConvertersConfiguration.java:35-36 只认缺省或 jackson，所以属性拼错时 Jackson 3 反被跳过，原文说「退回按别家缺席挑」漏了这一点。",
+   "fix": {
+    "check": "启动时条件判断。属性值拼错不报错：Jackson 3 那条只认缺省或 jackson，会被跳过，其余几家按各自的缺席条件挑。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/GsonHttpMessageConvertersConfiguration.java",
+     70,
+     98
+    ],
+    "slot": [
+     "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/JacksonHttpMessageConvertersConfiguration.java",
+     64,
+     83
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z23-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DefaultServletWebSecurityCondition.java:27-34 在类存在且没有 SecurityFilterChain 时成立；授权服务器、SAML2、资源服务器的自动配置都 before 监控端点链；ManagementWebSecurityAutoConfiguration.java:67-74 健康检查限 GET。并入的会话存储和批处理仓库不是过滤链。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/DefaultServletWebSecurityCondition.java",
+     21,
+     37
+    ],
+    "slot": [
+     "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/ServletWebSecurityAutoConfiguration.java",
+     66,
+     79
+    ],
+    "check": null
+   },
+   "merged_ok": [
+    "Z23-11 不该并：是会话仓库按依赖和属性挑 Redis/JDBC（SessionDataRedisAutoConfiguration.java），与过滤链条件无关。",
+    "Z25-10 不该并：是批处理元数据仓库挑实现（BatchJdbcAutoConfiguration、BatchDataMongoAutoConfiguration），与过滤链无关。"
+   ]
+  },
+  {
+   "id": "Z23-08",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "IssuerUriCondition.java:28-36、KeyValueCondition.java:27-40 保证三者互斥；JwtDecoderConfiguration.java:93-101 查算法个数与名字，:126-130 签发方方式包成 SupplierJwtDecoder 延迟建。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/KeyValueCondition.java",
+     23,
+     41
+    ],
+    "slot": [
+     "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+     126,
+     145
+    ],
+    "check": [
+     "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+     91,
+     103
+    ]
+   }
+  },
+  {
+   "id": "Z24-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DataSourceAutoConfiguration.java:64-67 按序导入，DataSourceConfiguration.java:99-196 逐个以类在场、无 DataSource、type 匹配为条件；DataSourceBuilder.java:389-400 另有一张次序表。并入的 Redis 客户端不是连接池挑选。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceAutoConfiguration.java",
+     61,
+     68
+    ],
+    "slot": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceConfiguration.java",
+     186,
+     196
+    ],
+    "check": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DataSourceBuilder.java",
+     370,
+     384
+    ]
+   },
+   "merged_ok": [
+    "Z28-05 不该并：是 Redis 客户端库 Lettuce/Jedis 二选一，候选、属性、条件都和数据源连接池无关。"
+   ]
+  },
+  {
+   "id": "Z24-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "JndiDataSourceAutoConfiguration.java:32-34 排在最前；XADataSourceAutoConfiguration.java:50-54 排在普通数据源前；DataSourceAutoConfiguration.java:132-146 设了 url 或有池就不用内嵌库。并入的邮件发送器是另一种资源。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceAutoConfiguration.java",
+     129,
+     147
+    ],
+    "slot": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/XADataSourceAutoConfiguration.java",
+     60,
+     71
+    ],
+    "check": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceProperties.java",
+     221,
+     232
+    ]
+   },
+   "merged_ok": [
+    "Z16-13 不该并：是邮件发送器在 JNDI 会话与直连属性间挑（MailSenderAutoConfiguration.java:36-56），不是数据源来源，只是做法相似。"
+   ]
+  },
+  {
+   "id": "Z24-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "EmbeddedDatabaseConnection.java:177-187 按枚举顺序探测驱动，:136-168 判内嵌、取连接失败返回 false；R2DBC 版 :94 断言带 options。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/EmbeddedDatabaseConnection.java",
+     176,
+     188
+    ],
+    "slot": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/EmbeddedDatabaseConnection.java",
+     113,
+     121
+    ],
+    "check": [
+     "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/EmbeddedDatabaseConnection.java",
+     92,
+     106
+    ]
+   }
+  },
+  {
+   "id": "Z24-15",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ConnectionFactoryConfigurations.java:146-158 在条件判断里依次处理 URL 池化、冲突、缺依赖、是否启用；ConnectionFactoryOptionsInitializer.java:41-49 定选项来源。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryConfigurations.java",
+     142,
+     159
+    ],
+    "slot": [
+     "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryOptionsInitializer.java",
+     38,
+     50
+    ],
+    "check": [
+     "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryConfigurations.java",
+     146,
+     154
+    ]
+   }
+  },
+  {
+   "id": "Z25-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "FlywayMigrationInitializer.java:51-62 有策略交给策略，否则 migrate()；FlywayMigrationStrategy.java:25 是给使用者实现的单方法接口。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationInitializer.java",
+     49,
+     63
+    ],
+    "slot": [
+     "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationStrategy.java",
+     18,
+     27
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "FlywayAutoConfiguration.java:149 固定调 customize；AOT 处理器 :56 换成原生版；NativeImageResourceProviderCustomizer.java:24 只在未设时装；NativeImageResourceProvider.java:106-115 加锁扫一次。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/NativeImageResourceProviderCustomizer.java",
+     22,
+     32
+    ],
+    "slot": [
+     "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/ResourceProviderCustomizerBeanRegistrationAotProcessor.java",
+     30,
+     37
+    ],
+    "check": [
+     "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/NativeImageResourceProvider.java",
+     119,
+     131
+    ]
+   }
+  },
+  {
+   "id": "Z25-15",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "JooqProperties.java:60-63 与 DataJdbcRepositoriesAutoConfiguration.java:138-140 都是配置优先否则探测；SqlDialectLookup.java:42-45 失败退 DEFAULT，DataJdbcDatabaseDialect.java:78 校验类型。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-data-jdbc/src/main/java/org/springframework/boot/data/jdbc/autoconfigure/DataJdbcRepositoriesAutoConfiguration.java",
+     134,
+     141
+    ],
+    "slot": [
+     "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/SqlDialectLookup.java",
+     38,
+     46
+    ],
+    "check": [
+     "module/spring-boot-data-jdbc/src/main/java/org/springframework/boot/data/jdbc/autoconfigure/DataJdbcDatabaseDialect.java",
+     75,
+     85
+    ]
+   }
+  },
+  {
+   "id": "Z25-19",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "MetricsRepositoryMethodInvocationListener.java:57-67 取注解、问打标签器、AutoTimer.apply（注解优先，AutoTimer.java:93-101）；打标签器在 DataRepositoryMetricsAutoConfiguration.java:46 可换。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/MetricsRepositoryMethodInvocationListener.java",
+     55,
+     68
+    ],
+    "slot": [
+     "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/autoconfigure/metrics/DataRepositoryMetricsAutoConfiguration.java",
+     45,
+     58
+    ],
+    "check": [
+     "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/AutoTimer.java",
+     41,
+     53
+    ]
+   }
+  },
+  {
+   "id": "Z26-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "JndiConnectionFactoryAutoConfiguration.java:48-64 先按名后试两个固定名；ActiveMQConnectionFactoryConfiguration.java:38-96 按 pool/cache 属性包层；XA 版 :45 交包装器；JmsAnnotationDrivenConfiguration.java:95 剥缓存层。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-activemq/src/main/java/org/springframework/boot/activemq/autoconfigure/ActiveMQConnectionFactoryConfiguration.java",
+     59,
+     98
+    ],
+    "slot": [
+     "module/spring-boot-activemq/src/main/java/org/springframework/boot/activemq/autoconfigure/ActiveMQXAConnectionFactoryConfiguration.java",
+     36,
+     46
+    ],
+    "check": [
+     "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/autoconfigure/JndiConnectionFactoryAutoConfiguration.java",
+     54,
+     65
+    ]
+   }
+  },
+  {
+   "id": "Z26-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ArtemisConnectionFactoryFactory.java:79-86 取或推断 mode 后分 InVM 与 brokerUrl 两支，:93-98 推断规则，:117-120 缺类报错；工厂构造器由调用方传入。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryFactory.java",
+     77,
+     98
+    ],
+    "slot": [
+     "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryConfiguration.java",
+     78,
+     86
+    ],
+    "check": [
+     "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryFactory.java",
+     109,
+     121
+    ]
+   }
+  }
+ ]
+}

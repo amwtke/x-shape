@@ -1,0 +1,100 @@
+{
+ "shape": "X11",
+ "verdicts": [
+  {
+   "id": "Z02-12",
+   "verdict": "merge",
+   "into": "Z04-10",
+   "why": "同一套 DeferredLogs：EnvironmentPostProcessorApplicationListener.java:131-139 重放的就是 DeferredLogs.java:71-80 那一段，这里只是扩展怎样拿到它。并过去时带上：ConfigDataLocationResolvers.java:54-56、ConfigDataLoaders.java:56-58 对要 Log 构造参数的实现直接抛 IllegalArgumentException。"
+  },
+  {
+   "id": "Z04-10",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "DeferredLog.java:262-272 未切换时只把行记进共享列表，DeferredLogs.java:71-80 在同一把锁里按序打出、切直通、清空；EnvironmentPostProcessorApplicationListener.java:123-139 在就绪和失败两个事件都调它。记的只有日志行、兑现动作写死，按 Spring 的早期事件缓冲（Z04-16）同一尺度降为部分。并入 Z02-12：三类启动扩展从构造参数拿 DeferredLogFactory，配置数据的解析器和加载器要 Log 在启动时被拒。",
+   "gap": "只能记日志行一种，兑现动作固定为打到目标日志，登记不了别的延后事项；能换的只有打到哪个目标。"
+  },
+  {
+   "id": "Z07-11",
+   "verdict": "keep",
+   "variant": "S21",
+   "fit": "贴合",
+   "why": "FileWatcher.java:193-206 唯一守护线程 poll(安静期)，拿到事件只往 Set<Runnable> 里加（:229-237），整个安静期无事件才逐个执行并清空；watch(路径, 动作)（:67-90）是扩展点；动作重新读文件（SslPropertiesBundleRegistrar.java:71）。动作跑在监视线程上，期间的新改动留在 WatchKey 里下一轮取。同一个安静期由全部登记共用；关闭时（:134-148）未执行的动作直接丢。上一段是登记与通知 Z05-01，下一段是整包重建 Z07-12。"
+  },
+  {
+   "id": "Z13-07",
+   "verdict": "keep",
+   "variant": "S21",
+   "fit": "部分",
+   "why": "FileSystemWatcher.java:261-272 单线程先睡 pollInterval-quietPeriod，再隔 quietPeriod 拍快照直到两次一致；:302-322 先更新基线再在监视线程上同步逐个调监听者，回调期间的新改动下一轮比出来。触发文件过滤在 DirectorySnapshot.java:75-118。合并和单消费者对得上。",
+   "gap": "事件不由生产者登记、没有置位叫醒，是单线程轮询比快照得出变化；事件种类没有声明，停机时直接打断、不排空。"
+  },
+  {
+   "id": "Z13-19",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "DevToolsLogFactory.java:31-72 自有一张静态登记表，只在 ApplicationPreparedEvent 切换并清表。和 Z04-10 代码与步骤不同（没有启动失败这条路、逐个记录器重放不保跨类顺序），所以不合并。",
+   "gap": "记的只有日志行、兑现固定；只挂在 ApplicationPreparedEvent 一个边界上。"
+  },
+  {
+   "id": "Z15-21",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "ShutdownEndpoint.java:35-56 只是在 finally 里起新线程、睡 500 毫秒、close；没有登记、没有固定边界、没有任何可填位置，也不保证回应已发出。是一处一次性写法，问题沾边但固定流程和扩展点两样都对不上。"
+  },
+  {
+   "id": "Z17-02",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "MeterRegistryPostProcessor.java:146-156 标志为真时加锁复查后只记下登记器，:81-86 在 afterSingletonsInstantiated 里置假并逐个绑定；标志是 volatile，之后建的当场绑。同 Spring 早期事件缓冲 Z04-16 判部分。",
+   "gap": "能记下的只有「哪个登记器还没绑」，兑现动作固定为跑全部 MeterBinder；别处登记不了别的延后动作。"
+  },
+  {
+   "id": "Z21-15",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "SpringBootMockMvcBuilderCustomizer.java:230-253 写出器只把行攒进线程本地列表，MockMvcPrintOnlyOnFailureTestExecutionListener.java:31-38 在用例结束这个边界上有异常才写、再清空（清空顺序排在写出之后，没有放进 finally）。LinesWriter 是包内接口（:187-191），使用者加不了实现。",
+   "gap": "只延后这一种打印，兑现动作固定；使用者没有登记别的延后事项或换写出器的位置。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "全仓 src/main 的 java/kt 共 5592 个文件（含样例与构建脚本目录），按文件名单列出后挑可疑的打开。",
+  "DeferredLog 23 个文件：DeferredLog、DeferredLogs、监听器、三个工厂入口、DevToolsLogFactory 读了正文；其余是取记录器的使用方。",
+  "afterSingletonsInstantiated|SmartInitializingSingleton 6 个：账本里都记在别的机制或 ext:，MeterRegistryPostProcessor 读正文；其余是校验或一次性绑定，没有登记簿。",
+  "BlockingQueue|Deque 21、CountDownLatch|CompletableFuture|Future 12、new Thread|Thread.sleep|Runnable 36：打开 DelayedLiveReloadTrigger（账本 Z13-17，轮询就绪，X16）、Restarter 的 LeakSafeThread（Z13-06，换线程执行，不是延后）、FileWatchingFailureHandler（Z13-02 等改动再重试）、ProcessRunner 的读输出线程（一次性）。",
+  "WatchService|WatchKey 3 个：只有 FileWatcher 是监视器，另两个是嵌套 jar 文件系统的 JDK 接口实现。quietPeriod|debounce|coalesc|dirty|pending 21 个：安静期只在两个监视器里。",
+  "deferred|Deferred 39 个：DeferredServletContainerInitializers 与 Tomcat/Jetty 的延后异常、延后初始化已在 Z19-05、Z19-06、Z20-03；AutoConfigurationImportSelector 的延迟导入流程在 Spring Framework（Z03-13）。",
+  "afterCommit|TransactionSynchronization|beforeCommit 只命中 HttpExchangesWebFilter.java:77，用的是 Spring 的提交前钩子，账本记 ext:WebFilter，自己没有登记流程。",
+  "定时调度 9 个、ApplicationReady/Started/ContextRefreshed 23 个、onCompletion|whenComplete|doFinally 4 个、addShutdownHook|AtomicBoolean 16 个：都是定时任务装配、事件监听或停机（X10、X16），没有新的请求对象、边界兑现或单消费者。",
+  "账本 none:UTIL/GLUE/BASE/ALG 的 104 个文件按线程、队列、闩、Deferred、WatchService、提交回调痕迹搜正文，命中 AppendableByteArray、ProcessRunner、ShellPrompts（提示符栈）、RemoteSpringApplication（主线程空睡保活）、JettyThreadPool（线程池队列），逐个看正文，都不是。"
+ ],
+ "refinements": [
+  {
+   "variant": "S19",
+   "name": "接收方就绪前先缓冲",
+   "rule": "记下来是因为处理它的东西还没装好（日志系统、全部单例），装好后一次补做吗？",
+   "ids": [
+    "Z04-10",
+    "Z13-19",
+    "Z17-02"
+   ]
+  },
+  {
+   "variant": "S21",
+   "name": "等安静了再处理",
+   "rule": "唯一的消费者是否要等一段时间没有新变化才动手（而不是一有事件就处理）？",
+   "ids": [
+    "Z07-11",
+    "Z13-07"
+   ]
+  }
+ ],
+ "notes": [
+  "Z04-10 并入 Z02-12 后，also 应带上 X14/S31（要 Log 构造参数在启动时被拒）。"
+ ]
+}

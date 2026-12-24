@@ -1,0 +1,1213 @@
+{
+ "unit": "W25",
+ "results": [
+  {
+   "id": "M16+1",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "条件求值时先算键：绑定 spring.messages.basename，拼成逗号串，没配就用 messages；再按类加载器取缓存查这个串。不匹配时消息源静默不装，没人报错。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+      85,
+      91
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "外层表按类加载器分，软引用持有；类加载器为空时拿到一个没有结果表的占位缓存，之后每次都直接算。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+      137,
+      140
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "逐个基名扫 classpath*: 下的 properties，找到一个存在的就算匹配；全找不到得出不匹配，这个结论同样会被缓存。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+      94,
+      104
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "有结果表时走 ConcurrentReferenceHashMap.computeIfAbsent，同键并发只扫一次；没有表就直接调填充函数。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+      132,
+      135
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "扫描抛任何异常都当成没有资源、不记日志，于是按不匹配处理并照常进缓存；之后不作废、没有期限。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/context/MessageSourceAutoConfiguration.java",
+      106,
+      115
+     ]
+    }
+   ],
+   "outside": "同键只填一次由 Spring 的 ConcurrentReferenceHashMap.computeIfAbsent 按分段加锁保证；条件何时求值由 Spring 的配置类解析决定。",
+   "missing": []
+  },
+  {
+   "id": "Z01-04",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "先登记：键是类型，值是供应函数。已造出实例的类型不许再覆盖；registerIfAbsent 遇到已登记的静默忽略。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      45,
+      55
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "取用时在登记表的锁里找供应函数，没登记过就抛调用方给的异常（get 抛 IllegalStateException）。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      96,
+      106
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "实例表里没有才调供应函数，把引导上下文自己传进去；返回 null 直接返回，不缓存，下次再调。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      109,
+      115
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "getOrElseSupply 也在同一把锁里取，所以同一类型的并发取用排队，供应函数不会同时跑；没登记时改用备选值。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      88,
+      94
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "只有单例作用域才记进实例表，原型每次新造。供应函数抛异常时什么也没记下。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      116,
+      120
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "启动主线里，初始化器和 contextPrepared 监听跑完后关闭引导上下文。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      380,
+      382
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "关闭只广播事件，监听者借机把实例交给应用上下文；这里不清实例表。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      128,
+      130
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-18",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "属性名就是键，在启动时建好的只读文件清单里查；清单里没有就返回 null，之后新增的文件看不到。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+      116,
+      120
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "建清单时为每个文件决定：默认配一个会缓存的内容对象；带 ALWAYS_READ 时不配，每次取属性都新建一个不缓存的。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+      183,
+      197
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "真正读字节时，不缓存模式先确认文件还在，然后每次重读。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+      335,
+      338
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "缓存模式：先读 volatile 字段，没有才检查文件、加锁、再查一次后读盘，并发首读只读一次。读过之后文件改删都不会发现。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+      339,
+      353
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "取之前断言文件还存在，没了抛 IllegalStateException；读盘的 IOException 也包成它抛出，都不记失败，下次重试。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+      361,
+      363
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z03-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "子表挂在本次绑定上下文给出的缓存（Binder 实例上的软引用表）里，按种类取；没有就新建放入，也是先查后放。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/JavaBeanBinder.java",
+      296,
+      303
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "JavaBean 的内省结果按（声明类型、实际类）做键查。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/JavaBeanBinder.java",
+      285,
+      287
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "构造器绑定的另一张子表，键是（目标、构造器提供者、参数名发现器）。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/ValueObjectBinder.java",
+      225,
+      227
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "第三张子表的键是属性名：问「这个名字下有没有可绑属性」，没查过才去问配置来源，结果取决于当时的来源。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/JavaBeanBinder.java",
+      71,
+      79
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "JavaBean：没有就当场反射分析这个类并放入。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/JavaBeanBinder.java",
+      288,
+      292
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "构造器绑定：找绑定构造器，找不到返回 null（这类型不走构造器绑定）；Kotlin 类型另走一套。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/ValueObjectBinder.java",
+      239,
+      248
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "算出 null 也用 NONE 占位记下，下次不再找；取出 NONE 时还原成 null。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/ValueObjectBinder.java",
+      228,
+      232
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有处理：各子表都是先 get 后 put，并发时同一键可能各算一份，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z06-14",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "共享的东西按固定 bean 名找：这里在注册表里还没有时，用这个名字登记一个工厂 bean。用了 AOT 生成代码时整个初始化器直接跳过。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+      101,
+      108
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "给配置类后处理器的属性里放一个同名 bean 引用，让它解析配置类时用这一份。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+      138,
+      140
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "后处理器由实例供应函数创建时走这条：造出来后按同一名字取出工厂塞进去。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+      169,
+      171
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "自动配置排序按同一名字取；取不到静默新建一个私有的，没人报错，只是不再共享。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      518,
+      526
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "收到上下文刷新完成事件就清空元数据缓存，启动期读过的内容不再留着。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+      204,
+      207
+     ]
+    }
+   ],
+   "outside": "按类名缓存字节码元数据、没命中时读类文件都在 Spring 的 CachingMetadataReaderFactory 里。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "本框架这段没有并发处理：类元数据的填充和缓存表在 Spring。"
+    }
+   ]
+  },
+  {
+   "id": "Z07-15",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "spring.template.provider.cache 设为 false 时完全绕过缓存；否则只按视图名查并发表，环境和类加载器不在键里。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+      129,
+      134
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时按 spring.factories 加载的提供方顺序挨个问，第一个说有模板的胜出，都没有返回 null。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+      145,
+      153
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "未命中者都在一把全局锁上排队，但进锁后不再复查，同名并发仍会各扫一遍。查无也用 NONE 记下。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+      135,
+      141
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "LinkedHashMap 超过 1024 条时淘汰最老的，并从并发表同步删掉；命中只读并发表，不刷新顺序。提供方抛异常则什么也不记。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+      48,
+      57
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-04",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "引导器先按测试类名查 AOT 测试属性，记过类名就直接加载，不再扫描。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      205,
+      210
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "扫描器这层按包名查静态缓存（40 条的 LRU）；键里没有要找的注解类型。null 结果下次还会重扫。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+      71,
+      76
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "从本包开始扫，一层里有且只有一个就返回；多于一个断言失败；没有就退到父包，直到根。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+      79,
+      92
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "超过容量时淘汰最久没访问的一条。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+      111,
+      114
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "一直找不到时引导器抛错，提示显式指定配置类；找到了把类名写进 AOT 属性。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      211,
+      218
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "缓存只是同步 Map，查、扫、放三步没有合在一起，同一包并发时可能各扫一次。"
+    }
+   ]
+  },
+  {
+   "id": "Z08-05",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "定制器参与上下文缓存键的相等比较：收集测试类层级上的注解，能推导出导入清单就用清单加 @ComponentScan，否则用全部注解。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+      240,
+      255
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "逐个 @Import 目标问会导入什么；只要有一个答不出（返回 null）就整个放弃推导。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+      265,
+      274
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "实现 DeterminableImports 的实例化后问它；其它选择器、注册器答不出；普通类就用类名。清单与实际导入不符不会被发现。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+      277,
+      290
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "键没命中、需要新建上下文时才轮到定制器动手：注册清理后处理器和承载 @Import 的配置。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+      85,
+      91
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "实例化 DeterminableImports 目标失败抛 IllegalStateException，键构造不出来。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+      297,
+      307
+     ]
+    }
+   ],
+   "outside": "上下文缓存表本身（按键查、放入、淘汰、加载失败的处理）在 Spring Test。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "键的推导是每个测试类各自构造对象，没有共享状态；上下文缓存的并发在 Spring Test。"
+    }
+   ]
+  },
+  {
+   "id": "Z10-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "键是（绝对路径、嵌套条目名）。命中就给底层文件加一次引用后返回，不核对文件有没有变。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      368,
+      373
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就在当前线程解析，不加锁。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      374,
+      375
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "嵌套的 jar 条目必须是不压缩存放的，否则抛 IOException。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      558,
+      565
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "解析完才 putIfAbsent；并发者可能各解析一份，输的关掉自己的、给赢家的加引用后用赢家的。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      376,
+      383
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "解析抛异常时关掉已打开的数据再抛出，表里不放任何东西，下次重试。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      567,
+      576
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "close 只释放底层数据引用，不从静态表里摘除，表项一直留着。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      335,
+      337
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z10-11",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "调用方先看自己字段里记过没有，没有才向共享的 ZipContent 按类型要。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+      320,
+      323
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "调用方锁的是自己这个 NestedJarFile；共享同一 ZipContent 的别的实例不受这把锁约束。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+      324,
+      330
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "整张表是软引用，被回收或还没建就无锁新建一张；并发时可能各建一张，同一类型算两次。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      310,
+      314
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "在表里按类型 computeIfAbsent，没有才调调用方给的计算函数。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      315,
+      318
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "没有签名文件时放进去的是共用的 NONE 占位，不再扫描。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/SecurityInfo.java",
+      54,
+      56
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "读取签名信息出 IOException 时包成 UncheckedIOException 抛出，computeIfAbsent 不记录，下次重算。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/SecurityInfo.java",
+      57,
+      62
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z10-15",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "允许缓存时按地址查，命中直接复用；否则或没查到，让工厂新建一个，此时还不放进缓存。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+      70,
+      76
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "另一条路：nested 地址带 !/ 时用拼出的键查，不看 useCaches，建完直接放入。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+      47,
+      57
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "工厂按地址类型建：本地文件直接打开，nested 打开嵌套项，其它协议先下载成流。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFileFactory.java",
+      38,
+      47
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "放入在锁里做，只有没有同键时才放；但建文件在锁外，输的一方拿着自己那份没进缓存的继续用。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+      207,
+      216
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "连接时先取或建、确认条目存在，最后才放进缓存；确实由这次放入的话重建内层连接。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+      279,
+      285
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "条目不存在时，只有这个 JarFile 不是缓存里那个才关掉它，然后抛找不到。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+      306,
+      310
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "缓存的 JarFile 被任何持有者 close 时，先回调摘除缓存再真正关闭。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFile.java",
+      47,
+      53
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "摘除时在锁里把两个方向的映射一起删掉。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+      223,
+      230
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z11-25",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "键是仓库地址：取镜像名里的域名，是默认域 docker.io 时换成固定的索引地址。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+      72,
+      75
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "静态 ConcurrentHashMap 的 computeIfAbsent，同一地址并发只调一次助手；地址为空不查。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+      109,
+      112
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "助手名先按地址查 credHelpers，没有再用全局 credsStore；都没配就没有助手。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+      129,
+      132
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "助手抛异常只交给异常处理器然后返回 null；null 不进表，下次再调。成功的结果留在表里随进程使用。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+      114,
+      127
+     ]
+    }
+   ],
+   "outside": "凭据本身由外部的 docker-credential-* 程序给出。",
+   "missing": []
+  },
+  {
+   "id": "Z13-05",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "每个应用上下文初始化时注册名为 restart 的作用域。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartScopeInitializer.java",
+      23,
+      26
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "容器要这个作用域里的 bean 时，按 bean 名转给静态单例 Restarter，表不随上下文关闭而清。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartScopeInitializer.java",
+      33,
+      36
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "属性表里没有才调对象工厂造一个放进去；工厂抛异常则什么也不记。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+      434,
+      441
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "登记销毁回调是空方法，所以这类 bean 的销毁回调不会执行；只有显式 remove 才从表里拿掉。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartScopeInitializer.java",
+      38,
+      45
+     ]
+    }
+   ],
+   "outside": "何时向作用域要 bean 由 Spring 的 BeanFactory 决定。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有处理：虽然表是 ConcurrentHashMap，但先 get 再造再 put，三步不是原子的，并发时可能造两个。"
+    }
+   ]
+  },
+  {
+   "id": "Z15-13",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "两张静态表都以 Environment 为键，表项是弱引用，被回收后下次重造。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+      59,
+      63
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "暴露判定先按环境查贡献者列表。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+      153,
+      155
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "访问级别解析器用 computeIfAbsent 取，同一环境并发只造一个。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+      127,
+      130
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "列表没有时现组装：WEB 一定有，spring.jmx.enabled 为真再加 JMX，再加 spring.factories 里登记的。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+      156,
+      161
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "扩展的贡献者经 spring.factories 加载，构造参数可以要 Environment。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+      167,
+      172
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "组装完才放入；中途抛异常则不记。贡献者表先查后放，并发时可能各组一份。没有作废。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+      162,
+      164
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z23-03",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "键就是匹配器实例本身：请求到来时取当前 Web 上下文，子类说忽略就直接判不匹配；依赖包成 Supplier 按需取。",
+     "cite": [
+      "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/servlet/ApplicationContextRequestMatcher.java",
+      51,
+      56
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "volatile 标记加锁内复查，并发首请求只初始化一次；initialized 抛异常时标记不置位，下个请求重试。",
+     "cite": [
+      "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/servlet/ApplicationContextRequestMatcher.java",
+      57,
+      65
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "H2 控制台的例子：首次从容器取属性 bean，用路径建出真正的匹配器存进字段。",
+     "cite": [
+      "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/PathRequest.java",
+      71,
+      77
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "真正取依赖：上下文本身就是要的类型就直接用，否则按类型 getBean，取不到在此时抛错。",
+     "cite": [
+      "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/servlet/ApplicationContextRequestMatcher.java",
+      69,
+      74
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "之后每个请求用建好的委托匹配；不作废。",
+     "cite": [
+      "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/PathRequest.java",
+      80,
+      84
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "响应式版缓存的是首个请求建出的依赖 Supplier；initialized 成功后才写字段。",
+     "cite": [
+      "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/reactive/ApplicationContextServerWebExchangeMatcher.java",
+      75,
+      88
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "指标采样时拿 DataSource 去要元数据；拿不到会断言失败。绑定指标时拿不到则整组指标静默不建。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metrics/DataSourcePoolMetrics.java",
+      100,
+      104
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "静态软引用表按 DataSource 做 computeIfAbsent，同键并发只问一次下游提供者。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metrics/DataSourcePoolMetrics.java",
+      108,
+      111
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时问组合提供者：挨个问各连接池的提供者，第一个非 null 胜出。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metadata/CompositeDataSourcePoolMetadataProvider.java",
+      38,
+      46
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "绑定阶段先问一次（顺便填缓存），返回 null 不入表、也不建任何指标，没人报错；没有作废。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metrics/DataSourcePoolMetrics.java",
+      58,
+      59
+     ]
+    }
+   ],
+   "outside": "computeIfAbsent 的分段加锁和软引用回收在 Spring 的 ConcurrentReferenceHashMap。",
+   "missing": []
+  },
+  {
+   "id": "Z25-20",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "先查方法上的 @Timed，方法上没有才查接口类型上的，两者各自做键。",
+     "cite": [
+      "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+      41,
+      47
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "按方法或类型查静态软引用表，命中（含空集合）直接返回。",
+     "cite": [
+      "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+      53,
+      56
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就用 MergedAnnotations 解析一次，没有注解得空集合。",
+     "cite": [
+      "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+      57,
+      59
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "空集合同样放进去，下次不再反射；注解不会变，没有作废。",
+     "cite": [
+      "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+      60,
+      61
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有处理：先 get 后 put，并发时可能各算一次，结果相同。"
+    }
+   ]
+  },
+  {
+   "id": "Z05-01",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "使用方按证书包名登记回调，回调追加到该名条目的列表里；名字不存在直接抛错，没有注销办法。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/ssl/DefaultSslBundleRegistry.java",
+      120,
+      123
+     ]
+    },
+    {
+     "ring": "记住谁依赖源头",
+     "say": "接入方例子：内嵌 Tomcat 对配了 bundle 名的主机登记「换了就重装」。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      504,
+      511
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "属性里 reload-on-update 打开的包会被监视文件，变了就重新加载并调 updateBundle。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslPropertiesBundleRegistrar.java",
+      68,
+      76
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "监视线程把文件事件换成要执行的动作，只收登记路径里的文件。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      232,
+      240
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "换掉 volatile 的证书包，再按登记顺序把新包推给各回调；一个回调都没有只记警告。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/ssl/DefaultSslBundleRegistry.java",
+      105,
+      114
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "文件要静默一个 quiet-period（默认 10 秒）才执行动作，且都在这一个线程上串行；手工调 updateBundle 的没有锁。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      198,
+      207
+     ]
+    }
+   ],
+   "outside": "文件变化通知由 JDK 的 WatchService 给出。",
+   "missing": []
+  },
+  {
+   "id": "Z10-16",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "要清的缓存没有登记机制，名单直接写在这个方法里。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      235,
+      244
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "触发者是启动完：core 里的监听器收到上下文刷新事件，先清反射缓存，再处理线程上下文类加载器。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/ClearCachesApplicationListener.java",
+      23,
+      27
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "反射找 clearCache 方法，有就调，异常忽略；然后沿父加载器一路递归。这样 core 不依赖 loader。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/ClearCachesApplicationListener.java",
+      29,
+      43
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "本加载器的连接表逐个摘除并关闭。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      283,
+      285
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "对嵌套 jar 只清它记住的上一个条目。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      258,
+      263
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "nested 地址解析的两张缓存整张清空。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/nested/NestedLocation.java",
+      118,
+      121
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "JarFile 缓存在锁里清两张映射，只丢引用、不关文件；清完后有人再要就重新建，没有代次检查。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+      232,
+      237
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z17-10",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "构造时挂两类回调：以后新登记的包先处理再挂更新回调；已经有的包逐个挂更新回调。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+      65,
+      71
+     ]
+    },
+    {
+     "ring": "记住谁依赖源头",
+     "say": "bindTo 记下每个指标登记器，并给现有的包建指标，更新时按这份名单重算。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+      83,
+      88
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "证书换新经登记表进来：换引用后逐个调回调，指标这边就是其中之一。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/ssl/DefaultSslBundleRegistry.java",
+      105,
+      114
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "回调里当场按包名取最新信息，对每个记下的登记器重建这个包的指标行。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+      74,
+      80
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "用覆盖模式整批注册，旧行被新行替换；密钥库和信任库的链都算。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+      90,
+      96
+     ]
+    }
+   ],
+   "outside": "行的增删由 Micrometer 的 MultiGauge 完成；文件监视触发见 SSL 登记表一侧。",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "没有代次或锁来排序重建与 bindTo，只靠并发安全的集合；后执行的 register 覆盖先前的行。"
+    }
+   ]
+  },
+  {
+   "id": "Z19-13",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "启动时给默认主机和每个 server-name-bundles 行装好证书，再逐个登记更新回调。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      495,
+      502
+     ]
+    },
+    {
+     "ring": "记住谁依赖源头",
+     "say": "只有写了 bundle 名的才登记；内联证书属性没有名字，换了不会通知到这里。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      504,
+      511
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "监视到文件变化后执行动作；动作抛任何异常只记日志，线程继续。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      220,
+      227
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "回调定位要换的主机：没给主机名就是默认主机，只重装这一个。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/SslConnectorCustomizer.java",
+      56,
+      61
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "直接改正在使用的 SSLHostConfig 再覆盖添加，没有先建新对象验证后再换，也没有锁。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/SslConnectorCustomizer.java",
+      87,
+      96
+     ]
+    }
+   ],
+   "outside": "覆盖添加后连接器如何重建 SSL 上下文、与进行中的握手如何衔接，在 Tomcat 里。",
+   "missing": []
+  }
+ ]
+}

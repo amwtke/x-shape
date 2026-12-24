@@ -1,0 +1,446 @@
+[
+ {
+  "id": "Z26-01",
+  "name": "监听容器工厂与模板的配置器 XxxConfigurer（Kafka、Rabbit、AMQP、JMS）",
+  "what": "使用者自己建第二个监听容器工厂或模板时，仍能套上同一套 spring.* 属性和应用里的转换器、错误处理器等 Bean，不用抄一遍。",
+  "fixed": "自动配置先把属性和唯一候选的协作 Bean 塞进配置器，再建工厂、调 configure。Rabbit 与 JMS 有公共父类：父类套连接工厂和公共属性，子类调父类后再套自己那种容器的属性（JMS 默认容器在没有 JTA 且未设 transacted 时把会话设为事务型）。Kafka 的 configure 固定为：设消费者工厂、套监听工厂、套容器属性。开虚拟线程时换一个同名配置器 Bean，只多设一个执行器。",
+  "slot": "注入配置器 Bean，对自己 new 的工厂或模板调 configure；也可以自己定义配置器 Bean 顶掉默认的；协作对象靠声明 Bean 提供。",
+  "check": "编译器管类型（父类泛型限定容器工厂种类）；configure 里用 Assert 查参数非空，建 Bean 时执行。协作 Bean 有多个时 getIfUnique 返回空，不报错，直接不套用。RabbitTemplate 配了 allowed-list-patterns 而转换器不支持时，建模板时抛 InvalidConfigurationPropertyValueException。",
+  "anchors": [
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+    112,
+    "configure"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/SimpleRabbitListenerContainerFactoryConfigurer.java",
+    39,
+    "configure"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/autoconfigure/AbstractJmsListenerContainerFactoryConfigurer.java",
+    112,
+    "configure"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/autoconfigure/DefaultJmsListenerContainerFactoryConfigurer.java",
+    49,
+    "configure"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/ConcurrentKafkaListenerContainerFactoryConfigurer.java",
+    207,
+    "configure"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+    73,
+    "setTaskExecutor"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitTemplateConfigurer.java",
+    151,
+    "InvalidConfigurationPropertyValueException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 configure 方法里，子类只在父类之后追加；不是登记进来的清单，没有撤销，也没有统一失败处理。Kafka、AMQP、RabbitAmqp 和模板的配置器是单个类，没有子类填空。",
+  "also": [],
+  "refine": "按属性和协作 Bean 预装、交给使用者再用的可复用装配器"
+ },
+ {
+  "id": "Z26-02",
+  "name": "Rabbit 监听容器种类按 spring.rabbitmq.listener.type 挑一种（simple / direct / stream）",
+  "what": "同一个名字 rabbitListenerContainerFactory 背后有三种容器实现，用一个属性决定装哪一种。",
+  "fixed": "三个工厂方法同名 rabbitListenerContainerFactory，各带属性条件，缺省 simple；使用者已定义同名 Bean 时全部让位。选中后套各自的配置器或容器定制器。",
+  "slot": "改属性值；或自己定义名为 rabbitListenerContainerFactory 的 Bean。",
+  "check": "启动时。属性绑到枚举 ContainerType，写了枚举外的值时绑定 RabbitProperties 失败；选了 stream 而类路径没有流客户端时，不会有默认工厂，这里不专门报错。",
+  "anchors": [
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+    79,
+    "spring.rabbitmq.listener.type"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+    107,
+    "direct"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitStreamConfiguration.java",
+    64,
+    "stream"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+    78,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选写死为三个带条件的方法，不能登记第四种；启动时定一次，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-03",
+  "name": "JMS ConnectionFactory 的来源与包装挑选（JNDI、ActiveMQ、Artemis；直连、缓存、池化、XA）",
+  "what": "按环境决定应用拿到哪一种连接工厂，以及外面包哪一层。",
+  "fixed": "JNDI 自动配置排在前面，有 spring.jms.jndi-name 就按名查，否则依次试两个固定 JNDI 名。没有 ConnectionFactory 时才轮到 ActiveMQ / Artemis：有 XAConnectionFactoryWrapper Bean 就建 XA 工厂交它包装（另留一个非 XA 的）；否则 pool.enabled=true 时包 JmsPoolConnectionFactory，否则默认包 CachingConnectionFactory，spring.jms.cache.enabled=false 时直连。默认监听容器工厂拿连接工厂时先把缓存层剥掉。",
+  "slot": "改属性；提供 XAConnectionFactoryWrapper Bean；或自己定义 ConnectionFactory 让全部让位。",
+  "check": "启动时按条件装配。JNDI 两个固定名都查不到时抛 IllegalStateException；pool.enabled=true 而类路径没有池库时，池化配置不生效，简单配置又因属性关闭，结果没有连接工厂，这里不专门报错。",
+  "anchors": [
+   [
+    "module/spring-boot-activemq/src/main/java/org/springframework/boot/activemq/autoconfigure/ActiveMQConnectionFactoryConfiguration.java",
+    38,
+    "spring.activemq.pool.enabled"
+   ],
+   [
+    "module/spring-boot-activemq/src/main/java/org/springframework/boot/activemq/autoconfigure/ActiveMQConnectionFactoryConfiguration.java",
+    69,
+    "CachingConnectionFactory"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryConfiguration.java",
+    84,
+    "JmsPoolConnectionFactoryFactory"
+   ],
+   [
+    "module/spring-boot-activemq/src/main/java/org/springframework/boot/activemq/autoconfigure/ActiveMQXAConnectionFactoryConfiguration.java",
+    45,
+    "wrapConnectionFactory"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/autoconfigure/JndiConnectionFactoryAutoConfiguration.java",
+    55,
+    "JNDI_LOCATIONS"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/autoconfigure/JmsAnnotationDrivenConfiguration.java",
+    95,
+    "unwrapCaching"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/XAConnectionFactoryWrapper.java",
+    29,
+    "wrapConnectionFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和先后写死在条件注解与自动配置顺序里，不能按名字登记新一种；启动时定一次，运行中不换。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-04",
+  "name": "Artemis 直连与内嵌两种连接模式（ArtemisConnectionFactoryFactory）",
+  "what": "同一套连接工厂要么连外部代理，要么走进程内传输连内嵌代理。",
+  "fixed": "先取连接信息里的 mode；没给就推断：embedded.enabled 且类路径有内嵌服务器类则 EMBEDDED，否则 NATIVE。EMBEDDED 用 InVM 传输建 ServerLocator；NATIVE 用 brokerUrl（空则 tcp://localhost:61616），有用户名才设账号。具体的工厂类由调用方传两个构造函数。",
+  "slot": "设 spring.artemis.mode 或换 ArtemisConnectionDetails；调用方传普通或 XA 工厂的构造器。",
+  "check": "运行时（建 Bean 时）：EMBEDDED 缺类时把 NoClassDefFoundError 包成 IllegalStateException；其他异常统一包成 Unable to create ActiveMQConnectionFactory。",
+  "anchors": [
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryFactory.java",
+    81,
+    "deduceMode"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryFactory.java",
+    83,
+    "EMBEDDED"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryFactory.java",
+    113,
+    "InVMConnectorFactory"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryConfiguration.java",
+    48,
+    "createConnectionFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有两种模式，写死在 if 里；不能登记新模式，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-05",
+  "name": "内嵌 Artemis 代理的装配与启动（目的地收集、定制器、先于连接工厂拉起）",
+  "what": "应用里各处声明的队列、主题和属性里列的名字要在代理启动前并进它的配置，而且代理要先于客户端连接起来。",
+  "fixed": "先收集 JMSQueueConfiguration / TopicConfiguration Bean，再追加属性里的队列和主题；建代理 Bean 时逐个加进配置，再按序跑 ArtemisConfigurationCustomizer，最后 new EmbeddedActiveMQ，由 initMethod=start、destroyMethod=stop 起停。默认配置关安全、设 DLQ 和 ExpiryQueue。建任何连接工厂前先按类型取一次内嵌服务器 Bean，逼它先初始化。",
+  "slot": "声明 JMSQueueConfiguration / TopicConfiguration / ArtemisConfigurationCustomizer Bean，或自己定义 Configuration、EmbeddedActiveMQ Bean。",
+  "check": "启动时：start 抛异常则建 Bean 失败。预拉起那一步吞掉所有异常，失败不在这里报。",
+  "anchors": [
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisEmbeddedServerConfiguration.java",
+    80,
+    "queuesConfiguration"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisEmbeddedServerConfiguration.java",
+    69,
+    "customize"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisEmbeddedServerConfiguration.java",
+    50,
+    "initMethod"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisConnectionFactoryFactory.java",
+    68,
+    "getBeansOfType"
+   ],
+   [
+    "module/spring-boot-artemis/src/main/java/org/springframework/boot/artemis/autoconfigure/ArtemisEmbeddedConfigurationFactory.java",
+    61,
+    "setDeadLetterAddress"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只收两种目的地声明和定制器，靠 Bean 容器收集，没有级别；先后只靠一次按类型取 Bean 硬保证，没有依赖声明或重试。",
+  "also": [
+   "X02/S14",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-06",
+  "name": "Rabbit 连接工厂的固定装配次序（底层工厂配置器 → SSL 包 → 定制器 → 缓存工厂配置器）",
+  "what": "连接工厂分两层，属性、凭据、证书、缓存各在固定的一步套上，使用者的定制插在两层之间。",
+  "fixed": "先用 RabbitConnectionFactoryBeanConfigurer 套地址、账号、心跳、SSL（有证书包用包，否则用逐项属性）；afterPropertiesSet 取出原生工厂；按序跑 ConnectionFactoryCustomizer；外面包 CachingConnectionFactory；最后缓存工厂配置器套用：父类 configure 是 final，先设地址列表、乱序模式、连接名策略，再调子类套确认、返回、缓存大小。",
+  "slot": "替换两个配置器 Bean、声明 ConnectionFactoryCustomizer / CredentialsProvider / ConnectionNameStrategy，或继承 AbstractConnectionFactoryConfigurer。",
+  "check": "编译器管泛型；configure 参数用 Assert 查非空；地址列表为空时 getFirstAddress 在建 Bean 时抛错；证书包名设了而没有 SslBundles 时 Assert 报错。",
+  "anchors": [
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAutoConfiguration.java",
+    116,
+    "configure"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAutoConfiguration.java",
+    120,
+    "customize"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAutoConfiguration.java",
+    122,
+    "configure"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractConnectionFactoryConfigurer.java",
+    81,
+    "configure"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/CachingConnectionFactoryConfigurer.java",
+    50,
+    "configure"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitConnectionFactoryBeanConfigurer.java",
+    127,
+    "sslBundle"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/SslBundleRabbitConnectionFactoryBean.java",
+    31,
+    "setUpSSL"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个工厂方法和两个 configure 里，不是登记进来的；没有撤销。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-07",
+  "name": "Kafka 客户端参数的分层翻译 KafkaConfigBuilder（公共 → 角色 → SSL/安全 → 原样属性 → 连接信息覆盖）",
+  "what": "同一套 spring.kafka.* 要翻成生产者、消费者、管理、流四份客户端参数表，各层谁盖谁要固定。",
+  "fixed": "先建公共表：地址、client.id、SSL、安全协议、spring.kafka.properties。每个角色复制公共表，依次套自己的强类型属性、自己的 SSL 和安全、自己的 properties；有连接信息时最后用它盖掉地址、安全协议和 SSL 包。SSL 写了包名就不翻逐项属性，改由连接信息把包对象连同 SslBundleSslEngineFactory 放进表里。",
+  "slot": "用 spring.kafka.*.properties 传任意原生参数；提供 KafkaConnectionDetails（每个角色的方法有缺省实现）；用 of(...).consumer() 等在自己代码里复用。",
+  "check": "validate 检查包名与逐项密钥、信任库互斥，内容与路径互斥，抛 MutuallyExclusiveConfigurationPropertiesException，建参数表时执行；密钥库资源不在文件系统上抛 IllegalStateException。自由 properties 写错键这里不查。",
+  "anchors": [
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaConfigBuilder.java",
+    107,
+    "initializeKafkaConfig"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaConfigBuilder.java",
+    235,
+    "KafkaConfig"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaConfigBuilder.java",
+    267,
+    "putAll"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaConfigBuilder.java",
+    270,
+    "BOOTSTRAP_SERVERS_CONFIG"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaConfigBuilder.java",
+    393,
+    "validate"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaConnectionDetails.java",
+    51,
+    "getConsumer"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/SslBundleSslEngineFactory.java",
+    43,
+    "sslBundle"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "叠加次序写死在各 build 方法里，不是登记进来的步骤；没有撤销。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-08",
+  "name": "Rabbit 消费与发送重试的装配（属性 → 重试设置 → 定制器 → 策略 → 耗尽处理）",
+  "what": "重试几次、怎样退避、试完怎么办由框架从属性装好，使用者只改设置或换耗尽处理。",
+  "fixed": "enabled 才装。属性翻成 RetryPolicySettings（最大次数、初始间隔、倍数、上限），按序跑定制器再生成 RetryPolicy。监听端按 stateless 选拦截器，耗尽后用唯一的 MessageRecoverer，没有则 RejectAndDontRequeueRecoverer；发送端包成 RetryTemplate，多个监听器合成一个。",
+  "slot": "声明 RabbitListenerRetrySettingsCustomizer / RabbitTemplateRetrySettingsCustomizer 改设置，声明 MessageRecoverer 换耗尽处理。",
+  "check": "编译器管类型。MessageRecoverer 有多个时 getIfUnique 返回空，静默退回拒绝且不重新入队。重做是否安全没人查。",
+  "anchors": [
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+    145,
+    "createRetryPolicy"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+    147,
+    "RejectAndDontRequeueRecoverer"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+    160,
+    "customize"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitTemplateConfigurer.java",
+    127,
+    "createRetryPolicy"
+   ],
+   [
+    "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitProperties.java",
+    1147,
+    "initializeRetryPolicySettings"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体是乐观重试（S13）和升级阶梯（S12），这里是失败后按固定次数和退避重做同一次处理、试完交给耗尽处理；重试循环在 Spring AMQP / Spring Core，Boot 只固定装配。Kafka 重试主题只是按属性调一次构建器（KafkaAutoConfiguration），没有扩展点，未另立条。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-09",
+  "name": "消息模块的各种 Customizer（建好客户端对象后依次改）",
+  "what": "属性覆盖不到的设置，让应用在对象交出去之前直接改它。",
+  "fixed": "框架建出对象、套完属性，再按 orderedStream 顺序挨个调定制器：DefaultKafkaConsumerFactoryCustomizer、DefaultKafkaProducerFactoryCustomizer、ConnectionFactoryCustomizer、RabbitTemplateCustomizer、EnvironmentBuilderCustomizer（Rabbit Stream）、ActiveMQConnectionFactoryCustomizer、ArtemisConfigurationCustomizer、AmqpClientCustomizer、ConnectionOptionsCustomizer、AmqpEnvironmentCustomizer、RabbitAmqpTemplateCustomizer。容器定制器 ContainerCustomizer 只在唯一时套用。",
+  "slot": "声明对应接口的 Bean，用 @Order 定先后。指标模块就是这样给 Kafka 工厂挂监听器的。",
+  "check": "编译器管签名；定制器抛错则建 Bean 失败。改坏框架刚设的值无人拦。ContainerCustomizer 有多个时静默都不套（ifUnique）。",
+  "anchors": [
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/KafkaAutoConfiguration.java",
+    131,
+    "customize"
+   ],
+   [
+    "module/spring-boot-activemq/src/main/java/org/springframework/boot/activemq/autoconfigure/ActiveMQConnectionFactoryConfigurer.java",
+    59,
+    "customize"
+   ],
+   [
+    "module/spring-boot-amqp/src/main/java/org/springframework/boot/amqp/autoconfigure/AmqpAutoConfiguration.java",
+    85,
+    "customize"
+   ],
+   [
+    "module/spring-boot-amqp-rabbitmq/src/main/java/org/springframework/boot/amqp/rabbitmq/autoconfigure/AmqpRabbitAutoConfiguration.java",
+    80,
+    "customize"
+   ],
+   [
+    "module/spring-boot-kafka/src/main/java/org/springframework/boot/kafka/autoconfigure/metrics/KafkaMetricsAutoConfiguration.java",
+    46,
+    "addListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "回调能改对象（不是 S20），没有放行或拒绝裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序清单，依次就地改同一个对象。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-10",
+  "name": "JMS 健康检查的连接启动期限（JmsHealthIndicator.MonitoredConnection）",
+  "what": "代理没响应时 connection.start() 会一直卡住，健康检查要能自己脱身。",
+  "fixed": "每次检查起一个守护线程，在闩上等 startTimeout（默认 5 秒）；主线程调 start，返回或抛错后都放开闩；到点还没放开就记警告并关掉连接。",
+  "slot": "只能设 management.health.jms.start-timeout；到点处置写死为关连接。",
+  "check": "构造时断言超时大于 0（建指标 Bean 时）；到点与否在每次检查时发生。关连接的异常被吞掉。",
+  "anchors": [
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+    91,
+    "await"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+    95,
+    "closeConnection"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+    108,
+    "countDown"
+   ],
+   [
+    "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+    64,
+    "startTimeout"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "处置写死，没有实现者给的回调；计时是临时起的线程，只覆盖这一种请求。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,640 @@
+[
+ {
+  "id": "Z06-01",
+  "name": "自动配置的选择步骤链（AutoConfigurationImportSelector.getAutoConfigurationEntry 与 AutoConfigurationGroup）",
+  "what": "决定哪些自动配置类真正导入，并且排在所有用户配置类之后处理。",
+  "fixed": "总开关→读注解属性→取候选→去重→算排除项→校验排除项→删掉排除项→过滤器筛掉→发导入事件（131-143）；作为延迟导入分组，process 逐次收集，selectImports 时合并各次的排除项和结果，再按优先级排序。",
+  "slot": "子类覆盖 isEnabled、getAttributes、getAnnotationClass、getCandidateConfigurations、getExclusions、handleInvalidExcludes；仓库里 ImportAutoConfigurationImportSelector 就是这样改出 @ImportAutoConfiguration 的。",
+  "check": "启动时：解析配置类时执行；注解属性缺失、候选清单为空、排除了非自动配置类都在这条链里抛 IllegalStateException；process 收到别的选择器类型或前后改名表不一致也断言失败。spring.boot.enableautoconfiguration=false 时整链跳过（只对本类本身，子类不看）。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    131,
+    "getAutoConfigurationEntry"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    148,
+    "AutoConfigurationGroup"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    491,
+    "sortAutoConfigurations"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ImportAutoConfigurationImportSelector.java",
+    70,
+    "getCandidateConfigurations"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，只能靠子类覆盖其中几步，步骤不是登记进来的；不需要撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-02",
+  "name": "自动配置候选清单（META-INF/spring/<注解>.imports）",
+  "what": "每个 jar 在自己的清单文件里列出它带的自动配置类，框架从类路径上全部收齐，没有人手写总清单。",
+  "fixed": "按注解全名拼出文件位置，遍历类路径上所有同名文件，去掉 # 注释和空行后拼成清单（ImportCandidates.load）；选择器断言非空再去重。组件扫描用 AutoConfigurationExcludeFilter 按同一份清单把这些类排除掉，免得被扫两遍。",
+  "slot": "各 jar 增加一个 META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports，一行一个类名；@ImportAutoConfiguration 走注解里的 classes，没写则读以标注类命名的 .imports，支持 optional: 前缀。",
+  "check": "启动时：整份清单为空时 getCandidateConfigurations 断言失败；@ImportAutoConfiguration 的 optional: 项类不在就静默丢掉。清单文件名或单个文件漏写没有专门检查。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    191,
+    "ImportCandidates"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    194,
+    "isEmpty"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ImportAutoConfigurationImportSelector.java",
+    91,
+    "loadFactoryNames"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationExcludeFilter.java",
+    59,
+    "ImportCandidates"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "清单来自每个 jar 的声明文件（不靠注解扫描）"
+ },
+ {
+  "id": "Z06-03",
+  "name": "自动配置排除项与校验（exclude / excludeName / spring.autoconfigure.exclude）",
+  "what": "使用者点名关掉某几个自动配置，不用改清单。",
+  "fixed": "注解的 exclude、excludeName 与属性三处合并→按改名表换成新名→类存在但不在候选里就报错→从候选里删掉；被排除的名单随事件记进条件报告。",
+  "slot": "@SpringBootApplication/@EnableAutoConfiguration 的 exclude、excludeName，或属性 spring.autoconfigure.exclude。",
+  "check": "启动时：checkExcludedClasses 对「类路径上有、但不是自动配置」的排除项抛 IllegalStateException；类路径上没有的名字直接忽略。@ImportAutoConfiguration 的子类把 handleInvalidExcludes 覆盖成空，不检查。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    236,
+    "getExclusions"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    205,
+    "isPresent"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    224,
+    "IllegalStateException"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/EnableAutoConfiguration.java",
+    85,
+    "exclude"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SpringBootApplication.java",
+    60,
+    "exclude"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-04",
+  "name": "自动配置改名替换表（AutoConfigurationReplacements，.replacements 文件）",
+  "what": "自动配置类搬家改名后，用户按旧名写的排除项和次序声明仍然有效。",
+  "fixed": "读类路径上所有 META-INF/spring/<注解>.replacements，合成一张旧名→新名表；主选择器把排除项整体换名，排序时 before/after 在原名之外再补上新名；表里没有的名字原样返回。",
+  "slot": "提供改名类的 jar 在 .replacements 文件里写 旧全名=新全名。",
+  "check": "无，仅约定：新名写错没人查；多个文件同一旧名后读到的覆盖先读的。分组里只断言每次 process 拿到的表相同。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationReplacements.java",
+    36,
+    "replacements"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationReplacements.java",
+    53,
+    "getOrDefault"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    243,
+    "replaceAll"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationSorter.java",
+    230,
+    "replacementMapper"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S29"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-05",
+  "name": "自动配置的先后次序与环检测（AutoConfigurationSorter，@AutoConfigureBefore/After/Order）",
+  "what": "各自动配置只声明自己要在谁前后，框架算出全局次序，让按「已有什么 bean」判断的条件看到正确的现场。",
+  "fixed": "先按类名字母序→按 AutoConfigureOrder 稳定排序→按 before/after 深度优先做拓扑排序（before 反向记成对方的 after）→只保留本次要导入的类。引用到的不在清单里的类也参与传递，类读不到就忽略。",
+  "slot": "在类上写 @AutoConfiguration(before/after/beforeName/afterName)、@AutoConfigureBefore、@AutoConfigureAfter、@AutoConfigureOrder；测试用的 AutoConfigurations 走同一个排序器。",
+  "check": "启动时：selectImports 排序时 checkForCycles 发现环抛 IllegalStateException；引用不存在的类名静默忽略。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationSorter.java",
+    63,
+    "sort"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationSorter.java",
+    86,
+    "doSortByAfterAnnotation"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationSorter.java",
+    105,
+    "processing"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationSorter.java",
+    138,
+    "classesRequestedAfter"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfiguration.java",
+    79,
+    "before"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "次序由成对的 before/after 声明拓扑排序得出，不是固定级别"
+ },
+ {
+  "id": "Z06-06",
+  "name": "自动配置导入过滤器：先批量筛掉再加载类（AutoConfigurationImportFilter）",
+  "what": "在解析配置类之前，一次性淘汰明显不满足条件的候选，省掉加载和解析。",
+  "fixed": "用 SpringFactoriesLoader 装过滤器并回填 Aware→载入构建期元数据→每个过滤器对整个候选数组返回布尔数组，false 的位置置空→最后压缩。FilteringSpringBootCondition 把淘汰原因记日志和条件报告；OnClassCondition 在多核且多于一个候选时开一个线程做前一半，本线程做后一半再合并。",
+  "slot": "在 spring.factories 里以 AutoConfigurationImportFilter 登记实现；自带 OnClass、OnBean、OnWebApplication 三个（继承 FilteringSpringBootCondition 实现 getOutcomes）。",
+  "check": "无专门检查：返回数组比候选短则多出来的候选视为通过。任一过滤器给 false 即淘汰；没有元数据的类返回 null 视为通过，留给运行期条件再判。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    393,
+    "match"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    396,
+    "null"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/FilteringSpringBootCondition.java",
+    41,
+    "match"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/OnClassCondition.java",
+    44,
+    "resolveOutcomesThreaded"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    268,
+    "loadFactories"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": "对一批候选做向量式裁决（一次给所有候选的结论）"
+ },
+ {
+  "id": "Z06-07",
+  "name": "构建期自动配置元数据（AutoConfigureAnnotationProcessor → spring-autoconfigure-metadata.properties）",
+  "what": "把条件和次序注解里的值在编译期抄成一张属性表，运行时筛选和排序不必加载类。",
+  "fixed": "编译期逐个生成器收集注解值→合并同键→最后一轮写出属性文件；运行时合并类路径上所有同名文件；wasProcessed 为真就读表，否则退回读类上的注解。OnBean 类条件写了 name 时不抄。",
+  "slot": "任何带自动配置的工程挂上这个注解处理器即可；子类可覆盖 getPropertyGenerators 增减抄哪些注解。",
+  "check": "编译期：处理出错抛 IllegalStateException 使编译失败。运行时不核对表和类上的注解是否一致。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure-processor/src/main/java/org/springframework/boot/autoconfigureprocessor/AutoConfigureAnnotationProcessor.java",
+    103,
+    "process"
+   ],
+   [
+    "core/spring-boot-autoconfigure-processor/src/main/java/org/springframework/boot/autoconfigureprocessor/AutoConfigureAnnotationProcessor.java",
+    166,
+    "createResource"
+   ],
+   [
+    "core/spring-boot-autoconfigure-processor/src/main/java/org/springframework/boot/autoconfigureprocessor/AutoConfigureAnnotationProcessor.java",
+    66,
+    "getPropertyGenerators"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationMetadataLoader.java",
+    42,
+    "putAll"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationSorter.java",
+    215,
+    "wasProcessed"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "清单本身仍是手写的 .imports；这里生成的只是各类的条件与次序摘要，过期或漏生成没人比对。",
+  "also": [
+   "X03/S30"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-08",
+  "name": "自动配置导入事件（AutoConfigurationImportListener）",
+  "what": "让旁观者知道这次有哪些候选、排除了哪些。",
+  "fixed": "筛选完成后用 SpringFactoriesLoader 装监听器→回填 Aware→逐个调 onAutoConfigurationImportEvent；事件里的列表和集合是只读视图。",
+  "slot": "在 spring.factories 里以 AutoConfigurationImportListener 登记；自带条件报告的监听器。",
+  "check": "运行时：监听器改事件里的集合抛 UnsupportedOperationException；监听器抛异常直接让启动失败。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    309,
+    "onAutoConfigurationImportEvent"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    315,
+    "loadFactories"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportListener.java",
+    40,
+    "onAutoConfigurationImportEvent"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/ConditionEvaluationReportAutoConfigurationImportListener.java",
+    29,
+    "onAutoConfigurationImportEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-09",
+  "name": "条件判断的共同骨架（SpringBootCondition 与各 @ConditionalOnXxx）",
+  "what": "每种条件只回答「过不过、为什么」，日志、记录、异常翻译统一做。",
+  "fixed": "final 的 matches：调 getMatchOutcome→记 trace 日志→写进条件报告→返回是否匹配；NoClassDefFoundError 和 RuntimeException 包成带类名方法名的 IllegalStateException。同一元素上多个条件全部通过才装（由 Spring 的 ConditionEvaluator 保证）。",
+  "slot": "继承 SpringBootCondition 实现 getMatchOutcome，再用 @Conditional 元注解挂到自己的注解上；仓库自带类路径、属性、资源、表达式、Java 版本、云平台、线程模型、部署方式等实现，ResourceCondition 和 OnPropertyListCondition 是给模块复用的半成品。",
+  "check": "启动时：判断条件时抛出的异常带上出错位置让启动失败；各实现用 Assert 校验注解属性（如 name 与 value 二选一、资源至少一个）。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/SpringBootCondition.java",
+    33,
+    "matches"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/SpringBootCondition.java",
+    36,
+    "getMatchOutcome"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/SpringBootCondition.java",
+    104,
+    "getMatchOutcome"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/OnPropertyCondition.java",
+    45,
+    "getMatchOutcome"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/ResourceCondition.java",
+    43,
+    "ResourceCondition"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "纯判定：只回结论加理由，没有收尾"
+ },
+ {
+  "id": "Z06-10",
+  "name": "组合条件：任一、全部、都不（AbstractNestedCondition）",
+  "what": "用现成的条件注解拼出「或」「与」「非」，不用写判断代码。",
+  "fixed": "读子类的成员类→取每个成员上的 @Conditional→实例化并校验阶段→逐个求值得出每个成员的结论→交给 getFinalMatchOutcome 按任一/全部/都不裁决。",
+  "slot": "继承 AnyNestedCondition、AllNestedConditions 或 NoneNestedConditions，构造器给判断阶段，成员静态类上各标一个或几个条件注解。",
+  "check": "启动时：求值时若外层声明为解析配置阶段而成员条件要求注册 bean 阶段，抛 IllegalStateException。没有任何成员时 Any 不匹配、All 和 None 匹配，没人提醒。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/AbstractNestedCondition.java",
+    51,
+    "getMatchOutcome"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/AbstractNestedCondition.java",
+    58,
+    "getFinalMatchOutcome"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/AbstractNestedCondition.java",
+    130,
+    "IllegalStateException"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/AnyNestedCondition.java",
+    55,
+    "match"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/NoneNestedConditions.java",
+    52,
+    "match"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-11",
+  "name": "按已有 bean 决定装不装：用户没定义才给默认（OnBeanCondition，@ConditionalOnMissingBean / OnBean / OnSingleCandidate）",
+  "what": "自动配置提供默认实现，用户自己定义了同类 bean 就退让；或要求某 bean 存在、唯一时才装。",
+  "fixed": "注册 bean 阶段判断：依次查 OnBean、OnSingleCandidate、OnMissingBean，任一不过即停。目标取自类型、注解、名字，都没写就取 @Bean 方法返回类型；按 search 策略查本级、祖先或全部，剔除 ignored、作用域目标和非默认候选；单一候选依次看唯一、唯一 primary、唯一非 fallback。用户配置先于自动配置由延迟导入和排序保证。",
+  "slot": "在 @Bean 方法或配置类上写这几个注解，给类型、名字、注解、search、ignored、parameterizedContainer；@ConditionalOnMissingFilterBean 是预填 parameterizedContainer 的组合注解。",
+  "check": "启动时：判断时推不出任何目标抛 IllegalStateException，OnSingleCandidate 必须恰好一个类型。写在普通用户配置类上导致的次序问题无人检查，仅文档约定。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/OnBeanCondition.java",
+    82,
+    "REGISTER_BEAN"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/OnBeanCondition.java",
+    194,
+    "isAnyMatched"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/OnBeanCondition.java",
+    214,
+    "isCandidate"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/OnBeanCondition.java",
+    585,
+    "deducedBeanType"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/OnBeanCondition.java",
+    812,
+    "isTrue"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/ConditionalOnMissingBean.java",
+    58,
+    "OnBeanCondition"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "默认实现与用户实现二选一，依据是容器里有没有定义而不是配置指定，启动时定一次，运行中不能换。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": "默认实现按「别人没提供」生效"
+ },
+ {
+  "id": "Z06-12",
+  "name": "条件判断报告（ConditionEvaluationReport）",
+  "what": "把每个类和方法为什么装、为什么没装记下来，供启动日志、端点和失败分析查。",
+  "fixed": "按 BeanFactory 取唯一一份（没有就建并注册为单例，接上父工厂的报告）→条件判断和导入过滤各自记「来源→条件+结论」，导入事件记候选与排除项→读取时给外层类没过的嵌套类补一条否决→getDelta 算出与上一份的差异。",
+  "slot": "记录方调 recordConditionEvaluation/recordExclusions/recordEvaluationCandidates；读取方用 get 或 find（本分区的 NoSuchBeanDefinitionFailureAnalyzer 就据此解释缺 bean 的原因）。",
+  "check": "无：只是记录。get 在 beanFactory 上加锁保证只建一份。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/ConditionEvaluationReport.java",
+    71,
+    "recordConditionEvaluation"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/ConditionEvaluationReport.java",
+    170,
+    "get"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/ConditionEvaluationReport.java",
+    107,
+    "addNoMatchOutcomeToAncestors"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/condition/FilteringSpringBootCondition.java",
+    54,
+    "recordConditionEvaluation"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/diagnostics/analyzer/NoSuchBeanDefinitionFailureAnalyzer.java",
+    147,
+    "getConditionAndOutcomesBySource"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是给人和诊断工具看的决策记录表：没有订阅者、没有裁决、没有失效或恢复，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-13",
+  "name": "自动配置包登记（AutoConfigurationPackages / @AutoConfigurationPackage）",
+  "what": "记下应用的根包，实体、仓库等扫描据此决定扫哪里。",
+  "fixed": "register：已有定义就把新包名并进构造参数并去重，没有就建一个基础设施 bean；读取方用 get/has。@AutoConfigurationPackage 的 Registrar 没给包名时取标注类所在包。",
+  "slot": "在配置类上写 @AutoConfigurationPackage(basePackages/basePackageClasses)，或直接调 register。",
+  "check": "运行时：第一次 get 时没有登记抛 IllegalStateException；处于默认包只记一条警告。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationPackages.java",
+    84,
+    "register"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationPackages.java",
+    106,
+    "distinct"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationPackages.java",
+    122,
+    "register"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationPackages.java",
+    69,
+    "IllegalStateException"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationPackage.java",
+    30,
+    "Registrar"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只收集包名字符串，没有级别，也没有框架逐个拉起这一步；由读取方自己拿去用。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-14",
+  "name": "配置类解析与自动配置排序共用的类元数据缓存（SharedMetadataReaderFactoryContextInitializer）",
+  "what": "同一批类的字节码元数据只读一次，启动完就丢。",
+  "fixed": "最高优先级的注册后处理器登记一个 CachingMetadataReaderFactory 的 FactoryBean→把它塞给 ConfigurationClassPostProcessor→自动配置排序按固定 bean 名取来用（取不到就自己新建）→收到 ContextRefreshedEvent 清空。使用生成代码时整个跳过。",
+  "slot": "不对外开放扩展；使用者按固定 bean 名取用，框架经 spring.factories 自动挂上。",
+  "check": "无：取不到 bean 时静默退回新建一个。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+    88,
+    "HIGHEST_PRECEDENCE"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+    139,
+    "metadataReaderFactory"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+    206,
+    "clearCache"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+    520,
+    "BEAN_NAME"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "未命中填充由 Spring 的 CachingMetadataReaderFactory 完成；这里只管多方共享和启动完清空，没有可填的填充函数。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-15",
+  "name": "后台预初始化（BackgroundPreinitializer）",
+  "what": "把慢的一次性初始化挪到启动早期的后台线程，不占主启动时间。",
+  "fixed": "多核、非原生镜像且未设忽略开关时：环境就绪事件里只启动一次后台线程，按 spring.factories 收来的顺序逐个执行，单个失败吞掉；就绪或失败事件里等它做完。",
+  "slot": "实现 BackgroundPreinitializer 并登记到 spring.factories（本模块登记了字符集和转换服务两个；Jackson、Tomcat、校验等模块另有）。",
+  "check": "无：实现抛任何异常都忽略。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/preinitialize/BackgroundPreinitializingApplicationListener.java",
+    74,
+    "compareAndSet"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/preinitialize/BackgroundPreinitializingApplicationListener.java",
+    88,
+    "load"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/preinitialize/BackgroundPreinitializingApplicationListener.java",
+    112,
+    "preinitialize"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/preinitialize/BackgroundPreinitializingApplicationListener.java",
+    79,
+    "await"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/preinitialize/BackgroundPreinitializer.java",
+    22,
+    "preinitialize"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-16",
+  "name": "给一类 bean 统一补依赖次序（AbstractDependsOnBeanFactoryPostProcessor）",
+  "what": "让某类型的所有 bean 都等指定的 bean 先初始化（如实体管理器工厂等建表）。",
+  "fixed": "在 bean 定义阶段按类型和对应 FactoryBean 找出全部目标（含父工厂）→按名字或类型算出依赖→追加到各定义的 dependsOn。",
+  "slot": "子类在构造器里给目标类型、FactoryBean 类型和依赖的名字或类型。",
+  "check": "运行时：依赖名不存在或成环要到 Spring 创建 bean 时才报；目标类型一个都没匹配到则什么也不做。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AbstractDependsOnBeanFactoryPostProcessor.java",
+    98,
+    "postProcessBeanFactory"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AbstractDependsOnBeanFactoryPostProcessor.java",
+    105,
+    "setDependsOn"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AbstractDependsOnBeanFactoryPostProcessor.java",
+    54,
+    "AbstractDependsOnBeanFactoryPostProcessor"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "只在定义上补先后依赖，没有「稍后再试」也不等聚合到齐，实际次序由容器执行。",
+  "also": [],
+  "refine": ""
+ }
+]

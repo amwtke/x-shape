@@ -1,0 +1,648 @@
+[
+ {
+  "id": "Z12-01",
+  "name": "按已装插件接线 PluginApplicationAction",
+  "what": "Spring Boot 的 Gradle 插件要配合 java、war、application、kotlin、native、cyclonedx、protobuf 等插件，但不能强依赖它们：装了哪个才接哪一段，和插件的应用先后无关。",
+  "fixed": "SpringBootPlugin.apply 建好扩展和 bootArchives 配置后，把一张写死的动作清单逐个取触发插件类；取类时抛任何异常就跳过这一项；否则 project.getPlugins().withType(插件类) 登记回调，插件出现时执行 action.execute。多个动作共用的 SinglePublishedArtifact 保证只发布一个包，war 顶掉 jar。",
+  "slot": "框架内部实现 PluginApplicationAction：getPluginClass 报出触发插件，execute 做接线；再加进 registerPluginActions 的清单。接口是包内可见的，使用者不能加。",
+  "check": "无。触发插件没装或类不在类路径上就静默跳过（withPluginClassOfAction 里 catch Throwable 后 return）。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SpringBootPlugin.java",
+    141,
+    "action"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SpringBootPlugin.java",
+    143,
+    "withType"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/PluginApplicationAction.java",
+    18,
+    "PluginApplicationAction"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/WarPluginAction.java",
+    44,
+    "WarPlugin"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SinglePublishedArtifact.java",
+    45,
+    "addJarCandidate"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "只有「依赖出现了再接上」这一半：等的是单个插件，靠 Gradle 的 withType 回调；依赖一直不来就什么都不做，也不报错；没有多部件到齐的聚合。动作清单是手写的，不是各自登记。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-02",
+  "name": "框架只给缺省值，不盖使用者的值（convention / putIfAbsent）",
+  "what": "插件在任务上预填主类、目标版本、归档分类名、清单属性、启动脚本参数等，使用者在构建脚本里显式写的值要能胜出，并且取值推迟到任务执行时。",
+  "fixed": "任务用 tasks.register 延迟创建；缺省值一律用 Property.convention 挂 Provider（如主类、archiveClassifier、toolchain）；清单属性用 putIfAbsent / computeIfAbsent 写入；编译参数只在没有时追加（-parameters、UTF-8 编码）。",
+  "slot": "使用者在 build 脚本里对同名属性 set，或在 jar manifest 里先写好属性。",
+  "check": "无，仅约定。少数地方直接 set（如 bootBuildImage 的 archiveFile、targetJavaVersion），没有任何东西检查新代码用的是 convention。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootArchiveSupport.java",
+    81,
+    "putIfAbsent"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/JavaPluginAction.java",
+    174,
+    "convention"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/JavaPluginAction.java",
+    241,
+    "getEncoding"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/WarPluginAction.java",
+    58,
+    "convention"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「同一个值有框架缺省和使用者显式值时谁胜」。没有要选的实现、没有按行解释的表、没有钩子次序，17 个构形都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-03",
+  "name": "开发期依赖从产物类路径里剔除（developmentOnly / testAndDevelopmentOnly）",
+  "what": "devtools 一类只在开发时用的依赖，不能进可执行包、AOT 类路径和原生镜像。",
+  "fixed": "java 插件出现时建 developmentOnly、testAndDevelopmentOnly、productionRuntimeClasspath 三个配置；bootJar、bootWar 的类路径减去「开发期配置里、生产类路径没有的」那部分；AOT 处理类路径和 nativeImageClasspath 从继承的配置里去掉这两个。",
+  "slot": "使用者把依赖声明到这两个配置里即可；同一依赖若生产类路径也需要，仍会打进包。",
+  "check": "无，仅约定。新增一处产出类路径要自己记得减，没有统一入口。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/JavaPluginAction.java",
+    163,
+    "developmentOnly"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/WarPluginAction.java",
+    75,
+    "developmentOnly"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SpringBootAotPlugin.java",
+    179,
+    "removeDevelopmentOnly"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/NativeImagePluginAction.java",
+    60,
+    "removeDevelopmentOnly"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是按声明位置分桶后在几个固定地方做集合相减。没有回调、没有「钥匙→标志」的表、步骤也不是一张清单，对不上任何构形。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-04",
+  "name": "jar 自报类型，打包和运行时据此剔除（Spring-Boot-Jar-Type）",
+  "what": "启动器依赖、开发工具、注解处理器这类 jar 不该进产物；由 jar 自己在清单里写明类型，插件统一读。",
+  "fixed": "过滤时打开每个 jar 读清单属性 Spring-Boot-Jar-Type，命中排除集合就丢掉；读不出清单就保留。Gradle 的集合是 dependencies-starter、development-tool，Maven 另加 annotation-processor。",
+  "slot": "jar 作者在 MANIFEST.MF 写 Spring-Boot-Jar-Type。",
+  "check": "无。值写错或清单读不出都照常打进包（JarTypeFileSpec catch 后返回 true，JarTypeFilter catch 后返回 false）。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/JarTypeFileSpec.java",
+    29,
+    "getValue"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/JarTypeFilter.java",
+    39,
+    "EXCLUDED_JAR_TYPES"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractDependencyFilterMojo.java",
+    152,
+    "JarTypeFilter"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/JavaPluginAction.java",
+    165,
+    "JarTypeFileSpec"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "标志不在一张表里，而是分散在各个 jar 的清单里；只有「排除」一种效果；Gradle 和 Maven 两份排除集合各写各的，内容不一致。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-05",
+  "name": "Maven 依赖过滤链（AbstractDependencyFilterMojo / DependencyFilter）",
+  "what": "运行、打包、AOT 各目标都要从项目依赖里去掉一部分，规则来自框架开关和使用者的 includes、excludes、excludeGroupIds。",
+  "fixed": "依次装入：调用方传入的附加过滤器、groupId 过滤、includes、excludes、jar 类型过滤；逐个收窄，任何一个不放行的依赖就出局，最后和原集合取交集。",
+  "slot": "子类通过 additionalFilters 传入过滤器（打包时的 devtools、docker-compose、system、optional，AOT 时的 test 范围）；使用者配 includes、excludes、excludeGroupIds；新过滤器继承 DependencyFilter 写 filter。",
+  "check": "编译器（filter 是抽象方法）；过滤器抛 ArtifactFilterException 时包成 MojoExecutionException，在目标执行时。includes 写错坐标不报错，只是全被滤掉。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractDependencyFilterMojo.java",
+    143,
+    "addFilter"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractDependencyFilterMojo.java",
+    118,
+    "getFilters"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/DependencyFilter.java",
+    50,
+    "filter"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractPackagerMojo.java",
+    247,
+    "DEVTOOLS_EXCLUDE_FILTER"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/ExcludeFilter.java",
+    20,
+    "ExcludeFilter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-06",
+  "name": "Maven 打包类目标的公共装配（AbstractPackagerMojo）",
+  "what": "repackage 和 build-image 都要按同一套参数配出打包器、取得依赖清单，只在布局来源和产物去向上不同。",
+  "fixed": "getConfiguredPackager 固定顺序：取打包器 → 设布局工厂 → 挂主类超时警告 → 设主类 → 有 layout 就设 → 分层开启就装载分层配置 → 设是否带 jarmode 工具；依赖清单由 getLibraries 先过滤再包成 ArtifactsLibraries。RepackageMojo 在其上固定走：取源产物 → 配打包器 → 取依赖 → 重打包 → 按 attach、classifier 更新产物。",
+  "slot": "子类覆盖 getLayout、getLayoutFactory，并传入打包器供应函数；使用者配 layoutFactory 换布局实现。",
+  "check": "运行时：源产物文件不存在时 RepackageMojo 抛 MojoExecutionException；两个钩子有返回 null 的缺省实现，忘了覆盖无人提示。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractPackagerMojo.java",
+    167,
+    "getConfiguredPackager"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractPackagerMojo.java",
+    148,
+    "getLayout"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/RepackageMojo.java",
+    186,
+    "repackage"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/BuildImageMojo.java",
+    302,
+    "getConfiguredPackager"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在基类方法里，子类只填布局两处，步骤不是登记进来的；失败没有撤销。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-07",
+  "name": "Maven 运行类目标的固定步骤（AbstractRunMojo）",
+  "what": "run、test-run、start 都是「拼出一条 java 命令再起子进程」，区别只在参数、测试类路径和进程怎么管。",
+  "fixed": "execute：skip 就退出，否则定主类；run：agent → JVM 参数 → 类路径（附加目录、资源、项目类、依赖）→ 主类 → 应用参数（激活的 profile 排最前）→ 定工作目录和环境变量 → 交给抽象的 run。run 与 test-run 前台执行并挂关闭钩子杀子进程，退出码非 0 且非 130 算失败。",
+  "slot": "子类实现 testClasspath 和 run；覆盖 resolveJvmArguments、resolveApplicationArguments 往参数队列头尾加项。",
+  "check": "编译器（两个抽象方法）；运行时找不到唯一主类抛 MojoExecutionException，子进程异常退出在 JavaProcessExecutor.run 抛出。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractRunMojo.java",
+    225,
+    "determineMainClass"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractRunMojo.java",
+    259,
+    "addAgents"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractRunMojo.java",
+    284,
+    "run"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+    146,
+    "ENABLE_MBEAN_PROPERTY"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/RunMojo.java",
+    89,
+    "addShutdownHook"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在基类的 run 里，子类只覆盖其中几步，步骤不是登记进来的。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-08",
+  "name": "start 目标等应用就绪：限次轮询，超时杀进程（StartMojo）",
+  "what": "集成测试前要在后台起应用，等它真正就绪才往下走，起不来不能留下孤儿进程。",
+  "fixed": "runAsync 起子进程 → 按 wait 毫秒、maxAttempts 次轮询：先连本机 JMX（ConnectException 视为还没起来，其它异常直接抛），再读管理 MBean 的 Ready 属性（MBean 还不存在视为未就绪）；任一步次数用尽抛异常；run 捕到 Mojo 异常就 kill 子进程再抛。",
+  "slot": "使用者配 wait、maxAttempts、jmxPort、jmxName；就绪判定由应用里的管理 MBean 提供。",
+  "check": "运行时：次数用尽时 execute 抛 MojoExecutionException，在目标执行中。wait、maxAttempts 的值不做校验。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+    257,
+    "maxAttempts"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+    138,
+    "kill"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+    234,
+    "isReady"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/SpringApplicationAdminClient.java",
+    54,
+    "Ready"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "只盯一件事（子进程就绪），调用线程自己阻塞轮询计时；到点的处置写死为杀进程，没有实现者回调；期限是「次数×间隔」，不含单次连接耗时。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-09",
+  "name": "start/stop 之间的本机管理通道：一次性口令加只限属主的文件",
+  "what": "stop 目标要能远程关掉 start 起的应用，但不能让本机其他用户连上这个管理口。",
+  "fixed": "start 生成随机口令，删旧文件后以仅属主可读写的权限新建口令文件和访问文件，JMX 只绑 127.0.0.1、开认证；stop 从构建目录读同一口令连接并调 shutdown；连不上（IOException）当作已经停了。",
+  "slot": "使用者只配 jmxPort、jmxName；两个目标靠约定的文件名和用户名交接。",
+  "check": "运行时：口令文件不存在时 stop 抛 UncheckedIOException；找不到管理 MBean 抛 MojoExecutionException。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+    121,
+    "password"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+    174,
+    "writeWithOwnerOnlyPermissions"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StopMojo.java",
+    86,
+    "readPassword"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StopMojo.java",
+    100,
+    "stop"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/SpringApplicationAdminClient.java",
+    78,
+    "shutdown"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是缺省从严的访问控制：给管理口配一次性凭据并收紧文件权限。没有计时、钩子、插件或状态流转，对不上任何构形。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-10",
+  "name": "构建期 AOT 处理：另起进程生成源码 → 编译 → 拷回类路径",
+  "what": "提前处理要在构建期运行应用的处理器类，把生成的源码编译出来并并入产物，Maven 和 Gradle 各接一遍。",
+  "fixed": "Maven：AbstractAotMojo.execute 判 skip 后调 executeAot；子类固定走：定主类或测试类目录 → 按固定位置顺序拼参数 → 另起 JVM 跑处理器 → javac 编译生成源码（有错即失败）→ 把资源和类拷进输出目录。Gradle：SpringBootAotPlugin 建 aot、aotTest 源集，processAot 任务生成，靠任务依赖接上编译和运行类路径。",
+  "slot": "子类实现 executeAot（Maven）；AbstractAot 子类设处理器主类、覆盖 exec 在公共参数前加自己的一个参数（Gradle）；使用者配 jvmArguments、compilerArguments、profiles。",
+  "check": "编译器（executeAot 抽象）；生成源码编译失败在 compileSourceFiles 抛 IllegalStateException；进程参数靠位置约定，两端没有检查。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractAotMojo.java",
+    113,
+    "executeAot"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/ProcessAotMojo.java",
+    103,
+    "compileSourceFiles"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/ProcessTestAotMojo.java",
+    125,
+    "generateAotAssets"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/aot/AbstractAot.java",
+    91,
+    "processorArgs"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SpringBootAotPlugin.java",
+    122,
+    "ProcessAot"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在各子类的 executeAot 里（Gradle 侧是固定的任务依赖），不是登记进来的；失败不撤销已生成的文件。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-11",
+  "name": "可执行包的写入顺序（BootArchiveSupport / BootZipCopyAction）",
+  "what": "bootJar、bootWar 产出的包要能被加载器启动：加载器类在前、依赖不压缩、几个索引文件和实际写入内容一致，且可复现。",
+  "fixed": "copy 时先补清单属性；写包时每个条目先过排除规则，第一个非 META-INF 条目之前写入加载器类；依赖按 STORED 写并记名、记所属层；全部文件写完后 finish 固定走：补写加载器 → jarmode 工具库 → 有已签名依赖写 BOOT.SF → classpath.idx → 原生镜像参数文件 → layers.idx（最后）。不保留时间戳时所有条目用同一常量时间。",
+  "slot": "BootJar、BootWar 向 BootArchiveSupport 交加载器主类、依赖判定和压缩方式判定；protected 的 isLibrary、resolveZipCompression 可覆盖；使用者用 requiresUnpack 标记要解压的依赖。",
+  "check": "运行时：分层清单属性缺失在 writeLayersIndexIfNecessary 断言失败；写入出 IOException 包成 GradleException。自定义 Main-Class 不是三个默认启动器时静默不写加载器类。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootZipCopyAction.java",
+    272,
+    "finish"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootZipCopyAction.java",
+    202,
+    "writeLoaderEntriesIfNecessary"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootJar.java",
+    70,
+    "BootArchiveSupport"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootWar.java",
+    183,
+    "resolveZipCompression"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootArchiveSupport.java",
+    166,
+    "DEFAULT_LAUNCHER_CLASSES"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 finish 和 processFile 里，两个任务只通过判定函数填空；写到一半失败不清理半成品文件。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-12",
+  "name": "分层规则的两种写法翻成同一个 CustomLayers（LayeredSpec / layers.xml）",
+  "what": "镜像分层规则在 Gradle 里用 DSL 写，在 Maven 里用 XML 写，打包器只认一种分层对象。",
+  "fixed": "Gradle：LayeredSpec.asLayers 首次用到时建一次；没写 layerOrder 就用内置分层（此时写了 application 或 dependencies 规则则报错），否则把规则翻成选择器。Maven：配置文件优先、其次插件类路径上按名字找、都没有用内置；XML 先禁 DOCTYPE 解析再按 XSD 校验，然后翻成同样的选择器和层序。",
+  "slot": "使用者写 intoLayer 的 include、exclude 和层顺序；Maven 也可以用插件依赖带一份具名 layers.xml。",
+  "check": "运行时：Gradle 在任务执行写包时、Maven 在配打包器时。XSD 不过抛 IllegalStateException；规则指向 layerOrder 里没有的层，由 CustomLayers 构造器断言。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/LayeredSpec.java",
+    142,
+    "createLayers"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/LayeredSpec.java",
+    150,
+    "CustomLayers"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/CustomLayersProvider.java",
+    51,
+    "CustomLayers"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/CustomLayersProvider.java",
+    58,
+    "validate"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractPackagerMojo.java",
+    188,
+    "loadLayersConfiguration"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/layer/CustomLayers.java",
+    55,
+    "contains"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只有写死的两个翻译入口，没有登记新格式的位置；中立表示和按规则归层的引擎在 loader-tools 分区。",
+  "also": [
+   "X03/S23"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-13",
+  "name": "镜像构建配置的两套写法翻成同一个 BuildRequest 和 Docker 配置",
+  "what": "Gradle 任务属性和 Maven 的 image、docker 配置块写法不同，构建器只认 BuildRequest 与 BuilderDockerConfiguration。",
+  "fixed": "从只含镜像名和内容的请求起步，逐项「有值才覆盖」缺省；Maven 另有一步：XML 里没写的项用 -Dspring-boot.build-image.* 补上（XML 优先）。Docker 侧：context 与 host 互斥；镜像仓认证要么 token 要么用户名加密码，全空用本机 Docker 配置；每种缓存只能配一次。",
+  "slot": "使用者填任务属性或 XML 配置；两侧各写一个转换方法，新增一个选项要两边各加一处。",
+  "check": "运行时（构建镜像任务执行或配置注入时）：互斥或认证不全抛 GradleException / IllegalArgumentException；缓存配两次报错。新选项漏接无人发现。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootBuildImage.java",
+    398,
+    "customize"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/Image.java",
+    245,
+    "customize"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/BuildImageMojo.java",
+    265,
+    "imageName"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/DockerSpec.java",
+    112,
+    "asDockerConfiguration"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/Docker.java",
+    151,
+    "context"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/CacheSpec.java",
+    47,
+    "cache"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只有写死的两个翻译入口，没有接新来源的位置；两份翻译逻辑平行维护。",
+  "also": [],
+  "refine": "配置前端翻译：同一能力在多个宿主工具里各有一套配置写法"
+ },
+ {
+  "id": "Z12-14",
+  "name": "构建信息生成：按字段名排除，两端交给同一个写入器",
+  "what": "build-info.properties 里的组、构件、版本、名字、时间和附加项要能逐个去掉（如为可复现构建去掉时间）。",
+  "fixed": "收集固定几个字段，每个先查排除集合，命中置空，未给时间则取缺省（Gradle 取当前时间，Maven 取构建开始时间或 outputTimestamp，off 表示不写），组成 ProjectDetails 交 BuildPropertiesWriter。Gradle 把排除后的值声明为任务输入，被排除的项变化不会让任务重跑。",
+  "slot": "使用者配 excludes / excludeInfoProperties 和附加属性；Gradle 里由 springBoot.buildInfo() 登记任务并把输出加进主资源。",
+  "check": "运行时：Maven 附加属性值为空在目标执行时抛 MojoFailureException；排除项名字写错无人发现。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/buildinfo/BuildInfoProperties.java",
+    140,
+    "excludes"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/BuildInfoMojo.java",
+    134,
+    "getIfNotExcluded"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/buildinfo/BuildInfo.java",
+    75,
+    "writeBuildProperties"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/BuildInfoMojo.java",
+    113,
+    "writeBuildProperties"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/dsl/SpringBootExtension.java",
+    79,
+    "BuildInfo"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "两端来源翻成 ProjectDetails，但入口写死两个，没有接新来源的位置。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-15",
+  "name": "主类的取值顺序：显式指定优先，否则扫描 @SpringBootApplication",
+  "what": "打包、运行、AOT 都需要主类名，三种构建工具按同一思路决定。",
+  "fixed": "Gradle：任务上显式设的值 → 清单里的 Start-Class → resolveMainClassName 任务结果（该任务内：application.mainClass → springBoot.mainClass → 扫描类目录），扫不到写空文件，读取时才报错。Maven：mainClass 参数否则扫描，扫不到立即抛错。Ant：@mainClass 否则扫 classesRoot。",
+  "slot": "使用者在上述任一位置指定主类；不指定就要保证只有一个带注解的主类。",
+  "check": "运行时：Gradle 在消费方读取空结果时抛 InvalidUserDataException；Maven 在 SpringBootApplicationClassFinder；Ant 抛 BuildException。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/ResolveMainClassName.java",
+    122,
+    "configuredMainClass"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/ResolveMainClassName.java",
+    163,
+    "length"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/JavaPluginAction.java",
+    175,
+    "readMainClassName"
+   ],
+   [
+    "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/SpringBootApplicationClassFinder.java",
+    30,
+    "findSingleClass"
+   ],
+   [
+    "build-plugin/spring-boot-antlib/src/main/java/org/springframework/boot/ant/FindMainClass.java",
+    44,
+    "findMainClass"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是同一个值的几个来源按写死的优先级取第一个有的。来源不是各自实现接口、登记在册的多家实现，不算认领链；其它构形的问题也对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-16",
+  "name": "Gradle 版本检查与新旧 API 回退",
+  "what": "插件要在一段版本范围内都能用：太旧直接拒绝，范围内 API 有变化的地方换老写法。",
+  "fixed": "apply 第一步比较版本，低于 8.14 抛异常；打包取权限、启动脚本设权限处比较是否不低于 8.3，是则用新 API，否则反射调旧方法。",
+  "slot": "无扩展点：新的版本差异在用到处自己加分支。",
+  "check": "启动时（插件 apply，即构建配置阶段）：verifyGradleVersion 抛 GradleException。其余分支反射失败在任务执行时抛 RuntimeException。",
+  "anchors": [
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SpringBootPlugin.java",
+    115,
+    "verifyGradleVersion"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootArchiveSupport.java",
+    133,
+    "getUnixNumericDirPermissions"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/tasks/bundling/BootZipCopyAction.java",
+    466,
+    "getMode"
+   ],
+   [
+    "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/ApplicationPluginAction.java",
+    124,
+    "configureFilePermissions"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "按版本号写死分支，不是对方声明能力后求交集；没有接新分支的统一位置。",
+  "also": [],
+  "refine": ""
+ }
+]

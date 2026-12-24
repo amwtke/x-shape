@@ -1,0 +1,507 @@
+[
+ {
+  "id": "Z27-01",
+  "name": "Cassandra 驱动配置分层合成（DriverConfigLoader、cassandraConfiguration）",
+  "what": "Cassandra 驱动的配置有系统属性、应用属性与连接信息、外部配置文件、Boot 缺省、驱动自带缺省五个来源，要合成一份且覆盖次序确定。",
+  "fixed": "先清 ConfigFactory 缓存，取 defaultOverrides，依次 withFallback：属性与连接信息翻译出的 Config、spring.cassandra.config 指的文件（有才加）、SPRING_BOOT_DEFAULTS、驱动的 reference，最后 resolve；前面的层盖后面的层。合成过程以 Supplier 交给配置加载器，加载器再调时整套重做。",
+  "slot": "使用者填属性、给一个配置文件资源，或用 DriverConfigLoaderBuilderCustomizer 改加载器；层的个数和次序写死在一个方法里。",
+  "check": "运行时（创建加载器后第一次取配置时）：配置文件读不到由 loadConfig 抛 IllegalStateException；加载器是普通单例 bean，但合成在 Supplier 里执行。文件里写错的键 Boot 不查。",
+  "anchors": [
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    144,
+    "cassandraConfiguration"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    151,
+    "SPRING_BOOT_DEFAULTS"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    139,
+    "cassandraConfiguration"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    158,
+    "parseURL"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "层不是登记进来的，次序写死在一个方法里，外部只能填固定的几层；逐键取第一个有值的层，没有“都不认领就报错”。",
+  "also": [],
+  "refine": "分层缺省合并：按固定优先级叠几层键值，逐键取最靠前的值"
+ },
+ {
+  "id": "Z27-02",
+  "name": "Cassandra 请求节流器挑选（ThrottlerType）",
+  "what": "驱动有几种请求节流实现，应用用一个枚举属性选一种，不用写驱动的类名。",
+  "fixed": "mapRequestOptions 把 spring.cassandra.request.throttler.type 经 ThrottlerType.type() 换成驱动类名写进 REQUEST_THROTTLER_CLASS，队列长、并发数、速率、排空间隔照样写入；没配 type 就不写，沿用下层配置。",
+  "slot": "使用者在三个枚举值（并发限制、速率限制、不节流）里选一个；别的实现要走配置文件或定制器直接写类名。",
+  "check": "启动时：枚举值写错由属性绑定拒绝；速率型缺少配套参数之类由驱动在建会话时处理，Boot 不查。",
+  "anchors": [
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    223,
+    "getType"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    225,
+    "REQUEST_THROTTLER_CLASS"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraProperties.java",
+    498,
+    "ConcurrencyLimitingRequestThrottler"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraProperties.java",
+    516,
+    "type"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "Boot 里只有枚举到类名的对照，接口和实例化在驱动里；启动时定一次，运行中不能换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-03",
+  "name": "Couchbase 认证方式挑选（Authenticator）",
+  "what": "同一个集群可以用口令、PEM 证书或 JKS 证书库认证，按给了哪组属性决定用哪种。",
+  "fixed": "依次看：用户名和口令都有则用口令；否则有 pem.certificates 则用 PEM（并断言读得出私钥和证书）；否则有 jks.location 则用 JKS；都没有抛 IllegalStateException。",
+  "slot": "使用者填三组属性之一，或自己定义 Authenticator bean 整个替换。",
+  "check": "启动时（建 couchbaseAuthenticator 单例时）：一种都没配、PEM 缺私钥或证书、证书库读不了都抛 IllegalStateException。同时配多组时按次序取第一个，其余不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    103,
+    "couchbaseAuthenticator"
+   ],
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    104,
+    "getUsername"
+   ],
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    108,
+    "getCertificates"
+   ],
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    119,
+    "getLocation"
+   ],
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    131,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "三种写死在一个方法的 if 里，没有可登记的接口和次序，外部只能整个换掉 bean。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-04",
+  "name": "Elasticsearch 的 JsonpMapper 挑选（JsonpMapperConfiguration）",
+  "what": "Elasticsearch Java 客户端要一个 JSON 映射器，按类路径和已有 bean 在四种里挑一种。",
+  "fixed": "@Import 按 Jackson 3、Jackson 2（已弃用）、JSON-B、SimpleJsonpMapper 的顺序引入四个配置类，每个都要求还没有 JsonpMapper，前面建了后面就不建。",
+  "slot": "使用者自己定义 JsonpMapper bean 即可顶掉全部；否则由依赖决定（JSON-B 那条要有 Jsonb bean）。",
+  "check": "启动时（条件判断）：最后一项无条件兜底，不会缺映射器。用 SimpleJsonpMapper 时业务对象能不能序列化，要到运行时才知道。",
+  "anchors": [
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchClientConfigurations.java",
+    38,
+    "JacksonJsonpMapperConfiguration"
+   ],
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchClientConfigurations.java",
+    45,
+    "JsonpMapper"
+   ],
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchClientConfigurations.java",
+    70,
+    "Jsonb"
+   ],
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchClientConfigurations.java",
+    86,
+    "simpleJsonpMapper"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时按类路径定一次，运行中不能换；候选写死在 @Import 列表里，外部不能插进这个次序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-05",
+  "name": "Neo4j 认证来源挑选与令牌推断（getAuthTokenManager / getAuthToken）",
+  "what": "驱动可以用动态的 AuthTokenManager，也可以用静态令牌；静态令牌再按属性推断是 basic、kerberos 还是不认证。",
+  "fixed": "建 Driver 时先问连接信息要 AuthTokenManager，有就用它；没有才取 AuthToken。属性版推断：用户名和 kerberos 票据同时给就报错；有用户名和口令用 basic；有票据用 kerberos；否则 none。",
+  "slot": "使用者定义唯一的 AuthTokenManager bean，或实现 Neo4jConnectionDetails，或只填认证属性。",
+  "check": "启动时（建 neo4jDriver 时）：用户名与票据互斥由 Assert.state 拦下。自己写时，只填了一半凭据要在启动时报错。",
+  "anchors": [
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/autoconfigure/Neo4jAutoConfiguration.java",
+    58,
+    "getIfUnique"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/autoconfigure/Neo4jAutoConfiguration.java",
+    68,
+    "authTokenManager"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/autoconfigure/Neo4jAutoConfiguration.java",
+    183,
+    "Assert"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/autoconfigure/Neo4jAutoConfiguration.java",
+    188,
+    "basic"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/autoconfigure/Neo4jAutoConfiguration.java",
+    193,
+    "none"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "次序写死在两个方法的 if 里，没有可登记的认领者。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-06",
+  "name": "Pulsar 生产者工厂按属性挑缓存版或直建版",
+  "what": "生产者创建开销大，默认用带缓存的工厂，可以用属性关掉。",
+  "fixed": "spring.pulsar.producer.cache.enabled 缺省或为真时建 CachingPulsarProducerFactory（带过期时间、容量上限、初始容量），为 false 时建 DefaultPulsarProducerFactory；两条都在用户没定义 PulsarProducerFactory 时才生效，拿同一套定制器和主题解析器。",
+  "slot": "使用者改属性，或自己定义 PulsarProducerFactory bean。",
+  "check": "启动时：两个 @Bean 的属性条件互补，只会建一个；缓存参数的合法性 Boot 不查。",
+  "anchors": [
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    238,
+    "spring.pulsar.producer.cache.enabled"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    252,
+    "matchIfMissing"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    259,
+    "CachingPulsarProducerFactory"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    261,
+    "getExpireAfterAccess"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时按属性定一次，运行中不能换；缓存本身在 Pulsar 集成库里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-07",
+  "name": "各种 Customizer：客户端构建器定制链（Cassandra、Couchbase、Neo4j）与会话构建",
+  "what": "Boot 按属性和连接信息配好驱动的构建器后，让使用者在 build 之前再改。涉及 CqlSessionBuilderCustomizer、DriverConfigLoaderBuilderCustomizer、ClusterEnvironmentBuilderCustomizer、ConfigBuilderCustomizer。",
+  "fixed": "先由 Boot 配置构建器（Cassandra：配置加载器、认证、SSL、keyspace；Couchbase：超时、IO、SSL；Neo4j：连接池、加密与信任、超时），再按 orderedStream 顺序逐个调定制器，然后 build。Cassandra 的 CqlSessionBuilder 是原型 bean，CqlSession 是 @Lazy。",
+  "slot": "定义对应接口的 bean；顺序用 @Order 或 Ordered。Boot 自己的 Jackson 序列化器（顺序 0）和 Neo4j 观测（@Order(0)）也走这条链。",
+  "check": "编译器检查类型；定制器抛异常使建 bean 失败（Cassandra 会话是 @Lazy，没有别的 bean 提前用到时，到第一次用才报）。定制器覆盖了属性配置不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    110,
+    "customizer"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    140,
+    "customizer"
+   ],
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    97,
+    "customizer"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/autoconfigure/Neo4jAutoConfiguration.java",
+    82,
+    "customizer"
+   ],
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    189,
+    "JacksonClusterEnvironmentBuilderCustomizer"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/autoconfigure/observation/Neo4jObservationAutoConfiguration.java",
+    36,
+    "ConfigBuilderCustomizer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：S20 只通知，这里回调的目的就是改结果；S22 要裁决和合并规则，这里没有；S41 要一层包一层，这里是框架拿着清单挨个调。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-08",
+  "name": "MongoDB 客户端设置定制次序（MongoClientSettingsBuilderCustomizer）",
+  "what": "连接串、SSL、UUID 表示、指标监听、Netty 传输都要改同一份 MongoClientSettings，且不能盖掉用户自己定的传输设置。",
+  "fixed": "工厂以用户或缺省的 MongoClientSettings 为底复制出构建器，按 orderedStream 顺序调全部定制器，再建客户端。Boot 的连接串与 SSL 也是一个定制器（顺序 0）；反应式的 Netty 定制器排最高优先级，只有原设置没有 transportSettings 时才装自己的 EventLoopGroup，销毁时关掉。",
+  "slot": "定义定制器 bean 并用顺序插在前后；定义 MongoClientSettings bean 则作为底稿（这时 Boot 不再登记标准定制器）。",
+  "check": "运行时/启动时（建客户端时）：SSL 包带了协议或密码套件选项抛 IllegalStateException。定义了 MongoClientSettings bean 时，连接串和 SSL 要由使用者自己放进设置。后执行的覆盖先执行的，无冲突检查。",
+  "anchors": [
+   [
+    "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoClientFactorySupport.java",
+    38,
+    "builder"
+   ],
+   [
+    "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoClientFactorySupport.java",
+    44,
+    "customizer"
+   ],
+   [
+    "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/StandardMongoClientSettingsBuilderCustomizer.java",
+    42,
+    "applyConnectionString"
+   ],
+   [
+    "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoReactiveAutoConfiguration.java",
+    84,
+    "HIGHEST_PRECEDENCE"
+   ],
+   [
+    "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoReactiveAutoConfiguration.java",
+    108,
+    "isCustomTransportConfiguration"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：回调目的就是改结果，没有裁决，也不是一层包一层。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-09",
+  "name": "Elasticsearch Rest5Client 定制器的多回调点分发（Rest5ClientBuilderCustomizer）",
+  "what": "REST 客户端的几个内部构建器（客户端、HTTP、请求、连接池、连接）是在不同时机回调的，一个定制器接口要能分别改到它们。",
+  "fixed": "建构建器时把四个库回调各自设成“按顺序遍历全部定制器调对应重载”，再直接遍历调一次 customize(Rest5ClientBuilder)。属性与连接信息的应用写成缺省定制器（顺序 0），与用户的定制器同一条链。",
+  "slot": "实现接口：customize(Rest5ClientBuilder) 必填，另外四个重载是空缺省方法；顺序用 Ordered 或 @Order。",
+  "check": "编译器检查类型；覆盖属性设置不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+    100,
+    "setHttpClientConfigCallback"
+   ],
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+    106,
+    "setRequestConfigCallback"
+   ],
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+    112,
+    "customizer"
+   ],
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+    148,
+    "DefaultRest5ClientBuilderCustomizer"
+   ],
+   [
+    "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/Rest5ClientBuilderCustomizer.java",
+    51,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：回调目的就是改构建器，没有裁决，也不是一层包一层。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z27-10",
+  "name": "Pulsar 各种构建器定制：属性映射排第一、用户定制器在后",
+  "what": "Pulsar 的客户端、管理端、生产者、消费者、读取者都要先套应用属性，再让使用者改。涉及 PulsarClientBuilderCustomizer、PulsarAdminBuilderCustomizer、Producer/Consumer/ReaderBuilderCustomizer、SchemaResolverCustomizer、PulsarContainerFactoryCustomizer。",
+  "fixed": "把 PulsarPropertiesMapper 的方法作为第一个定制器放进列表，再按 orderedStream 追加用户的，合成一个交给工厂，每次建构建器时依次调；带泛型的几种经 LambdaSafe 只调类型匹配的。属性映射里死信策略要求最大重投次数大于 0。",
+  "slot": "定义对应接口的 bean；顺序用 @Order 或 Ordered。",
+  "check": "编译器加运行时：泛型不匹配的定制器被 LambdaSafe 跳过；maxRedeliverCount 不大于 0 时，建消费者构建器那一刻抛 IllegalStateException；认证插件参数不被支持抛 IllegalStateException。",
+  "anchors": [
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    115,
+    "customizeClientBuilder"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    116,
+    "addAll"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    278,
+    "LambdaSafe"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    300,
+    "customizeConsumerBuilder"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarContainerFactoryCustomizers.java",
+    43,
+    "LambdaSafe"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarPropertiesMapper.java",
+    158,
+    "DeadLetterPolicyMapper"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：回调目的就是改构建器，没有裁决，也不是一层包一层。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-11",
+  "name": "Pulsar 消息类型映射表：一处配置，分给主题解析和模式解析",
+  "what": "每种消息类型该用哪个主题、哪种 Schema，只在 spring.pulsar.defaults.type-mappings 写一次。",
+  "fixed": "模式解析器和主题解析器各自读同一张列表：有 schemaInfo 的行解析出 Schema 登记进 SchemaResolver，有 topicName 的行登记进 TopicResolver；模式解析器随后再过 SchemaResolverCustomizer。",
+  "slot": "使用者在配置里加一行（类型、主题名、模式信息）。",
+  "check": "启动时（属性绑定构造记录时）：类型为空、主题和模式都没有、模式类型为 NONE、非 KEY_VALUE 却给了 key 类型都被断言拦下；建模式解析器时解析不出 Schema 抛异常。同一类型写两行无人查。",
+  "anchors": [
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    152,
+    "getTypeMappings"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    194,
+    "getTypeMappings"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+    205,
+    "addCustomTopicMapping"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarProperties.java",
+    308,
+    "TypeMapping"
+   ],
+   [
+    "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarProperties.java",
+    312,
+    "isTrue"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "只分发到两个解析器；解析器和查表逻辑在 Pulsar 集成库里，代码里另加的映射不回到这张表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-12",
+  "name": "驱动吃不下的 SSL 选项直接拒绝（Cassandra、Couchbase、MongoDB）",
+  "what": "SSL 证书包是统一描述，但各驱动能接收的选项不同；配了驱动用不上的选项时报错，不静默忽略。",
+  "fixed": "各模块把 SslBundle 翻译到驱动时先断言：Couchbase、MongoDB 要求 options 完全未指定，Cassandra 只拒绝指定了协议版本（密码套件照传）；通过后只取信任库或 SSLContext。",
+  "slot": "新接一个驱动时在翻译处自己写断言；没有统一的能力声明。",
+  "check": "运行时（建对应客户端或环境时，Assert.state 抛 IllegalStateException）；Couchbase、MongoDB 是启动时建的单例，Cassandra 会话是 @Lazy，可能到第一次用才报。",
+  "anchors": [
+   [
+    "module/spring-boot-couchbase/src/main/java/org/springframework/boot/couchbase/autoconfigure/CouchbaseAutoConfiguration.java",
+    166,
+    "isSpecified"
+   ],
+   [
+    "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/StandardMongoClientSettingsBuilderCustomizer.java",
+    50,
+    "isSpecified"
+   ],
+   [
+    "module/spring-boot-cassandra/src/main/java/org/springframework/boot/cassandra/autoconfigure/CassandraAutoConfiguration.java",
+    129,
+    "getEnabledProtocols"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "没有声明能力再求交集的步骤，每处各写一句断言，只有拒绝没有兜底；漏写无人查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-13",
+  "name": "Neo4j 健康检查：会话过期只重试一次（同步与反应式两份）",
+  "what": "集群切换后第一次查询可能撞上过期会话，马上再查一次避免误报宕机。",
+  "fixed": "跑一次查询；只有 SessionExpiredException 记警告并重跑一次；第二次失败或别的异常记为 down。反应式版用 Retry.max(1) 过滤同一异常。",
+  "slot": "无扩展点；两个实现各写一遍，共用日志文案和 Cypher。",
+  "check": "运行时：重试后仍失败则健康状态为 down；查询只读，可重做这一点靠约定。",
+  "anchors": [
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/health/Neo4jHealthIndicator.java",
+    69,
+    "SessionExpiredException"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/health/Neo4jHealthIndicator.java",
+    72,
+    "runHealthCheckQuery"
+   ],
+   [
+    "module/spring-boot-neo4j/src/main/java/org/springframework/boot/neo4j/health/Neo4jReactiveHealthIndicator.java",
+    52,
+    "Retry"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体没有“瞬时故障退避重试”：同一请求原样再发，不比对版本（非 S13）也不换手段（非 S12）。次数写死、没有间隔、业务插不进来。",
+  "also": [],
+  "refine": "瞬时故障重试·单次调用型"
+ }
+]

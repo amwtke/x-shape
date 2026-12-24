@@ -1,0 +1,323 @@
+{
+ "unit": "V20",
+ "results": [
+  {
+   "id": "Z01-04",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "DefaultBootstrapContext.java:96-121 在同一把锁里先查实例、没有才调供应函数、只存单例、null 不存；register 在 :51 断言未造出；SpringApplication.java:382 在 contextPrepared 之后 close。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+     96,
+     121
+    ],
+    "slot": [
+     "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/BootstrapRegistry.java",
+     112,
+     128
+    ],
+    "check": [
+     "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+     45,
+     55
+    ]
+   }
+  },
+  {
+   "id": "Z02-18",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ConfigTreePropertySource.java:339-353 先读 volatile、加锁、二次检查后读字节；:335-337 不缓存时每次重读；:341 的存在性断言只在还没缓存时走到。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+     333,
+     355
+    ],
+    "slot": [
+     "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+     186,
+     197
+    ],
+    "check": [
+     "core/spring-boot/src/main/java/org/springframework/boot/env/ConfigTreePropertySource.java",
+     356,
+     364
+    ]
+   },
+   "fix": {
+    "check": "运行时：真正去读文件时发现文件没了抛 IllegalStateException；缺省缓存模式下读过一次之后文件被删或改都不会发现。"
+   }
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "JavaBeanBinder.java:285-291、ValueObjectBinder.java:225-231 都是先查后放；另有第三张表在 JavaBeanBinder.java:71-79，键是属性名，值来自当时的配置来源而不是类型反射；Binder.java:66 的外层表是 ConcurrentReferenceHashMap。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/JavaBeanBinder.java",
+     272,
+     293
+    ],
+    "slot": [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/ValueObjectBinder.java",
+     236,
+     249
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "从 context.getCache（挂在 Binder 实例上的软引用表，里面按种类分几张子表）查，没有就当场算并放入。三张子表：Bean 按（类型、实际类），ValueObject 按（目标、构造器提供者、参数名发现器）并用占位对象记「没有」，「有无可绑属性」按属性名，结果取决于配置来源里有什么。条数不设上限；子表和表项都是先查后放。"
+   }
+  },
+  {
+   "id": "Z06-14",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "SharedMetadataReaderFactoryContextInitializer.java:101-140 登记 FactoryBean 并塞给 ConfigurationClassPostProcessor，:205-206 刷新完清空；AutoConfigurationImportSelector.java:519-525 按固定名取、取不到静默新建。缓存本体是 Spring 的 CachingMetadataReaderFactory。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/SharedMetadataReaderFactoryContextInitializer.java",
+     178,
+     209
+    ],
+    "slot": [
+     "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+     509,
+     526
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z07-15",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "TemplateAvailabilityProviders.java:133-140 先查 resolved，未命中进 synchronized(cache) 后直接查找不复查；:53 淘汰时两张表一起删；命中路径不碰 LinkedHashMap。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+     129,
+     143
+    ],
+    "slot": [
+     "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+     145,
+     153
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "缓存可用 spring.template.provider.cache 关掉；键只有视图名。先查并发表，没有就进全局一把锁、遍历提供方并写入两张表，查不到也存占位对象；超过 1024 条时删掉最早写入的（命中不刷新顺序）。所有未命中在同一把锁上排队。"
+   }
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AnnotatedClassFinder.java:71-74 先查后扫再放，:32 是容量 40 的静态同步 LRU，:83 同层多于一个断言失败；SpringBootTestContextBootstrapper.java:207-217 先读 AOT 属性、没有才扫并记下。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+     69,
+     92
+    ],
+    "slot": [
+     "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+     42,
+     49
+    ],
+    "check": [
+     "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+     204,
+     218
+    ]
+   }
+  },
+  {
+   "id": "Z08-05",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ImportsContextCustomizer.java:239-256 推导键、:262-290 逐个目标取清单或放弃；:230 的 AnnotationFilter.PLAIN 只滤 java.lang 和 Spring 的 lang 包，不是整个 JDK。缓存本体在 Spring Test。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+     239,
+     256
+    ],
+    "slot": [
+     "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationPackages.java",
+     120,
+     129
+    ],
+    "check": [
+     "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+     297,
+     307
+    ]
+   },
+   "fix": {
+    "fixed": "收集测试类层级上的注解（滤掉 java.lang、org.springframework.lang、Kotlin、Spock、JUnit 的）；对每个 @Import 的目标：实现 DeterminableImports 的取它报的清单，是选择器或注册器但没实现的整个放弃推导，其它类取类名；推导成功则键为导入集合加 @ComponentScan 注解，否则键为全部注解。"
+   }
+  },
+  {
+   "id": "Z10-10",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ZipContent.java:368-383 查静态表、命中加引用、未命中解析后 putIfAbsent、输的一方关掉自己的；:336 的 close 只关数据引用，没有从表里删的代码；:559 拒绝压缩的嵌套条目。",
+   "cite": {
+    "fixed": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+     367,
+     384
+    ],
+    "slot": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/nested/NestedUrlConnectionResources.java",
+     40,
+     54
+    ],
+    "check": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+     558,
+     565
+    ]
+   }
+  },
+  {
+   "id": "Z10-11",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ZipContent.java:310-318 软引用持有整张表、没了就无锁重建，再 computeIfAbsent 调调用者给的函数；SecurityInfo.java:54-56 返回 NONE 占位。",
+   "cite": {
+    "fixed": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+     309,
+     319
+    ],
+    "slot": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/SecurityInfo.java",
+     53,
+     63
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z10-15",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "JarUrlConnection.java:279-281 是先取或建、确认条目、再 cacheIfAbsent；但同文件 :332 经 UrlJarFiles.java:46-57 的 getOrCreateAndCache 直接建并放入；UrlJarFile.java:47-52 关闭时回调摘除。",
+   "cite": {
+    "fixed": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+     274,
+     285
+    ],
+    "slot": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+     69,
+     77
+    ],
+    "check": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+     302,
+     312
+    ]
+   },
+   "fix": {
+    "fixed": "键是地址的协议、主机、端口、路径和是否 #runtime；没有条数上限。连接时：允许缓存就先查，没有就由工厂按地址类型建（本地文件、nested、其它协议下载到临时文件），确认条目存在后才 cacheIfAbsent，条目不存在且它不在缓存里就关掉。另有一条路：nested 地址里带 !/ 的多段写法在建连接前走 getOrCreateAndCache，不看 useCaches，建好直接放。不允许缓存的由取流方关。JarFile 关闭时经回调从缓存摘除。共享的清单和证书数组以副本交出。"
+   }
+  },
+  {
+   "id": "Z11-25",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "DockerRegistryConfigAuthentication.java:35 进程级静态 ConcurrentHashMap，:111 按仓库地址 computeIfAbsent，:120-126 异常交给处理器后返回 null，故不记。",
+   "cite": {
+    "fixed": [
+     "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+     109,
+     127
+    ],
+    "slot": [
+     "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+     45,
+     58
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-05",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "Restarter.java:435-440 先查后造再放；RestartScopeInitializer.java:25 注册作用域、:44 销毁回调为空。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+     434,
+     441
+    ],
+    "slot": [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/LocalDevToolsAutoConfiguration.java",
+     65,
+     72
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z15-13",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "OnAvailableEndpointCondition.java:128 computeIfAbsent、:154-162 先查后放；:59-63 用 ReferenceType.WEAK 的 ConcurrentReferenceHashMap，Spring 的实现是整个表项弱引用（不是 WeakHashMap 式的弱键）。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+     127,
+     144
+    ],
+    "slot": [
+     "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+     152,
+     172
+    ],
+    "check": null
+   },
+   "fix": {
+    "what": "几十个端点的条件要反复用同一套解析器和贡献者，按环境各造一份留着复用。",
+    "fixed": "两张静态表按 Environment 做键：解析器用 computeIfAbsent 填；贡献者列表先查、没有就组装后放入。表项整个是弱引用，环境还活着时也可能被 GC 回收，下次重造。",
+    "slot": "解析器固定是 PropertiesEndpointAccessResolver；贡献者是 WEB（开了 spring.jmx.enabled 再加 JMX）加 spring.factories 里登记的 EndpointExposureOutcomeContributor。",
+    "check": "无。不做失效：表项没被回收期间，同一个 Environment 上后改的属性看不到。"
+   }
+  }
+ ]
+}

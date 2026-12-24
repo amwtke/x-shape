@@ -1,0 +1,938 @@
+[
+ {
+  "id": "Z15-01",
+  "name": "审计事件的发布与监听 AuditApplicationEvent / AbstractAuditListener",
+  "what": "发生了值得记的事时只发一个事件，谁来记、记到哪儿由监听者决定。",
+  "fixed": "发布方把 AuditEvent 包进 AuditApplicationEvent 发出；AbstractAuditListener 收到后拆出 AuditEvent 交给 onAuditEvent；自带的 AuditListener 记一行调试日志后写进仓库。",
+  "slot": "任意代码发布 AuditApplicationEvent；要改记法就定义一个 AbstractAuditListener bean，自带的那个随之不装。",
+  "check": "编译器：onAuditEvent 是抽象方法。运行时没有别的检查：没有 AuditEventRepository bean 时整个审计自动配置不生效，也不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/listener/AbstractAuditListener.java",
+    21,
+    "onAuditEvent"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/listener/AuditListener.java",
+    38,
+    "auditEventRepository.add"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/audit/AuditAutoConfiguration.java",
+    36,
+    "AbstractAuditListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-02",
+  "name": "安全事件翻译成审计事件 AbstractAuthenticationAuditListener / AbstractAuthorizationAuditListener",
+  "what": "认证、授权两类安全事件形状各异，先各自翻成同一种 AuditEvent，记录和查询只认这一种。",
+  "fixed": "基类实现安全事件的监听接口、拿到发布器；子类挑出事件、拼 principal、类型、数据后调 publish；publish 包成 AuditApplicationEvent 发出。",
+  "slot": "定义这两个基类的子类 bean 即可换掉自带的翻译器。",
+  "check": "编译器：publish 只收 AuditEvent。发布器为空时静默丢弃。授权事件里取当前身份抛错时，名字记成 <unknown>。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/security/AbstractAuthenticationAuditListener.java",
+    40,
+    "AuditApplicationEvent"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/security/AuthenticationAuditListener.java",
+    87,
+    "publish"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/security/AuthorizationAuditListener.java",
+    47,
+    "publish"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/audit/AuditAutoConfiguration.java",
+    42,
+    "AbstractAuthenticationAuditListener"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-03",
+  "name": "审计事件仓库 AuditEventRepository 与定长环形内存实现",
+  "what": "审计事件存哪儿由接口决定；自带的内存实现容量固定，满了覆盖最旧的，不会无限长。",
+  "fixed": "监听器只调 add，端点只调 find；内存实现按下标取模写入定长数组（缺省 1000），查找时从最新往回扫、按 principal、时间、类型过滤。",
+  "slot": "实现 AuditEventRepository 并登记成 bean；内存实现的容量由构造参数或 setCapacity 给。框架不会自动装缺省仓库。",
+  "check": "编译器：接口两个方法必须实现。容量不做校验：负数在建数组时抛异常，填 0 要到 add 时除零才抛。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/InMemoryAuditEventRepository.java",
+    59,
+    "this.events.length"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/InMemoryAuditEventRepository.java",
+    26,
+    "DEFAULT_CAPACITY"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/AuditEventRepository.java",
+    26,
+    "add"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/AuditEventsEndpoint.java",
+    38,
+    "find"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "单层条数死上限，满了覆盖最旧：不逐层记账（S26）、没有高低水位（S27）、不是多方提要求（S25）。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "有界记录缓冲：满了丢最旧"
+ },
+ {
+  "id": "Z15-04",
+  "name": "HTTP 交换记录的中立表示与两段记录 HttpExchange / RecordableHttpRequest、RecordableHttpResponse",
+  "what": "Servlet 与响应式两套请求对象不同，先适配成同一组接口，再生成同一种记录；开始和结束分两步。",
+  "fixed": "HttpExchange.start 记下时间和请求适配器，得到 Started；请求做完调 finish，按记录项生成请求、响应、身份、会话、耗时，拼成 HttpExchange。",
+  "slot": "各 Web 栈实现 RecordableHttpRequest、RecordableHttpResponse（实现在别的分区）。",
+  "check": "编译器：接口方法必须实现；只有拿到 Started 才能调 finish。finish 调没调、调几次无人检查。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/HttpExchange.java",
+    134,
+    "new Started"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/HttpExchange.java",
+    214,
+    "new HttpExchange"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/RecordableHttpRequest.java",
+    22,
+    "interface RecordableHttpRequest"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/RecordableHttpResponse.java",
+    18,
+    "interface RecordableHttpResponse"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-05",
+  "name": "记录项名单与敏感头裁剪 Include / HeadersFilter",
+  "what": "记录里哪些内容能留由一张名单决定，缺省只留耗时和请求、响应头，Cookie、Authorization、身份、会话号要显式打开。",
+  "fixed": "生成记录时逐项查 Include：不在名单里的字段置空；请求头、响应头整组要先打开，Cookie、Set-Cookie、Authorization 再按单独开关剔除（头名不分大小写）。",
+  "slot": "用 management.httpexchanges.recording.include 配名单，替换缺省集合。",
+  "check": "编译器、绑定：名单值是枚举，写错在绑定时报错。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/HttpExchange.java",
+    258,
+    "AUTHORIZATION_HEADER"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/HttpExchange.java",
+    432,
+    "requiredInclude"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/Include.java",
+    67,
+    "TIME_TAKEN"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/exchanges/HttpExchangesProperties.java",
+    45,
+    "defaultIncludes"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "敏感字段的缺省从严裁剪，17 个构形里没有管“对外记录哪些字段”的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-06",
+  "name": "HTTP 交换记录仓库 HttpExchangeRepository 与定长内存实现",
+  "what": "最近的请求记录只留固定条数，可换成别的存法。",
+  "fixed": "录制方调 add、端点调 findAll；内存实现加锁，超过容量（缺省 100）先删再插，可选新的在前或在后，读时返回副本。",
+  "slot": "实现 HttpExchangeRepository 并登记成 bean；端点只在有这个 bean 时装配。",
+  "check": "编译器：两个方法必须实现。容量和顺序由 setter 设，不校验。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/InMemoryHttpExchangeRepository.java",
+    60,
+    "this.capacity"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/InMemoryHttpExchangeRepository.java",
+    53,
+    "List.copyOf"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/exchanges/HttpExchangeRepository.java",
+    29,
+    "add"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/exchanges/HttpExchangesEndpointAutoConfiguration.java",
+    29,
+    "HttpExchangeRepository"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "单层条数死上限，满了删旧的：不记账归还、没有水位、不是多方提要求。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "有界记录缓冲：满了丢最旧"
+ },
+ {
+  "id": "Z15-07",
+  "name": "信息贡献者的收集与合并 InfoContributor / Info.Builder",
+  "what": "info 端点的内容由各模块各添一段，加一项信息不改端点。",
+  "fixed": "端点拿到按顺序排好的贡献者清单，每次读取新建一个 Info.Builder，挨个调 contribute，最后冻结成只读结果。",
+  "slot": "实现 InfoContributor 并登记成 bean，用 @Order 定先后。",
+  "check": "编译器只管方法签名。两家写同一个键时后写的静默覆盖；任何一家抛异常，整次读取失败。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/InfoEndpoint.java",
+    42,
+    "contribute"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/InfoContributor.java",
+    21,
+    "contribute"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/info/InfoEndpointAutoConfiguration.java",
+    30,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/Info.java",
+    98,
+    "content.put"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体对不上：回调能改结果（不是 S20），没有裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序列表，挨个往同一个构造器里写。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "收集型钩子：各家往同一个结果里添一份"
+ },
+ {
+  "id": "Z15-08",
+  "name": "属性文件类信息的生成模板 InfoPropertiesInfoContributor",
+  "what": "git、build 两类属性文件要变成嵌套结构，还要能选只露几项或全露。",
+  "fixed": "generateContent 固定三步：按模式取属性源（FULL 取全部，SIMPLE 问子类要精简版），按点号绑定成嵌套 Map，再让子类做后处理。",
+  "slot": "子类实现 toSimplePropertySource，可覆盖 postProcessContent，在 contribute 里写到自己的键下。",
+  "check": "编译器：toSimplePropertySource 抽象。模式缺省：git 为 SIMPLE，build 固定 FULL。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/InfoPropertiesInfoContributor.java",
+    77,
+    "extractContent"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/InfoPropertiesInfoContributor.java",
+    68,
+    "toSimplePropertySource"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/GitInfoContributor.java",
+    46,
+    "toSimplePropertySource"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/BuildInfoContributor.java",
+    41,
+    "toSimplePropertySource"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板方法加两个钩子，步骤不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-09",
+  "name": "按元素名的开关条件 OnEndpointElementCondition",
+  "what": "一批同类元素（这里是各个信息贡献者）每个都能单独开关，没单独配的走统一缺省。",
+  "fixed": "先查 前缀+名字+.enabled，配了就照它；没配走 getDefaultOutcome：缺省读 前缀+defaults.enabled（默认 true）；贡献者可声明回落为关。",
+  "slot": "子类给出属性前缀和注解类型，可覆盖缺省结论；每个元素在注解里写名字和回落方式。",
+  "check": "启动时条件求值决定 bean 装不装。名字拼错时开关静默不起作用。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/OnEndpointElementCondition.java",
+    55,
+    "enabledProperty"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/OnEndpointElementCondition.java",
+    75,
+    "defaults.enabled"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/info/OnEnabledInfoContributorCondition.java",
+    29,
+    "DISABLE"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/info/InfoContributorAutoConfiguration.java",
+    50,
+    "fallback"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "例外记在配置键里而不是一张表；只有开或关一项标志。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-10",
+  "name": "端点访问级别的来源与上限 PropertiesEndpointAccessResolver",
+  "what": "每个端点最终能读、能写还是关掉，要从多处来源按固定优先级定出，再被全局上限压住。",
+  "fixed": "单端点的 access 或旧的 enabled，其次全局缺省 access 或旧的 enabled-by-default，最后端点注解声明的缺省值；结果与 max-permitted 取较严；按端点缓存。",
+  "slot": "使用者用属性配置；要换来源就自己定义 EndpointAccessResolver bean。端点在注解里写 defaultAccess。",
+  "check": "启动时：新旧两个属性同时配置抛互斥异常（全局那对在构造时查，单端点那对在第一次解析该端点时查，条件求值即触发）。端点名拼错的属性没人读，静默忽略。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/PropertiesEndpointAccessResolver.java",
+    74,
+    "cap"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/PropertiesEndpointAccessResolver.java",
+    92,
+    "endpointsDefaultAccess"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/PropertiesEndpointAccessResolver.java",
+    57,
+    "throwIfMultipleNonNullValuesIn"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/EndpointAutoConfiguration.java",
+    66,
+    "EndpointAccessResolver"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S25",
+  "fit": "部分",
+  "gap": "只有上限这一处取严，其余是按优先级覆盖；各方不能在运行中提出、撤回要求。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": "分层取值后再用全局上限压顶"
+ },
+ {
+  "id": "Z15-11",
+  "name": "端点暴露的包含与排除名单 IncludeExcludeEndpointFilter",
+  "what": "端点建出来不等于对外露：按暴露面各有一份名单，缺省只露 health。",
+  "fixed": "include 空时用该暴露面的缺省名单，否则只认 include；exclude 命中一律排除；* 代表全部；非本类型的端点直接放过。",
+  "slot": "配 management.endpoints.web.exposure、jmx.exposure 的 include、exclude；代码里可按前缀或集合另造一个过滤器。",
+  "check": "无：名单里写了不存在的端点名没有任何提示。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/expose/IncludeExcludeEndpointFilter.java",
+    115,
+    "isExcluded"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/expose/IncludeExcludeEndpointFilter.java",
+    120,
+    "defaultIncludes"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/expose/EndpointExposure.java",
+    24,
+    "health"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/web/WebEndpointAutoConfiguration.java",
+    138,
+    "IncludeExcludeEndpointFilter"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "表里只有名字在不在两份名单，没有逐键的多项标志。",
+  "also": [],
+  "refine": "名单过滤：缺省从严、排除优先"
+ },
+ {
+  "id": "Z15-12",
+  "name": "端点可用性裁决 @ConditionalOnAvailableEndpoint 与暴露贡献者 EndpointExposureOutcomeContributor",
+  "what": "一个端点 bean 要不要建：关掉的、没人能看到的就不建。",
+  "fixed": "从注解或 @Bean 返回类型认出端点；访问级别为 NONE 直接不匹配；否则依次问各暴露贡献者，任一匹配即成立，都不表态就按“未暴露”不匹配。标准贡献者按 web、jmx（仅开启 JMX 时）两套名单判断。",
+  "slot": "实现 EndpointExposureOutcomeContributor，在 spring.factories 里登记（Cloud Foundry 模块就是这样接的）。",
+  "check": "启动时条件求值。不写端点类又不在 @Bean 方法上、或返回类型不是端点时抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+    111,
+    "isMatch"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+    138,
+    "getExposureOutcome"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+    171,
+    "load"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/resources/META-INF/spring.factories",
+    2,
+    "EndpointExposureOutcomeContributor"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-13",
+  "name": "可用性判定用的解析器与贡献者缓存（按 Environment 弱引用）",
+  "what": "几十个端点的条件要反复用同一套解析器和贡献者，每个环境只造一次，环境回收时缓存跟着走。",
+  "fixed": "两张静态表以 Environment 为弱键：解析器用 computeIfAbsent 填；贡献者列表先查、没有就组装后放入。",
+  "slot": "填充内容固定：解析器就是 PropertiesEndpointAccessResolver，贡献者是标准两家加 spring.factories 里的。",
+  "check": "无。不做失效：同一个 Environment 上后改的属性，已缓存的结论看不到。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+    59,
+    "ConcurrentReferenceHashMap"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+    128,
+    "computeIfAbsent"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+    162,
+    "put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充逻辑由框架写死，不是实现者给的填充函数；贡献者那张表先查后放，并发时可能填多次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-14",
+  "name": "管理端口三种形态与装配选择 ManagementPortType / @ConditionalOnManagementPort",
+  "what": "管理接口与业务同端口、另开端口还是关掉，由两个端口属性算出，整套装配随之切换。",
+  "fixed": "负数为关；没配、或等于业务端口（非 0）、或业务端口没配而管理端口为 8080 为同端口；其余为异端口。同端口分支检查管理专用的 SSL 和地址并给出 local.management.port 别名；异端口分支建子上下文。",
+  "slot": "配 management.server.port；自己的配置类可用 @ConditionalOnManagementPort 挂到某一种形态。",
+  "check": "启动时：同端口下配了 management.server.ssl.enabled=true 或 management.server.address，在单例建完后的 afterSingletonsInstantiated 里断言失败。非 Web 应用两个分支都不匹配。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementPortType.java",
+    51,
+    "SAME"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/OnManagementPortCondition.java",
+    44,
+    "requiredType"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementContextAutoConfiguration.java",
+    63,
+    "Assert.state"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementContextAutoConfiguration.java",
+    91,
+    "DIFFERENT"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "三档由框架定死不能登记新的，只在启动时选一次，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-15",
+  "name": "管理端口子上下文的创建与随父起停 ChildManagementContextInitializer / ManagementContextFactory",
+  "what": "异端口时管理接口跑在一个子上下文里，要在合适的时机建起来、跟父上下文一起停和关，且只建一次。",
+  "fixed": "start 时父上下文是 Web 服务器上下文才动手：第一次建子上下文、登记 bean、refresh，成功后才存进字段；再次 start 只调子上下文的 start。stop 时父已关闭就 close，否则 stop。父启动失败的事件会关掉子上下文。阶段排在优雅停机阶段之前 512。AOT 下改用生成的初始化器登记 bean。",
+  "slot": "各 Web 服务器模块提供 ManagementContextFactory bean（指定应用类型、服务器工厂类型、要登记的配置类）。",
+  "check": "启动时：父上下文里的服务器工厂是局部类、匿名类或非静态内部类时抛 FatalBeanException；父里没有该工厂 bean 时静默跳过注册。父上下文不是 WebServerApplicationContext 时 start 直接返回，不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+    81,
+    "refresh"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+    82,
+    "this.managementContext"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+    93,
+    "isClosed"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+    234,
+    "close"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementContextFactory.java",
+    97,
+    "FatalBeanException"
+   ],
+   [
+    "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/actuate/web/server/TomcatServletManagementContextAutoConfiguration.java",
+    35,
+    "new ManagementContextFactory"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "建好才记为可用、随父停关都有；排空不在这里做（靠子上下文自己的停机），没有“尝试进入”。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-16",
+  "name": "管理上下文配置的登记与按类型导入 @ManagementContextConfiguration / ManagementContextConfigurationImportSelector",
+  "what": "只该在管理上下文里生效的配置单独登记，按同端口或子上下文挑选、按序导入，不走普通自动配置。",
+  "fixed": "读 META-INF/spring/…ManagementContextConfiguration.imports 里的类名，只读元数据取 @Order 和类型，排序后留下类型为 ANY 或与当前一致的导入。",
+  "slot": "写一个带 @ManagementContextConfiguration 的配置类，在 imports 文件里加一行。",
+  "check": "启动时：列出的类读不到元数据抛 RuntimeException。只写注解不登记则静默不生效。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementContextConfigurationImportSelector.java",
+    61,
+    "ANY"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementContextConfigurationImportSelector.java",
+    90,
+    "ImportCandidates"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/ManagementContextConfiguration.java",
+    44,
+    "ManagementContextType.ANY"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/EnableChildManagementContextConfiguration.java",
+    17,
+    "CHILD"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-17",
+  "name": "请求映射描述的收集 MappingDescriptionProvider",
+  "what": "各 Web 栈的映射登记处互不相同，各出一份描述，端点按名字拼在一起。",
+  "fixed": "从当前上下文沿父链向上，每个上下文挨个调所有提供者，以 getMappingName 为键放进该上下文的结果。",
+  "slot": "实现 MappingDescriptionProvider 并登记成 bean（MVC、WebFlux、Servlet、过滤器各有实现，在别的分区）。",
+  "check": "编译器只管两个方法。两家用同一个名字时后者静默覆盖。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/mappings/MappingsEndpoint.java",
+    52,
+    "describeMappings"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/mappings/MappingsEndpoint.java",
+    44,
+    "getParent"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/mappings/MappingDescriptionProvider.java",
+    25,
+    "getMappingName"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/mappings/MappingsEndpointAutoConfiguration.java",
+    30,
+    "orderedStream"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体对不上：回调要交回内容（不是只通知），没有裁决，拿不到下一层；框架挨个收每家的一份。",
+  "also": [],
+  "refine": "收集型钩子：各家各交一份"
+ },
+ {
+  "id": "Z15-18",
+  "name": "堆转储器接口 HeapDumpWebEndpoint.HeapDumper",
+  "what": "不同虚拟机导出堆的接口不同，端点只认一个 dumpHeap 方法。",
+  "fixed": "端点第一次用到时调 createHeapDumper（按虚拟机名字选 HotSpot 或 OpenJ9），之后复用；导出文件包成临时资源返回。",
+  "slot": "子类覆盖 createHeapDumper 返回自己的 HeapDumper。",
+  "check": "运行时：找不到诊断 bean 抛 HeapDumperUnavailableException，端点回 503；OpenJ9 上传了 live 参数会断言失败。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    94,
+    "createHeapDumper"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    138,
+    "dumpHeap"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    107,
+    "OpenJ9"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    87,
+    "STATUS_SERVICE_UNAVAILABLE"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-19",
+  "name": "堆转储同一时刻只许一个（锁加限时等待）",
+  "what": "导堆很重，同时来多个请求只让一个做，其余等一会儿后被拒。",
+  "fixed": "tryLock 最多等 10 秒；拿到就导出并在 finally 里放锁；拿不到回 429。锁只管生成文件这一段，不含传输。",
+  "slot": "子类可用受保护构造方法改等待时间。",
+  "check": "编译器、运行时无额外检查；被中断时恢复中断标志并回 429。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    71,
+    "tryLock"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    76,
+    "unlock"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    89,
+    "STATUS_TOO_MANY_REQUESTS"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    64,
+    "timeout"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "并发名额固定为 1，只能改等待时间；不记账、没有水位。",
+  "also": [],
+  "refine": "单飞执行：同一时刻一个，限时等待后拒绝"
+ },
+ {
+  "id": "Z15-20",
+  "name": "临时文件随响应流关闭而删除 TemporaryFileSystemResource",
+  "what": "导出的堆文件很大且敏感，传完就得删。",
+  "fixed": "包住输入流和通道的 close：先关底层流，finally 里删文件；isFile 返回 false，让调用方走流而不是直接拿文件。",
+  "slot": "无扩展点；凡返回这个资源的读取方按常规关闭流即可。",
+  "check": "读取方关流时删除；删除失败记警告。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    261,
+    "closeThenDeleteFile"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    289,
+    "deleteFile"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/management/HeapDumpWebEndpoint.java",
+    97,
+    "TemporaryFileSystemResource"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只绑一样资源到它自己的流上，没有登记清单和逆序归还，也没有扩展点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-21",
+  "name": "关闭端点：先回应，再另起线程延迟关闭 ShutdownEndpoint",
+  "what": "在处理请求的线程里直接关容器，调用方收不到回应。",
+  "fixed": "返回应答，同时在 finally 里起一个新线程；线程睡 500 毫秒后 close 上下文。端点缺省访问级别为 NONE。",
+  "slot": "无扩展点；关闭时要做的事挂在容器关闭流程上。",
+  "check": "无：500 毫秒后是否已发完回应没人确认。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/ShutdownEndpoint.java",
+    42,
+    "performShutdown"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/ShutdownEndpoint.java",
+    50,
+    "sleep"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/ShutdownEndpoint.java",
+    56,
+    "close"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/ShutdownEndpoint.java",
+    28,
+    "Access.NONE"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "用固定睡眠代替可靠的安全点，只有这一件事，别人不能登记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-22",
+  "name": "环境端点：逐属性源取值、遮盖并标出处 EnvironmentEndpoint",
+  "what": "要看清一个属性的值来自哪里、谁压过谁，又不能把秘密原样露出去。",
+  "fixed": "拆开组合属性源（名字加前缀）、跳过绑定用的附加源；每个值先解析占位符，再带着来源过 Sanitizer，附上出处链；查单个属性时按优先级列出每个源，第一个有值的为生效值。",
+  "slot": "SanitizingFunction bean 决定遮什么；show-values 与 roles 决定谁能看原值。",
+  "check": "缺省 show-values=NEVER。正则非法回无效请求；Web 下单个属性查不到回 404。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/env/EnvironmentEndpoint.java",
+    197,
+    "sanitizer.sanitize"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/env/EnvironmentEndpoint.java",
+    187,
+    "extract"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/env/EnvironmentEndpoint.java",
+    134,
+    "entry.getValue"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/env/EnvironmentEndpointProperties.java",
+    27,
+    "Show.NEVER"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/env/EnvironmentEndpointWebExtension.java",
+    45,
+    "isShown"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "敏感值遮盖加来源归属的描述流程，17 个构形里没有对应的问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-23",
+  "name": "配置属性端点：序列化各绑定对象、逐叶遮盖并给出输入来源 ConfigurationPropertiesReportEndpoint",
+  "what": "列出每个 @ConfigurationProperties 对象的当前值和它是从哪个配置项绑进来的。",
+  "fixed": "沿父链遍历上下文；代理先取目标；只序列化能绑定的属性（构造参数、有 setter、同包类型、Map、集合），跳过自引用和读取抛错的；递归到叶子逐个按绑定记录找属性源并过 Sanitizer，另生成 inputs（值、出处）。",
+  "slot": "SanitizingFunction bean 决定遮什么；show-values 与 roles 决定谁能看原值。",
+  "check": "缺省 show-values=NEVER。单个对象序列化失败只在该条里写 error，不影响其它。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/properties/ConfigurationPropertiesReportEndpoint.java",
+    213,
+    "sanitizer.sanitize"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/properties/ConfigurationPropertiesReportEndpoint.java",
+    176,
+    "Cannot serialize"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/properties/ConfigurationPropertiesReportEndpoint.java",
+    233,
+    "BoundConfigurationProperties"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/properties/JacksonBeanSerializer.java",
+    194,
+    "isCandidate"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "敏感值遮盖加绑定来源的描述流程，17 个构形里没有对应的问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-24",
+  "name": "configprops 的序列化器按类路径挑选 BeanSerializer",
+  "what": "应用里可能是 Jackson 3、Jackson 2 或都没有，端点要能照常装配。",
+  "fixed": "端点构造时先查 Jackson 3，再查 Jackson 2，都没有就给一个一调用就抛错的实现。",
+  "slot": "两个实现都是包内类，使用者不能加。",
+  "check": "运行时：没有 Jackson 时，读取时每个对象的异常被吞成 error 条目。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/properties/ConfigurationPropertiesReportEndpoint.java",
+    121,
+    "JacksonBeanSerializer"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/properties/ConfigurationPropertiesReportEndpoint.java",
+    124,
+    "Jackson2BeanSerializer"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/properties/BeanSerializer.java",
+    19,
+    "interface BeanSerializer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和顺序写死在 if 链里，不能登记；构造时选一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-25",
+  "name": "JMX 端点应答映射按类路径挑 Jackson 3 或 2",
+  "what": "JMX 导出要把结果转成 MBean 能返回的类型，随类路径上的 JSON 库换实现。",
+  "fixed": "有 Jackson 3 的 JsonMapper 就用它的映射器；类路径没有它而有 Jackson 2 时用弃用的那套；两支装的是同一个导出器。",
+  "slot": "可提供自己的 JsonMapper 或 ObjectMapper bean 给映射器用。",
+  "check": "启动时条件装配；两个库都没有时不装导出器，静默。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/jmx/JmxEndpointAutoConfiguration.java",
+    119,
+    "JacksonJmxOperationResponseMapper"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/jmx/JmxEndpointAutoConfiguration.java",
+    129,
+    "ConditionalOnMissingClass"
+   ],
+   [
+    "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/jmx/JmxEndpointAutoConfiguration.java",
+    139,
+    "Jackson2JmxOperationResponseMapper"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两支写死在两个内部配置类里，启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-26",
+  "name": "软件清单的来源汇总与登记 SbomEndpoint",
+  "what": "应用自带的、构建工具放进去的、使用者另加的清单，按固定先后收成一张 id 表。",
+  "fixed": "构造时依次加：配置指定的 application、additional 里的每一项、固定探测位置（已有同名就跳过）；资源不存在且没写 optional: 就报错；之后表只读。",
+  "slot": "配 management.endpoint.sbom.application.location、additional.<id>.location 和 media-type。",
+  "check": "启动时（端点构造方法里）：资源缺失或 additional 的 id 与已有重复抛 IllegalStateException。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/sbom/SbomEndpoint.java",
+    81,
+    "putIfAbsent"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/sbom/SbomEndpoint.java",
+    112,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/sbom/SbomEndpoint.java",
+    90,
+    "containsKey"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/sbom/SbomProperties.java",
+    33,
+    "additional"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "行是一份资源登记（id、位置、类型），不是操作、字段、规则或例外；另有一张写死的探测表。",
+  "also": [],
+  "refine": ""
+ }
+]

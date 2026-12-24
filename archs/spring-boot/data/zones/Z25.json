@@ -1,0 +1,916 @@
+[
+ {
+  "id": "Z25-01",
+  "name": "迁移工具用哪个数据源（Flyway、Liquibase 的 getMigrationDataSource）",
+  "what": "迁移账号、地址常和业务连接不同；要按固定先后决定迁移走哪条连接。",
+  "fixed": "依次看：带 @FlywayDataSource/@LiquibaseDataSource 的 Bean；连接信息里有 url 就另建 SimpleDriverDataSource；只有用户名就从主数据源派生一个换账号；都没有就用主数据源。Liquibase 另建的那种包成 DataSourceClosingSpringLiquibase，迁移完调它的 close 方法（有端点时改到销毁时）。",
+  "slot": "声明带限定注解的 DataSource Bean，或配置 spring.flyway.url/user、spring.liquibase.url/user，或给 ConnectionDetails Bean。",
+  "check": "启动时：建 Flyway/SpringLiquibase Bean 时主数据源缺失且前三项都不成立，Assert.state 抛错。",
+  "anchors": [
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.java",
+    159,
+    "getMigrationDataSource"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.java",
+    161,
+    "flywayDataSource"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.java",
+    178,
+    "Assert"
+   ],
+   [
+    "module/spring-boot-liquibase/src/main/java/org/springframework/boot/liquibase/autoconfigure/LiquibaseAutoConfiguration.java",
+    145,
+    "getMigrationDataSource"
+   ],
+   [
+    "module/spring-boot-liquibase/src/main/java/org/springframework/boot/liquibase/autoconfigure/LiquibaseAutoConfiguration.java",
+    140,
+    "DataSourceClosingSpringLiquibase"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayDataSource.java",
+    27,
+    "FlywayDataSource"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "候选是写死的一串 if，不是登记进来的认领者；使用者只能占最前面那一档或靠属性让某一档成立。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-02",
+  "name": "迁移动作可整个替换（FlywayMigrationStrategy）",
+  "what": "有人要在迁移前先校验、清库或干脆跳过，需要替换掉「直接 migrate」这一步。",
+  "fixed": "FlywayMigrationInitializer 在 Bean 初始化时：有策略就把 Flyway 交给策略，没有就调 flyway.migrate()。",
+  "slot": "声明一个 FlywayMigrationStrategy Bean。",
+  "check": "编译器管签名；策略里不调 migrate 不会有任何提示。",
+  "anchors": [
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationInitializer.java",
+    51,
+    "migrationStrategy"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationInitializer.java",
+    56,
+    "migrate"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayMigrationStrategy.java",
+    25,
+    "migrate"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.java",
+    331,
+    "getIfAvailable"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有一个可换的位置，缺省做法是 else 分支而不是一个登记在册的实现；运行中不能换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-03",
+  "name": "原生镜像下替换 Flyway 的资源扫描（ResourceProviderCustomizer 与 AOT 换实现）",
+  "what": "原生镜像里 Flyway 自带扫描找不全类路径脚本；要在构建期换成能用的实现，普通 JVM 上什么都不做。",
+  "fixed": "装配 Flyway 时固定调一次 resourceProviderCustomizer.customize（缺省空实现）；AOT 处理器把这个 Bean 的创建代码换成 NativeImageResourceProviderCustomizer，它仅在使用者没设 ResourceProvider 时装上自己的；后者首次取列表时加锁扫一次并记住，结果并到原扫描器结果后面。",
+  "slot": "框架内部用；使用者自己给 configuration 设了 ResourceProvider 时本实现让位。",
+  "check": "启动时：首次列资源时类路径位置不存在且开了 failOnMissingLocations，抛 FlywayException（NativeImageResourceProvider.initialize）。",
+  "anchors": [
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/ResourceProviderCustomizerBeanRegistrationAotProcessor.java",
+    32,
+    "ResourceProviderCustomizer"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/ResourceProviderCustomizerBeanRegistrationAotProcessor.java",
+    56,
+    "NativeImageResourceProviderCustomizer"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.java",
+    149,
+    "resourceProviderCustomizer"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/NativeImageResourceProviderCustomizer.java",
+    24,
+    "getResourceProvider"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/NativeImageResourceProvider.java",
+    105,
+    "ensureInitialized"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/NativeImageResourceProvider.java",
+    128,
+    "FlywayException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "生效哪一套在构建期由 AOT 代码定死，不是配置指定、运行中可换。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "构建期换实现"
+ },
+ {
+  "id": "Z25-04",
+  "name": "建表模式缺省值由各迁移工具表决（SchemaManagementProvider、HibernateDefaultDdlAutoProvider）",
+  "what": "Hibernate 的 ddl-auto 没配时，只有内嵌库且没有别的工具在管表结构，才敢自动建删表。",
+  "fixed": "先看显式配置（jpa.properties、spring.jpa.hibernate.ddl-auto、jakarta database-action）；都没有时：不是内嵌库得 none；依次问每个 SchemaManagementProvider，任一答 MANAGED 得 none；否则 create-drop。",
+  "slot": "实现 SchemaManagementProvider 并注册为 Bean；Flyway、Liquibase 各自带一个（看自己的数据源是否等于这个数据源）。",
+  "check": "无：没登记提供方的迁移工具，在内嵌库上照样得 create-drop，不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateDefaultDdlAutoProvider.java",
+    31,
+    "isEmbedded"
+   ],
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateDefaultDdlAutoProvider.java",
+    45,
+    "MANAGED"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywaySchemaManagementProvider.java",
+    32,
+    "getSchemaManagement"
+   ],
+   [
+    "module/spring-boot-liquibase/src/main/java/org/springframework/boot/liquibase/autoconfigure/LiquibaseSchemaManagementProvider.java",
+    33,
+    "getSchemaManagement"
+   ],
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateProperties.java",
+    100,
+    "determineDdlAuto"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-05",
+  "name": "Hibernate 属性合成（HibernateProperties、HibernatePropertiesCustomizer、命名策略）",
+  "what": "命名策略、建表模式、扫描器等缺省值和使用者的设置要按固定先后叠成一张属性表。",
+  "fixed": "以 spring.jpa.properties 打底 → 补扫描器缺省 → 命名策略（spring.jpa.hibernate.naming 显式值覆盖，否则只在缺项时填缺省）→ 定 ddl-auto → 挨个跑 customizer；PhysicalNamingStrategy/ImplicitNamingStrategy Bean 被包成排在最前的 customizer，后面的使用者 customizer 能再改。",
+  "slot": "HibernatePropertiesCustomizer Bean、命名策略 Bean、spring.jpa.* 属性。",
+  "check": "编译器管签名；属性键写错没人查。",
+  "anchors": [
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateProperties.java",
+    76,
+    "getAdditionalProperties"
+   ],
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateProperties.java",
+    89,
+    "customize"
+   ],
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateJpaConfiguration.java",
+    105,
+    "customizers"
+   ],
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernatePropertiesCustomizer.java",
+    25,
+    "customize"
+   ],
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/SpringImplicitNamingStrategy.java",
+    26,
+    "determineJoinTableName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，只有最后一步的 customizer 是登记进来的；不涉及撤销和共享上下文以外的传话。",
+  "also": [
+   "X12/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-06",
+  "name": "JPA 装配模板（JpaBaseConfiguration 与 EntityManagerFactoryBuilder）",
+  "what": "不同 JPA 实现的装配大体相同，差别只在厂商适配器和厂商属性。",
+  "fixed": "基类固定声明事务管理器、适配器、builder、实体管理器工厂；属性表 = spring.jpa.properties + 子类 getVendorProperties（再经 customizeVendorProperties），builder 上单独给的 properties 最后覆盖；实体清单按 @EntityScan 包扫描，没有就用自动配置包。",
+  "slot": "子类实现 createJpaVendorAdapter、getVendorProperties，可覆盖 customizeVendorProperties；本仓库里的实现是 HibernateJpaConfiguration。",
+  "check": "编译器：两个抽象方法不实现编不过。",
+  "anchors": [
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/autoconfigure/JpaBaseConfiguration.java",
+    134,
+    "buildJpaProperties"
+   ],
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/autoconfigure/JpaBaseConfiguration.java",
+    161,
+    "getVendorProperties"
+   ],
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/autoconfigure/JpaBaseConfiguration.java",
+    154,
+    "createJpaVendorAdapter"
+   ],
+   [
+    "module/spring-boot-hibernate/src/main/java/org/springframework/boot/hibernate/autoconfigure/HibernateJpaConfiguration.java",
+    124,
+    "getVendorProperties"
+   ],
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/EntityManagerFactoryBuilder.java",
+    350,
+    "jpaPropertiesFactory"
+   ],
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/autoconfigure/JpaBaseConfiguration.java",
+    223,
+    "EntityScanPackages"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "是抽象基类加几个钩子，步骤不是登记进来的，没有撤销和统一的失败处理。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-07",
+  "name": "后台引导所需执行器的要求与兜底（requireBootstrapExecutor）",
+  "what": "选了异步或延迟引导就必须有一个执行器；要求可能来自 JPA 属性，也可能来自 Spring Data 属性。",
+  "fixed": "提要求的一方给 builder 一个异常供应器；build() 时：显式设过执行器就用它；否则若有人要求过，取唯一的 AsyncTaskExecutor 或名为 applicationTaskExecutor 的那个，仍没有就抛要求方给的异常；没人要求则不设。",
+  "slot": "EntityManagerFactoryBuilderCustomizer 里 setBootstrapExecutor，或调 requireBootstrapExecutor 提要求。",
+  "check": "启动时：build() 在建实体管理器工厂 Bean 时抛 BootstrapExecutorRequiredException，配 FailureAnalyzer 给出办法。",
+  "anchors": [
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/EntityManagerFactoryBuilder.java",
+    359,
+    "requireBootstrapExecutorExceptionSupplier"
+   ],
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/EntityManagerFactoryBuilder.java",
+    178,
+    "requireBootstrapExecutor"
+   ],
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/autoconfigure/JpaBaseConfiguration.java",
+    121,
+    "requireBootstrapExecutor"
+   ],
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesAutoConfiguration.java",
+    71,
+    "requireBootstrapExecutor"
+   ],
+   [
+    "module/spring-boot-jpa/src/main/java/org/springframework/boot/jpa/autoconfigure/JpaBaseConfiguration.java",
+    130,
+    "taskExecutors"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是装配期解析一个依赖并校验「有人要就必须有」，没有回调、没有接口族选型；后台建工厂本身在 Spring ORM 里，不在本分区。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-08",
+  "name": "各种 Customizer：对象建好、属性套完后按序交给使用者改",
+  "what": "属性覆盖不到的设置要留一个在代码里改对象的位置。",
+  "fixed": "框架建对象、先套配置属性，再按 orderedStream 顺序逐个调 customize，最后才使用对象。接口：FlywayConfigurationCustomizer、SpringLiquibaseCustomizer、EntityManagerFactoryBuilderCustomizer、DefaultConfigurationCustomizer、SchedulerFactoryBeanCustomizer、BatchConversionServiceCustomizer、PollerMetadataCustomizer。框架自己的厂商定制（Flyway 的 Oracle、PostgreSQL、SQL Server）标最高优先级、Quartz 的 JDBC 定制标 Order(0)。",
+  "slot": "声明对应接口的 Bean，可用 @Order 排序。",
+  "check": "编译器管签名；改出矛盾的设置由底层库决定何时报。",
+  "anchors": [
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.java",
+    148,
+    "customize"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java",
+    75,
+    "customize"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java",
+    113,
+    "customize"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayConfigurationCustomizer.java",
+    24,
+    "customize"
+   ],
+   [
+    "module/spring-boot-flyway/src/main/java/org/springframework/boot/flyway/autoconfigure/FlywayAutoConfiguration.java",
+    510,
+    "Order"
+   ],
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+    136,
+    "customize"
+   ],
+   [
+    "module/spring-boot-integration/src/main/java/org/springframework/boot/integration/autoconfigure/IntegrationAutoConfiguration.java",
+    134,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S20 通知、S22 裁决、S41 套层都不同：回调拿到对象就地修改，无返回值、无否决，顺序决定后改者赢。",
+  "also": [],
+  "refine": "就地改造钩子"
+ },
+ {
+  "id": "Z25-09",
+  "name": "批处理与 Quartz 的专用资源限定注解（@BatchDataSource、@QuartzDataSource 等）",
+  "what": "批处理、调度常要独立的数据源、事务管理器、线程池，又不想顶掉应用主用的那个。",
+  "fixed": "取带专用限定注解的 Bean；没有就退到应用共用的 Bean，执行器再没有就用基类缺省。",
+  "slot": "给 Bean 标 @BatchDataSource、@BatchTransactionManager、@BatchTaskExecutor、@QuartzDataSource、@QuartzTransactionManager。",
+  "check": "无：忘了标限定注解就静默用共用的那个。",
+  "anchors": [
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+    91,
+    "batchDataSource"
+   ],
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+    92,
+    "batchTransactionManager"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java",
+    110,
+    "dataSourceIfAvailable"
+   ],
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchDataSource.java",
+    29,
+    "BatchDataSource"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzTransactionManager.java",
+    29,
+    "QuartzTransactionManager"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/BatchTaskExecutor.java",
+    30,
+    "BatchTaskExecutor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "只有「专用的、共用的、缺省」两三档写死的先后，不是一串登记的认领者。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-10",
+  "name": "批处理元数据仓库三套实现挑一套（内存缺省、JDBC、MongoDB）",
+  "what": "任务仓库存哪里取决于类路径和已有 Bean。",
+  "fixed": "使用者自己开了 @EnableBatchProcessing 或给了 DefaultBatchConfiguration 就全部让位；JDBC、Mongo 两套排在缺省那套之前装配，装上任一套后缺省那套因已有 DefaultBatchConfiguration 而退出。",
+  "slot": "加对应模块和依赖 Bean，或自己继承 DefaultBatchConfiguration。",
+  "check": "无：实际装了哪一套不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+    59,
+    "BatchAutoConfiguration"
+   ],
+   [
+    "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+    64,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-batch-data-mongodb/src/main/java/org/springframework/boot/batch/mongodb/autoconfigure/BatchDataMongoAutoConfiguration.java",
+    51,
+    "BatchAutoConfiguration"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/BatchAutoConfiguration.java",
+    31,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-batch-data-mongodb/src/main/java/org/springframework/boot/batch/mongodb/autoconfigure/BatchDataMongoAutoConfiguration.java",
+    83,
+    "MongoDefaultBatchConfiguration"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "靠装配条件在启动时定一套，没有统一的登记表和配置项指定，运行中不能换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-11",
+  "name": "启动时按名挑批处理任务并执行（JobLauncherApplicationRunner）",
+  "what": "应用启动后用命令行参数跑任务，多个任务时要指明哪一个。",
+  "fixed": "非选项参数按「键=值」拆成属性 → 转换器合成 JobParameters → 执行本地 Job Bean（设了任务名只跑同名的）→ 任务名不在本地时再到 JobRegistry 按名取 → 每次执行后发事件。",
+  "slot": "声明 Job Bean 或登记到 JobRegistry；spring.batch.job.name 指定；可换 JobParametersConverter。",
+  "check": "启动时：afterPropertiesSet 中本地 Job 多于一个而没指定名字、或名字两处都找不到，Assert.state 抛错。",
+  "anchors": [
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobLauncherApplicationRunner.java",
+    88,
+    "jobName"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobLauncherApplicationRunner.java",
+    142,
+    "getJobParameters"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobLauncherApplicationRunner.java",
+    158,
+    "jobName"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobLauncherApplicationRunner.java",
+    170,
+    "getJob"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/BatchJobLauncherAutoConfiguration.java",
+    52,
+    "setJobName"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-12",
+  "name": "任务执行完发事件、汇成进程退出码（JobExecutionEvent、JobExecutionExitCodeGenerator）",
+  "what": "启动跑任务的进程要把任务成败变成退出码，别的模块也要能知道结果。",
+  "fixed": "每执行完一个任务发 JobExecutionEvent；退出码生成器把执行记录攒起来，取第一个状态序号大于 0 的作退出码，否则 0。",
+  "slot": "监听 JobExecutionEvent；自己给 ExitCodeGenerator Bean 时缺省生成器不装。",
+  "check": "无。",
+  "anchors": [
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobLauncherApplicationRunner.java",
+    181,
+    "publishEvent"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobExecutionExitCodeGenerator.java",
+    26,
+    "onApplicationEvent"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobExecutionExitCodeGenerator.java",
+    33,
+    "ordinal"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobExecutionEvent.java",
+    18,
+    "JobExecutionEvent"
+   ],
+   [
+    "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/BatchJobLauncherAutoConfiguration.java",
+    58,
+    "ExitCodeGenerator"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-13",
+  "name": "Quartz 调度器装配：收集任务、触发器、日历 Bean（QuartzAutoConfiguration）",
+  "what": "加一个定时任务只声明 Bean，不改调度器的配置。",
+  "fixed": "建 SchedulerFactoryBean → 套属性（自启、启动延迟、停机等任务跑完、覆盖已有任务等原样交给它）→ 收集全部 JobDetail、Calendar、Trigger → 跑 customizer；job-store-type=jdbc 时多一个设数据源和事务管理器的 customizer。",
+  "slot": "声明 JobDetail、Trigger、Calendar Bean；SchedulerFactoryBeanCustomizer 再改。",
+  "check": "无：本类不做检查，重名、触发器指向不存在的任务交给 Spring 和 Quartz 处理。",
+  "anchors": [
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java",
+    72,
+    "setJobDetails"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java",
+    74,
+    "setTriggers"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java",
+    56,
+    "jobDetails"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java",
+    87,
+    "job-store-type"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java",
+    99,
+    "setDataSource"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只按类型收集 Bean，没有级别或依赖顺序；实际登记和启停在 Spring 的 SchedulerFactoryBean 里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-14",
+  "name": "Quartz 端点按触发器类型选描述器（TriggerDescriptor.DESCRIBERS）",
+  "what": "各类触发器字段不同，端点要给出各自的摘要和详情，认不出的也要能显示。",
+  "fixed": "静态表「触发器接口 → 描述器」，取第一个 isInstance 成立的，没有就用 Custom 描述器；基类 buildSummary/buildDetails 写公共字段，子类 appendSummary/appendDetails 补自己的。",
+  "slot": "框架内部：新类型要在表里加一行并写子类。",
+  "check": "编译器：子类不实现两个抽象方法编不过；漏登记的类型静默走 Custom。",
+  "anchors": [
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/actuate/endpoint/QuartzEndpoint.java",
+    618,
+    "CronTrigger"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/actuate/endpoint/QuartzEndpoint.java",
+    709,
+    "of"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/actuate/endpoint/QuartzEndpoint.java",
+    715,
+    "CustomTriggerDescriptor"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/actuate/endpoint/QuartzEndpoint.java",
+    658,
+    "appendSummary"
+   ],
+   [
+    "module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/actuate/endpoint/QuartzEndpoint.java",
+    683,
+    "appendDetails"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表是写死的静态块，外部不能登记；匹配用 isInstance 而不是键直查。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-15",
+  "name": "数据库方言：配置优先，否则按连接探测（jOOQ、Spring Data JDBC）",
+  "what": "框架要知道对面是什么数据库才能生成合适的 SQL。",
+  "fixed": "有显式配置就用配置；否则按连接探测。jOOQ 侧取连接失败只记警告、退到 SQLDialect.DEFAULT；Data JDBC 侧用枚举表把配置值映到方言对象，MySQL/MariaDB 两行还会探测并校验类型。",
+  "slot": "spring.jooq.sql-dialect、spring.data.jdbc.dialect。",
+  "check": "启动时：Data JDBC 的 MySQL/MariaDB 配置与探测结果类型不符时 Assert.isInstanceOf 抛错（建 jdbcDialect Bean 时）；jOOQ 探测失败只记日志。",
+  "anchors": [
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqProperties.java",
+    59,
+    "determineSqlDialect"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/SqlDialectLookup.java",
+    40,
+    "dialect"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/SqlDialectLookup.java",
+    45,
+    "DEFAULT"
+   ],
+   [
+    "module/spring-boot-data-jdbc/src/main/java/org/springframework/boot/data/jdbc/autoconfigure/DataJdbcDatabaseDialect.java",
+    78,
+    "isInstanceOf"
+   ],
+   [
+    "module/spring-boot-data-jdbc/src/main/java/org/springframework/boot/data/jdbc/autoconfigure/DataJdbcRepositoriesAutoConfiguration.java",
+    139,
+    "dialect"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只识别对方是哪一种并取缺省，没有双方声明能力、求交集的步骤。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-16",
+  "name": "jOOQ 异常翻译监听器（ExceptionTranslatorExecuteListener）",
+  "what": "jOOQ 抛的 SQLException 要变成 Spring 统一的数据访问异常。",
+  "fixed": "出错时按方言选翻译器（认得库名用错误码翻译器，否则按子类翻译器），沿 getNextException 链走；链上还有下一个时只记日志，最后一个的翻译结果设回上下文。",
+  "slot": "声明 ExceptionTranslatorExecuteListener Bean，或用 of(翻译器工厂) 换翻译器。",
+  "check": "编译器管签名；不翻译时保留原异常。",
+  "anchors": [
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/DefaultExceptionTranslatorExecuteListener.java",
+    62,
+    "exception"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/DefaultExceptionTranslatorExecuteListener.java",
+    89,
+    "translated"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/ExceptionTranslatorExecuteListener.java",
+    44,
+    "translatorFactory"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/DefaultExceptionTranslatorExecuteListener.java",
+    105,
+    "getSpringDbName"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java",
+    85,
+    "DefaultExecuteListenerProvider"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-17",
+  "name": "jOOQ Settings 从 XML 加载时关掉 DTD（JaxbSettingsLoader）",
+  "what": "外部 XML 设置文件解析要防实体注入。",
+  "fixed": "先查 JAXB 是否在、资源是否存在 → 自建 SAX 解析器：禁 DOCTYPE、开安全处理、关 XInclude → 反序列化成 Settings。",
+  "slot": "spring.jooq.config 指向文件；或自己给 Settings Bean。",
+  "check": "启动时：建 settings Bean 时缺 JAXB 抛 JaxbNotAvailableException、资源不存在或解析失败抛错。",
+  "anchors": [
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java",
+    155,
+    "disallow-doctype-decl"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java",
+    140,
+    "load"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java",
+    121,
+    "JAXBContext"
+   ],
+   [
+    "module/spring-boot-jooq/src/main/java/org/springframework/boot/jooq/autoconfigure/JooqAutoConfiguration.java",
+    120,
+    "settings"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "缺省从严的解析器配置，是一处固定写法，没有扩展点，17 个构形都不回答这个问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-18",
+  "name": "JPA 仓库登记器按有无 Envers 二选一（JpaRepositoriesImportSelector）",
+  "what": "类路径上有 Envers 时要换成支持修订查询的仓库登记方式。",
+  "fixed": "静态判断 EnableEnversRepositories 类在不在，ImportSelector 返回两个登记器之一；Envers 版只覆盖 getConfiguration 换一个空配置类。",
+  "slot": "加 spring-data-envers 依赖；自己声明 @EnableJpaRepositories 则整段让位。",
+  "check": "无。",
+  "anchors": [
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesAutoConfiguration.java",
+    91,
+    "determineImport"
+   ],
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesAutoConfiguration.java",
+    92,
+    "ENVERS_AVAILABLE"
+   ],
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/EnversRevisionRepositoriesRegistrar.java",
+    20,
+    "getConfiguration"
+   ],
+   [
+    "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesRegistrar.java",
+    40,
+    "getConfiguration"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "按类路径在两个写死的实现里挑，没有登记表和配置项。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-19",
+  "name": "仓库调用计时：监听器、可换的打标签器、注解优先（MetricsRepositoryMethodInvocationListener）",
+  "what": "每次仓库方法调用自动记耗时，标签和是否计时可调。",
+  "fixed": "BeanPostProcessor 给每个仓库工厂挂上监听器；调用后取 @Timed（方法优先于类型）→ 生成标签 → 有注解按注解记，否则 AutoTimer 开着才记。",
+  "slot": "声明 RepositoryTagsProvider Bean 换标签；management 属性控制 autotime；仓库上标 @Timed。",
+  "check": "运行时：计时时拿不到 MeterRegistry 由 Assert.state 抛错；AutoTimer.DISABLED 的 apply 被调也抛错。",
+  "anchors": [
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/MetricsRepositoryMethodInvocationListener.java",
+    56,
+    "afterInvocation"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/MetricsRepositoryMethodInvocationListener.java",
+    60,
+    "AutoTimer"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/autoconfigure/metrics/MetricsRepositoryMethodInvocationListenerBeanPostProcessor.java",
+    35,
+    "addRepositoryFactoryCustomizer"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/RepositoryTagsProvider.java",
+    27,
+    "repositoryTags"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/AutoTimer.java",
+    99,
+    "isEnabled"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/autoconfigure/metrics/DataRepositoryMetricsAutoConfiguration.java",
+    46,
+    "RepositoryTagsProvider"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "可换的只是打标签和自动计时两处策略，启动时定一份，运行中不换。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-20",
+  "name": "@Timed 注解查找缓存（TimedAnnotations）",
+  "what": "每次调用都反射查注解太贵。",
+  "fixed": "按 Method 或类型查弱引用并发表；没有就用 MergedAnnotations 算一次、放回，空结果也缓存。",
+  "slot": "无扩展点。",
+  "check": "无。",
+  "anchors": [
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+    29,
+    "ConcurrentReferenceHashMap"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+    53,
+    "cache"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+    60,
+    "put"
+   ],
+   [
+    "module/spring-boot-data-commons/src/main/java/org/springframework/boot/data/metrics/TimedAnnotations.java",
+    41,
+    "get"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充函数写死，不保证同一键只算一次；源头是类上的注解，不变化，靠弱引用回收。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-21",
+  "name": "Spring Integration 自带属性文件翻成 Boot 属性名（IntegrationPropertiesEnvironmentPostProcessor）",
+  "what": "使用者放在 META-INF/spring.integration.properties 里的设置要继续生效，且让 spring.integration.* 优先。",
+  "fixed": "文件存在就加载，包成一个属性源加在最后（最低优先级）；查 spring.integration.* 名时按固定对照表换成原键名再取，来源位置一并保留。",
+  "slot": "使用者放文件；对照表在框架里一行一个键。",
+  "check": "无：表里没有的键静默不生效。",
+  "anchors": [
+   [
+    "module/spring-boot-integration/src/main/java/org/springframework/boot/integration/autoconfigure/IntegrationPropertiesEnvironmentPostProcessor.java",
+    56,
+    "addLast"
+   ],
+   [
+    "module/spring-boot-integration/src/main/java/org/springframework/boot/integration/autoconfigure/IntegrationPropertiesEnvironmentPostProcessor.java",
+    72,
+    "CHANNELS_AUTOCREATE"
+   ],
+   [
+    "module/spring-boot-integration/src/main/java/org/springframework/boot/integration/autoconfigure/IntegrationPropertiesEnvironmentPostProcessor.java",
+    96,
+    "KEYS_MAPPING"
+   ],
+   [
+    "module/spring-boot-integration/src/main/java/org/springframework/boot/integration/autoconfigure/IntegrationPropertiesEnvironmentPostProcessor.java",
+    43,
+    "postProcessEnvironment"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只有一种外来格式，翻译是一张键名对照表，不能再挂别的翻译器。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-22",
+  "name": "TestEntityManager 只能在事务里用（getEntityManager 断言）",
+  "what": "测试辅助方法离开事务会得不到事务性的 EntityManager，要当场说清楚。",
+  "fixed": "所有读写方法都经 getEntityManager()，取当前事务绑定的实例，没有就断言失败并提示。",
+  "slot": "无扩展点；调用方在事务里调用。",
+  "check": "运行时：getEntityManager 里 Assert.state 抛错。",
+  "anchors": [
+   [
+    "module/spring-boot-jpa-test/src/main/java/org/springframework/boot/jpa/test/autoconfigure/TestEntityManager.java",
+    226,
+    "getTransactionalEntityManager"
+   ],
+   [
+    "module/spring-boot-jpa-test/src/main/java/org/springframework/boot/jpa/test/autoconfigure/TestEntityManager.java",
+    227,
+    "transaction"
+   ],
+   [
+    "module/spring-boot-jpa-test/src/main/java/org/springframework/boot/jpa/test/autoconfigure/TestEntityManager.java",
+    82,
+    "getEntityManager"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "前提只是这个类里的一处运行期断言，没有可供别处使用的声明方式。",
+  "also": [],
+  "refine": ""
+ }
+]

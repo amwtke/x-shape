@@ -1,0 +1,646 @@
+[
+ {
+  "id": "Z16-01",
+  "name": "健康贡献者登记表（AbstractRegistry / HealthContributorRegistry）",
+  "what": "应用里所有健康检查要有一个按名字登记的总表，启动后还能加、能减。",
+  "fixed": "构造时先把初始登记逐个写进一张临时表，写完才作为不可变快照发布。每次登记：名字非空、贡献者非空、逐个过名字校验器、同名拒绝。运行中增删：加锁复制整张表，改副本，再整张替换；读的一方不加锁。初始登记来自容器里的同类 bean，名字默认去掉 healthindicator、healthcontributor 后缀。",
+  "slot": "声明一个 HealthIndicator 或组合贡献者的 bean 即登记；运行中调 registerContributor / unregisterContributor；HealthContributorNameGenerator 换命名规则；HealthContributorNameValidator 加命名限制（自带一个：不许和分组名撞车）。",
+  "check": "启动时：登记表 bean 创建时逐个执行检查，同名或校验器不过抛 IllegalStateException，registrar 再包上 bean 名。运行中登记同样的检查当场抛。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/registry/AbstractRegistry.java",
+    48,
+    "registerContributor"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/registry/AbstractRegistry.java",
+    65,
+    "containsKey"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/registry/AbstractRegistry.java",
+    97,
+    "validate"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/registry/HealthContributorRegistryAutoConfiguration.java",
+    48,
+    "registrar"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/registry/HealthContributorNameGenerator.java",
+    41,
+    "accept"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/GroupsHealthContributorNameValidator.java",
+    32,
+    "contains"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02",
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-02",
+  "name": "健康指示器接口与检查模板（HealthIndicator / AbstractHealthIndicator 及响应式版）",
+  "what": "各种被依赖物各有查法，端点只要拿到统一的状态加明细；查的过程抛异常也要变成一个结果。",
+  "fixed": "框架调 health(includeDetails)，接口默认实现先调 health() 再按需去掉明细。模板的 health() 是 final：新建结果构造器（初值 UNKNOWN），调子类检查，抛出的 Exception（响应式版含异步错误信号）转成 DOWN 并带异常类名和消息，有异常就记一条 warn，最后构造结果。",
+  "slot": "实现 HealthIndicator / ReactiveHealthIndicator，或继承模板只写 doHealthCheck；本区自带 ping、磁盘空间（可用字节低于阈值记 DOWN）、SSL 证书链、邮件连通性几个实现。",
+  "check": "编译器：接口只有一个必须实现的方法，模板的 doHealthCheck 是抽象方法、health 是 final。运行时：检查抛异常按 DOWN 处理。直接实现接口、不用模板的，异常没有这层兜底。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/AbstractHealthIndicator.java",
+    69,
+    "doHealthCheck"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/AbstractHealthIndicator.java",
+    72,
+    "down"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/AbstractReactiveHealthIndicator.java",
+    68,
+    "onErrorResume"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/HealthIndicator.java",
+    30,
+    "withoutDetails"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/application/DiskSpaceHealthIndicator.java",
+    51,
+    "threshold"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/health/MailHealthIndicator.java",
+    41,
+    "testConnection"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-03",
+  "name": "命令式与响应式贡献者互相适配（ReactiveHealthContributor.adapt / asHealthContributor）",
+  "what": "同一批健康检查有阻塞和响应式两种写法，两套端点各自只想面对一种。",
+  "fixed": "两个顶层接口都是密封的，只分「指示器」和「组合」两类。端点取根节点时，把另一套登记表整个套上适配器，和本套合并（同名取本套）。阻塞指示器转响应式时放到 boundedElastic 线程上执行；响应式转阻塞时直接 block()；组合节点逐个子节点递归适配。",
+  "slot": "写哪一套接口都行，不用自己写适配；ReactiveHealthContributors.of / HealthContributors.of 可把多张表拼成一张。",
+  "check": "编译器：密封接口限定了只能是指示器或组合。运行时：adapt 遇到第三种类型抛 IllegalStateException。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/Contributor.java",
+    81,
+    "asHealthContributors"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/ReactiveHealthContributor.java",
+    43,
+    "HealthIndicatorAdapter"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/HealthIndicatorAdapter.java",
+    31,
+    "boundedElastic"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/ReactiveHealthIndicatorAdapter.java",
+    31,
+    "block"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/CompositeHealthContributors.java",
+    44,
+    "seen"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/HealthContributor.java",
+    17,
+    "permits"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-04",
+  "name": "同类多个 bean 合成组合健康贡献者（CompositeHealthContributorConfiguration）",
+  "what": "同一种资源有几个（多个邮件发送器、多个连接池）时，每个要单独查，又要合在一个名字下。",
+  "fixed": "子类调 createContributor：按类型取出可自动装配的 bean；零个报错；一个直接造指示器；多个按 bean 名造成组合节点，每个值用同一个工厂函数变成指示器。组合节点的键不许含斜杠。",
+  "slot": "各模块的健康自动配置继承它，构造时给「bean → 指示器」的工厂函数（本区是邮件，其它模块十几处同样用法）。",
+  "check": "启动时：bean 创建时检查，没有候选 bean 或键含「/」抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/contributor/AbstractCompositeHealthContributorConfiguration.java",
+    50,
+    "notEmpty"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/contributor/AbstractCompositeHealthContributorConfiguration.java",
+    54,
+    "createComposite"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/contributor/CompositeHealthContributorConfiguration.java",
+    39,
+    "fromMap"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/MapCompositeHealthContributor.java",
+    36,
+    "contains"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailHealthContributorAutoConfiguration.java",
+    35,
+    "MailHealthIndicator"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-05",
+  "name": "健康状态按严重程度取最差（StatusAggregator / HealthEndpointSupport）",
+  "what": "很多检查各报一个状态，整体和每一层组合节点只能给一个。",
+  "fixed": "端点按路径走到节点，组合节点对子节点递归，叶子按分组成员过滤（叶子调用超过慢阈值记一条 warn）；没有任何子结果的节点不返回。每个组合节点收齐子状态后交给该分组的聚合器：只留顺序表里出现的状态（代码忽略大小写和符号），取排位最靠前的，一个都没有记 UNKNOWN。默认顺序 DOWN、OUT_OF_SERVICE、UP、UNKNOWN。响应式版等子结果到齐后走同一段。",
+  "slot": "属性 management.endpoint.health.status.order（可按分组配）；或提供 StatusAggregator bean（可用限定名只给某个分组）。",
+  "check": "无：顺序表不做校验。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java",
+    195,
+    "getAggregateStatus"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java",
+    158,
+    "child"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java",
+    181,
+    "warn"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/SimpleStatusAggregator.java",
+    63,
+    "comparator"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/StatusAggregator.java",
+    43,
+    "getAggregateStatus"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/ReactiveHealthEndpointWebExtension.java",
+    95,
+    "getCompositeDescriptor"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S25",
+  "fit": "部分",
+  "gap": "各方的状态不是长期挂着的要求，每次请求现场收一遍，没有撤销和自动重算。",
+  "also": [],
+  "refine": "请求时现场聚合取最严（无长期登记）"
+ },
+ {
+  "id": "Z16-06",
+  "name": "健康状态到 HTTP 状态码的例外表（HttpCodeStatusMapper）",
+  "what": "探活方只看状态码，要让个别健康状态对应到失败码。",
+  "fixed": "聚合完成后按分组取映射器查码：代码归一化后查表，查不到一律 200。内置表只有 DOWN、OUT_OF_SERVICE → 503；用户给了非空映射则整张替换内置表。",
+  "slot": "属性 status.http-mapping（可按分组配）；或提供 HttpCodeStatusMapper bean。",
+  "check": "无：查不到就回 200，映射不做校验；自定义映射时要把内置两行一起写上。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointWebExtension.java",
+    82,
+    "getStatusCode"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/SimpleHttpCodeStatusMapper.java",
+    61,
+    "getOrDefault"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/SimpleHttpCodeStatusMapper.java",
+    36,
+    "DOWN"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/SimpleHttpCodeStatusMapper.java",
+    55,
+    "isEmpty"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HttpCodeStatusMapper.java",
+    39,
+    "getStatusCode"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-07",
+  "name": "健康分组表（HealthEndpointGroups：成员包含排除与附加路径）",
+  "what": "同一套检查要切成几个对外视图，各有成员、显示级别、聚合顺序、状态码和路径。",
+  "fixed": "启动时把每行分组配置造成一个分组对象：每项缺省继承顶层值，聚合器和映射器先找限定名等于组名的 bean。请求路径第一段命中组名就用该组，否则在附加路径里取最长匹配，再否则用主组。成员判断：包含表为空或含 * 或命中名字及其上级路径，且不被排除表命中。",
+  "slot": "属性 management.endpoint.health.group.<组名>.*（include、exclude、show-details、roles、status、additional-path）加一行就多一个分组；也可自己提供整个 HealthEndpointGroups bean。",
+  "check": "启动时：分组对象构造时解析附加路径，格式不是「server:路径」这类抛异常；成员名是否存在另见成员校验。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AutoConfiguredHealthEndpointGroups.java",
+    80,
+    "forEach"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AutoConfiguredHealthEndpointGroups.java",
+    130,
+    "qualifiedBeanOfType"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AutoConfiguredHealthEndpointGroups.java",
+    93,
+    "from"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/contributor/IncludeExcludeHealthContributorMembership.java",
+    37,
+    "isExcluded"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java",
+    85,
+    "AdditionalHealthEndpointPath"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/AdditionalHealthEndpointPath.java",
+    100,
+    "isTrue"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "一行描述的是一个对外视图（过滤条件加展示参数），不带处理函数；所有行由同一段端点代码解释。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-08",
+  "name": "健康分组后处理与存活就绪探针分组（HealthEndpointGroupsPostProcessor）",
+  "what": "别的功能要在分组表建好后加组、改组，例如自动补上 liveness、readiness 两组和主端口上的探针路径。",
+  "fixed": "BeanPostProcessor 在任何 HealthEndpointGroups bean 初始化后，按顺序把它依次交给每个后处理器，用返回值替换原对象。探针后处理器排最后：用户没定义同名组就新建（只含对应状态指示器、不显示明细）；定义了但没写成员，套一层保留默认成员；写了成员则只按需补附加路径。",
+  "slot": "实现 HealthEndpointGroupsPostProcessor 声明成 bean，返回一个新的或包装过的分组表。",
+  "check": "编译器：返回类型固定；对返回内容没有检查。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/HealthEndpointConfiguration.java",
+    113,
+    "postProcessHealthEndpointGroups"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointGroupsPostProcessor.java",
+    25,
+    "postProcessHealthEndpointGroups"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java",
+    75,
+    "retainProbeDefaultsForExistingGroup"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java",
+    79,
+    "AvailabilityProbesHealthEndpointGroup"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroupsPostProcessor.java",
+    22,
+    "LOWEST_PRECEDENCE"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：S20 只通知，这里回调的返回值替换原对象；S22 要裁决和合并规则，这里没有；S41 要一层包一层同接口并自己调下一步，这里是框架拿着清单挨个调。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-09",
+  "name": "分组成员名的启动期核对（HealthContributorMembershipValidator）",
+  "what": "分组里写错一个检查名，这一组就悄悄少查一项。",
+  "fixed": "全部单例建完后，把配置里每个 include / exclude 清单交给校验器，名字按斜杠逐级在登记表里找，主表找不到再找另一套，都没有就抛带修复建议的异常。",
+  "slot": "构造时给一个 Members 回调报出「属性名 → 名字清单」（健康端点和 gRPC 健康各用一次）；关闭校验的属性名由使用方给。",
+  "check": "启动时：afterSingletonsInstantiated 里抛 FailureAnalyzedException；management.endpoint.health.validate-group-membership=false 可关。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/contributor/HealthContributorMembershipValidator.java",
+    60,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/contributor/HealthContributorMembershipValidator.java",
+    81,
+    "FailureAnalyzedException"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/HealthEndpointConfiguration.java",
+    70,
+    "member"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/HealthEndpointConfiguration.java",
+    62,
+    "ConditionalOnBooleanProperty"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「配置里引用的名字是否存在」，只读核对，没有要提交的新状态（不是 X06），也不是调用场合声明（不是 X14）。",
+  "also": [],
+  "refine": "启动期引用完整性核对"
+ },
+ {
+  "id": "Z16-10",
+  "name": "按调用者身份决定健康明细露多少（Show / 分组的 showComponents、showDetails）",
+  "what": "健康明细里有路径、地址、异常消息，不是谁都能看。",
+  "fixed": "每次请求按所在分组算出能否看子项、能否看明细：NEVER 否、ALWAYS 是、WHEN_AUTHORIZED 要有登录主体且（角色清单为空或命中角色或权限）。看不了子项时，子路径按不存在处理，组合结果去掉子项；看不了明细时指示器结果去掉 details。默认 show-details=NEVER，探针组固定不显示。",
+  "slot": "属性 show-details、show-components、roles（顶层或按分组）；自定义分组实现两个 show 方法。",
+  "check": "运行时：每次请求在 getResult 里判断；默认从严。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java",
+    97,
+    "showComponents"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java",
+    101,
+    "isRoot"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/actuate/endpoint/HealthEndpointSupport.java",
+    196,
+    "showComponents"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AutoConfiguredHealthEndpointGroup.java",
+    73,
+    "isShown"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/HealthEndpointProperties.java",
+    32,
+    "NEVER"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/contributor/ReactiveHealthIndicator.java",
+    36,
+    "withoutDetails"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是按身份裁剪返回内容：判断写死在三档枚举里，没有登记的检查者（不是 S22），也不是操作总表的一行。",
+  "also": [],
+  "refine": "按调用者裁剪响应里的敏感字段"
+ },
+ {
+  "id": "Z16-11",
+  "name": "可用性状态到健康状态的全覆盖映射（AvailabilityStateHealthIndicator）",
+  "what": "应用的存活、就绪（或自定义可用性状态）要变成探针能读的健康状态。",
+  "fixed": "构造时让调用方逐个登记「状态 → 健康状态」，随即核对：没给默认项时，枚举里每个值都必须有一行。检查时取当前状态查表，查不到用默认项，仍没有则报错（被模板转成 DOWN）。",
+  "slot": "构造参数给状态类型和映射回调；可覆盖 getState。自带存活、就绪两个子类。",
+  "check": "启动时：指示器 bean 构造时 assertAllEnumsMapped 抛 IllegalStateException（仅枚举类型且没给默认项时核对）。",
+  "anchors": [
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/application/AvailabilityStateHealthIndicator.java",
+    55,
+    "assertAllEnumsMapped"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/application/AvailabilityStateHealthIndicator.java",
+    63,
+    "containsKey"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/application/AvailabilityStateHealthIndicator.java",
+    72,
+    "get"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/application/LivenessStateHealthIndicator.java",
+    25,
+    "BROKEN"
+   ],
+   [
+    "module/spring-boot-health/src/main/java/org/springframework/boot/health/application/ReadinessStateHealthIndicator.java",
+    26,
+    "OUT_OF_SERVICE"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "五个变体里没有「枚举的每个值对一行结果、漏一行就启动失败」的表：S05 只记例外，S28 一行是字段，S23 要按序求条件。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "枚举全覆盖的映射表"
+ },
+ {
+  "id": "Z16-12",
+  "name": "模板变量与 GraphQL 源的各种 Customizer（FreeMarkerVariablesCustomizer、GraphQlSourceBuilderCustomizer）",
+  "what": "框架建好对象之前，让别的模块往同一个构建器或变量表里加东西。",
+  "fixed": "框架先按属性填好，再按顺序取出全部定制器 bean，挨个传入同一个对象，最后才构建。GraphQL 里顺序是：内置设置 → 全部 RuntimeWiringConfigurer → 全部 GraphQlSourceBuilderCustomizer → build。",
+  "slot": "声明 FreeMarkerVariablesCustomizer 或 GraphQlSourceBuilderCustomizer 的 bean，用 @Order 排先后；Querydsl、Query by Example 仓库的自动接线和游标分页就是这样接进来的。",
+  "check": "编译器：参数类型固定。改了什么不检查。",
+  "anchors": [
+   [
+    "module/spring-boot-freemarker/src/main/java/org/springframework/boot/freemarker/autoconfigure/AbstractFreeMarkerConfiguration.java",
+    59,
+    "customizeFreeMarkerVariables"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/GraphQlAutoConfiguration.java",
+    101,
+    "configureRuntimeWiring"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/GraphQlAutoConfiguration.java",
+    102,
+    "customize"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/GraphQlSourceBuilderCustomizer.java",
+    27,
+    "customize"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/data/GraphQlQuerydslAutoConfiguration.java",
+    47,
+    "configureRuntimeWiring"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：S20 只通知，这里回调的目的就是改结果；S22 要裁决和合并规则，这里没有；S41 要一层包一层，这里是框架拿着清单挨个调。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-13",
+  "name": "邮件发送器按属性在 JNDI 会话与直连属性之间挑一套（MailSenderAutoConfiguration）",
+  "what": "邮件发送器可以从应用服务器的会话来，也可以按主机、账号自己建。",
+  "fixed": "外层条件：配了 spring.mail.host 或 jndi-name，且用户没有 MailSender。先导入 JNDI 配置（要求有 jndi-name 且 JNDI 可用），再导入属性配置（要求有 host，且还没有 JavaMailSender），所以两者都配时 JNDI 优先。",
+  "slot": "用属性选；或自己声明 MailSender bean 整体接管。",
+  "check": "启动时：JNDI 查不到会话，建 bean 时抛 IllegalStateException。两个属性都没配不报错，只在有人注入 MailSender 时启动失败，并由 NoSuchMailSenderBeanFailureAnalyzer 解释。连通性默认不查，开 spring.mail.test-connection 才在启动时试连。",
+  "anchors": [
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderAutoConfiguration.java",
+    36,
+    "MailSenderJndiConfiguration"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderJndiConfiguration.java",
+    31,
+    "ConditionalOnProperty"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderPropertiesConfiguration.java",
+    40,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderAutoConfiguration.java",
+    43,
+    "MailSenderCondition"
+   ],
+   [
+    "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/NoSuchMailSenderBeanFailureAnalyzer.java",
+    52,
+    "description"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时定一次，运行中不换；候选和先后写死在导入顺序与条件注解里，没有登记表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-14",
+  "name": "模板引擎与视图解析器按应用类型挑一套（FreeMarker / Mustache / Thymeleaf）",
+  "what": "同一个模板库在 Servlet、响应式、非 Web 应用里要装配不同的配置器和视图解析器。",
+  "fixed": "引擎自动配置导入几份互斥的配置，按应用类型条件只生效一份。Thymeleaf 的引擎配置先导响应式版，默认版在已有 ISpringTemplateEngine 时让位。",
+  "slot": "用户声明同名或同类型的视图解析器、配置器、引擎 bean 即顶掉默认。",
+  "check": "无：靠条件注解决定，没选上不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-freemarker/src/main/java/org/springframework/boot/freemarker/autoconfigure/FreeMarkerAutoConfiguration.java",
+    34,
+    "FreeMarkerServletWebConfiguration"
+   ],
+   [
+    "module/spring-boot-freemarker/src/main/java/org/springframework/boot/freemarker/autoconfigure/FreeMarkerNonWebConfiguration.java",
+    22,
+    "ConditionalOnNotWebApplication"
+   ],
+   [
+    "module/spring-boot-mustache/src/main/java/org/springframework/boot/mustache/autoconfigure/MustacheAutoConfiguration.java",
+    33,
+    "MustacheReactiveWebConfiguration"
+   ],
+   [
+    "module/spring-boot-thymeleaf/src/main/java/org/springframework/boot/thymeleaf/autoconfigure/ThymeleafAutoConfiguration.java",
+    64,
+    "ReactiveTemplateEngineConfiguration"
+   ],
+   [
+    "module/spring-boot-thymeleaf/src/main/java/org/springframework/boot/thymeleaf/autoconfigure/TemplateEngineConfigurations.java",
+    35,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时定一次，运行中不换；候选写死在 @Import 和条件注解里，没有登记表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-15",
+  "name": "RSocket GraphQL 的 JSON 编码器在 Jackson 与 Jackson 2 之间挑一套",
+  "what": "类路径上可能同时有两代 JSON 库，处理器只要一个编码器。",
+  "fixed": "两个嵌套配置各提供一个 JsonEncoderSupplier：默认走 Jackson（要有 JsonMapper bean）；Jackson 2 版只在没有 Jackson 类或属性指明 jackson2 时生效。处理器只面对供应接口。",
+  "slot": "属性 spring.graphql.rsocket.preferred-json-mapper。",
+  "check": "启动时：两边都不满足时没有 JsonEncoderSupplier，建 GraphQlRSocketHandler 时注入失败。",
+  "anchors": [
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/rsocket/GraphQlRSocketAutoConfiguration.java",
+    74,
+    "preferred-json-mapper"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/rsocket/GraphQlRSocketAutoConfiguration.java",
+    87,
+    "NoJacksonOrJackson2Preferred"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/rsocket/GraphQlRSocketAutoConfiguration.java",
+    57,
+    "jsonEncoder"
+   ],
+   [
+    "module/spring-boot-graphql/src/main/java/org/springframework/boot/graphql/autoconfigure/rsocket/GraphQlRSocketAutoConfiguration.java",
+    110,
+    "jackson2"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时定一次，运行中不换；只有两个写死的候选。",
+  "also": [],
+  "refine": ""
+ }
+]

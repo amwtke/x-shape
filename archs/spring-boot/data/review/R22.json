@@ -1,0 +1,180 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z01-04",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "键=类型；作废：无，整个注册表只活到启动交接；条数=登记数，无上限另设；并发：取用全程持 instanceSuppliers 锁，单例只造一次（原型每次造）；返回 null 不记。DefaultBootstrapContext.java:99-124 三样都在（锁内先查后造、InstanceSupplier 扩展点、:51 已造出不许改登记）。close 只发事件不清实例（:132 起）。与 Spring 的 SingletonSupplier（贴合）同尺度。"
+  },
+  {
+   "id": "Z02-18",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=每个文件一个对象、只缓存一个值；作废：没有；条数=挂载目录里的文件数；并发：ConfigTreePropertySource.java:334-349 锁内二次检查，只读一次；读失败抛异常不记。check 要改：只有首次读取（或 ALWAYS_READ 每次读）前查文件还在（:327、:336），已缓存的内容在文件删掉后照样返回。",
+   "gap": "填充写死为读文件，没有别人给的填充函数；不随源头变化作废，要新内容只能用 ALWAYS_READ 整个关掉缓存。"
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=(类型,实际类)、(目标,构造器提供者,参数名发现器)、配置名三类；作废：无，随 Binder 实例丢弃（外层表软引用，Binder.java:66，可被回收后重算）；条数无上限；并发：JavaBeanBinder.java:73-76、:287-290 与 ValueObjectBinder.java:227-230 都是先查后放，可能重复分析；查无：ValueObject 记 NONE，有无可绑属性记 false。",
+   "gap": "先查后放，同一键不保证只填一次；填充函数写死；没有失效。"
+  },
+  {
+   "id": "Z06-14",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=类资源；作废：ContextRefreshedEvent 时调 clearCache（SharedMetadataReaderFactoryContextInitializer.java:206）；条数由 Spring 的缓存决定；并发：Spring CachingMetadataReaderFactory 是 get 后 put，不单飞；不记查无。这里资源加载器是应用上下文，clearCache 实际是换成本地缓存，共享表由上下文自己清，所以「清空」只算解除共享。:54 用生成代码时整个跳过，AutoConfigurationImportSelector.java:524 取不到静默新建。",
+   "gap": "填充和缓存表都在 Spring；这里只管多方共享和启动完丢掉，没有可填的填充函数。"
+  },
+  {
+   "id": "Z07-15",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=视图名；作废：模板变了不作废，只能用 spring.template.provider.cache=false 整个关（TemplateAvailabilityProviders.java:129）；上限 1024（:36）；并发：:133 锁外查不到后 :135 加锁但不复查，同名会串行地重复查；查无记 NONE（:137）。",
+   "gap": "填充是固定的认领链；加锁后不复查缓存，同名并发仍重复查；不随模板变化作废。"
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=包名；作废：无，进程内静态；上限 40 的 LRU（:32、:113）；并发：map 本身同步，但 :71-74 get 与 put 分开，可能重复扫描；查无：put 了 null，下次 get 仍当未命中，等于不记。AOT 属性读写在 SpringBootTestContextBootstrapper.java:204-222。",
+   "gap": "同一键不保证只扫一次；查无不记；填充写死为扫包；没有作废。"
+  },
+  {
+   "id": "Z10-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=(文件绝对路径,嵌套条目名)；作废：没有，close 只减引用（ZipContent.java:335 起），磁盘文件变了也不核对；条数无上限；并发：:368-381 各自解析、putIfAbsent 输的关掉自己的，会重复解析；失败不记。",
+   "gap": "并发未命中不单飞；不记查无；表项永不移除、不核对源文件。"
+  },
+  {
+   "id": "Z10-11",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=信息类型（挂在每个 ZipContent 上）；作废：不需要（zip 视为不变），内存紧时整张表软引用回收（ZipContent.java:310-313）；条数=几种信息；并发：:315 表内 computeIfAbsent 单飞，但建表本身不加锁，可能两张表各算一次；查无用各类型自己的 NONE 占位；填充抛异常不记。",
+   "gap": "建表不加锁，同一类型可能算两次；源不变，没有失效这一半。"
+  },
+  {
+   "id": "Z10-15",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=jar 地址（含 runtime 标记）；作废：JarFile 关闭回调摘除（UrlJarFiles.java:139）和 clearCache 整清，文件变了不发现；条数无上限；并发：查、建、放三步分开，各建一个只缓存一个；条目不存在时不放入，不记查无。",
+   "gap": "并发未命中不合并；不记查无；建与放是分开的两步，填充不归缓存单独掌握。"
+  },
+  {
+   "id": "Z11-25",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=仓库服务地址；存放：进程级静态表；并发：DockerRegistryConfigAuthentication.java:111 用 computeIfAbsent，同一地址只调一次助手（外部进程在桶锁里跑）；null（含助手抛异常，:114-127 返回 null）不记，下次再问。",
+   "gap": "填充固定走 CredentialHelper。自己写时：给条目定作废办法。"
+  },
+  {
+   "id": "Z13-05",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=bean 名；作废：只有 Scope.remove → removeAttribute，重启不清（这正是用途）；条数=restart 作用域 bean 数；并发：Restarter.java:434-440 先查后放，可能造两个；null 不算存在，下次再造。registerDestructionCallback 是空方法（RestartScopeInitializer.java:42 起）。与 Spring 的 Web 作用域取或建（S38 部分）同尺度。",
+   "gap": "同键不保证只造一次；没有失效规则。"
+  },
+  {
+   "id": "Z14-07",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "键=(接口版本,Principal,服务器命名空间)；作废：只靠存活时间，用时比（CachingOperationInvoker.java:83 isStale），源头变了不知道；条数无硬上限，超过 40 时顺手清过期项（另有软引用）；并发：get 后 invoke 再 put，不单飞；返回值 null 照样缓存。带非空参数绕过（:74）。改归 S40：这里决定行为的是「用前看期限」，与 spring-security 的固定 5 分钟缓存（Z17-08 记 S40 部分）同尺度。",
+   "gap": "只有期限没有版本号，源头变了最多旧一个存活时间；并发过期时各算各的（未命中填充这一半也不单飞）；期限之外没有别人填的重取函数。"
+  },
+  {
+   "id": "Z14-17",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "键=kid；作废：遇到没见过的 kid 时整表重取；条数=UAA 当前公钥数（整表替换）。Servlet 版取到该 kid 才换缓存（servlet/TokenValidator.java:61-70），响应式版取到就换（reactive/TokenValidator.java:69-89）。改归 S40：与 spring-security 的 JWK 换钥重取（Z22-06 记 S40 部分）是同一写法。",
+   "gap": "靠 kid 对不上发现过时；取钥动作写死。"
+  },
+  {
+   "id": "Z15-13",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=Environment；作废：没有，改属性看不到；条数随 Environment 数；并发：解析器 computeIfAbsent 单飞（OnAvailableEndpointCondition.java:128），贡献者 :154-162 先 get 后 put 可能组装多次；不涉及查无（解析器内另按端点号缓存结论）。fixed 要改：ReferenceType.WEAK（:59-63）是整条表项弱引用，任何一次 GC 都可能丢掉重建，不是「以 Environment 为弱键、随环境回收」。",
+   "gap": "填充写死；贡献者表先查后放；没有失效。"
+  },
+  {
+   "id": "Z19-14",
+   "verdict": "drop",
+   "why": "MimeMappings.java:299 起的 load 只是一个字段的惰性装载（没有键、没有单飞、没有作废、没有别人填的部分），:364 是副本写时复制，不是缓存。与各处「字段为 null 就装一次」同类（如 AutoConfigurationImportSelector 的惰性字段），那些都没记机制；默认值内置加按需复制可由 R24 按缺省表一类处理。"
+  },
+  {
+   "id": "Z23-03",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "键=无，每个匹配器只缓存一个委托；作废：永不；条数 1；并发：ApplicationContextRequestMatcher.java:58-64 二次检查加锁，只建一次（响应式 ApplicationContextServerWebExchangeMatcher.java:81-93 同）；失败：initialized 抛异常不置位，下一请求再试。固定流程（final matches）、扩展点（子类覆盖 initialized、matches）、规则（只建一次、失败不记）三样都有，按 spring-security 的 SupplierJwtDecoder 延迟建立（S38 贴合）同尺度升为贴合。EndpointRequest、PathRequest、StaticResourceRequest 及 grpc-server 的 GrpcRequest 是同一基类的实现。"
+  },
+  {
+   "id": "Z25-20",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=Method 或类；作废：不需要（注解运行中不变），条目软引用可被回收；条数无上限；并发：TimedAnnotations.java:53-60 先查后放，可能重复解析；查无记空集合。",
+   "gap": "填充写死；同一键不保证只算一次；没有失效问题。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "全仓 src/main 的 .java/.kt 按正文搜 computeIfAbsent|SingletonSupplier|SoftReference|WeakReference|WeakHashMap|ConcurrentReferenceHashMap|removeEldestEntry|[Cc]ache|lastModified|stale|expire|invalidate|evict|generation|ETag|memoi|lastRefresh|reload：308 个文件命中。账本归到 X17 条目的跳过，其余看了命中行；打开正文的有 SpringConfigurationPropertySources、DataSourcePoolMetrics、PropertiesEndpointAccessResolver、SbomEndpointWebExtension、LdapSslSocketFactory、Builder(PullPolicy)、CachesEndpoint、NestedJarFile、NestedLocation、Restarter、ClearCachesApplicationListener 等约 20 处。",
+  "volatile 字段（非布尔、非数值）约 80 处逐行过了一遍：多数是单字段惰性装载（ApplicationTemp、ApplicationConversionService、ConfigurationPropertiesBinder、EndpointDiscoverer、CompositeHandlerExceptionResolver 等），没有键和作废，不单独记。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 104 个文件按正文搜缓存痕迹：只有常量表；上面宽搜里命中的 4 个（AppendableByteArray 是线程本地缓冲复用、ResourceBasedMessageSourceConfigurer 只把缓存时长转给 Spring、两个 AnnotationConfig*ApplicationContext 只转调 scanner.clearCache）打开看过，都不是。",
+  "没记的小备忘表：SystemEnvironmentPropertyMapper.propertySourceNameCache、SbomEndpointWebExtension.detectedMediaTypeCache、PropertiesEndpointAccessResolver.accessCache（在 Z15-10 里）：几行的纯函数记忆，没有扩展点。buildpack 的 PullPolicy（本地有就不拉）缓存在守护进程里，框架只有三值策略。DataSourcePoolMetrics 的静态缓存已是 Z24-10，见 notes。本单元没有补充条目。"
+ ],
+ "refinements": [
+  {
+   "variant": "S38",
+   "name": "并发未命中只填一次 / 允许重复填",
+   "rule": "同一个键两个线程同时没命中时，框架保证只调一次填充函数吗？（锁内复查或 computeIfAbsent 是；get 后 put、putIfAbsent 丢掉多余结果不是）",
+   "ids": [
+    "Z01-04",
+    "Z02-18",
+    "Z11-25",
+    "Z23-03",
+    "Z03-10",
+    "Z07-15",
+    "Z08-04",
+    "Z10-10",
+    "Z10-15",
+    "Z13-05"
+   ]
+  },
+  {
+   "variant": "S38",
+   "name": "记不记「查无此项」",
+   "rule": "填充结果是「没有」时，表里会不会放一个占位，使下次不再去查？",
+   "ids": [
+    "Z07-15",
+    "Z03-10",
+    "Z10-11",
+    "Z25-20",
+    "Z11-25",
+    "Z10-10"
+   ]
+  }
+ ],
+ "notes": [
+  "Z24-10 应从 OUT 改为 X17/S38 部分：DataSourcePoolMetrics.java:90、:109 是按 DataSource 做 computeIfAbsent 的缓存装饰器，被包的提供者即填充函数，与 Spring 批里的 CachingDestinationResolverProxy（S38 部分）同形；差在类是私有的、静态表跨实例共用。",
+  "Z10-15 的 also 里 X17/S39 不成立：UrlJarFiles 的摘除由 JarFile 关闭触发，不是源头变化通知。",
+  "Z14-07、Z14-17 在本单元内从 S38 改到 S40；两条仍可在 also 里保留 X17/S38。"
+ ]
+}

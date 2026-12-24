@@ -1,0 +1,625 @@
+[
+ {
+  "id": "Z23-01",
+  "name": "默认安全过滤链的退让与挑选（ConditionalOnDefaultServletWebSecurity / ReactiveWebSecurity）",
+  "what": "引了安全依赖就得有一条过滤链：按类路径和容器里有什么，在 OAuth2 登录、资源服务器（JWT 或不透明令牌）、SAML2、授权服务器、监控端点、表单加 Basic 几套缺省链里装上合适的；使用者自己定义了过滤链，缺省链全部让位。",
+  "fixed": "候选配置类都挂同一个条件：相关类在类路径上且容器里还没有 SecurityFilterChain；响应式另有同样的条件。先后靠 @AutoConfiguration 的 before/after：授权服务器、资源服务器、OAuth2 客户端、SAML2 排在监控端点链之前，监控端点链排在 Servlet 兜底链之前；先登记出链的那套让后面的条件不成立。资源服务器里 JWT 优先于不透明令牌。缺省链都要求任何请求已认证；监控端点链只放行健康检查。",
+  "slot": "使用者声明自己的 SecurityFilterChain / SecurityWebFilterChain 即整组退让；想要某套缺省链就给出它认的钥匙（客户端登记属性、issuer-uri、SAML2 登记等）。",
+  "check": "启动期装配时由条件注解判定（DefaultServletWebSecurityCondition 为 REGISTER_BEAN 阶段）。自己定义了只管一部分路径的过滤链也会让缺省链整个消失，这里没有检查，仅约定。",
+  "anchors": [
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/DefaultServletWebSecurityCondition.java",
+    32,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/ServletWebSecurityAutoConfiguration.java",
+    72,
+    "defaultSecurityFilterChain"
+   ],
+   [
+    "module/spring-boot-security-oauth2-client/src/main/java/org/springframework/boot/security/oauth2/client/autoconfigure/servlet/OAuth2ClientWebSecurityAutoConfiguration.java",
+    37,
+    "ManagementWebSecurityAutoConfiguration"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/web/OAuth2ResourceServerWebSecurityAutoConfiguration.java",
+    52,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-security-saml2/src/main/java/org/springframework/boot/security/saml2/autoconfigure/Saml2LoginConfiguration.java",
+    30,
+    "samlSecurityFilterChain"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/actuate/web/servlet/ManagementWebSecurityAutoConfiguration.java",
+    55,
+    "permitAll"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选是写在各模块里的固定几套，没有按名字登记的总表；启动时定一次，不能运行中换；先后分散在各类的 before/after 上。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": "按优先级依次认领、前者占位后者让位的缺省装配"
+ },
+ {
+  "id": "Z23-02",
+  "name": "默认用户与兜底认证管理器（UserDetailsServiceAutoConfiguration、denyAll）",
+  "what": "安全依赖在、却没人提供用户来源时，给一个内存用户 user 和随机口令；响应式下另有一个谁都拒绝的认证管理器垫底。",
+  "fixed": "容器里没有认证管理器、认证提供者、用户服务、认证管理器解析器、JwtDecoder，并且（OAuth2 客户端、不透明令牌、SAML2 三类库都不在类路径上，或显式配了用户名或口令）时，才建默认用户。口令缺省是随机 UUID，只在生成的情况下打进日志；没有 PasswordEncoder 且口令不带 {id} 前缀时补 {noop}。",
+  "slot": "用 spring.security.user.name / password / roles 改默认用户；声明上述任一 bean 整个让位。",
+  "check": "启动期由条件判定。用默认口令上生产只在日志里提醒（Servlet 版 warn，响应式版 info），没有拦截。",
+  "anchors": [
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/UserDetailsServiceAutoConfiguration.java",
+    47,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/MissingAlternativeUserDetailsManagerOrUserPropertiesConfigured.java",
+    25,
+    "ConditionalOnMissingClass"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/SecurityProperties.java",
+    42,
+    "randomUUID"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/UserDetailsServiceAutoConfiguration.java",
+    81,
+    "NOOP_PASSWORD_PREFIX"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/reactive/ReactiveWebSecurityAutoConfiguration.java",
+    55,
+    "UsernameNotFoundException"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是缺省从严的兜底装配：条件不满足就退让，满足就给一个固定实现。没有可选的多套实现、没有步骤链、没有回调，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-03",
+  "name": "首个请求时才从应用上下文取依赖的请求匹配器模板（ApplicationContextRequestMatcher / ApplicationContextServerWebExchangeMatcher）",
+  "what": "安全规则在容器建完之前就要写下匹配器，而匹配器依赖容器里的 bean（端点清单、DispatcherServlet 路径、H2 控制台属性）：先给空壳，第一个请求到达时再取依赖、建出真正的匹配器。",
+  "fixed": "matches 是 final：先问 ignoreApplicationContext 要不要对这个上下文直接判不匹配；再在锁内只初始化一次（initialized 钩子建委托匹配器）；之后调子类的 matches。依赖以 Supplier 交给子类。",
+  "slot": "子类给出要取的 bean 类型，覆盖 initialized、matches，可选覆盖 ignoreApplicationContext（管理端口分离时用它区分上下文）。",
+  "check": "编译器查抽象方法 matches；initialized 抛异常时不记已初始化，下一个请求再试，异常直接抛给该请求。取不到 bean 是运行时才发现。",
+  "anchors": [
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/servlet/ApplicationContextRequestMatcher.java",
+    50,
+    "matches"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/servlet/ApplicationContextRequestMatcher.java",
+    58,
+    "initializeLock"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/servlet/ApplicationContextRequestMatcher.java",
+    96,
+    "initialized"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/web/reactive/ApplicationContextServerWebExchangeMatcher.java",
+    81,
+    "createContext"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/PathRequest.java",
+    76,
+    "delegate"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/StaticResourceRequest.java",
+    124,
+    "delegate"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只缓存一个值，没有按键；建好后永不作废；填充办法由子类覆盖钩子给出。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-04",
+  "name": "按端点清单和静态资源枚举合成请求匹配器（EndpointRequest、StaticResourceRequest）",
+  "what": "安全规则不手写路径：从端点登记表（或静态资源位置枚举）生成匹配器，改了端点路径、新增端点，规则跟着变。",
+  "fixed": "端点：include 为空取全部路径否则取点名的，减去 excluding 的，逐条拼成 路径/** ，按需加上链接页，用 Or 合成；一条都没有时返回永不匹配；缺端点清单 bean 也落到永不匹配。静态资源：枚举全集减 excluding，再合成 Or。匹配器不可变，excluding / withHttpMethod 都返回新对象。",
+  "slot": "使用者用 to / toAnyEndpoint / excluding / toAdditionalPaths / atCommonLocations 点选；端点用 @Endpoint(id) 进清单；路径前缀怎样拼由 RequestMatcherProvider 提供（DispatcherServlet 版和 Jersey 版由条件挑一个，缺省不加前缀）。",
+  "check": "传进来的类没有 @Endpoint 在建委托匹配器时断言失败（首个请求时，运行时）；写错的端点 id 字符串查不到路径，被静默丢掉（getPath 返回 null 后过滤）。",
+  "anchors": [
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/actuate/web/servlet/EndpointRequest.java",
+    344,
+    "getAllPaths"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/actuate/web/servlet/EndpointRequest.java",
+    347,
+    "excludes"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/actuate/web/servlet/EndpointRequest.java",
+    366,
+    "nonNull"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/actuate/web/reactive/EndpointRequest.java",
+    330,
+    "createDelegate"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/StaticResourceRequest.java",
+    133,
+    "StaticResourceLocation"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/actuate/web/servlet/SecurityRequestMatchersManagementContextConfiguration.java",
+    43,
+    "requestMatcherProvider"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "生成的只有匹配器一样，清单的主人在监控端点那边；点名用的字符串不对照清单校验，拼错无人发现。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-05",
+  "name": "OAuth2 客户端登记的装配：发现、公共厂商缺省、手填三种底子再叠属性（OAuth2ClientPropertiesMapper）",
+  "what": "各身份提供方的端点和缺省值不一样：先按来源定一个底子，再把使用者写的属性盖上去，统一成 ClientRegistration。",
+  "fixed": "provider 缺省等于登记 id。provider 配了 issuer-uri 就从签发方发现元数据做底子；否则认公共厂商枚举做底子；再否则要求 provider 表里有，没有则报错。底子之上依次盖 provider 属性、registration 属性，构建后放进内存仓库。",
+  "slot": "配置里每个登记一段 registration，自建提供方再写一段 provider；声明自己的 ClientRegistrationRepository 整个让位。",
+  "check": "启动时：afterPropertiesSet 查 client-id 非空；仓库 bean 创建时未知 provider 抛 IllegalStateException，签发方发现失败、build() 校验不过也在此时抛。",
+  "anchors": [
+   [
+    "module/spring-boot-security-oauth2-client/src/main/java/org/springframework/boot/security/oauth2/client/autoconfigure/OAuth2ClientPropertiesMapper.java",
+    62,
+    "getBuilderFromIssuerIfPossible"
+   ],
+   [
+    "module/spring-boot-security-oauth2-client/src/main/java/org/springframework/boot/security/oauth2/client/autoconfigure/OAuth2ClientPropertiesMapper.java",
+    88,
+    "fromIssuerLocation"
+   ],
+   [
+    "module/spring-boot-security-oauth2-client/src/main/java/org/springframework/boot/security/oauth2/client/autoconfigure/OAuth2ClientPropertiesMapper.java",
+    98,
+    "getCommonProvider"
+   ],
+   [
+    "module/spring-boot-security-oauth2-client/src/main/java/org/springframework/boot/security/oauth2/client/autoconfigure/OAuth2ClientPropertiesMapper.java",
+    100,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-security-oauth2-client/src/main/java/org/springframework/boot/security/oauth2/client/autoconfigure/OAuth2ClientProperties.java",
+    60,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-security-oauth2-client/src/main/java/org/springframework/boot/security/oauth2/client/autoconfigure/OAuth2ClientConfigurations.java",
+    39,
+    "asClientRegistrations"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "差异靠一个写死的映射器抹平，三种底子来源写在 if 里，不能登记新的翻译器；新增一家是加配置或扩 Spring Security 的枚举。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-06",
+  "name": "SAML2 依赖方登记的装配：元数据做底子再叠属性（Saml2RelyingPartyRegistrationConfiguration）",
+  "what": "身份提供方的信息可能来自元数据文件或手填，证书和私钥来自资源文件：统一装成 RelyingPartyRegistration。",
+  "fixed": "有 metadata-uri 就解析出候选，按 entity-id 挑第一个匹配的做底子，否则空底子；依次盖 ACS、断言方属性、签名/解密/验签证书、单点登出、entityId；构建后若要求签名请求则必须有签名凭据。",
+  "slot": "配置里每个登记一段 spring.security.saml2.relyingparty.registration；声明自己的仓库整个让位。",
+  "check": "启动时仓库 bean 创建中：找不到 entity-id、签名凭据缺失、证书或私钥位置缺失、非 RSA 私钥都抛异常。",
+  "anchors": [
+   [
+    "module/spring-boot-security-saml2/src/main/java/org/springframework/boot/security/saml2/autoconfigure/Saml2RelyingPartyRegistrationConfiguration.java",
+    77,
+    "createBuilderUsingMetadata"
+   ],
+   [
+    "module/spring-boot-security-saml2/src/main/java/org/springframework/boot/security/saml2/autoconfigure/Saml2RelyingPartyRegistrationConfiguration.java",
+    118,
+    "requiredEntityId"
+   ],
+   [
+    "module/spring-boot-security-saml2/src/main/java/org/springframework/boot/security/saml2/autoconfigure/Saml2RelyingPartyRegistrationConfiguration.java",
+    133,
+    "details"
+   ],
+   [
+    "module/spring-boot-security-saml2/src/main/java/org/springframework/boot/security/saml2/autoconfigure/Saml2RelyingPartyRegistrationConfiguration.java",
+    147,
+    "Assert"
+   ],
+   [
+    "module/spring-boot-security-saml2/src/main/java/org/springframework/boot/security/saml2/autoconfigure/RegistrationConfiguredCondition.java",
+    39,
+    "isEmpty"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "来源只有元数据和属性两种，翻译写死在一个配置类里，不能登记新的翻译器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-07",
+  "name": "授权服务器：属性里的客户端登记表逐段校验后翻成仓库和设置（OAuth2AuthorizationServerPropertiesMapper）",
+  "what": "接入一个客户端应用只写一段配置：框架把整张表校验后翻成 RegisteredClient 列表和服务器设置。",
+  "fixed": "属性对象装好后逐个客户端查必填项；映射器遍历整张表，每段翻成 RegisteredClient（含客户端设置和令牌设置），算法名转成枚举，交给内存仓库；端点路径另翻成 AuthorizationServerSettings。表非空才建仓库。",
+  "slot": "配置里加一段 spring.security.oauth2.authorizationserver.client.<id>；声明自己的 RegisteredClientRepository / AuthorizationServerSettings 整个让位。",
+  "check": "启动时：afterPropertiesSet 查 client-id、认证方式、授权类型非空；算法名不认识时断言失败。认证方式和授权类型的字符串直接 new 成对象，拼错不拦。",
+  "anchors": [
+   [
+    "module/spring-boot-security-oauth2-authorization-server/src/main/java/org/springframework/boot/security/oauth2/server/authorization/autoconfigure/servlet/OAuth2AuthorizationServerProperties.java",
+    84,
+    "validateClient"
+   ],
+   [
+    "module/spring-boot-security-oauth2-authorization-server/src/main/java/org/springframework/boot/security/oauth2/server/authorization/autoconfigure/servlet/OAuth2AuthorizationServerPropertiesMapper.java",
+    65,
+    "getRegisteredClient"
+   ],
+   [
+    "module/spring-boot-security-oauth2-authorization-server/src/main/java/org/springframework/boot/security/oauth2/server/authorization/autoconfigure/servlet/OAuth2AuthorizationServerPropertiesMapper.java",
+    125,
+    "Assert"
+   ],
+   [
+    "module/spring-boot-security-oauth2-authorization-server/src/main/java/org/springframework/boot/security/oauth2/server/authorization/autoconfigure/servlet/OAuth2AuthorizationServerConfiguration.java",
+    37,
+    "asRegisteredClients"
+   ],
+   [
+    "module/spring-boot-security-oauth2-authorization-server/src/main/java/org/springframework/boot/security/oauth2/server/authorization/autoconfigure/servlet/RegisteredClientsConfiguredCondition.java",
+    38,
+    "isEmpty"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "一行是一个外部接入方的登记（数据加内嵌设置），由通用映射器翻成仓库；不是操作、单个字段、规则或例外标志。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "接入方登记表"
+ },
+ {
+  "id": "Z23-08",
+  "name": "资源服务器按属性挑 JWT 解码器：公钥、JWK 地址、签发方三选一",
+  "what": "验令牌的公钥有三种拿法，按配了哪个属性装一个解码器。",
+  "fixed": "三个条件互斥：有 jwk-set-uri 就用它；否则有 issuer-uri 就按签发方发现，且包成延迟解码器，第一次解码才建；两者都没有而有 public-key-location 才读公钥。公钥方式要求恰好一个签名算法。容器里已有 JwtDecoder 全部让位。Servlet 和响应式各一套，规则相同。",
+  "slot": "配属性即选；或自己声明 JwtDecoder。",
+  "check": "公钥和 JWK 地址方式在启动时建解码器：公钥文件不存在、算法不认识或数量不对抛异常。签发方方式到第一次解码才检查和联网。三个都没配就没有解码器，不报错；同时配多个时按优先级选一种，不报错（issuer-uri 仍用于校验 iss）。",
+  "anchors": [
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/IssuerUriCondition.java",
+    34,
+    "noMatch"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/KeyValueCondition.java",
+    38,
+    "noMatch"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    72,
+    "ConditionalOnPublicKeyJwtDecoder"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    129,
+    "SupplierJwtDecoder"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    93,
+    "algorithms"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/reactive/ReactiveJwtDecoderConfiguration.java",
+    138,
+    "SupplierReactiveJwtDecoder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "三个候选写死在条件类里，不能登记第四种；启动时定一次。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-09",
+  "name": "JWT 校验器收集：属性派生的加上使用者的 bean，合成一个（getValidator）",
+  "what": "除缺省的时间检查外，还要查签发方、受众和业务自定义项；各项单独写，任何一项不过就拒绝。",
+  "fixed": "构造时按顺序收齐 OAuth2TokenValidator<Jwt> bean；配了 issuer-uri 加签发方校验，配了 audiences 加受众校验（有交集才过），再接使用者的；非空时用 createDefaultWithValidators 与缺省项合并，否则只用缺省项。",
+  "slot": "声明 OAuth2TokenValidator<Jwt> bean，可用 @Order 排序。",
+  "check": "编译器查类型；每次解码时执行，任一失败令牌被拒（合并逻辑在 Spring Security）。使用者自建 JwtDecoder 时这些 bean 不会自动挂上，无提示。",
+  "anchors": [
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    67,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    150,
+    "JwtIssuerValidator"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    155,
+    "additionalValidators"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    157,
+    "createDefaultWithValidators"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/reactive/ReactiveJwtDecoderConfiguration.java",
+    164,
+    "additionalValidators"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-10",
+  "name": "构建前的各种 Customizer（解码器、内省器、会话 cookie）",
+  "what": "使用者只想改建造器上的几项，不想整个替换对象。",
+  "fixed": "框架先按属性设好建造器或对象，再按 @Order 顺序挨个调用容器里的定制器，最后构建。涉及 JwkSetUriJwtDecoderBuilderCustomizer、JwkSetUriReactiveJwtDecoderBuilderCustomizer、SpringOpaqueTokenIntrospectorBuilderCustomizer、SpringReactiveOpaqueTokenIntrospectorBuilderCustomizer、DefaultCookieSerializerCustomizer。",
+  "slot": "声明对应接口的 bean。",
+  "check": "编译器查参数类型；公钥方式的解码器不调用解码器定制器，写了也不生效、无提示。",
+  "anchors": [
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwtDecoderConfiguration.java",
+    141,
+    "customize"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/OpaqueTokenIntrospectionConfiguration.java",
+    43,
+    "customize"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionAutoConfiguration.java",
+    112,
+    "customize"
+   ],
+   [
+    "module/spring-boot-security-oauth2-resource-server/src/main/java/org/springframework/boot/security/oauth2/server/resource/autoconfigure/JwkSetUriJwtDecoderBuilderCustomizer.java",
+    26,
+    "customize"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/DefaultCookieSerializerCustomizer.java",
+    24,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体对不上：回调能改结果（不是 S20），没有裁决（不是 S22），拿不到下一层（不是 S41）；框架持有序清单挨个调。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-11",
+  "name": "会话存储的挑选（Redis / JDBC，索引与否）及属性套用",
+  "what": "会话存哪由类路径、连接 bean、Web 类型和 repository-type 决定，属性再套到选中的仓库上。",
+  "fixed": "Redis 和 JDBC 的自动配置都排在 SessionAutoConfiguration 之前，都以「还没有 SessionRepository」为条件，装上一个后另一个让位；两者之间没有写 before/after（按排序器的缺省次序，属推断）。Redis 再按 repository-type 选缺省或索引实现。属性经最高优先级的 SessionRepositoryCustomizer 套上，使用者的定制器排在其后可覆盖（Servlet 分支标了 @Order）。",
+  "slot": "引对应模块并提供连接 bean；或自己声明 SessionRepository；再用定制器改。",
+  "check": "启动时条件判定；缺省 Redis 仓库配了 cleanup-cron 在建定制器时抛异常（仅 Servlet 分支）。没有任何存储可用时不报错，只是没有会话过滤器。",
+  "anchors": [
+   [
+    "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+    71,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-session-jdbc/src/main/java/org/springframework/boot/session/jdbc/autoconfigure/JdbcSessionAutoConfiguration.java",
+    49,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+    104,
+    "repository-type"
+   ],
+   [
+    "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+    88,
+    "InvalidConfigurationPropertyValueException"
+   ],
+   [
+    "module/spring-boot-session-jdbc/src/main/java/org/springframework/boot/session/jdbc/autoconfigure/JdbcSessionAutoConfiguration.java",
+    66,
+    "HIGHEST_PRECEDENCE"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionRepositoryFilterConfiguration.java",
+    37,
+    "Assert"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选是各模块写死的几套，启动时定一次；Redis 与 JDBC 之间谁优先没有显式声明。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-12",
+  "name": "按部署方式取会话超时和 cookie 设置（SessionTimeout、DefaultCookieSerializer）",
+  "what": "超时和 cookie 设置在内嵌服务器、WAR、响应式三种部署下来源不同：会话存储只认一个 SessionTimeout。",
+  "fixed": "内嵌：spring.session.timeout 优先，没配退到 server.servlet.session.timeout（响应式退到 server.reactive.session.timeout），cookie 取 server.servlet.session.cookie；WAR：超时只取 spring.session.timeout，cookie 取 ServletContext 的会话 cookie 配置。cookie 序列化器只在没有自定义解析器和序列化器时装。",
+  "slot": "声明自己的 SessionTimeout 或 CookieSerializer 替换。",
+  "check": "启动时由部署条件判定；超时为 null 时不套用，沿用仓库缺省。取值范围无检查。",
+  "anchors": [
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionAutoConfiguration.java",
+    63,
+    "fallbackTimeout"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionAutoConfiguration.java",
+    92,
+    "determineTimeout"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionAutoConfiguration.java",
+    132,
+    "getTimeout"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionTimeout.java",
+    34,
+    "getTimeout"
+   ],
+   [
+    "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+    94,
+    "sessionTimeout"
+   ],
+   [
+    "module/spring-boot-session/src/main/java/org/springframework/boot/session/autoconfigure/SessionAutoConfiguration.java",
+    186,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "按部署形态在几份写死的实现里装一份，启动时定一次，没有登记表。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-13",
+  "name": "内嵌 LDAP 的启动与停止（EmbeddedLdapAutoConfiguration）",
+  "what": "测试或开发时在进程里起一个目录服务器，数据灌好、端口公布后别的 bean 才能连。",
+  "fixed": "配了 base-dn 才启用。顺序：组配置（凭据、监听器、模式）→ 建服务器 → 导入 LDIF → 开始监听 → 把实际端口写进本上下文及父上下文的属性源；连接信息 bean 依赖 directoryServer；销毁时 shutDown(true) 关掉。",
+  "slot": "属性给 base-dn、端口、LDIF、模式、SSL 证书包。",
+  "check": "启动时：模式或 LDIF 读不了、开了 SSL 没给证书包抛异常，此时还没开始监听。LDIF 位置不存在被静默跳过。",
+  "anchors": [
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+    113,
+    "importLdif"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+    114,
+    "startListening"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+    115,
+    "setPortProperty"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+    211,
+    "shutDown"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+    243,
+    "directoryServer"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有「建好才对外」和随容器关闭；下线没有摘入口等在途的步骤，直接关连接；步骤写死，没有给别人填的动作。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-14",
+  "name": "SSL 证书包接到 JNDI 的全局套接字工厂，并拦下冲突配置（LdapSslSocketFactory）",
+  "what": "JNDI 只认一个类名来造套接字，拿不到对象：用一个进程级静态位置把证书包递过去。",
+  "fixed": "有证书包时要求全部地址是 ldaps、证书包不带 SSL 选项（手填连接信息时还要求没另设套接字工厂），再存进静态字段并把工厂类名写进环境；JNDI 调静态 getDefault 时惰性建一次套接字工厂。换成另一个证书包只记警告，全进程生效。",
+  "slot": "spring.ldap.ssl.bundle 或服务连接给出证书包。",
+  "check": "启动时建 LdapContextSource 时断言；没存证书包就调 getDefault 在连接时断言失败。",
+  "anchors": [
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/LdapAutoConfiguration.java",
+    104,
+    "Assert"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/LdapAutoConfiguration.java",
+    112,
+    "setSslBundle"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/LdapSslSocketFactory.java",
+    55,
+    "previous"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/LdapSslSocketFactory.java",
+    44,
+    "getDefault"
+   ],
+   [
+    "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapConnectionDetails.java",
+    98,
+    "Assert"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "为绕过只能按类名取实现的外部接口做的单点适配加缺省从严检查；没有扩展点，也没有多套实现或步骤链。",
+  "also": [],
+  "refine": ""
+ }
+]

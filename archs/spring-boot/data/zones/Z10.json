@@ -1,0 +1,775 @@
+[
+ {
+  "id": "Z10-01",
+  "name": "启动器的固定启动步骤与子类钩子 Launcher.launch（JarLauncher / WarLauncher / PropertiesLauncher）",
+  "what": "同一套启动过程要适配可执行 jar、war 和自定义目录布局。",
+  "fixed": "launch 依次做：不是解开目录时登记协议处理器；取类路径地址并建类加载器；看系统属性 jarmode 决定主类；设线程上下文类加载器，反射调用 main。过程中的 UncheckedIOException 拆成原来的 IOException 抛出。",
+  "slot": "继承 Launcher 或 ExecutableArchiveLauncher，覆盖 getArchive、getMainClass、getClassPathUrls、createClassLoader、getEntryPathPrefix、isLibraryFileOrClassesDirectory 等；清单里的 Start-Class 给出应用主类。",
+  "check": "编译器要求实现三个抽象方法；清单没有 Start-Class 时在启动期由 getMainClass 抛 IllegalStateException；主类或 main 方法找不到由反射在启动期抛异常。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+    45,
+    "launch"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+    50,
+    "createClassLoader"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+    145,
+    "getMainClass"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/ExecutableArchiveLauncher.java",
+    59,
+    "Start-Class"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/WarLauncher.java",
+    33,
+    "isLibraryFileOrClassesDirectory"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 launch 一个方法里，不能登记新步骤；子类只能覆盖其中几步；没有撤销和统一的步骤结果记录。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-02",
+  "name": "归档的统一接口 Archive（解开的目录 ExplodedArchive / jar 文件 JarFileArchive）",
+  "what": "启动器不想区分应用是一个 jar 还是解开的目录。",
+  "fixed": "Archive.create 按目标是目录还是文件选实现；启动器只通过 getManifest、getClassPathUrls、isExploded、getRootDirectory、close 使用它。isExploded 默认由 getRootDirectory 是否为空推出。",
+  "slot": "实现 Archive：getManifest 和带两个过滤器的 getClassPathUrls 必须写，isExploded、getRootDirectory、close 有默认实现；经 ExecutableArchiveLauncher 的受保护构造器传入。",
+  "check": "编译器要求必须方法；目标不存在时 create 在启动期抛 IllegalStateException。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Archive.java",
+    25,
+    "interface Archive"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Archive.java",
+    117,
+    "ExplodedArchive"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Archive.java",
+    65,
+    "isExploded"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/ExplodedArchive.java",
+    76,
+    "getClassPathUrls"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarFileArchive.java",
+    73,
+    "getClassPathUrls"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-03",
+  "name": "嵌套库的解包例外：条目注释带 UNPACK 记号",
+  "what": "个别依赖不能在 jar 里直接读，需要在运行时落到磁盘上。",
+  "fixed": "JarFileArchive 为每个嵌套库生成地址时看条目注释：以 UNPACK 开头就解到临时目录（目录权限只给属主，名字带随机 UUID，建目录最多试 100 次），已存在且大小一致就不重解，登记退出时删除；否则给出指向 jar 内部的地址。",
+  "slot": "打包工具在需要解包的条目上写 UNPACK 注释（写入方不在本分区）。",
+  "check": "无：记号写错只会按不解包处理；建不出临时目录时抛 IllegalStateException（启动期取类路径时）。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarFileArchive.java",
+    86,
+    "UNPACK_MARKER"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarFileArchive.java",
+    102,
+    "Files.exists"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarFileArchive.java",
+    129,
+    "createDirectory"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarFileArchive.java",
+    40,
+    "UNPACK_MARKER"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "特殊标志记在条目自己的注释里，不是一张集中的「钥匙→标志」表；只有这一个标志、一个查询点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-04",
+  "name": "构建期写好的类路径索引 ClassPathIndexFile（classpath.idx）",
+  "what": "解开的目录里没有 jar 内条目的天然顺序，要靠构建时写下的清单还原类路径顺序。",
+  "fixed": "只在解开目录运行时读索引（位置取清单属性 Spring-Boot-Classpath-Index，缺省为前缀加 classpath.idx）；每行必须是 - \"路径\"；扫描目录时跳过索引里列了的项，建类加载器时再按索引顺序追加在后面。",
+  "slot": "构建工具生成索引文件，清单属性可改位置。",
+  "check": "启动期解析时行格式不对抛 IllegalStateException；索引文件不存在返回 null，静默按扫描顺序。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+    124,
+    "loadIfPossible"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/ClassPathIndexFile.java",
+    39,
+    "IllegalStateException"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/ExecutableArchiveLauncher.java",
+    44,
+    "getUrls"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+    184,
+    "classPathIndex"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "解决的是「构建期把顺序固定下来、运行期照读」：部件没有自己声明存在（不是 S32），清单只有一个读取方、不由它生成多处（不是 S30），行里也不是业务元素。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-05",
+  "name": "jar 模式的发现与认领 JarMode / JarModeRunner",
+  "what": "同一个可执行 jar 加一个系统属性就能改跑工具命令（解包、分层等），工具可以后加。",
+  "fixed": "有 jarmode 时启动器改用 JarModeRunner 当主类；它用 SpringFactoriesLoader 载入全部 JarMode，按序问 accepts，第一个认领的 run；都不认就抛 JarModeErrorException；出错打印并以 1 退出（可关掉退出、改记系统属性）。LaunchedClassLoader 让 jarmode 包和 JarModeRunner 在自己这一层定义。",
+  "slot": "实现 JarMode 的 accepts 和 run，登记在 META-INF/spring.factories（实现不在本分区）。",
+  "check": "运行时：没有实现认领时报 Unsupported jarmode。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+    52,
+    "JAR_MODE_RUNNER_CLASS_NAME"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarModeRunner.java",
+    49,
+    "loadFactories"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarModeRunner.java",
+    52,
+    "accepts"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/JarModeRunner.java",
+    57,
+    "Unsupported jarmode"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jarmode/JarMode.java",
+    22,
+    "accepts"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/LaunchedClassLoader.java",
+    68,
+    "JAR_MODE_PACKAGE_PREFIX"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-06",
+  "name": "PropertiesLauncher 的配置来源与优先顺序",
+  "what": "不重打包就能从外部改类路径、主类和参数。",
+  "fixed": "先定配置文件：给了 loader.config.location 就只用它，否则对每个 loader.config.name 依次试主目录、类路径根、BOOT-INF/classes，第一个读到的生效。取某个值时依次问：系统属性与环境变量（几种大小写写法）、配置文件、主目录清单、归档清单、默认值；取到的值再解占位符，循环引用报错。loader.system=true 时把配置写进系统属性。",
+  "slot": "使用者放 loader.properties、设环境变量或系统属性、或在清单里写驼峰键（Loader-Path 等）。",
+  "check": "启动期：缺 loader.main 与 Start-Class 时抛异常；占位符循环引用抛 IllegalArgumentException；键写错无人拦，按没配处理。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    145,
+    "initializeProperties"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    384,
+    "getProperty"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    386,
+    "SystemPropertyUtils"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    409,
+    "getManifestValue"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/SystemPropertyUtils.java",
+    53,
+    "Circular placeholder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "来源和先后写死在 getProperty 与 initializeProperties 里，不能登记新来源；都没有时回落默认值而不是统一报错。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-07",
+  "name": "按配置名换类加载器 loader.classLoader（PropertiesLauncher.wrapWithCustomClassLoader）",
+  "what": "使用者想换掉启动器的类加载器。",
+  "fixed": "给了 loader.classLoader 时先建一个 LaunchedClassLoader 作父加载器，再按类名依次尝试 (ClassLoader)、(URL[], ClassLoader)、无参三种构造器，都没有就报错；没给就用缺省的。",
+  "slot": "提供一个类加载器类，配置它的全名。",
+  "check": "启动期：类找不到抛 ClassNotFoundException；三种构造器都没有抛 IllegalStateException；类型是否真是类加载器只有泛型约定，没有显式检查。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    318,
+    "loader.classLoader"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    336,
+    "declaredConstructor"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    343,
+    "Unable to create class loader"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/PropertiesLauncher.java",
+    324,
+    "createClassLoader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只在启动时选一次，不能运行中切换，也没有登记表；接口直接借用 JDK 的 ClassLoader。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-08",
+  "name": "可按位置读取的数据块接口 DataBlock（文件切片、字节数组、拼接出来的虚拟 zip）",
+  "what": "读 zip 的代码要对真实文件、文件中的一段、内存里拼出的字节一视同仁。",
+  "fixed": "使用方只调 size 和 read(dst, pos)；readFully、asInputStream 由接口默认实现补齐。嵌套目录需要整包字节时，VirtualZipDataBlock 把改过名字长度和偏移的头记录与原文件里的数据段拼成一个新 zip，用时才读。",
+  "slot": "实现 size 和 read；需要释放的再实现 CloseableDataBlock；组合型的继承 VirtualDataBlock 调 setParts。",
+  "check": "编译器要求两个方法；读不够时 readFully 运行时抛 EOFException。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/DataBlock.java",
+    40,
+    "read"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/DataBlock.java",
+    51,
+    "readFully"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/VirtualDataBlock.java",
+    49,
+    "setParts"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/VirtualZipDataBlock.java",
+    59,
+    "setParts"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ByteArrayDataBlock.java",
+    16,
+    "CloseableDataBlock"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    155,
+    "VirtualZipDataBlock"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-09",
+  "name": "同一文件的通道按引用计数打开和关闭 FileDataBlock.FileAccess",
+  "what": "很多切片和使用者共用一个文件句柄，没人用时要关掉、再用时能重开。",
+  "fixed": "open 从 0 到 1 时打开通道和缓冲区，之后只加计数；close 减到 0 时关通道（含备用的 RandomAccessFile）并清缓冲；读之前检查计数不为 0。切片共用同一个 FileAccess。线程中断把通道关掉时，本次改用 RandomAccessFile 读，下次重开通道。",
+  "slot": "使用者成对调 open / close（ZipContent、Entry.openContent、各数据流）。",
+  "check": "运行时：没打开就读抛 ClosedChannelException；多调的 close 在计数为 0 时忽略；漏调 close 只靠上层清理动作兜底。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+    235,
+    "referenceCount == 0"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+    252,
+    "referenceCount == 0"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+    272,
+    "referenceCount == 0"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+    206,
+    "fileChannelInterrupted"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+    140,
+    "fileAccess"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    828,
+    "open"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有「最后一个使用者走了才释放」这一半；没有发布与摘入口，配对靠约定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-10",
+  "name": "进程内共享的 zip 目录缓存 ZipContent.open",
+  "what": "同一个 jar 和嵌套条目的中央目录只解析一次，供类加载、资源访问等共用。",
+  "fixed": "以「文件路径＋嵌套条目名」为键查静态表：命中就给底层文件加一次引用返回；未命中就解析（嵌套的先打开外层；嵌套 zip 不许压缩），成功才 putIfAbsent 放进表，输给别的线程就关掉自己的用对方的。解析失败释放已打开的文件。close 只减引用，条目留在表里。",
+  "slot": "调用者只给路径和可选的嵌套条目名（目录名以 / 结尾）。",
+  "check": "运行时第一次打开时：找不到结束记录、签名不对、嵌套条目被压缩、找不到条目抛 IOException，条目数越界抛 IllegalStateException。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    58,
+    "cache"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    368,
+    "cache.get"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    376,
+    "putIfAbsent"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    560,
+    "must not be compressed"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    573,
+    "data.close"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "并发未命中各解析各的、多的丢掉，不是单飞；不记「没有」；表项永不移除，也不核对磁盘上的文件是否变了。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-11",
+  "name": "挂在 zip 内容上的派生信息软引用缓存 ZipContent.getInfo",
+  "what": "清单、多版本目录、签名信息算起来贵，要按需算一次、内存紧时能丢。",
+  "fixed": "整张「类型→值」表用软引用持有；取时表没了就重建，再按类型 computeIfAbsent 调填充函数。没有结果的用各自的 NONE 对象占位。虚拟数据块同样用软引用缓存。",
+  "slot": "调用者给出类型和从 ZipContent 计算它的函数（ManifestInfo、MetaInfVersionsInfo、SecurityInfo）。",
+  "check": "编译器按泛型检查类型；填充函数抛的异常在运行时原样抛出、不缓存。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    84,
+    "SoftReference"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    309,
+    "getInfo"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    315,
+    "computeIfAbsent"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+    327,
+    "getInfo"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/SecurityInfo.java",
+    55,
+    "NONE"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    139,
+    "SoftReference"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "软引用里的表是不加锁创建的，并发时可能建出两张表、同一类型算两次；源（文件）不会变，所以没有失效这一半。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-12",
+  "name": "NestedJarFile 打开的流和解压器集中登记、关闭时按固定顺序归还",
+  "what": "从嵌套 jar 里开出去的流、解压器和底层内容，关 jar 时要一起收回。",
+  "fixed": "每开一个流就登记进弱引用集合，流自己关闭时注销；关闭时依次：结束缓存的解压器、关掉还开着的流、关 zip 内容、关取清单用的外层内容，多处异常串成一个。解压器用完回池，池上限 20，关闭后不再回池。关闭后的读取被 ensureOpen 拒绝。",
+  "slot": "调用者照常用 JarFile 接口；框架内新开的流类型在 close 里调 removeInputStream。",
+  "check": "运行时：关闭后访问抛 IllegalStateException 或 ZipException；新流类型忘了登记无人拦。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+    354,
+    "addInputStream"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFileResources.java",
+    148,
+    "releaseInflators"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFileResources.java",
+    174,
+    "inputStreams"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFileResources.java",
+    127,
+    "INFLATER_CACHE_LIMIT"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+    771,
+    "removeInputStream"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+    404,
+    "Zip file closed"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "拿到即登记、离开时统一归还都有，但归还顺序按资源种类写死而不是按登记的相反顺序；只服务这一个类。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-13",
+  "name": "资源清理登记 Cleaner：显式关闭和被回收走同一个清理动作",
+  "what": "使用者可能忘记 close，句柄和内存仍要收回。",
+  "fixed": "持有资源的对象把资源放进单独的 Runnable（不反向引用自己），构造时向 Cleaner 登记；close 调 cleanable.clean()，对象被回收时 JDK 调同一动作，动作最多执行一次。",
+  "slot": "实现 Runnable 资源持有者并 register：NestedJarFile、NestedUrlConnection、NestedByteChannel、解压流各登记一份。",
+  "check": "无，仅约定：清理动作引用了宿主对象就永远回收不掉，没有检查；清理异常包成 UncheckedIOException，close 里再拆开。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/ref/Cleaner.java",
+    32,
+    "register"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/ref/DefaultCleaner.java",
+    26,
+    "register"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+    138,
+    "register"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/nested/NestedUrlConnection.java",
+    63,
+    "register"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/nio/file/NestedByteChannel.java",
+    47,
+    "register"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/nio/file/NestedByteChannel.java",
+    63,
+    "clean"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "作用域是对象的寿命，一次登记一个动作，没有一串按相反顺序归还的链。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-14",
+  "name": "类加载器持有的 jar 连接按使用计数关闭 JarUrlClassLoader.Connection",
+  "what": "类加载器反复用同一批 jar，清缓存或关闭时不能把正在读的那个关掉。",
+  "fixed": "connect 用 compute 原子地取或建连接并加计数；使用处用 try-with-resources 减计数；清理时先把条目从表里移除再减掉表自己那一份，计数减到负数才真正关 jar 文件。",
+  "slot": "无外部扩展点；findClass、findResource、definePackage 都经 connect 使用。",
+  "check": "运行时：关 jar 失败抛 UncheckedIOException；漏掉 try-with-resources 无人拦。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    225,
+    "compute"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    455,
+    "count++"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    467,
+    "count < 0"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    284,
+    "remove"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    300,
+    "connect"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有「先摘掉、等用完、再关」，但只在类加载器内部使用，没有给别人填的位置；摘掉后再来的请求会新建连接而不是被挡。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-15",
+  "name": "jar 协议连接共用的 JarFile 缓存 UrlJarFiles",
+  "what": "很多 jar: 地址指向同一个 jar，要共用一个 JarFile，又要分清谁负责关。",
+  "fixed": "连接时：允许缓存就先查；没有就由工厂按地址类型建（本地文件、nested、其它协议下载到临时文件）；确认条目存在后才 cacheIfAbsent，条目不存在且它不在缓存里就关掉。不允许缓存的由取流方关。JarFile 一关就经回调从缓存摘除。共享的清单和证书数组以副本交出。",
+  "slot": "调用方用 URLConnection.setUseCaches 选择是否共用；工厂 UrlJarFileFactory 可在构造时换（包内）。",
+  "check": "运行时：找不到条目抛 FileNotFoundException；使用者关了共享的 JarFile 只会让它从缓存摘掉，其他持有者随后读到「已关闭」。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+    48,
+    "cache.get"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+    100,
+    "putIfAbsent"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+    112,
+    "close"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFiles.java",
+    139,
+    "remove"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarFileFactory.java",
+    38,
+    "createJarFile"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+    281,
+    "cacheIfAbsent"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/UrlJarManifest.java",
+    37,
+    "new Manifest"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "并发未命中不合并，各建一个、只缓存一个；不记「没有」；建与放入是分开的两步，填充不是由缓存单独掌握。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-16",
+  "name": "类加载器的统一清缓存入口 JarUrlClassLoader.clearCache",
+  "what": "启动完以后要丢掉加载期间攒下的缓存。",
+  "fixed": "clearCache 依次清：jar 协议的 JarFile 缓存、nested 地址解析缓存、类加载器自己的连接表，再对每个 jar 地址清 NestedJarFile 记住的上一个条目。",
+  "slot": "调用方只调 clearCache()；新增缓存要在这个方法里加一行。",
+  "check": "无，仅约定：漏加的缓存没人发现；清单个地址时的 IOException 静默忽略。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    235,
+    "clearCache"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    237,
+    "clearCache"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+    356,
+    "clearCache"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/nested/NestedLocation.java",
+    119,
+    "clear"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+    414,
+    "clearCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "有统一的作废入口、只作废不重建，但缓存持有者没有登记，名单写死在方法里；触发时机由调用方决定，不是改源头时。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-17",
+  "name": "类加载期间的「找不到」快速返回（Optimizations 线程标志）",
+  "what": "类加载器会对大量 jar 逐个试探，为每次没找到都造异常和读内容太贵。",
+  "fixed": "加载类或查资源前用线程本地标志打开优化、finally 里清掉；标志开着时，缓存里的 jar 没有该条目就抛预先建好的同一个异常对象或返回同一个「不存在」连接，查存在性时返回空流。非法类名直接拒绝；类路径全是嵌套 jar 时绕开 URLClassLoader 自己查条目。",
+  "slot": "无；标志只由 JarUrlClassLoader 设置。",
+  "check": "无，仅约定：靠 try/finally 成对。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    127,
+    "enable"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/Optimizations.java",
+    15,
+    "ThreadLocal"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+    316,
+    "FILE_NOT_FOUND_EXCEPTION"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlConnection.java",
+    349,
+    "NOT_FOUND_CONNECTION"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+    107,
+    "isValidClassName"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是按调用场合切换快速路径的性能手段：没有声明或检查调用前提（不是 X14），没有要归还的资源（不是 S09），也不缓存结果。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-18",
+  "name": "嵌套 jar 的签名信息读取与一致性比对 SecurityInfo / JarEntriesStream",
+  "what": "要给出条目的证书和签名者，又不能让 JDK 验过的内容和加载器按目录读到的内容不是同一份。",
+  "fixed": "中央目录里发现 META-INF 下的签名块文件时才做；第一次要证书时用 JarInputStream 顺序读整包，对每个能在目录里找到的条目比对目录标记、压缩方式和逐字节内容，不一致就抛异常；一致的按条目下标存证书和签名者。",
+  "slot": "无；调用方经 JarEntry.getCertificates / getCodeSigners 取。",
+  "check": "运行时第一次取证书时：内容不一致抛 IllegalStateException，读失败抛 UncheckedIOException。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/SecurityInfo.java",
+    54,
+    "hasJarSignatureFile"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/SecurityInfo.java",
+    83,
+    "matches"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/JarEntriesStream.java",
+    94,
+    "Content mismatch"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+    704,
+    "bufferEndsWithSignatureSuffix"
+   ],
+   [
+    "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+    595,
+    "SecurityInfo.class"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是两种解析结果的交叉校验（不一致就拒绝），不涉及插件、表决钩子或两段提交：只有一个固定检查，没有给别人填的位置。",
+  "also": [],
+  "refine": ""
+ }
+]

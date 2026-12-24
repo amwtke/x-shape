@@ -1,0 +1,194 @@
+{
+ "shape": "X10",
+ "verdicts": [
+  {
+   "id": "Z01-15",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "SpringApplicationBuilder.java:152-156 先跑父、子缺省不挂进程钩子；ParentContextCloserApplicationListener.java:54 在父上挂监听，:83 父收到关闭事件且子仍活跃才关子；:64 可覆盖换监听器。sibling 没有父时抛错在 runAndExtractParent（:228-236），是先跑起来才检查。",
+   "gap": "只管下线先后（父开始关时先关子），不等在途使用者，也没有「尝试进入」；上线的「最后一步才露面」不在这条里。"
+  },
+  {
+   "id": "Z04-03",
+   "verdict": "merge",
+   "into": "Z01-16",
+   "why": "和 Z01-16 是同一段流程：LoggingApplicationListener 按事件调 beforeInitialize / initialize / cleanUp。并过去时要带上各日志系统自己的两点：装配置期间挂全拒绝过滤器（LogbackLoggingSystem.java:128，Log4J2LoggingSystem.java:182）和已初始化标记防重复；Log4j2 是先摘过滤器再装配置（:256-257）。"
+  },
+  {
+   "id": "Z10-09",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "FileDataBlock.java open() 计数为 0 才开通道，close() 减到 0 才关（:235-272）；读之前 ensureOpen 查计数（:62、:270-272）。和 spring Z11-16 的引用计数同样判。",
+   "gap": "只有「最后一个使用者走了才释放」这一半；没有发布和摘入口，开关配对靠约定。"
+  },
+  {
+   "id": "Z10-14",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "JarUrlClassLoader.java:225 compute 里取或建连接并加计数；:284 清理时先从表里摘掉再减表自己那一份；:467 减到负数才关 jar 文件。",
+   "gap": "先摘掉、等用完、再关都有，但只在类加载器内部使用，没有给别人填的位置；摘掉后再来的请求新建连接，不会被挡。"
+  },
+  {
+   "id": "Z14-14",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "JmxEndpointExporter.java:93 建好 MBean 才 registerMBean，:113 销毁时按记下的名字注销。和 spring Z08-02 MBeanExporter 同样判。",
+   "gap": "建完再露面、关闭时撤入口对得上；没有等在途调用结束这一步。"
+  },
+  {
+   "id": "Z15-15",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ChildManagementContextInitializer.java:81-82 refresh 成功后才把子上下文存进字段，:93 按父是否已关决定 close 还是 stop。getPhase 返回优雅停机阶段减 512：数值更小，所以启动时先于优雅停机组件、停的时候在父的优雅停机之后，子服务器的停机另算一轮时限。",
+   "gap": "建好才记为可用、随父停关都有；排空不在这里做（靠子上下文自己的停机组件），没有「尝试进入」。"
+  },
+  {
+   "id": "Z17-08",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "MeterRegistryCloser.java:50-61 只认本容器的关闭事件，先从全局登记器摘掉（:55）再逐个 close（:59），顺序写死。",
+   "gap": "只有下线一半：先撤全局入口再关，不等还在记指标的线程；没有给别人填的动作。"
+  },
+  {
+   "id": "Z17-09",
+   "verdict": "drop",
+   "why": "一个类自己的销毁方法：停定时器，再按四选一枚举做最后一次推送（PrometheusPushGatewayManager.java:98-108）。没有对使用者发布或撤下什么，没有在途使用者要等，别人也填不进步骤，够不上机制。"
+  },
+  {
+   "id": "Z19-03",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "贴合",
+   "why": "ServletWebServerApplicationContext.java onRefresh 只建服务器并登记两个 SmartLifecycle；doClose 先发 REFUSING_TRAFFIC 再走生命周期停机、最后 destroy；refresh 抛错时 stop 加 destroy。WebServerGracefulShutdownLifecycle.java 直接调 stop() 抛错。阶段号固定了次序，响应式版多一步占位处理器（WebServerManager.java）。期限不在这里：Spring 按停机阶段各自计时（LifecycleAutoConfiguration.java:33 设值，LifecycleProperties.java:25 缺省 30 秒），超时记日志后进下一阶段，由下一阶段的 WebServer.stop() 打断排空。"
+  },
+  {
+   "id": "Z19-04",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "tomcat/GracefulShutdown.java:80-83 暂停连接器并关监听套接字，:89 每 50ms 查异步数和 Servlet 占用数，:92 被打断且开始时有在途才报 REQUESTS_ACTIVE。期限核实过，不必写成推断：本类没有计时，Spring 的 DefaultLifecycleProcessor 在停机阶段上等 latch（缺省 30 秒，LifecycleProperties.java:25），超时进下一阶段调 TomcatWebServer.stop()，:345 abort 让循环退出。按 spring 的「执行器停机」判 S15，同时体现 X10/S16。三种服务器各留一条：这里是自己读 Tomcat 内部计数。",
+   "gap": "只有下线这一半（停收、排空），步骤写死在一个类里，别人只能给完成回调；没有进入方的「尝试进入」，时限在本类之外。"
+  },
+  {
+   "id": "Z19-05",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "TomcatWebServer.java:113 启动事件里摘连接器，:123 重抛延后的启动异常，:136-139 构造失败 stop 加 destroy，:225 start() 才挂回。start() 里只有连接器启动失败会 stopSilently（:234-235），其它异常直接包装抛出（:238 起），靠外层 refresh 的清理兜底。并入 Z20-03：Jetty 步骤和规则相同（JettyWebServer.java:116 摘连接器、:147 挂回、:153 延后初始化、:157 开端口），多一个可覆盖的 handleDeferredInitialize（:249），且 start() 任何异常都先停（:170-174）。Netty 没有这一段。",
+   "gap": "步骤写死在各服务器的 WebServer 类里，外人只能加连接器或（Jetty）覆盖延后初始化方法；下线只是把连接器摘下或停掉。"
+  },
+  {
+   "id": "Z19-15",
+   "verdict": "drop",
+   "why": "NestedJarResourceSet 只是在填 Tomcat AbstractSingleArchiveResourceSet 留的 openJarFile / closeJarFile / gc 三个方法，计数和回收时机由 Tomcat 调用，属于外部接口的一个实现，账本记 ext 即可。"
+  },
+  {
+   "id": "Z20-01",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "jetty/GracefulShutdown.java:43 另起线程，:60-62 记下是否有在途并每 100ms 轮询，:50-52 调用线程逐个 connector.shutdown()；在途数来自套在最外层的 GracefulHandler（JettyWebServer.java:92）。stop() 时 abort。总期限同样是外层停机阶段的超时，本类不计时。和 Tomcat 的差别：计数者不同，且找不到 GracefulHandler 就直接报 IMMEDIATE。",
+   "gap": "只有下线一半（摘入口、等在途、释放）；没有给别人登记释放动作的位置，时限在本类之外。"
+  },
+  {
+   "id": "Z20-02",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "reactor/netty/GracefulShutdown.java:53 disposeNow(Long.MAX_VALUE) 等于不限时，:74 被打断时靠中断该线程，异常即报 REQUESTS_ACTIVE（:59）。自己不数在途，和另两家实质不同。时限同样只来自外层停机阶段超时后的 NettyWebServer.stop()。",
+   "gap": "只有下线一半；摘入口和排空都在 Reactor Netty 里面，Boot 只管起线程和打断；没有给别人填的位置。"
+  },
+  {
+   "id": "Z20-03",
+   "verdict": "merge",
+   "into": "Z19-05",
+   "why": "Jetty 版的两段式启动和 Tomcat 版步骤、规则相同：先摘连接器、引擎先起、就绪后挂回并开端口、端口占用转 PortInUseException。按「步骤和规则相同就合并」处理，差别写在 Z19-05 的 why 里。"
+  },
+  {
+   "id": "Z20-12",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "NettyRSocketServer.java start() 阻塞绑定成功后才往下走，RSocketServerBootstrap.java start() 之后才发已启动事件，stop() 直接 dispose。",
+   "gap": "有「先建后绑、绑好才发事件」；下线直接释放通道，不等在途请求；工厂接口只有一个自带实现。"
+  },
+  {
+   "id": "Z23-13",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "EmbeddedLdapAutoConfiguration.java:113-115 先导数据、再监听、最后公布端口；destroy 里 shutDown(true)。和 spring Z15-25 内嵌数据库起停同样判。",
+   "gap": "有「建好才对外」和随容器关闭；下线不等在途，直接关连接；步骤写死，没有给别人填的动作。"
+  },
+  {
+   "id": "Z24-14",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "HikariCheckpointRestoreLifecycle.java stop() 先 suspendPool（闸），再 softEvictConnections（:119），限时等（:125）关闭线程不忙（:84）；start() resumePool。时限是连接超时加 250 毫秒，超时只告警继续。和 spring Z06-06 的暂停恢复闸同样判 S16。",
+   "gap": "只针对 Hikari 写死，没有扩展点；排空靠驱逐加轮询关闭线程，没有对借出中的连接单独计数；没开挂起时不关闸，只驱逐。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围：各模块 src/main 约 270 个目录（含仓库自用的构建插件）下的 java/kt/groovy。",
+  "SmartLifecycle / implements …Lifecycle：命中 8 / 7 个文件，Web 服务器、RSocket、子管理上下文、Hikari、日志监听器，都已有条目。",
+  "DisposableBean|@PreDestroy|destroyMethod：24 个文件。JMX 端点、内嵌 LDAP 已有条目；其余是各客户端装配里的关闭方法或 destroyMethod 一行声明，Admin MBean 登记（SpringApplicationAdminMXBeanRegistrar，打开看过）只是登记注销加一个 ready 布尔值，够不上。",
+  "ContextClosedEvent：9 个文件；awaitTermination|shutdownNow|graceful：33 个文件（任务执行器的等待设置归构建器和 Customizer；gRPC 的宽限期传给框架外的 GrpcServerLifecycle；LiveReloadServer 停机已在 Z13-16）；addShutdownHook|getShutdownHandlers：7 个；unregister|deregister|removeListener：12 个（健康登记表是整表复制替换，已在 Z16-01）。",
+  "referenceCount|useCount|acquire()|release()：3 个文件。FileDataBlock 已有条目；OutputCapture 无关；buildpack 的 socket/FileDescriptor 是一个完整的引用计数关闭类（打开看过），但主代码里没有任何地方创建它，只有测试在用，不记。",
+  "ReadWriteLock|CountDownLatch|Semaphore|Phaser、suspend|resume|pause(：命中处除两套停机和 Hikari 外无关。",
+  "账本 none:UTIL/GLUE/BASE/ALG 的 104 个文件按 close|shutdown|destroy|release|register|volatile|AtomicBoolean|ready|publish 搜正文，12 个命中，逐个看过（FileDescriptor、AnnotationConfig*WebServerApplicationContext、WebConversionService、LazyDelegatingInputStream、TypeUtils、SizeCalculatingEntryWriter、InspectedContent、ChangelogWriter、ZipString、ProcessRunner、ApplicationContextTestUtils），没有新机制。",
+  "结论：没有要补的。"
+ ],
+ "refinements": [
+  {
+   "variant": "S15",
+   "name": "只有下线半边：停收、等在途、到点被打断",
+   "rule": "固定流程是不是只管服务器怎么停收和等在途，时限由外层给、自己只响应打断？",
+   "ids": [
+    "Z19-04",
+    "Z20-01",
+    "Z20-02"
+   ]
+  },
+  {
+   "variant": "S15",
+   "name": "最后一个使用者放手才释放",
+   "rule": "释放是否由使用计数归零触发，而不是由某个固定时点触发？",
+   "ids": [
+    "Z10-09",
+    "Z10-14"
+   ]
+  },
+  {
+   "variant": "S15",
+   "name": "内部先建好，最后一步才开入口",
+   "rule": "是否先把对象建好、入口关着，就绪后才开端口或发可用事件？",
+   "ids": [
+    "Z19-05",
+    "Z19-03",
+    "Z20-12",
+    "Z23-13"
+   ]
+  },
+  {
+   "variant": "S15",
+   "name": "随容器登记、关闭时撤掉入口",
+   "rule": "是否启动时往一个全局处登记，关闭时照记下的名单撤掉？",
+   "ids": [
+    "Z14-14",
+    "Z17-08"
+   ]
+  }
+ ],
+ "notes": [
+  "Z04-03 并入 Z01-16（X05/P01）。Z01-16 那一单元如果反向写了并入 Z04-03，请主持人只保留一个方向；建议 Z01-16 的 also 加 X10/S15。",
+  "Z19-04、Z20-01 同时体现 X10/S16（关闸排空），主归属按「执行器停机」的尺度仍记 S15。"
+ ]
+}

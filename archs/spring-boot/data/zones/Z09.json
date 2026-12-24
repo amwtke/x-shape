@@ -1,0 +1,780 @@
+[
+ {
+  "id": "Z09-01",
+  "name": "注解处理器从属性类生成配置元数据（ConfigurationMetadataAnnotationProcessor）",
+  "what": "配置项的名字、类型、说明、默认值只写在属性类上，编译时生成 IDE 和文档用的元数据 JSON。",
+  "fixed": "每一轮依次处理 @ConfigurationProperties 元素、@ConfigurationPropertiesSource 类型、端点注解，只收集不写；嵌套类型递归展开并用 seen 栈防环。最后一轮先写来源元数据，再写模块元数据：合并手写补充、填缓存说明、删忽略项、写 JSON。",
+  "slot": "使用者给类或 @Bean 方法标 @ConfigurationProperties；子类可覆盖一组返回注解名的 protected 方法，换成别的注解。",
+  "check": "编译时：方法上的 @ConfigurationProperties 前缀和类型都重复时 printMessage(ERROR)（类上的重复不查）；处理元素或写出时抛异常，包成 IllegalStateException 使编译失败。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    196,
+    "process"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    219,
+    "processingOver"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    279,
+    "Duplicate"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    123,
+    "configurationPropertiesAnnotation"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01",
+   "X11/S19"
+  ],
+  "refine": "构建期从代码声明生成旁路清单"
+ },
+ {
+  "id": "Z09-02",
+  "name": "属性描述符契约 PropertyDescriptor（JavaBean、Lombok、构造参数、record 各一份实现）",
+  "what": "属性可能来自 getter/setter、Lombok 字段、构造器参数或 record 组件，生成元数据的代码只按一套方法问。",
+  "fixed": "final 的 resolveItemMetadata 先问 isNested，是就生成分组；否则问 isProperty，是就依次取类型、说明、默认值、弃用信息拼出一条属性；之后再取提示。",
+  "slot": "子类实现 isProperty、isMarkedAsNested、resolveDescription、resolveDefaultValue、resolveItemDeprecation、getSourceElement；resolveItemHint 可不覆盖，默认返回 null。",
+  "check": "编译器：抽象方法没实现就编不过。@DefaultValue 的值转不成目标类型时在编译期 printMessage(ERROR)。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/PropertyDescriptor.java",
+    95,
+    "resolveItemMetadata"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/PropertyDescriptor.java",
+    230,
+    "isProperty"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/JavaBeanPropertyDescriptor.java",
+    69,
+    "isProperty"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ParameterPropertyDescriptor.java",
+    65,
+    "printMessage"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-03",
+  "name": "描述符挑选链：绑定方式与同名候选（PropertyDescriptorResolver）",
+  "what": "同一个类型里一个属性名可能有几种读法，要定一套规则决定用哪个描述符。",
+  "fixed": "工厂方法上的绑定固定按 JavaBean；否则有绑定构造器（唯一的非 @Autowired 带参构造器，或标了 @ConstructorBinding）就只看构造参数；否则先按 getter 建 JavaBean 描述符，再按字段建 Lombok 描述符。register 只收 isProperty 或 isNested 的，同名先到先得。有来源元数据时再包一层。",
+  "slot": "使用者靠 @ConstructorBinding、@Name、@NestedConfigurationProperty 影响挑选；候选种类写死在解析器里。",
+  "check": "编译期：同一种描述符的两个不同来源元素映射到同一属性名时 printMessage(ERROR)；不同种类同名静默取先者。标了多个 @ConstructorBinding 时拿不到构造器，一个属性都不生成，不报错。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/PropertyDescriptorResolver.java",
+    61,
+    "isConstructorBindingEnabled"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/PropertyDescriptorResolver.java",
+    105,
+    "resolveJavaBeanProperties"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/PropertyDescriptorResolver.java",
+    142,
+    "register"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/PropertyDescriptorResolver.java",
+    128,
+    "LombokPropertyDescriptor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "候选种类和先后写死在两个 forEach 里，不能登记新的认领者；没人认领就静默不出属性，没有统一错误。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-04",
+  "name": "字段默认值解析器与降级（FieldValuesParser / JavaCompilerFieldValuesParser）",
+  "what": "默认值写在字段初始化表达式里，只有 javac 的语法树看得到；别的编译器上要能照常编译。",
+  "fixed": "启动处理器时尝试建 javac 解析器，任何 Throwable 就换成 NONE（空表）；取值时子类先、父类后，已有的不覆盖；单个类解析失败忽略。解析器只认字面量、常见常量和单参数工厂调用。",
+  "slot": "实现 FieldValuesParser.getFieldValues（hasSourceTree 有默认实现）；框架自带 javac 实现和 NONE，选择写死在 resolveFieldValuesParser。",
+  "check": "无：解析不出或抛异常都静默，元数据里就没有默认值。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataGenerationEnvironment.java",
+    116,
+    "resolveFieldValuesParser"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataGenerationEnvironment.java",
+    121,
+    "NONE"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/fieldvalues/FieldValuesParser.java",
+    42,
+    "getFieldValues"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/fieldvalues/javac/JavaCompilerFieldValuesParser.java",
+    42,
+    "getFieldValues"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataGenerationEnvironment.java",
+    389,
+    "containsKey"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只有一次能不能用 javac 的探测和一条固定退路，没有各方声明能力再求交集；实现不能从外部登记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-05",
+  "name": "手写补充元数据的合并与忽略清单（additional-spring-configuration-metadata.json）",
+  "what": "注解推不出来的说明、默认值、弃用信息、提示，和不想公开的属性，由作者另写一份覆盖生成结果。",
+  "fixed": "按「类输出目录 → additionalMetadataLocations 选项 → Gradle resources 目录」找文件；同名同类条目用手写的非空字段覆盖，没有匹配就追加；提示和忽略项直接并入；写出前按 ignored 删属性。读取时逐层核对允许的键。",
+  "slot": "使用者在资源目录放 JSON（模块级或按来源类型一份），按属性名写 properties、hints、ignored。",
+  "check": "编译期：JSON 有多余键或解析失败抛 InvalidConfigurationMetadataException，处理器按 ERROR 打印；其它合并异常只记 WARNING 并用未合并的结果；文件找不到静默跳过。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    450,
+    "mergeAdditionalMetadata"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/metadata/ConfigurationMetadata.java",
+    137,
+    "mergeItemMetadata"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    444,
+    "removeIgnored"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataStore.java",
+    196,
+    "locateAdditionalMetadataFile"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/metadata/JsonMarshaller.java",
+    194,
+    "checkAllowedKeys"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "例外表既能覆盖字段也能删行"
+ },
+ {
+  "id": "Z09-06",
+  "name": "增量编译时旧元数据的保留与剔除（MetadataCollector / MetadataCollectors）",
+  "what": "增量编译只处理改过的类，上次生成的条目要保住，删掉或重处理过的类的条目要丢掉。",
+  "fixed": "启动时读上次输出；每轮记下处理过的根类型；出结果时旧条目只有「来源类型还存在且本次没处理过」才用 addIfMissing 补回。模块级和按来源类型的收集器同一规则。",
+  "slot": "判定以 Predicate 传给 MetadataCollector，唯一实现是 shouldBeMerged；Gradle 侧按 aggregating 登记本处理器。",
+  "check": "无：没有来源类型的旧条目直接丢；旧文件读不到就当没有。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataCollector.java",
+    102,
+    "getMetadata"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataCollectors.java",
+    69,
+    "shouldBeMerged"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataCollectors.java",
+    74,
+    "deletedInCurrentBuild"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataCollectors.java",
+    45,
+    "readMetadata"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "没有版本号，靠「类型还在不在、这次处理过没有」判旧条目是否可用；只补回旧的分组和属性，提示不补；没有别人填的填充函数。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-07",
+  "name": "跨编译复用属性说明的缓存 DescriptionCache",
+  "what": "增量编译时有些类型只剩 class 文件，读不到 Javadoc，说明会丢。",
+  "fixed": "处理时记下没有语法树的类型；写出前只给这些类型里缺说明的属性从缓存补；写出成功后用本次结果整份覆盖缓存文件。",
+  "slot": "构建工具用 descriptionCacheLocation 处理器选项指定缓存文件；不给就整套不启用。",
+  "check": "无：缓存读写失败一律忽略。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    422,
+    "fillCachedDescriptions"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    293,
+    "hasSourceTree"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/DescriptionCache.java",
+    61,
+    "update"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    189,
+    "DESCRIPTION_CACHE_LOCATION_OPTION"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "用前只看类型是不是只剩 class 文件，没有版本或期限；缓存项不记来源版本；缓存里没有就留空，不回源。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-08",
+  "name": "跨模块来源元数据的产出与借用（@ConfigurationPropertiesSource、SourcePropertyDescriptor）",
+  "what": "嵌套或继承自依赖 jar 的类型没有源码，说明和默认值要由源模块生成一份，下游直接读。",
+  "fixed": "源模块为每个标记类型写 META-INF/spring/configuration-metadata/类名.json；下游解析属性时按字段所在类型从类路径读，名字归一成短横线后匹配，匹配上就套 SourcePropertyDescriptor：本地算得出的优先，算不出才用来源的。",
+  "slot": "库作者给类型标 @ConfigurationPropertiesSource，还可为它另写补充 JSON。",
+  "check": "无：类路径上读不到或解析失败返回 EMPTY，静默丢说明。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    398,
+    "writeSourceMetadata"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationPropertiesSourceResolver.java",
+    49,
+    "resolveSource"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationPropertiesSourceResolver.java",
+    96,
+    "createPropertyDescriptor"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationPropertiesSourceResolver.java",
+    158,
+    "getDescription"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "漏标或读不到没有任何检查，下游与源头是否一致无人核对。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-09",
+  "name": "从端点注解派生管理属性元数据（@Endpoint 一族）",
+  "what": "每个监控端点都有 access、缓存时长这类配置项，不让人手写，从端点声明派生。",
+  "fixed": "找直接或元标注了端点注解的根元素；取 id 和 defaultAccess 生成 management.endpoint.<id> 分组和 access 属性；有无必填参数的读操作才加 cache.time-to-live。同名声明按来源类型名取最小者。",
+  "slot": "端点作者写 @Endpoint 或其变体（也可用元注解）。",
+  "check": "编译时：两个端点同 id 但 defaultAccess 不同，抛 IllegalStateException 使编译失败；没有 id 静默跳过。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    338,
+    "processEndpoint"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/ConfigurationMetadataAnnotationProcessor.java",
+    363,
+    "equals"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataCollector.java",
+    68,
+    "keepEarliest"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-processor/src/main/java/org/springframework/boot/configurationprocessor/MetadataGenerationEnvironment.java",
+    280,
+    "getElementsAnnotatedOrMetaAnnotatedWith"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-10",
+  "name": "多份元数据合并成可查询仓库（ConfigurationMetadataRepositoryJsonBuilder）",
+  "what": "工具要把一堆 jar 里的元数据合成一份，按组和属性查。",
+  "fixed": "每份 JSON 解析成来源、条目、提示；条目挂到类型相同且组前缀最长的来源所在组，没有来源进根组；提示按 id 挂，对不上就去掉 .keys/.values 再挂；build 时按加入顺序合并，同名属性先到先得。",
+  "slot": "调用方按想要的优先顺序 withJsonResource。",
+  "check": "无：冲突静默保留先加入的，挂不上的提示丢掉，未知弃用级别当 WARNING。只有输入流为 null 或 JSON 坏了才抛异常。",
+  "anchors": [
+   [
+    "configuration-metadata/spring-boot-configuration-metadata/src/main/java/org/springframework/boot/configurationmetadata/ConfigurationMetadataRepositoryJsonBuilder.java",
+    75,
+    "build"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-metadata/src/main/java/org/springframework/boot/configurationmetadata/SimpleConfigurationMetadataRepository.java",
+    80,
+    "putIfAbsent"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-metadata/src/main/java/org/springframework/boot/configurationmetadata/RawConfigurationMetadata.java",
+    46,
+    "max"
+   ],
+   [
+    "configuration-metadata/spring-boot-configuration-metadata/src/main/java/org/springframework/boot/configurationmetadata/ConfigurationMetadataRepositoryJsonBuilder.java",
+    45,
+    "withJsonResource"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是同一格式的多份清单按加入顺序做并集：不选实现（X01），没有格式差异要抹平（X04），也没有先验后提交或失效问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-11",
+  "name": "CLI 命令接口 Command（AbstractCommand、OptionParsingCommand）",
+  "what": "每个子命令长得一样，运行器、帮助、补全只认这套方法。",
+  "fixed": "运行器只通过 name、description、usage、help、options、examples、run 调用；AbstractCommand 给可选项默认值；OptionParsingCommand 把 run 定为 final，转给 OptionHandler。",
+  "slot": "实现 Command，或继承 AbstractCommand / OptionParsingCommand。",
+  "check": "编译器：接口方法没实现编不过。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/Command.java",
+    24,
+    "Command"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/Command.java",
+    71,
+    "run"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/AbstractCommand.java",
+    49,
+    "getUsageHelp"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/OptionParsingCommand.java",
+    42,
+    "run"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/core/VersionCommand.java",
+    19,
+    "VersionCommand"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-12",
+  "name": "按名字分派子命令 CommandRunner（含 Shell 的别名和 ! 前缀）",
+  "what": "命令行第一个参数决定执行哪个命令。",
+  "fixed": "摘掉 -- 之前的 --debug；无参数打用法；findCommand 按名（选项命令也认 --名）线性查；找不到抛 NoSuchCommandException；beforeRun、run、finally afterRun；异常统一换成退出码。",
+  "slot": "addCommand/addCommands 登记；子类覆盖 findCommand（Shell 加别名表和 ! 前缀起外部进程）、beforeRun、afterRun。",
+  "check": "运行时：未知命令抛异常并提示看 help；重名命令不检查，先登记的生效。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/CommandRunner.java",
+    140,
+    "findCommand"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/CommandRunner.java",
+    198,
+    "run"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/CommandRunner.java",
+    76,
+    "addCommand"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/Shell.java",
+    193,
+    "findCommand"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/Shell.java",
+    74,
+    "addAliases"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S24"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-13",
+  "name": "CLI 命令工厂自注册 CommandFactory（ServiceLoader）",
+  "what": "加一批命令只要放一个 jar，不改 CLI 主程序。",
+  "fixed": "主程序和内嵌 Shell 都用 ServiceLoader 收集所有 CommandFactory，把各家 getCommands 的结果加进运行器；扩展 jar 从 SPRING_HOME/lib/ext 进类加载器。",
+  "slot": "实现 CommandFactory，在 META-INF/services 里写类名；自带 DefaultCommandFactory。",
+  "check": "启动时：ServiceLoader 实例化失败抛 ServiceConfigurationError（main 里调 addServiceLoaderCommands 时）；重名无检查。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/SpringCli.java",
+    61,
+    "addServiceLoaderCommands"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/CommandFactory.java",
+    25,
+    "getCommands"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/DefaultCommandFactory.java",
+    38,
+    "getCommands"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/Shell.java",
+    81,
+    "ServiceLoader"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/SpringCli.java",
+    75,
+    "extDirectory"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-14",
+  "name": "命令异常自带处置标志 CommandException.Option",
+  "what": "不同错误要不要打消息、用法、堆栈，或者继续往外抛，由抛的人说，运行器统一执行。",
+  "fixed": "handleError 依次看 RETHROW、HIDE_MESSAGE、SHOW_USAGE、STACK_TRACE；开了 debug 或没有消息也打堆栈；返回 1。",
+  "slot": "抛 CommandException 或子类时带上 Option；ShellExitException 用 RETHROW 穿出 Shell 循环。",
+  "check": "编译器只限定标志取值；非 CommandException 按无标志处理。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/CommandRunner.java",
+    231,
+    "handleError"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/CommandException.java",
+    85,
+    "Option"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/ShellExitException.java",
+    21,
+    "RETHROW"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/NoHelpCommandArgumentsException.java",
+    19,
+    "SHOW_USAGE"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "标志挂在异常对象自己身上，不是一张按钥匙查的例外表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-15",
+  "name": "帮助、用法、提示和补全都从 Command 声明生成（HelpCommand、HintCommand、CommandCompleter）",
+  "what": "命令和选项只声明一次，帮助文字、shell 补全、交互式补全不另写清单。",
+  "fixed": "运行器遍历已登记命令打用法（跳过选项命令和隐藏命令）；help 按名取描述、用法、帮助、示例；hint 按输入前缀列命令或未用过的选项；Shell 启动时为每个命令建补全器。",
+  "slot": "命令实现 getDescription/getUsageHelp/getHelp/getOptionsHelp/getExamples；主程序用 setOptionCommands、setHiddenCommands 标特殊命令。",
+  "check": "无：缺帮助就不打印。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/CommandRunner.java",
+    257,
+    "showUsage"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/core/HelpCommand.java",
+    79,
+    "run"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/core/HintCommand.java",
+    78,
+    "showCommandOptionHints"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/CommandCompleter.java",
+    50,
+    "getOptionsHelp"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/SpringCli.java",
+    52,
+    "setHiddenCommands"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-16",
+  "name": "命令选项声明与解析 OptionHandler",
+  "what": "每个命令的选项写成声明，解析、帮助、选项清单由基类统一做。",
+  "fixed": "首次取解析器时调 options() 登记；run 复制参数、把 -cp 改成 --cp、逐个过 argumentProcessor、解析、交给 run(OptionSet)；帮助文本和选项清单从同一解析器导出。",
+  "slot": "覆盖 options() 用 option(名或别名, 说明) 加 withRequiredArg/defaultsTo，覆盖 run(OptionSet)；构造时可传参数改写函数（init 用它改写一组驼峰旧名）。",
+  "check": "运行时：未知选项或缺参数时 parse 抛异常，由运行器打印；取值范围各命令自己查。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/options/OptionHandler.java",
+    86,
+    "run"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/options/OptionHandler.java",
+    83,
+    "options"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/options/OptionHandler.java",
+    92,
+    "argumentProcessor"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/InitCommand.java",
+    147,
+    "options"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/InitCommand.java",
+    282,
+    "processArgument"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "行里只有名字、说明、有无参数和默认值，类型都是字符串，范围和取值校验写在各命令的代码里。",
+  "also": [
+   "X03/S05",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-17",
+  "name": "内嵌 Shell 把命令包成派生进程 ForkProcessCommand",
+  "what": "交互式 Shell 里每条命令默认另起 JVM 执行，不污染常驻进程，Ctrl-C 能转给子进程。",
+  "fixed": "登记时除 NON_FORKED_COMMANDS 里的类型外都包一层：名字和帮助原样转给被包命令，run 改成用当前类路径起子进程；收到中断先问最后执行的命令。",
+  "slot": "照常实现 Command，Shell 自动套层；例外写在静态集合里。",
+  "check": "运行时：起子进程抛出的异常由 CommandRunner.handleError 处理；例外集合写错无人检查。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/Shell.java",
+    93,
+    "convertToForkCommand"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/ForkProcessCommand.java",
+    62,
+    "run"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/Shell.java",
+    46,
+    "VersionCommand"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/shell/Shell.java",
+    212,
+    "handleSigInt"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有写死的一层，没有层的先后可定；里层 run 从不被直接调用，而是换个进程执行。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-18",
+  "name": "encodepassword 按算法名挑口令编码器",
+  "what": "同一个命令支持几种编码算法，用 -a 指定。",
+  "fixed": "静态表「名字 → Supplier<PasswordEncoder>」；默认 default；恰好一个口令参数才继续；查不到打印可选值并返回错误；选项说明从同一张表拼出。",
+  "slot": "加算法要改静态表；编码器实现 Spring Security 的 PasswordEncoder。",
+  "check": "运行时：未知算法名在 run(OptionSet) 里打错误返回 ERROR。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/encodepassword/EncodePasswordCommand.java",
+    45,
+    "default"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/encodepassword/EncodePasswordCommand.java",
+    92,
+    "ENCODERS"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/encodepassword/EncodePasswordCommand.java",
+    94,
+    "Unknown"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/encodepassword/EncodePasswordCommand.java",
+    78,
+    "keySet"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表是类内静态常量，外部不能登记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-19",
+  "name": "项目生成服务的能力发现与类型挑选（InitializrService、determineProjectType）",
+  "what": "客户端不写死服务端支持什么，先取元数据再决定请求哪个地址。",
+  "fixed": "带版本化 Accept 取元数据；指定 --type 就按 id 查；否则给了 build/format 就按标签过滤且必须恰好剩一个；否则用服务端默认类型；取类型的 action 拼地址。--list 时服务端给纯文本就原样打印。",
+  "slot": "服务端在元数据里声明类型、标签、默认值、依赖；用户用 --target 换服务端。",
+  "check": "运行时：找不到、多个、无默认都抛 ReportableException 并提示 --list；依赖 id 客户端不核对。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/ProjectGenerationRequest.java",
+    353,
+    "determineProjectType"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/ProjectGenerationRequest.java",
+    370,
+    "size"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/InitializrService.java",
+    96,
+    "loadMetadata"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/InitializrServiceMetadata.java",
+    100,
+    "getDefaultType"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/InitializrService.java",
+    118,
+    "text/plain"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只有服务端单方声明能力，客户端照着选，不支持就报错，没有框架兜底的替代做法。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-20",
+  "name": "写出生成结果的保护：不越出目标目录、不默认覆盖（ProjectGenerator）",
+  "what": "压缩包和文件名来自远端服务，解到本地不能写到目录外，也不能悄悄盖掉已有文件。",
+  "fixed": "解压逐项取规范路径，不在目标目录下就抛异常；已存在且没有 --force 就抛异常；单文件写出同样要 --force；服务端给的文件名只留最后一段。",
+  "slot": "无扩展点；用户用 --force 放开覆盖。",
+  "check": "运行时抛 ReportableException；逐项检查逐项写，中途失败时前面的文件已经写下。",
+  "anchors": [
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/ProjectGenerator.java",
+    107,
+    "startsWith"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/ProjectGenerator.java",
+    112,
+    "overwrite"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/ProjectGenerator.java",
+    131,
+    "overwrite"
+   ],
+   [
+    "cli/spring-boot-cli/src/main/java/org/springframework/boot/cli/command/init/InitializrService.java",
+    236,
+    "getName"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是缺省从严的写盘防护：不涉及多家选一（X01）、失败撤销（X05）或先全部验过再提交（X06，这里边查边写）。",
+  "also": [],
+  "refine": ""
+ }
+]

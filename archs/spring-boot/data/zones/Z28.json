@@ -1,0 +1,558 @@
+[
+ {
+  "id": "Z28-01",
+  "name": "缓存实现按次序挑一套（CacheType → 配置类对照表、CacheCondition、CacheManagerValidator）",
+  "what": "类路径上可能同时有多种缓存库，应用只要一个 CacheManager：按枚举次序挨个试，或按 spring.cache.type 点名。",
+  "fixed": "CacheConfigurationImportSelector 按 CacheType 枚举次序导入全部配置类；每个配置类带 @ConditionalOnMissingBean(CacheManager)，排在前面且条件成立的先建出管理器，后面的让位。CacheCondition 在没配类型时全部放行，配了类型时只放行对照表里对应的那一类。都没有时落到 Simple（ConcurrentMapCacheManager）。",
+  "slot": "用户自己定义 CacheManager 或名为 cacheResolver 的 bean 时整套不启用；配 spring.cache.type 点名（NONE 得到 NoOpCacheManager）。候选本身写死在对照表里。",
+  "check": "启动时：点名的实现因缺类或缺依赖 bean 没建出管理器时，CacheManagerValidator.afterPropertiesSet 在该单例初始化时断言失败，消息带上所选类型。不点名时从不失败（Simple 兜底），实际用了哪套没有提示。整套只在应用开了缓存注解（有 CacheAspectSupport bean）时才启用。",
+  "anchors": [
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheAutoConfiguration.java",
+    115,
+    "CacheType.values"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheAutoConfiguration.java",
+    101,
+    "Assert.state"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheConfigurations.java",
+    28,
+    "CacheType.GENERIC"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheCondition.java",
+    46,
+    "required"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/SimpleCacheConfiguration.java",
+    30,
+    "ConcurrentMapCacheManager"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选、次序和对照表都写死（枚举加静态 Map），不能由第三方登记新的一种；只在启动时选一次，运行中不换。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": "“按固定次序试、点名则只试一个、点名没装就报错”的挑选"
+ },
+ {
+  "id": "Z28-02",
+  "name": "缓存管理器定制器按泛型类型收集套用（CacheManagerCustomizers）",
+  "what": "不同缓存实现的管理器类型不同，使用者的定制器只该作用到自己声明的那一种管理器上。",
+  "fixed": "收齐全部 CacheManagerCustomizer bean（按序），每套缓存配置建好管理器后统一调 customize；LambdaSafe 按定制器的泛型参数过滤，类型对不上的跳过。",
+  "slot": "声明 CacheManagerCustomizer<具体管理器类型> 的 bean。",
+  "check": "编译器限定泛型上界为 CacheManager；类型和实际管理器对不上时只跳过（记调试日志），没有任何报错。NoOpCacheConfiguration 不调用定制器。",
+  "anchors": [
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheAutoConfiguration.java",
+    57,
+    "CacheManagerCustomizers"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheManagerCustomizers.java",
+    42,
+    "LambdaSafe.callbacks"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheManagerCustomizer.java",
+    25,
+    "customize"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/SimpleCacheConfiguration.java",
+    35,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体都对不上：回调的目的就是改对象（不是 S20），没有放行/拒绝裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序列表，挨个改同一个对象，并按泛型挑适用者。",
+  "also": [],
+  "refine": "按回调自己声明的泛型类型决定适不适用"
+ },
+ {
+  "id": "Z28-03",
+  "name": "缓存指标：按缓存类型找指标提供者并登记（CacheMeterBinderProvider / CacheMetricsRegistrar）",
+  "what": "各缓存库暴露统计的办法不同，登记指标时要按缓存对象的实际类型找到会读它的那一家。",
+  "fixed": "CacheMetricsRegistrar 先剥掉事务装饰器、补上 name 标签，用 LambdaSafe 在提供者里只调泛型类型匹配的，取第一个非空的 MeterBinder 绑到注册表。启动时配置类把每个 CacheManager 当时已有的缓存名挨个登记，标签 cache.manager 由 bean 名去掉 cacheManager 后缀得到。",
+  "slot": "实现 CacheMeterBinderProvider<缓存类型> 并注册为 bean；框架自带 Cache2k、Caffeine、Hazelcast、JCache、Redis 五家，按类路径装配。运行中新建的缓存自己调 CacheMetricsRegistrar.bindCacheToRegistry。",
+  "check": "无：找不到提供者时 bindCacheToRegistry 只返回 false，启动登记处不看返回值；启动之后才创建的缓存不会自动登记。",
+  "anchors": [
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/metrics/CacheMetricsRegistrar.java",
+    64,
+    "LambdaSafe.callbacks"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/metrics/CacheMetricsRegistrar.java",
+    68,
+    "findFirst"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/metrics/CacheMeterBinderProvider.java",
+    31,
+    "getMeterBinder"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/metrics/CacheMetricsRegistrarConfiguration.java",
+    62,
+    "getCacheNames"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/metrics/RedisCacheMeterBinderProvider.java",
+    22,
+    "getMeterBinder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "以实现类的泛型参数当登记钥匙"
+ },
+ {
+  "id": "Z28-04",
+  "name": "缓存端点跨管理器按名查找，重名拒绝（CachesEndpoint / NonUniqueCacheException）",
+  "what": "多个缓存管理器下可能有同名缓存，查看或清除单个缓存时不能随便挑一个。",
+  "fixed": "先按缓存名（和可选的管理器名）在全部管理器里收集匹配项；超过一个就抛 NonUniqueCacheException 列出管理器名，一个返回，零个返回空。Web 扩展把它分别翻成 400、200/204、404。",
+  "slot": "调用方传 cacheManager 参数消除歧义；端点能看到的管理器是容器里可自动装配的全部 CacheManager bean。",
+  "check": "运行时：请求到达时检查匹配数，多于一个即拒绝，什么也不清。不带名字的清除操作对全部管理器全部缓存生效，没有这道检查。",
+  "anchors": [
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/actuate/endpoint/CachesEndpoint.java",
+    123,
+    "entries.size"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/actuate/endpoint/CachesEndpoint.java",
+    103,
+    "cacheManagers"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/actuate/endpoint/CachesEndpointWebExtension.java",
+    39,
+    "NonUniqueCacheException"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/actuate/endpoint/NonUniqueCacheException.java",
+    23,
+    "NonUniqueCacheException"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是“简称在多个命名空间里撞名时怎么办”：不是按规则选一家实现（选不出就拒绝，让调用方补限定名），也没有框架固定流程加别人填的扩展点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-05",
+  "name": "Redis 客户端二选一（LettuceConnectionConfiguration / JedisConnectionConfiguration）",
+  "what": "同一套 RedisConnectionFactory 有 Lettuce、Jedis 两种实现，应用只要一个。",
+  "fixed": "按 @Import 次序先 Lettuce 后 Jedis；spring.data.redis.client-type 缺省时两者都放行，靠类路径和“还没有 RedisConnectionFactory”决定，先到先得。两者共用基类算出连接形态和配置对象。",
+  "slot": "配 client-type=lettuce 或 jedis；或自己定义 RedisConnectionFactory bean 整个替换。",
+  "check": "无：点名的客户端库不在类路径上时只是不建连接工厂，这里没有像缓存那样的专门断言，要等到别处需要连接工厂时才暴露。",
+  "anchors": [
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisAutoConfiguration.java",
+    40,
+    "LettuceConnectionConfiguration"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/LettuceConnectionConfiguration.java",
+    60,
+    "client-type"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/JedisConnectionConfiguration.java",
+    51,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/JedisConnectionConfiguration.java",
+    52,
+    "client-type"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有写死的两个候选和固定次序，不能登记第三种；启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-06",
+  "name": "Redis 部署形态挑选：哨兵、集群、静态主从、单机（DataRedisConnectionConfiguration.determineMode）",
+  "what": "同一组连接属性可能描述四种部署，连接工厂只能按一种建。",
+  "fixed": "基类构造时按固定次序问：有哨兵配置用哨兵，否则集群，否则静态主从，否则单机；每种配置先取用户的 Redis*Configuration bean，没有才用 ConnectionDetails 拼。两个客户端各用一个对 Mode 的 switch 建工厂。",
+  "slot": "提供对应的 RedisSentinelConfiguration 等 bean，或让 DataRedisConnectionDetails 的 getSentinel / getCluster / getMasterReplica 返回非空（属性实现见 PropertiesDataRedisConnectionDetails）。",
+  "check": "同时配了多种时无人拦，按次序静默取第一种。Jedis 遇到静态主从在创建连接工厂时抛 IllegalStateException（启动时）；哨兵缺 master 名在取值时断言（启动时）。",
+  "anchors": [
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisConnectionConfiguration.java",
+    203,
+    "getSentinelConfig"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisConnectionConfiguration.java",
+    209,
+    "getMasterReplicaConfiguration"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/JedisConnectionConfiguration.java",
+    98,
+    "not supported by Jedis"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/LettuceConnectionConfiguration.java",
+    114,
+    "this.mode"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisConnectionDetails.java",
+    63,
+    "getSentinel"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "四种形态和优先次序写死在一串 if 里，没有登记表，也不检查互斥；启动时定一次。",
+  "also": [],
+  "refine": "多组互斥配置按固定优先级取一组"
+ },
+ {
+  "id": "Z28-07",
+  "name": "监听容器的缺省装配与配置器（RedisMessageListenerContainerConfigurer）",
+  "what": "框架给一个按属性配好的监听容器；使用者要自建容器时，仍能套用同一套属性。",
+  "fixed": "缺省容器由 configure 依次设连接工厂、自启动、订阅等待时间、恢复退避；虚拟线程时另换执行器。没有别人启用监听注解时自动补 @EnableRedisListeners。",
+  "slot": "注入 RedisMessageListenerContainerConfigurer，对自建的容器调 configure；以固定 bean 名定义容器即可替换缺省的。",
+  "check": "无，仅约定：自建容器不调 configure 就拿不到属性设置。",
+  "anchors": [
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/RedisMessageListenerContainerConfigurer.java",
+    44,
+    "configure"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisAnnotationDrivenConfiguration.java",
+    69,
+    "configurer.configure"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisAnnotationDrivenConfiguration.java",
+    41,
+    "redisMessageListenerContainerConfigurer"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/DataRedisAnnotationDrivenConfiguration.java",
+    75,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是把一组属性套到对象上的可复用方法：框架没有回调使用者的固定流程，也不在多种实现间选择，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-08",
+  "name": "Hazelcast 实例的来源挑选：先客户端后内嵌服务端，各按配置来源次序",
+  "what": "同一个 HazelcastInstance 可能是连外部集群的客户端，也可能是内嵌成员；配置可能来自 bean、连接信息、指定文件或默认位置的文件。",
+  "fixed": "先导入客户端配置再导入服务端配置，服务端整段以“还没有 HazelcastInstance”为条件。客户端侧：已有 HazelcastConnectionDetails 就用它，否则在没有 ClientConfig bean 且客户端配置文件条件成立时按属性建，或用唯一的 ClientConfig bean；服务端侧：没有 Config bean 时按文件条件读文件，有唯一的 Config bean 时直接用。指定了 spring.hazelcast.config 时客户端条件要读文件内容认是不是客户端配置。实例名非空时用 getOrCreate。",
+  "slot": "定义 ClientConfig 或 Config bean、设 spring.hazelcast.config 或系统属性、把 hazelcast(-client).xml/yaml 放到工作目录或类路径根、由服务连接提供 HazelcastConnectionDetails。",
+  "check": "启动时：指定的配置文件不存在时，HazelcastProperties.resolveConfigLocation 在建实例时断言失败。文件读不出类型时条件方法吞掉异常并判为匹配（按客户端处理），错误推迟到解析时。什么配置都找不到时服务端条件不成立，不建实例。",
+  "anchors": [
+   [
+    "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastAutoConfiguration.java",
+    29,
+    "HazelcastClientConfiguration.class"
+   ],
+   [
+    "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastServerConfiguration.java",
+    38,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastClientConfigAvailableCondition.java",
+    59,
+    "ClientConfigRecognizer"
+   ],
+   [
+    "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastConnectionDetailsConfiguration.java",
+    29,
+    "HazelcastClientConfigAvailableCondition"
+   ],
+   [
+    "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastProperties.java",
+    45,
+    "Assert.state"
+   ],
+   [
+    "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastConfigResourceCondition.java",
+    39,
+    "System.getProperty"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "来源和先后写死在嵌套配置类的注解里，只有客户端、服务端两种，不能登记；启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-09",
+  "name": "各种客户端与缓存的 Customizer 按序套用到构建器或配置对象上",
+  "what": "框架建好客户端、缓存或校验器的构建器后，要给使用者改任意细节的机会，而不必整个替换。",
+  "fixed": "框架先按属性填构建器，再按 orderedStream 次序挨个调定制器，最后 build。包括 ClientResourcesBuilderCustomizer、LettuceClientConfigurationBuilderCustomizer、LettuceClientOptionsBuilderCustomizer、JedisClientConfigurationBuilderCustomizer、Cache2kBuilderCustomizer、CouchbaseCacheManagerBuilderCustomizer、RedisCacheManagerBuilderCustomizer、JCachePropertiesCustomizer、JCacheManagerCustomizer、HazelcastConfigCustomizer、ValidationConfigurationCustomizer。Hazelcast 自带的两个定制器标 @Order(0)，让使用者的排在后面覆盖。",
+  "slot": "声明对应接口的 bean，用 @Order 定先后。框架自己的观测与 Hazelcast 支持也走同一接口接入。",
+  "check": "编译器只查方法签名。定制器所在的那条装配路径没走到时静默不调：用户自己给了 Hazelcast Config bean、或自己给了连接工厂 / 管理器时，对应定制器不生效。",
+  "anchors": [
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/LettuceConnectionConfiguration.java",
+    147,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/RedisCacheConfiguration.java",
+    60,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastServerConfiguration.java",
+    63,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-validation/src/main/java/org/springframework/boot/validation/autoconfigure/ValidationAutoConfiguration.java",
+    52,
+    "customize"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/observation/LettuceObservationAutoConfiguration.java",
+    34,
+    "ClientResourcesBuilderCustomizer"
+   ],
+   [
+    "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/LettuceClientConfigurationBuilderCustomizer.java",
+    28,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体都对不上：回调的目的就是改对象（不是 S20），没有放行/拒绝裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序列表，每个回调接力改同一个构建器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-10",
+  "name": "序列化库 Builder 的定制链：内置属性定制器排在 0，使用者的排后覆盖（Jackson 3 / Jackson 2 / Gson / kotlinx）",
+  "what": "序列化器要先套上 spring.* 属性和收集到的模块，使用者还要能在此之上改任何设置。",
+  "fixed": "框架建空构建器，按序调全部定制器再 build。内置定制器实现 Ordered 返回 0，没标顺序的使用者定制器排在后面，所以同一项以使用者为准。Jackson 内置定制器内部次序固定：Jackson 2 兼容默认值、自动发现模块、包含规则、时区、处理器实例化器、可见性、各组特性开关、日期格式、命名策略、模块、地区等。模块由容器里全部 JacksonModule bean 收集。JsonMapper.Builder 是原型 bean。",
+  "slot": "声明 XxxBuilderCustomizer bean（Json/Cbor/Xml 的 Factory 与 Mapper 各一对、Gson、kotlinx、Jackson2ObjectMapperBuilderCustomizer），或声明 JacksonModule bean。ProblemDetail 的混入就是用定制器加的。",
+  "check": "属性里写的命名策略常量名找不到时启动时断言失败；定制器之间改同一项无人检查，后改者胜；使用者把顺序标成小于 0 时反而会被内置属性覆盖。用户自己定义了 Builder 或 Mapper bean 时整条链不走。",
+  "anchors": [
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+    117,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+    496,
+    "return 0"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+    623,
+    "addModules"
+   ],
+   [
+    "module/spring-boot-gson/src/main/java/org/springframework/boot/gson/autoconfigure/GsonAutoConfiguration.java",
+    41,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-gson/src/main/java/org/springframework/boot/gson/autoconfigure/GsonAutoConfiguration.java",
+    66,
+    "return 0"
+   ],
+   [
+    "module/spring-boot-kotlinx-serialization-json/src/main/java/org/springframework/boot/kotlinx/serialization/json/autoconfigure/KotlinxSerializationJsonAutoConfiguration.java",
+    42,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-jackson2/src/main/java/org/springframework/boot/jackson2/autoconfigure/Jackson2AutoConfiguration.java",
+    153,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+    163,
+    "ObjectProvider<JacksonModule>"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体都对不上：回调能改结果（不是 S20），没有裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序列表，内置默认也作为其中一环参加排序。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": "内置默认以固定次序值参加同一条链，使用者天然覆盖"
+ },
+ {
+  "id": "Z28-11",
+  "name": "@JacksonComponent / @JsonComponent 序列化器的扫描登记（JacksonComponentModule / JsonComponentModule）",
+  "what": "自写的序列化器、反序列化器要进到全局 mapper，不想逐个手工注册。",
+  "fixed": "模块 bean 初始化时沿 BeanFactory 层级向上找所有带注解的 bean，按实现的接口分成值序列化、键序列化、反序列化、键反序列化登记；嵌套的静态类也实例化后登记；目标类型取注解的 type，缺省从泛型参数解析。AOT 时另登记嵌套类的反射提示。",
+  "slot": "在类上标 @JacksonComponent（旧版 @JsonComponent），实现对应接口；该模块 bean 由框架随 Jackson 自动装配进模块清单。",
+  "check": "启动时（模块 bean 的 afterPropertiesSet）：泛型解析不出、type 与泛型类型不兼容、键反序列化器没写 type 都会断言失败。没实现任何一种接口、或两个组件登记同一类型时无人提示。",
+  "anchors": [
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonComponentModule.java",
+    80,
+    "getBeansWithAnnotation"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonComponentModule.java",
+    151,
+    "Assert.isAssignable"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonComponent.java",
+    55,
+    "JacksonComponent"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonComponentModule.java",
+    139,
+    "Assert.notEmpty"
+   ],
+   [
+    "module/spring-boot-jackson2/src/main/java/org/springframework/boot/jackson2/JsonComponentModule.java",
+    83,
+    "getBeansWithAnnotation"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+    100,
+    "JacksonComponentModule"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-12",
+  "name": "@JacksonMixin / @JsonMixin 混入的包扫描登记（JacksonMixinModuleEntries）",
+  "what": "给改不了源码的类型补序列化注解，混入类写在应用包里就应当生效。",
+  "fixed": "在自动配置包下扫描带注解的类（接口、抽象类也算），读出目标类型记进“目标 → 混入”表，再由模块逐行 setMixInAnnotation。AOT 时把扫描结果生成为代码，运行期不再扫描。",
+  "slot": "在混入类上标 @JacksonMixin 并写目标类型；也可用 Builder 自己拼表。",
+  "check": "启动时：注解没写任何目标类型时，扫描处断言失败。同一目标两个混入时后扫到的覆盖前者，无提示；没有自动配置包时静默不扫。",
+  "anchors": [
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonMixinModuleEntries.java",
+    70,
+    "findCandidateComponents"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonMixinModuleEntries.java",
+    86,
+    "Assert.state"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonMixinModuleEntries.java",
+    138,
+    "entries.put"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonMixinModule.java",
+    29,
+    "setMixInAnnotation"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/JacksonMixinModuleEntriesBeanRegistrationAotProcessor.java",
+    77,
+    "create"
+   ],
+   [
+    "module/spring-boot-jackson2/src/main/java/org/springframework/boot/jackson2/JsonMixinModuleEntries.java",
+    90,
+    "Assert.state"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": "扫描结果在构建期固化成代码"
+ },
+ {
+  "id": "Z28-13",
+  "name": "校验器的来源挑选与包装（ValidatorAdapter.get）",
+  "what": "Web 层需要一个 Spring Validator：可能是使用者给的、容器里已有的，或要现建一个；对不是自己建的对象不能代管生命周期。",
+  "fixed": "给了校验器就包装它；否则取容器里的 jakarta Validator bean；再没有就现建 OptionalValidatorFactoryBean。包装时记下 existingBean，只有非现成的才转发 setApplicationContext、初始化和销毁。",
+  "slot": "WebMvc / WebFlux 配置把 WebMvcConfigurer 之类给的校验器传进来；或自己定义 Validator bean。",
+  "check": "无：现建时取消息插值器抛 ValidationException 被吞掉；类路径上没有校验提供方时靠 OptionalValidatorFactoryBean 静默降级。",
+  "anchors": [
+   [
+    "module/spring-boot-validation/src/main/java/org/springframework/boot/validation/autoconfigure/ValidatorAdapter.java",
+    98,
+    "get"
+   ],
+   [
+    "module/spring-boot-validation/src/main/java/org/springframework/boot/validation/autoconfigure/ValidatorAdapter.java",
+    107,
+    "existing"
+   ],
+   [
+    "module/spring-boot-validation/src/main/java/org/springframework/boot/validation/autoconfigure/ValidatorAdapter.java",
+    75,
+    "existingBean"
+   ],
+   [
+    "module/spring-boot-validation/src/main/java/org/springframework/boot/validation/autoconfigure/ValidatorAdapter.java",
+    132,
+    "ValidationException"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    558,
+    "ValidatorAdapter.get"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "三个来源的次序写死，没有登记表；装配时定一次。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ }
+]

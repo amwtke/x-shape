@@ -1,0 +1,1146 @@
+{
+ "unit": "W20",
+ "results": [
+  {
+   "id": "Z02-11",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "默认工厂从 spring.factories 装入全部处理器，按参数类型给构造器注入延迟日志和引导上下文；次序由装入器按 order 值排好，框架自带的和使用者的混在一起排。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/support/SpringFactoriesEnvironmentPostProcessorsFactory.java",
+      31,
+      39
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "只在使用 AOT 产物时：构建期生成的处理器插到下标 0，排在所有按 order 排好的处理器之前。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+      149,
+      161
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "run 建好环境、还没有上下文时发 environmentPrepared 事件，监听器就在这里被调；之后框架才把默认属性源挪到最后。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      340,
+      344
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "取清单后挨个调，每个就地改同一个 Environment，没有返回值；后一个能看到并覆盖前一个放进去的属性源。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+      119,
+      128
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "自带的一个例子：按名字找到系统环境属性源，原位换成包装过的版本；找不到就什么也不做。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/support/SystemEnvironmentPropertySourceEnvironmentPostProcessor.java",
+      44,
+      64
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "AOT 生成的类实例化失败抛 IllegalArgumentException。处理器自己抛的异常在上面的循环里没有 try，后面的不再执行，启动失败。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+      163,
+      174
+     ]
+    }
+   ],
+   "outside": "处理器的实例化和按 Ordered/@Order 排序在 Spring Framework 的 SpringFactoriesLoader.load 里；实例化失败默认在那边抛异常。监听器本身由事件广播器调到。",
+   "missing": []
+  },
+  {
+   "id": "Z04-14",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "build 返回一个组合定制器：先放按 logging.structured.json 属性做的那个（有这组属性才放），再接 spring.factories 登记的。登记的排在属性之后。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+      215,
+      233
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "格式化器构造时把自带成员声明和定制器接起来：自带成员先声明，定制在后。定制器为 null 就只用自带的。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/JsonWriterStructuredLogFormatter.java",
+      35,
+      43
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "of 里立刻执行这串声明，所以定制器只在建格式化器时跑一次，不是每条日志跑一次。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/json/JsonWriter.java",
+      142,
+      146
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "逐个就地改同一个 Members。这里换成 allowAll 过滤器，定制器泛型写的是哪种事件都照样调。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+      235,
+      241
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "属性定制器做的事：挂路径过滤和改名、追加字段，最后调 logging.structured.json.customizer 里列的类。它排在 spring.factories 的之前。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLoggingJsonPropertiesJsonMembersCustomizer.java",
+      37,
+      52
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "按类名实例化失败时抛 IllegalArgumentException；唯独 ClassNotFoundException 在这里静默放过。定制器执行时抛的异常会传出去，格式化器建不成。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+      43,
+      48
+     ]
+    }
+   ],
+   "outside": "spring.factories 里定制器的实例化与排序在 Spring Framework 的 SpringFactoriesLoader 里。",
+   "missing": []
+  },
+  {
+   "id": "Z05-11",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "LambdaSafe 自己不收集也不排序。调用方用 orderedStream 排好再交进来，这是一处例子。",
+     "cite": [
+      "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheAutoConfiguration.java",
+      54,
+      58
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "调用点的写法：callbacks(接口, 清单, 实参)，可换日志来源，invoke 里写真正要调的方法。",
+     "cite": [
+      "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheManagerCustomizers.java",
+      40,
+      46
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "invoke 按清单原顺序遍历，每个实例单独走一次过滤和调用。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      286,
+      294
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "过滤器通过才调；不通过直接返回无结果，什么日志也不记。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      147,
+      160
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "默认过滤器：取实现类在回调接口上的单个泛型参数，实参不是该类型就不调；解析不出来（常见于 lambda）按匹配处理。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      356,
+      367
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "要返回值时用 invokeAnd：被过滤掉或被跳过的实例不进结果流；回调返回 null 仍算一个结果。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      303,
+      312
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "只有异常消息为空或以实参类名开头的 ClassCastException 才当作 lambda 泛型不符，记 debug 后跳过；别的异常原样抛出，后面的不再调。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      162,
+      169
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-02",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "Boot 的各个定制器工厂登记在这里，使用者在自己的 spring.factories 里追加。",
+     "cite": [
+      "core/spring-boot-test/src/main/resources/META-INF/spring.factories",
+      1,
+      8
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "每个工厂按测试类返回一个定制器或 null。这一家在没有 @Import 或跑 AOT 产物时返回 null，没人报错。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizerFactory.java",
+      34,
+      47
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "加载上下文时，每个定制器先包成初始化器放进清单，应用自带的初始化器接在后面，之后才是测试声明的。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      336,
+      340
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "refresh 之前逐个执行初始化器（清单取出时已按 @Order 稳定排序，带顺序的应用初始化器可能排到定制器前面）。泛型不符断言失败；定制器抛异常不捕获，启动失败。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      603,
+      612
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "包装器只是把调用转给 customizeContext，没有返回值，定制器就地改上下文。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      473,
+      477
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "一个实现：把注解映射成的属性源放到最前、登记检查器。equals、hashCode 按属性内容比，决定两个测试能否共用上下文。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/PropertyMappingContextCustomizer.java",
+      39,
+      59
+     ]
+    }
+   ],
+   "outside": "工厂的装载、合并配置、按合并配置缓存上下文（用定制器的 equals、hashCode 比较）和工厂返回 null 时的丢弃都在 Spring Test 里。",
+   "missing": []
+  },
+  {
+   "id": "Z15-07",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "建端点时用 orderedStream 把全部 InfoContributor bean 排好固定成清单；使用者自己定义了 InfoEndpoint 则这里不建。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/info/InfoEndpointAutoConfiguration.java",
+      27,
+      31
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "每次读取新建一个 Builder，按清单挨个调，最后 build；不缓存。某一家抛异常这里没有 try，整次读取失败；清单为空就返回空对象。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/InfoEndpoint.java",
+      38,
+      45
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "各家写进同一张 Map，同名键后写的静默覆盖先写的。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/Info.java",
+      97,
+      100
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "一个自带实现：有值才写一项；值为 null 就什么也不加，没人报错。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/info/SimpleInfoContributor.java",
+      30,
+      35
+     ]
+    }
+   ],
+   "outside": "读端点的请求怎么路由到这个方法由端点基础设施完成。",
+   "missing": []
+  },
+  {
+   "id": "Z15-17",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "用 orderedStream 收齐全部提供者，固定交给端点。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/mappings/MappingsEndpointAutoConfiguration.java",
+      27,
+      31
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "读端点时从当前上下文沿父链向上，每个上下文单独收一遍。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/mappings/MappingsEndpoint.java",
+      38,
+      47
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "每个提供者以 getMappingName 为键放进 HashMap：重名时后者静默覆盖。返回值不检查；没有 try，某个提供者抛异常整次读取失败。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/web/mappings/MappingsEndpoint.java",
+      49,
+      55
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "一个实现：只交自己那份（已注册的 Servlet 过滤器），键名 servletFilters；不是 Web 上下文时返回空列表，键仍在。",
+     "cite": [
+      "module/spring-boot-servlet/src/main/java/org/springframework/boot/servlet/actuate/web/mappings/FiltersMappingDescriptionProvider.java",
+      35,
+      52
+     ]
+    }
+   ],
+   "outside": "过滤器清单本身由 Servlet 容器提供；读端点的请求路由在端点基础设施里。",
+   "missing": []
+  },
+  {
+   "id": "Z16-08",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "内置的探针后处理器登记为 bean（management.endpoint.health.probes.enabled 缺省开）。它的类标了 LOWEST_PRECEDENCE，排在最后。",
+     "cite": [
+      "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesAutoConfiguration.java",
+      47,
+      52
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "任何 HealthEndpointGroups bean 初始化后都走这里，使用者自己定义的分组表也一样。",
+     "cite": [
+      "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/HealthEndpointConfiguration.java",
+      102,
+      108
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "按 orderedStream 依次调，返回值替换原对象再交给下一个，最后一个的返回值成为实际的 bean；不检查返回内容，抛异常则启动失败。",
+     "cite": [
+      "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/HealthEndpointConfiguration.java",
+      110,
+      116
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "内置这一个不改原表，而是包一层新对象返回。",
+     "cite": [
+      "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroupsPostProcessor.java",
+      35,
+      38
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "liveness、readiness 各判一次：没有同名组就新建；有但没写 include/exclude 就保留探针默认成员；写了就只按需补路径。",
+     "cite": [
+      "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java",
+      68,
+      80
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "使用者已定义同名组时的两种处理。只有开了 add-additional-paths 且该组没有自己的附加路径，才补主端口探针路径。",
+     "cite": [
+      "module/spring-boot-health/src/main/java/org/springframework/boot/health/autoconfigure/actuate/endpoint/AvailabilityProbesHealthEndpointGroups.java",
+      87,
+      102
+     ]
+    }
+   ],
+   "outside": "BeanPostProcessor 在 bean 初始化后被调用的时机由 Spring Framework 决定。",
+   "missing": []
+  },
+  {
+   "id": "Z18-06",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "服务端固定次序：压缩、解压注册表和执行器（有 bean 才加）→属性映射→使用者的。后执行的覆盖先执行的，所以使用者胜过属性。",
+     "cite": [
+      "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/GrpcServerBuilderCustomizers.java",
+      48,
+      56
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "客户端同样次序，没有执行器；最后固定追加缺省服务配置那一步，排在使用者的构建器定制之后。",
+     "cite": [
+      "module/spring-boot-grpc-client/src/main/java/org/springframework/boot/grpc/client/autoconfigure/GrpcChannelBuilderCustomizers.java",
+      55,
+      63
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "整条链作为一个列表交给通道工厂，工厂建通道时才执行。服务端的 Netty 工厂同样接收 forFactory()。",
+     "cite": [
+      "module/spring-boot-grpc-client/src/main/java/org/springframework/boot/grpc/client/autoconfigure/NettyGrpcClientConfiguration.java",
+      41,
+      46
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "建构建器时按构建器类型经 LambdaSafe 逐个调，就地改；泛型对不上的静默跳过。服务端的 apply 写法相同。",
+     "cite": [
+      "module/spring-boot-grpc-client/src/main/java/org/springframework/boot/grpc/client/autoconfigure/GrpcChannelBuilderCustomizers.java",
+      96,
+      100
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "最后一步：属性先写 Map，使用者的 GrpcClientDefaultServiceConfigCustomizer 再改同一个；Map 为空就不设缺省服务配置。",
+     "cite": [
+      "module/spring-boot-grpc-client/src/main/java/org/springframework/boot/grpc/client/autoconfigure/GrpcChannelBuilderCustomizers.java",
+      79,
+      88
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "健康检查没启用就直接返回；已有配置里的服务名与属性不一致时断言失败。别的回调抛异常这条链不捕获。",
+     "cite": [
+      "module/spring-boot-grpc-client/src/main/java/org/springframework/boot/grpc/client/autoconfigure/PropertiesGrpcClientDefaultServiceConfigCustomizer.java",
+      46,
+      56
+     ]
+    }
+   ],
+   "outside": "gRPC 服务端与通道工厂在建构建器时调用这条链，工厂本身在 Spring gRPC 库里。",
+   "missing": []
+  },
+  {
+   "id": "Z19-07",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "第一次用到时取全部定制器 bean，按 Ordered/@Order 排一次并缓存。属性定制器次序 0，没标顺序的使用者定制器排在它后面。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServerFactoryCustomizerBeanPostProcessor.java",
+      66,
+      79
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "内置项靠 order 值插位：虚拟线程这一个紧跟在属性定制器后面。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/TomcatVirtualThreadsWebServerFactoryCustomizer.java",
+      31,
+      34
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "任何 WebServerFactory bean 初始化之前进这里，服务器此时还没有建。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServerFactoryCustomizerBeanPostProcessor.java",
+      47,
+      52
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "经 LambdaSafe 按定制器泛型挑能接这个工厂的，逐个就地改同一个工厂。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServerFactoryCustomizerBeanPostProcessor.java",
+      60,
+      64
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "一个实现：只往工厂里再登记一个上下文定制器，留到建服务器时执行。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/WebSocketTomcatWebServerFactoryCustomizer.java",
+      23,
+      25
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "同类的另一处：ForwardedHeaderFilterCustomizer 不走这条链，建过滤器时用 ifAvailable 取一个调用。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/autoconfigure/servlet/ServletWebServerConfiguration.java",
+      70,
+      73
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "类型对不上的定制器静默跳过，连日志都没有；定制器抛的异常不捕获，启动失败。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      356,
+      367
+     ]
+    }
+   ],
+   "outside": "BeanPostProcessor 在工厂 bean 初始化前被调用的时机由 Spring Framework 决定。",
+   "missing": []
+  },
+  {
+   "id": "Z19-08",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "建工厂时按 orderedStream 放入使用者的四类定制器 bean。属性映射是在这之后往同一清单追加的，所以同一项属性会盖过使用者的 bean。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/servlet/TomcatServletWebServerAutoConfiguration.java",
+      64,
+      69
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "取 WebServer 时开始装配：先建 Tomcat（连接器、服务器定制），再准备上下文。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+      152,
+      157
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "主连接器在这里定制；装完引擎和附加连接器后跑 TomcatServerCustomizer。附加连接器不经过 customizeConnector。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      436,
+      451
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "连接器内固定次序：协议处理器定制器→URI 编码→HTTP/2→SSL→压缩→连接器定制器，使用者能改掉前面设的值。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      464,
+      479
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "协议处理器定制器按泛型经 LambdaSafe 调，类型不符静默跳过。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      489,
+      493
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "上下文装配的后半段：MIME、会话、Cookie 等框架设置在先，上下文定制器最后跑。响应式工厂只走监听、清引用、定制器三步。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/servlet/TomcatServletWebServerFactory.java",
+      322,
+      331
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "压缩本身也是一个连接器定制器：没开启或协议不是 HTTP/1.1 类时静默什么也不做。各定制循环没有 try，抛异常就建不成服务器。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/CompressionConnectorCustomizer.java",
+      31,
+      39
+     ]
+    }
+   ],
+   "outside": "连接器、上下文和服务器对象是 Tomcat 的；上下文里的初始化器和生命周期监听由 Tomcat 启动时回调。",
+   "missing": []
+  },
+  {
+   "id": "Z20-07",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "建工厂时按 orderedStream 放入使用者的 NettyServerCustomizer bean。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/autoconfigure/NettyReactiveWebServerAutoConfiguration.java",
+      50,
+      54
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "属性生成的定制在工厂初始化前追加到同一清单末尾，排在使用者 bean 之后，同一项以属性为准。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/autoconfigure/NettyReactiveWebServerFactoryCustomizer.java",
+      83,
+      89
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "取 WebServer 时先把 HttpServer 配好，再建 NettyWebServer。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+      61,
+      68
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "固定次序：SSL→压缩→协议与转发头→最后才跑定制器清单，定制器能改掉前面任何一项。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+      145,
+      157
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "每个定制器返回一个 HttpServer，作为下一个的输入；没有类型过滤。返回 null 或抛异常都不检查、不捕获。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+      207,
+      212
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "自带的压缩定制实现同一接口：阈值为负就跳过那一步；必须接住 compress 返回的新对象再返回。框架不检查返回值。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/CompressionCustomizer.java",
+      43,
+      53
+     ]
+    }
+   ],
+   "outside": "HttpServer 是 Reactor Netty 的不可变配置对象；绑定端口在启动阶段由它完成。",
+   "missing": []
+  },
+  {
+   "id": "Z20-08",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "按 orderedStream 把 NettyRouteProvider bean 依次登记到工厂。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/autoconfigure/NettyReactiveWebServerAutoConfiguration.java",
+      48,
+      54
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "启动时分两路：没有提供者就直接 handle 主处理器；有提供者才建路由表。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+      161,
+      168
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "提供者依次接力返回路由表，最后固定加一条匹配一切的路由给主处理器，使用者排不到它后面。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+      208,
+      213
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "框架自带的实现：在配置的路径上登记 WebSocket 路由，返回路由表。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketWebSocketNettyRouteProvider.java",
+      47,
+      54
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "启动路由时抛的异常在 start 里捕获，端口绑定类的转成 PortInUseException，别的包装后抛出；提供者返回值本身不检查。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+      110,
+      120
+     ]
+    }
+   ],
+   "outside": "路径匹配在 Reactor Netty 的 HttpServerRoutes 里：按登记先后匹配（推断）。",
+   "missing": []
+  },
+  {
+   "id": "Z22-04",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "先按属性或类路径选出构建器，虚拟线程时换掉 JDK 的执行器，然后才把按 orderedStream 排好的定制器交进去，所以使用者排在内置设置之后。",
+     "cite": [
+      "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/imperative/ImperativeHttpClientAutoConfiguration.java",
+      56,
+      62
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "响应式一侧内置的资源工厂定制器以 @Order(0) 登记，只接 Reactor 的构建器。",
+     "cite": [
+      "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/reactive/ReactiveHttpClientAutoConfiguration.java",
+      96,
+      101
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "建 ClientHttpRequestFactory 时用的就是定制完的构建器。使用者自定义了构建器 bean 时，整条定制链不走。",
+     "cite": [
+      "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/imperative/ImperativeHttpClientAutoConfiguration.java",
+      74,
+      80
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "每次把返回值写回数组再交给下一个。类型过滤的实参是最初那个构建器，不随替换更新。",
+     "cite": [
+      "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/imperative/ImperativeHttpClientAutoConfiguration.java",
+      65,
+      72
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "泛型写的构建器类型与实参不符的定制器静默跳过，不报错。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      356,
+      367
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "定制器抛的异常原样传出（lambda 泛型不符的 ClassCastException 除外，只记 debug）；返回 null 没有检查，会照样传给下一个。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      147,
+      160
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-05",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "RestClient 一侧：按 orderedStream 收齐 RestClientCustomizer 交给 configurer 固定下来。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/RestClientAutoConfiguration.java",
+      70,
+      74
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "内置的连接器定制标 @Order(0)，没标顺序的使用者定制器排在它后面，可以换掉连接器。",
+     "cite": [
+      "module/spring-boot-webclient/src/main/java/org/springframework/boot/webclient/autoconfigure/WebClientAutoConfiguration.java",
+      56,
+      62
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "Builder 是原型 bean：每个注入点新建一份，当场按序应用全部定制器，再交出去继续调整。",
+     "cite": [
+      "module/spring-boot-webclient/src/main/java/org/springframework/boot/webclient/autoconfigure/WebClientAutoConfiguration.java",
+      47,
+      54
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "RestClient 先设请求工厂，再逐个就地改同一个构建器；没有返回值。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/RestClientBuilderConfigurer.java",
+      52,
+      62
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "内置的一个：把一组转换器定制器接到同一个构建器上。它标 LOWEST_PRECEDENCE，排在链尾。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/HttpMessageConvertersRestClientCustomizer.java",
+      38,
+      41
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "没有任何 ClientHttpMessageConvertersCustomizer bean 时这个内置定制器根本不装。各循环都没有 try，定制器抛异常则 Builder 建不出来。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/RestClientAutoConfiguration.java",
+      88,
+      95
+     ]
+    }
+   ],
+   "outside": "WebClient.Builder、RestClient.Builder 和消息转换器构建器在 Spring Framework 里。",
+   "missing": []
+  },
+  {
+   "id": "Z22-07",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "自动配置按 orderedStream 收齐各类定制器，交给 configurer；之后由它写进 RestTemplateBuilder。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/RestTemplateAutoConfiguration.java",
+      54,
+      56
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "使用者用 additionalRequestCustomizers 追加在已有的后面；requestCustomizers 则整组替换。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilder.java",
+      629,
+      636
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "配置 RestTemplate 时装初始化器。认证、默认头、请求定制器三样都没有就不装。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilder.java",
+      722,
+      729
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "每个请求依次：基本认证→默认头（只补缺）→请求定制器。定制器最后跑，能覆盖前两步和调用方的头。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilderClientHttpRequestInitializer.java",
+      46,
+      54
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "内置认证只在还没有 Authorization 头时加。",
+     "cite": [
+      "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/BasicAuthentication.java",
+      37,
+      41
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "泛型写的请求类型对不上的定制器静默跳过；定制器抛异常不捕获，这次请求失败。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      356,
+      367
+     ]
+    }
+   ],
+   "outside": "请求初始化器由 Spring Framework 的 RestTemplate 在每次创建请求时调用。",
+   "missing": []
+  },
+  {
+   "id": "Z27-08",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "反应式一侧的 Netty 定制器标最高优先级，最先执行，后面的定制器都能盖掉它。",
+     "cite": [
+      "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoReactiveAutoConfiguration.java",
+      83,
+      88
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "建客户端时按 orderedStream 收齐定制器，以 MongoClientSettings bean 为底稿。使用者自己定义了 MongoClient 则整条不走。",
+     "cite": [
+      "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoAutoConfiguration.java",
+      45,
+      50
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "从底稿复制出构建器，逐个就地改，全部改完才建客户端。没有 try。",
+     "cite": [
+      "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoClientFactorySupport.java",
+      37,
+      47
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "内置的标准项：UUID 表示、连接串、SSL。使用者定义了 MongoClientSettings bean 时它不登记，这些要自己放进设置。",
+     "cite": [
+      "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/StandardMongoClientSettingsBuilderCustomizer.java",
+      40,
+      44
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "底稿里已有 transportSettings 就什么也不做；否则新建 EventLoopGroup 装上，bean 销毁时关掉。",
+     "cite": [
+      "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/MongoReactiveAutoConfiguration.java",
+      106,
+      113
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "没配 SSL 包就跳过；SSL 包带了协议或密码套件选项时断言失败，客户端建不出来。",
+     "cite": [
+      "module/spring-boot-mongodb/src/main/java/org/springframework/boot/mongodb/autoconfigure/StandardMongoClientSettingsBuilderCustomizer.java",
+      46,
+      53
+     ]
+    }
+   ],
+   "outside": "MongoClientSettings 构建器与传输层在 MongoDB 驱动里。",
+   "missing": []
+  },
+  {
+   "id": "Z27-09",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "内置的缺省定制器（order 0）也是清单里的一个 bean，和使用者的一起按 orderedStream 排；没标顺序的使用者排在它后面。",
+     "cite": [
+      "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+      83,
+      87
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "框架直接设节点、ApiKey 头（路径前缀在后面），这些不经过定制器清单。",
+     "cite": [
+      "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+      96,
+      99
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "四个回调点各挂一个 lambda：库回调时再取一次清单，按序调对应重载。此时只是登记，还没有执行。",
+     "cite": [
+      "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+      100,
+      107
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "最后立刻遍历一次 customize(Rest5ClientBuilder)，这一遍早于上面四类回调。",
+     "cite": [
+      "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+      108,
+      113
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "缺省定制器的一个重载：设连接和读超时；使用者排在后面的同名重载可以再改。没重写的重载是接口里的空方法。",
+     "cite": [
+      "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+      174,
+      181
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "build 时库才调四类回调，定制器抛的异常从这里冒出来，没有捕获，客户端 bean 创建失败。使用者定义了 Rest5Client 时不走这里。",
+     "cite": [
+      "module/spring-boot-elasticsearch/src/main/java/org/springframework/boot/elasticsearch/autoconfigure/ElasticsearchRestClientConfigurations.java",
+      122,
+      125
+     ]
+    }
+   ],
+   "outside": "四个内部构建器的回调由 Elasticsearch 的 Rest5ClientBuilder 在 build 时触发。",
+   "missing": []
+  },
+  {
+   "id": "Z28-02",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "按 orderedStream 收齐全部 CacheManagerCustomizer，存成一份清单。内置没有定制器，只有使用者的。",
+     "cite": [
+      "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheAutoConfiguration.java",
+      54,
+      58
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "每套缓存配置建好管理器、设完属性里的缓存名之后调 customize，所以定制器能盖掉属性。",
+     "cite": [
+      "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/SimpleCacheConfiguration.java",
+      27,
+      36
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "按定制器泛型过滤后逐个就地改同一个管理器，返回原对象。",
+     "cite": [
+      "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/CacheManagerCustomizers.java",
+      40,
+      46
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "声明的管理器类型和实际的不一致就静默跳过，连日志都没有。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      356,
+      367
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "兜底的 NoOp 管理器不调用定制器，声明了也不生效，没人报错。",
+     "cite": [
+      "module/spring-boot-cache/src/main/java/org/springframework/boot/cache/autoconfigure/NoOpCacheConfiguration.java",
+      25,
+      28
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "定制器抛异常原样传出，管理器 bean 创建失败；只有 lambda 引起的类型转换异常记 debug 后跳过。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/util/LambdaSafe.java",
+      147,
+      160
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z28-10",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "内置的 Mapper 定制器拿到容器里全部 JacksonModule bean。",
+     "cite": [
+      "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+      165,
+      166
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "内置定制器的次序是 0：没标顺序的使用者定制器排在它后面；标成负数的会先跑，反被内置属性覆盖。",
+     "cite": [
+      "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+      494,
+      497
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "建原型的 Builder 时按 orderedStream 逐个就地改。使用者定义了自己的 Builder bean，这条链静默不走。",
+     "cite": [
+      "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+      114,
+      118
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "内置定制器内部次序固定（这是后半段）：各组特性开关、日期格式、命名策略、模块、地区等。",
+     "cite": [
+      "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+      521,
+      536
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "Gson 同一写法：收集、按序改、交出构建器，再由另一个 bean create。",
+     "cite": [
+      "module/spring-boot-gson/src/main/java/org/springframework/boot/gson/autoconfigure/GsonAutoConfiguration.java",
+      39,
+      43
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "属性里写的命名策略常量名找不到时断言失败，启动中止。定制器之间改同一项没有检查，后改者胜。",
+     "cite": [
+      "module/spring-boot-jackson/src/main/java/org/springframework/boot/jackson/autoconfigure/JacksonAutoConfiguration.java",
+      615,
+      620
+     ]
+    }
+   ],
+   "outside": "构建器类与 build 在 Jackson、Gson 库里。",
+   "missing": []
+  }
+ ]
+}

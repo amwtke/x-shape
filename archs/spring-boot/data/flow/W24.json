@@ -1,0 +1,463 @@
+{
+ "unit": "W24",
+ "results": [
+  {
+   "id": "Z15-10",
+   "steps": [
+    {
+     "ring": "各方提要求",
+     "say": "端点作者在注解里声明缺省级别，这是优先级最低的一方。关停端点就声明为 NONE，不配置就用不了。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/context/ShutdownEndpoint.java",
+      28,
+      29
+     ]
+    },
+    {
+     "ring": "各方提要求",
+     "say": "启动时评估端点的装配条件：取注解缺省值去问解析器，结果是 NONE 就不装这个端点 bean。这里固定用自带解析器（按环境缓存），不取使用者的 bean。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/condition/OnAvailableEndpointCondition.java",
+      119,
+      130
+     ]
+    },
+    {
+     "ring": "各方提要求",
+     "say": "解析器构造时读全局两方：全局上限（默认不限）和全局缺省级别。缺省级别的新旧两个属性同时配了就抛异常。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/PropertiesEndpointAccessResolver.java",
+      47,
+      69
+     ]
+    },
+    {
+     "ring": "合并成一个生效值",
+     "say": "每个端点只算一次：先按优先级解析，再用全局上限压一下，结果按端点缓存。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/PropertiesEndpointAccessResolver.java",
+      71,
+      75
+     ]
+    },
+    {
+     "ring": "合并成一个生效值",
+     "say": "优先级依次是：单端点 access、单端点旧 enabled、全局缺省、注解声明值。单端点新旧两个属性同时配也抛异常。拼错端点名的属性没人读。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/endpoint/PropertiesEndpointAccessResolver.java",
+      77,
+      93
+     ]
+    },
+    {
+     "ring": "合并成一个生效值",
+     "say": "取严只发生在这一步：三档按枚举顺序比较，超过上限就换成上限。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/Access.java",
+      38,
+      41
+     ]
+    },
+    {
+     "ring": "合并成一个生效值",
+     "say": "生效值的使用处：发现端点操作时逐个过滤，NONE 全去掉，READ_ONLY 只留读操作。这里用的是容器里的解析器 bean。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/OperationFilter.java",
+      34,
+      43
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "生效值变了怎么通知",
+     "why": "算过的值放进缓存后不再重算，没有监听或回调；条件判定和操作过滤都只在启动装配时取值。"
+    }
+   ]
+  },
+  {
+   "id": "R19+1",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "启动时注册器找出所有带 @ServiceConnection 的容器 bean，为每个建一个连接来源。测试类静态字段上的注解走 ContextCustomizer，最后进同一个登记器。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ServiceConnectionAutoConfigurationRegistrar.java",
+      52,
+      64
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "来源里不放容器实例，只放一个到时调 getBean 的取法。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ServiceConnectionAutoConfigurationRegistrar.java",
+      100,
+      111
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "工厂产出的连接信息对象登记成 bean。容器里已有同类型的连接信息 bean 就跳过，只记一条 debug 日志。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ConnectionDetailsRegistrar.java",
+      85,
+      102
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "连接信息 bean 初始化时，才通过来源真正取到容器实例存进私有字段。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+      174,
+      177
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "子类在每个取值方法里现调 getContainer()，不自己保存容器。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/testcontainers/JdbcContainerConnectionDetailsFactory.java",
+      42,
+      55
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "唯一的出口：字段还是空的就抛 IllegalStateException；容器可启动且没在跑就先启动再交出。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+      184,
+      192
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "关闭上下文销毁容器 bean 时的处理：满足条件才 close 容器，声明复用且环境支持复用的不关。连接信息对象里的 container 字段不会置空。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+      159,
+      175
+     ]
+    }
+   ],
+   "outside": "bean 的创建顺序、InitializingBean 回调和销毁回调由 Spring 容器驱动；容器的启动和停止由 Testcontainers 库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z25-22",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "@DataJpaTest 上带 @Transactional，测试方法因此默认跑在事务里；同时引入 TestEntityManager 的自动配置。",
+     "cite": [
+      "module/spring-boot-data-jpa-test/src/main/java/org/springframework/boot/data/jpa/test/autoconfigure/DataJpaTest.java",
+      70,
+      80
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "自动配置只把 EntityManagerFactory 交给辅助类。辅助类是单例，不持有任何 EntityManager。",
+     "cite": [
+      "module/spring-boot-jpa-test/src/main/java/org/springframework/boot/jpa/test/autoconfigure/TestEntityManagerAutoConfiguration.java",
+      26,
+      30
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "每个读写方法当场调 getEntityManager()，组合操作里拿到的是同一个事务的实例。",
+     "cite": [
+      "module/spring-boot-jpa-test/src/main/java/org/springframework/boot/jpa/test/autoconfigure/TestEntityManager.java",
+      99,
+      105
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "向 Spring 要当前线程事务绑定的实例，没有就断言失败。两个 getId 走 EntityManagerFactory，事务外也能调。",
+     "cite": [
+      "module/spring-boot-jpa-test/src/main/java/org/springframework/boot/jpa/test/autoconfigure/TestEntityManager.java",
+      225,
+      229
+     ]
+    }
+   ],
+   "outside": "开事务、把 EntityManager 绑到当前线程、测试方法结束后回滚并解绑，都在 Spring Framework（测试事务监听器和 JPA 事务管理器）里。",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "TestEntityManager 不缓存实例，自己没有要清的东西；解绑和回滚在 Spring 的事务代码里。"
+    }
+   ]
+  },
+  {
+   "id": "Z11-13",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "起子进程、记下句柄，然后挂中断处理器；此时还没有期限。run 目标传 waitForProcess=true 在此等退出，start 目标传 false 直接返回。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/RunProcess.java",
+      63,
+      92
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "用 JDK 的 Signal 接管本进程的 SIGINT，收到时执行上面传入的 handleSigInt。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/SignalUtils.java",
+      27,
+      29
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "处理信号的线程自己计时：此刻定下 5 秒截止，每 500 毫秒看子进程是否还活着。没有子进程直接当作已退出。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/RunProcess.java",
+      113,
+      132
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "等待返回 true（子进程已自己退出）就结束；否则进入结束进程。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/RunProcess.java",
+      106,
+      111
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "调 destroy()（请求终止，不是 destroyForcibly），随后的 waitFor 不带时限。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/RunProcess.java",
+      141,
+      156
+     ]
+    }
+   ],
+   "outside": "信号由操作系统和 JVM 投递；destroy 在各平台上具体做什么由 JDK 决定。",
+   "missing": [
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "why": "没有原子标记：子进程在最后一次检查之后自己退出时，照样调 destroy，对已结束的进程不起作用。"
+    }
+   ],
+   "wrong": "名称里的「超时后强杀」不准：代码调的是 process.destroy() 而不是 destroyForcibly()，是请求终止，依据 RunProcess.java:146-147。"
+  },
+  {
+   "id": "Z12-08",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "期限由两个参数相乘得出：每次等 wait 毫秒（默认 500），最多 maxAttempts 次（默认 60）。两个值不做校验。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+      83,
+      92
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "第一轮：用这组参数反复试连本机 JMX。次数用尽时是 execute 自己抛异常。连上后进入第二轮。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+      207,
+      228
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "第二轮：同样的 wait 和次数重新起算，反复读就绪标志。所以总等待上限约是单轮的两倍。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+      230,
+      243
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "执行目标的线程自己轮询：回调给出非空就返回，否则等 wait 毫秒再试，用尽抛异常。单次调用卡住的时间不算在内。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+      255,
+      276
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "第一轮的回调：只有原因链里有 ConnectException 才算还没起来，其他 IO 错误直接抛出。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+      303,
+      316
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "应用侧：收到本上下文的 ApplicationReadyEvent 才把 ready 置为真。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/admin/SpringApplicationAdminMXBeanRegistrar.java",
+      99,
+      103
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "插件侧读 Ready 属性；MBean 还没注册视为未就绪，属性不存在等其他情况直接报错。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/SpringApplicationAdminClient.java",
+      52,
+      68
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "等待过程抛出任一 Mojo 异常（超时也在内）就结束子进程，再把异常抛出去，构建失败。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+      130,
+      141
+     ]
+    }
+   ],
+   "outside": "子进程里的应用启动与事件发布由 Spring 应用上下文完成；JMX 连接和查询的单次超时由 JDK 决定。",
+   "missing": [
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "why": "单线程顺序轮询：每次先看回调结果再计次数，没有另一个计时者会同时触发。"
+    }
+   ]
+  },
+  {
+   "id": "Z13-17",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "类路径变化事件来时，往单线程执行器里排一个探测任务；前一个没跑完，后一个排队等。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/RemoteClientConfiguration.java",
+      148,
+      156
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "期限是写死的常量：先等 1 秒，每 500 毫秒探一次，总共 30 秒。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/DelayedLiveReloadTrigger.java",
+      32,
+      36
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "任务线程先睡一段让远端开始重启，然后记下起点。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/DelayedLiveReloadTrigger.java",
+      76,
+      77
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "一次探测：GET 远端地址，只有 200 算起来了，任何异常都当没起来。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/DelayedLiveReloadTrigger.java",
+      93,
+      103
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "没起来才查是否超过 30 秒，超了直接返回：不刷新、不记日志。跳出循环走到后面才触发刷新。超时只在两次探测之间检查。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/DelayedLiveReloadTrigger.java",
+      78,
+      84
+     ]
+    }
+   ],
+   "outside": "单次 GET 能卡多久由 Spring 的请求工厂和底层 HttpURLConnection 决定，这里没有另设超时。",
+   "missing": [
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "why": "单线程先探测、失败才看时间，成功和超时不会同时发生，不需要仲裁。"
+    }
+   ]
+  },
+  {
+   "id": "Z26-10",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "自动配置把属性 management.health.jms.start-timeout（默认 5 秒）传进指标对象。",
+     "cite": [
+      "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/autoconfigure/health/JmsHealthContributorAutoConfiguration.java",
+      39,
+      41
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "构造时存下期限，空值或不大于零直接拒绝。",
+     "cite": [
+      "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+      61,
+      67
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "每次健康检查新建一个连接，交给带看门狗的启动包装；start 成功才报 up。",
+     "cite": [
+      "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+      70,
+      75
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "起一个守护线程在闩上限时等待；到点闩还没放开，记警告并去关连接。",
+     "cite": [
+      "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+      88,
+      103
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "主线程调可能卡住的 start()；返回或抛错都在 finally 里放闩，看门狗随之安静退出。",
+     "cite": [
+      "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+      104,
+      109
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "处置固定为关连接，让卡住的 start 得以脱身；关闭时的异常被吞掉。",
+     "cite": [
+      "module/spring-boot-jms/src/main/java/org/springframework/boot/jms/health/JmsHealthIndicator.java",
+      112,
+      119
+     ]
+    }
+   ],
+   "outside": "close() 能否让卡住的 start() 返回取决于 JMS 客户端实现；把抛出的异常转成 DOWN 由基类 AbstractHealthIndicator 做。",
+   "missing": [
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "why": "闩只告诉看门狗主线程的 start 是否已经返回，超时之后没有再让两边只认一个结果的标记。"
+    }
+   ]
+  }
+ ]
+}

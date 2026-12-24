@@ -1,0 +1,28 @@
+{"pages": [
+ {"page": "x10/S15-graceful-shutdown.md", "claims": 24,
+  "wrong": [
+   {"was": "每阶段缺省 30 秒，出处指向 DefaultLifecycleProcessor", "now": "30 秒是 Boot 的缺省，Framework 自己是 10 秒；限时只管等回调", "proof": "spring-framework-7.1.1 DefaultLifecycleProcessor.java:113,645-678；spring-boot-4.2.1 LifecycleProperties.java:25"},
+   {"was": "被中断或被叫停就带着「还有请求」退出；看在途数", "now": "叫停时还要开始时有在途；看的是有没有", "proof": "module/spring-boot-tomcat/.../GracefulShutdown.java:85-101"}],
+  "skel": ["Stopper.stop 停两次会把内部资源释放两次：加 synchronized 并缓存结果（测试复现后修好）",
+   "停机线程被中断或强停后 1 秒没结果时返回剩余 -1：改为取当时在途数",
+   "stopAccepting 抛 Error 时等待线程不起、回调永远收不到：放进 finally",
+   "总期限检查没算强停后的 1 秒", "规则 5 的「再次叫停」改为 abort"],
+  "unsure": []},
+ {"page": "x10/S15-start-last-stop-first.md", "claims": 20,
+  "wrong": [{"was": "缺省阶段的组件启动在端口之前；普通组件在端口之前启动、之后停止", "now": "缺省阶段（Integer.MAX_VALUE）在端口打开之后启动、停收之前停", "proof": "WebServerApplicationContext.java:29,35；SmartLifecycle.java:71；DefaultLifecycleProcessor startBeans 升序"}],
+  "skel": ["停的过程中被中断：原来不等当前部件就停下一个、乱序且误报失败，改为接着等",
+   "启动时部件抛 InterruptedException 中断标记丢失：还原",
+   "规则 3 说停的异常挂在原异常上，原来只挂了名字：挂上异常本身",
+   "关闭钩子改到 start 之前登记"],
+  "unsure": []},
+ {"page": "x10/S15-last-user-closes.md", "claims": 14,
+  "wrong": [{"was": "框架里用 try-with-resources 配对（两种写法）", "now": "只有第一种；第二种分开调 open/close", "proof": "loader/.../zip/ZipContent.java:129,336"}],
+  "skel": ["closeAll 在打开函数执行中返回空清单，之后通道才打开并借出：加 opening 记账",
+   "某个 close 卡住时 closeAll 超过总期限（实测 200ms 期限用了 3005ms）：关通道放到别的线程，期限从进来算",
+   "几个环节先后用同一临时文件时，发起方要先占一份"],
+  "unsure": []}],
+ "pick": {"tried": ["发版时正在付款的请求别被砍 → 停收等在途，对", "加载完价格表才接单、启动失败不留半个服务 → 入口最后开，对",
+   "几个导出任务共用对账连接、停用后不许用 → 最后一个使用者走了才关，对", "队列里的短信不能丢 → 线程池停机，对",
+   "暂停对账切账本后接着跑 → 暂停闸，对", "启动连消息队列、停了还能再启 → 长连接随应用启停，对"],
+  "moved": [], "reworded": []}
+}

@@ -1,0 +1,277 @@
+{
+ "unit": "W08",
+ "results": [
+  {
+   "id": "Z06-16",
+   "steps": [
+    {
+     "ring": "声明依赖谁",
+     "say": "一个现成用法：子类在构造器里写死被依赖的 Bean 名，挂在条件配置上用 @Import 装进来。条件不满足就整个不装，没人报错。",
+     "cite": [
+      "module/spring-boot-hazelcast/src/main/java/org/springframework/boot/hazelcast/autoconfigure/HazelcastJpaDependencyAutoConfiguration.java",
+      36,
+      51
+     ]
+    },
+    {
+     "ring": "声明依赖谁",
+     "say": "依赖也可以按类型给：这里只存一个函数，等处理定义时才按类型查出所有 Bean 名。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AbstractDependsOnBeanFactoryPostProcessor.java",
+      68,
+      75
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "在任何业务 Bean 创建前改定义：给每个目标追加 dependsOn，原有的保留。这里不做任何等待；一个目标都没匹配到，循环不执行，也不报错。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AbstractDependsOnBeanFactoryPostProcessor.java",
+      98,
+      107
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "目标怎么找：按类型，再按对应的 FactoryBean 类型，含父工厂；不为查类型提前初始化（最后一个参数 false）。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AbstractDependsOnBeanFactoryPostProcessor.java",
+      114,
+      125
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "目标定义不在本工厂时，沿父工厂往上找并改父工厂里的定义；找不到就把异常抛出。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AbstractDependsOnBeanFactoryPostProcessor.java",
+      127,
+      138
+     ]
+    }
+   ],
+   "outside": "先建依赖、再建目标在 Spring Framework 的 AbstractBeanFactory.doGetBean：读 dependsOn，逐个 getBean；依赖名不存在或成环在那里报错。关闭时 DefaultSingletonBeanRegistry 先销毁依赖方，再销毁被依赖的。",
+   "missing": [
+    {
+     "ring": "就绪后启动",
+     "why": "这个类只写依赖边，目标的创建和初始化由 Spring Framework 完成。"
+    },
+    {
+     "ring": "停止时的次序，或等不到时怎么办",
+     "why": "这个类没有停止或超时逻辑；销毁次序和依赖缺失的报错都在 Spring Framework。"
+    }
+   ]
+  },
+  {
+   "id": "Z07-05",
+   "steps": [
+    {
+     "ring": "声明依赖谁",
+     "say": "测试支持在上下文刷新前装上两个处理器，并从环境读启动方式。凡是类型为 Startable 的 Bean 都算数；同一个上下文只装一次。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleApplicationContextInitializer.java",
+      30,
+      43
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "每个 Bean 初始化后：配置冻结了就先把容器 Bean 都建出来；第一个 Startable 触发整批启动，整批启动完之后才出现的单个启动。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+      70,
+      85
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "取出其余全部 Startable Bean 凑成一批。取不齐（有的正在创建）就退回未启动状态，等下一个 Startable 再试。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+      91,
+      109
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "取不齐的判定：异常链里有「正在创建」就返回 null，其他创建异常照样抛出。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+      138,
+      152
+     ]
+    },
+    {
+     "ring": "就绪后启动",
+     "say": "两种启动方式：默认 SEQUENTIAL 逐个调 start，Boot 不看 getDependencies；PARALLEL 交给 Testcontainers 的 deepStart 按依赖并行启动。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersStartup.java",
+      35,
+      55
+     ]
+    },
+    {
+     "ring": "就绪后启动",
+     "say": "连接信息第一次取容器时也补一次启动，已在运行的容器不会再启动。Bean 还没初始化就取会断言失败。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+      184,
+      192
+     ]
+    },
+    {
+     "ring": "停止时的次序，或等不到时怎么办",
+     "say": "启动阶段就为关闭做准备：没指定销毁方法（或靠推断）的 Startable 定义，销毁方法改成空串，免得 Spring 自己去关。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanFactoryPostProcessor.java",
+      31,
+      45
+     ]
+    },
+    {
+     "ring": "停止时的次序，或等不到时怎么办",
+     "say": "销毁时只关这里接管的：另有销毁方法的归框架，可复用且环境支持复用的容器留着不关。",
+     "cite": [
+      "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+      160,
+      180
+     ]
+    }
+   ],
+   "outside": "deepStart 的依赖排序和并行、GenericContainer.start 对 dependsOn 的处理、启动超时与重试在 Testcontainers 库；Bean 的销毁次序在 Spring Framework。",
+   "missing": [],
+   "wrong": "「依赖关系用 getDependencies 表达」不完整：默认的 SEQUENTIAL 方式 Boot 只逐个调 start()，不读 getDependencies（要靠容器库自己的 start 处理）；只有 PARALLEL 方式经 deepStart 读它。依据 TestcontainersStartup.java:35-53"
+  },
+  {
+   "id": "Z07-08",
+   "steps": [
+    {
+     "ring": "声明依赖谁",
+     "say": "应用环境和上下文准备好、刷新之前（ApplicationPreparedEvent），监听器绑定属性并启动整个流程，刷新被它挡住。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeListener.java",
+      36,
+      43
+     ]
+    },
+    {
+     "ring": "声明依赖谁",
+     "say": "依赖哪些服务由 compose 文件（加激活的 profile）决定。文件里没有任何服务时只记警告就返回。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      101,
+      109
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "需要时先执行 up（或 start），成功后才登记关停动作；命令失败先打印日志再抛出。已有服务在跑时可按配置跳过启动。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      115,
+      137
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "轮询整批服务，全部就绪才返回；没就绪睡 1 秒再整批查。超过总期限（默认 2 分钟）抛 ReadinessTimeoutException，启动失败。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/ServiceReadinessChecks.java",
+      62,
+      76
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "一轮检查：带 readiness-check.disable 标签的服务跳过，其余逐个探测并收集没就绪的原因。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/ServiceReadinessChecks.java",
+      78,
+      96
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "唯一的探测办法：连每个 TCP 端口再读一个字节。连不上或立即断开算没就绪，读超时反而算就绪。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/TcpConnectServiceReadinessCheck.java",
+      41,
+      66
+     ]
+    },
+    {
+     "ring": "就绪后启动",
+     "say": "去掉带 ignore 标签的服务，按 wait 设置决定是否等就绪（只在本次启动了才等的设置下，没启动就不等），然后发「服务就绪」事件，连接信息由监听方登记。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      138,
+      143
+     ]
+    },
+    {
+     "ring": "停止时的次序，或等不到时怎么办",
+     "say": "进程退出时由 Boot 的关停钩子执行：先关完所有应用上下文，再按登记的逆序跑处理器，其中就有前面登记的 compose stop/down。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+      94,
+      108
+     ]
+    }
+   ],
+   "outside": "compose 的启动和停止实际由本机的 docker 命令行执行，服务之间的 depends_on 次序也由 Docker Compose 处理。",
+   "missing": []
+  },
+  {
+   "id": "Z12-01",
+   "steps": [
+    {
+     "ring": "声明依赖谁",
+     "say": "每个动作声明自己依赖哪个 Gradle 插件，这里 war 动作报的是 WarPlugin。",
+     "cite": [
+      "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/WarPluginAction.java",
+      42,
+      45
+     ]
+    },
+    {
+     "ring": "等依赖就绪或先建依赖",
+     "say": "apply 时把写死的动作清单逐个用 withType 登记回调：插件已应用就立刻执行，以后才应用就到时执行，所以和应用次序无关。",
+     "cite": [
+      "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SpringBootPlugin.java",
+      134,
+      145
+     ]
+    },
+    {
+     "ring": "就绪后启动",
+     "say": "插件出现后执行接线：改原 war 任务的分类名、注册 bootWar、接到打镜像任务、登记发布产物。",
+     "cite": [
+      "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/WarPluginAction.java",
+      47,
+      53
+     ]
+    },
+    {
+     "ring": "就绪后启动",
+     "say": "两个动作谁先执行都行：war 总是顶掉已登记的包，jar 只在还没有产物时登记。",
+     "cite": [
+      "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SinglePublishedArtifact.java",
+      41,
+      54
+     ]
+    },
+    {
+     "ring": "停止时的次序，或等不到时怎么办",
+     "say": "取插件类时抛任何异常（类不在类路径上）就静默跳过这一项；插件一直不出现，回调永远不执行。两种情况都没人报错。",
+     "cite": [
+      "build-plugin/spring-boot-gradle-plugin/src/main/java/org/springframework/boot/gradle/plugin/SpringBootPlugin.java",
+      147,
+      158
+     ]
+    }
+   ],
+   "outside": "withType 的回调时机由 Gradle 的插件容器决定；没有停止环节，构建结束即结束。",
+   "missing": []
+  }
+ ]
+}

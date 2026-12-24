@@ -1,0 +1,1228 @@
+{
+ "unit": "W19",
+ "results": [
+  {
+   "id": "Z01-15",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "子构建器 run 或 build 前先把父跑起来。没显式设置过关闭钩子时，子不登记进程钩子；父包成一个初始化器交给子。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/builder/SpringApplicationBuilder.java",
+      150,
+      158
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "子上下文初始化时挂上父，并挂一个监听刷新事件的发布器。此时父还不知道有这个子。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextApplicationContextInitializer.java",
+      45,
+      50
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "子刷新完成才发「父上下文可用」事件；只认事件源是自己这一个上下文的刷新。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextApplicationContextInitializer.java",
+      62,
+      68
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "收到事件后在父上挂关闭监听器。从这一刻起，父关闭才会带上子。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextCloserApplicationListener.java",
+      52,
+      56
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "调用方从 run 的返回值拿子上下文；再次 run 直接返回已有的那个，不重建。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/builder/SpringApplicationBuilder.java",
+      133,
+      148
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "父发出关闭事件时，子还在（监听器只持弱引用）且仍活跃才关它。子先被回收或已关则什么都不做。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextCloserApplicationListener.java",
+      80,
+      85
+     ]
+    }
+   ],
+   "outside": "父关闭时发布 ContextClosedEvent、子 refresh 失败时的清理，都在 Spring Framework 的 AbstractApplicationContext 里。",
+   "missing": []
+  },
+  {
+   "id": "Z10-09",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "建共享的 FileAccess 时只检查是普通文件并记下路径，不打开任何句柄。切片复用同一个对象。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+      168,
+      173
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "open 在锁里做：计数为 0 才开通道、分配缓冲区，全部成功后才加计数；计数大于 0 就是可读。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+      233,
+      244
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "使用者经 openContent 拿数据块：先 open 加计数再交出去，用完要自己 close。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      826,
+      830
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "每次读先查计数，为 0 抛 ClosedChannelException；通过检查后才进文件访问层。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+      59,
+      66
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "装载 zip 时先 open 再解析；解析抛异常就立刻 close 退回计数，再原样抛出。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+      567,
+      576
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "close 减计数，减到 0 才关通道和备用的 RandomAccessFile 并清缓冲。计数已是 0 时多调一次静默返回。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+      246,
+      268
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z10-14",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "用到某个 URL 时才建连接：关掉 URL 缓存拿到 JarFile。取不到时静默返回 NONE 占位，没人报错。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      478,
+      489
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "放进表和加计数在同一个 compute 里完成，别的线程看到条目时它已建好。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      224,
+      229
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "加计数：NONE 占位不计数。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      450,
+      458
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "查找类时用 try-with-resources 借连接，离开代码块自动减计数。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      297,
+      310
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "加载器关闭（清缓存时也一样）先把条目从表里摘掉，再对它减一次，减的是表自己那一份。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      277,
+      285
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "计数减到负数（表已放手且没人在用）才真正关 jar；关失败抛 UncheckedIOException。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+      460,
+      476
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-14",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "属性设完后开始登记，只处理至少有一个操作的端点。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+      80,
+      86
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "先算 ObjectName，再把端点包成 EndpointMBean，这时外面还看不到它。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+      91,
+      92
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "registerMBean 成功那一刻起 JMX 客户端可见；返回的名字收进名单。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+      93,
+      94
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "客户端按名字调用时进到这里：找操作，换上应用的类加载器执行，结束后换回。没有在途计数。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/EndpointMBean.java",
+      77,
+      93
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "容器销毁时按启动时记下的名单注销。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+      75,
+      78
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "逐个注销；已经不在的静默忽略，注销失败抛 JmxException。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+      108,
+      121
+     ]
+    }
+   ],
+   "outside": "MBeanServer、名字到 MBean 的查找和远程连接在 JDK 的 JMX 里。",
+   "missing": []
+  },
+  {
+   "id": "Z15-15",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "造子上下文：设 id 和服务命名空间、沿用父类加载器，并在父上挂「启动失败就关子」的监听。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+      149,
+      161
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "登记子上下文的 bean：从父复制服务器工厂类型、注册管理端配置；AOT 时改用生成的初始化器。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+      135,
+      147
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "父停在非 Web 服务器上下文时静默返回。首次在 refresh 成功后才存字段；以后只调 start。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+      73,
+      86
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "父侧只经这个字段看到子上下文：没建成时字段为 null，视作未运行。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+      103,
+      106
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "父已关闭就 close 子，否则只 stop，留着下次 start。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+      90,
+      99
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "父启动失败事件会关掉子上下文；只认父自己发的那一次。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+      228,
+      236
+     ]
+    }
+   ],
+   "outside": "子上下文内的服务器启停、排空由它自己的生命周期组件做；按阶段值排序和调用 start/stop 在 Spring Framework 的 DefaultLifecycleProcessor。",
+   "missing": []
+  },
+  {
+   "id": "Z17-08",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "每个登记器初始化后先记进关闭名单，再套定制器、过滤器，最后才考虑挂全局和绑指标。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+      88,
+      98
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "开了 use-global-registry 才挂进 Metrics 全局登记器，并另记一份「要摘」的名单。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+      118,
+      123
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "只认本容器的关闭事件，子容器的忽略。先全部从全局摘掉，再逐个 close 未关的；某个抛错后面的就不关了。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryCloser.java",
+      49,
+      62
+     ]
+    }
+   ],
+   "outside": "登记器自身的 close（推送型在那里停发布线程）在 Micrometer；静态全局登记器也是 Micrometer 的。",
+   "missing": [
+    {
+     "ring": "使用者怎么拿到",
+     "why": "本类不提供取用口：应用靠注入登记器 bean 或 Micrometer 的 Metrics 静态入口。"
+    }
+   ]
+  },
+  {
+   "id": "Z19-03",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "onRefresh 里只创建服务器、不启动，登记两个生命周期组件：优雅停机一个，启停一个。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+      176,
+      184
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "等单例都建好，启停组件的 start 才开端口，再发「服务器已初始化」事件，使用者靠它拿实际端口。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/WebServerStartStopLifecycle.java",
+      31,
+      37
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "响应式版不同：之前挂的是一调就抛错的占位处理器，这里先换成真正的 HttpHandler（可惰性）再启动。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/reactive/context/WebServerManager.java",
+      42,
+      47
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "关闭时先发 REFUSING_TRAFFIC（仅上下文仍活跃时），再走生命周期停机，全部停完才 destroy。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+      160,
+      170
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "阶段值较大的优雅停机先停：让服务器停收排空，排空完才回调放行这一阶段。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/WebServerGracefulShutdownLifecycle.java",
+      42,
+      46
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "下一阶段才 stop 服务器。上一阶段超时也照样走到这里，由它打断还在等的停机线程。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/WebServerStartStopLifecycle.java",
+      39,
+      43
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "refresh 抛运行时异常时停掉并销毁已建的服务器，清理时的异常挂到原异常上再抛。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+      129,
+      147
+     ]
+    }
+   ],
+   "outside": "总期限在 Spring Framework 的 DefaultLifecycleProcessor：每个阶段用 CountDownLatch.await 在关闭线程上等回调，缺省 30 秒（Boot 的 spring.lifecycle.timeout-per-shutdown-phase 经 LifecycleAutoConfiguration 装入）；到点记 info 日志继续下一阶段；等待被打断只恢复中断标志。",
+   "missing": [
+    {
+     "ring": "使用者怎么拿到",
+     "why": "请求由内嵌服务器直接交给处理链，本流程没有取用步骤；端口和服务器对象经初始化事件或 getWebServer() 取。"
+    }
+   ]
+  },
+  {
+   "id": "Z19-04",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "构造时只有配置为 GRACEFUL 才建停机对象，否则留空。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      97,
+      99
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 先复位上次的放弃标志，停机对象随服务器启动而可用。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      217,
+      222
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "生命周期组件从这里要求停机；没建停机对象就直接回调 IMMEDIATE，不等任何请求。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      441,
+      448
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "另起 tomcat-shutdown 线程干活；调用线程只等到排空线程记完初始在途状态就返回。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+      42,
+      52
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停收：每个连接器先 pause 再关监听套接字；然后等待，最后回调结果。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+      54,
+      83
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停机线程每 50ms 查一次，本类不设时限。被 abort 且开始时有在途，或自己被中断，报 REQUESTS_ACTIVE。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+      85,
+      101
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "在途数不是自己记的：逐个 Context 问异步在途数和各 Servlet 已分配实例数。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+      103,
+      129
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "超时后下一阶段调 stop：置 aborted 让循环退出并摘下连接器。引擎到 destroy 才停。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      338,
+      358
+     ]
+    }
+   ],
+   "outside": "总期限在 Spring Framework 的 DefaultLifecycleProcessor（按阶段门闩等，缺省 30 秒，spring.lifecycle.timeout-per-shutdown-phase，到点只记日志）。pause、关套接字和计数在 Tomcat 内部。",
+   "missing": []
+  },
+  {
+   "id": "Z19-05",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "Tomcat：挂监听器在 Context START 时摘掉连接器，关掉 init 时绑端口，再启动引擎，端口不开。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      109,
+      120
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "Jetty 版：缓存连接器后置空，再启动 server，使 ServletContext 可用而不接请求。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+      115,
+      119
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 挂回连接器、补做延后加载、确认没有 FAILED 才置 started。连接器失败先停 Tomcat 再抛，端口占用转 PortInUseException。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      224,
+      241
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "构造阶段任一步失败：stop 加 destroy（各自吞掉异常）后抛 WebServerException。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      136,
+      140
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "下线时 stop 只置标志、放弃优雅等待、再次摘下连接器；引擎留到 destroy。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      338,
+      358
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "摘下的做法：逐个从 Service 移除，并存进表里供下次 start 挂回。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+      161,
+      168
+     ]
+    }
+   ],
+   "outside": "端口绑定、连接器状态机在 Tomcat / Jetty 内部。",
+   "missing": [
+    {
+     "ring": "使用者怎么拿到",
+     "why": "没有取用步骤：连接器挂回后客户端直接经端口访问。"
+    }
+   ]
+  },
+  {
+   "id": "Z20-01",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "配了 GRACEFUL 时工厂把 GracefulHandler 套在整个处理链最外层，在途数由它记。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+      174,
+      178
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "沿处理链找 GracefulHandler，找不到就不建停机对象，没人报错。在途数取请求数加流包装数。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+      85,
+      94
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 时复位放弃标志、挂回连接器，从此可接请求、可停机。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+      144,
+      147
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "停机入口：没有停机对象直接回调 IMMEDIATE。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+      315,
+      321
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "起 jetty-shutdown 线程；调用线程等它记下是否有在途，再逐个 connector.shutdown() 停收。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/GracefulShutdown.java",
+      40,
+      53
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停机线程每 100ms 看在途数，归零报 IDLE；被 abort 且开始时见过在途报 REQUESTS_ACTIVE。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/GracefulShutdown.java",
+      59,
+      73
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "超时后下一阶段调 stop：先置 aborted 放行停机线程，再停连接器；被中断只恢复中断标志。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+      254,
+      272
+     ]
+    }
+   ],
+   "outside": "总期限在 Spring Framework 的 DefaultLifecycleProcessor（每阶段缺省 30 秒，spring.lifecycle.timeout-per-shutdown-phase，到点记日志继续）。请求计数和停机期间的拒绝在 Jetty 的 GracefulHandler。响应式工厂同样套 GracefulHandler。",
+   "missing": []
+  },
+  {
+   "id": "Z20-02",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "构造服务器时只有 GRACEFUL 才建停机对象，它经 lambda 以后再取 DisposableServer。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+      97,
+      99
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 阻塞绑定（可带 lifecycleTimeout），成功后才存字段并起非守护线程；端口占用转成专门异常。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+      108,
+      134
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "停机入口：没有停机对象直接回调 IMMEDIATE。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+      199,
+      206
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "还没启动就直接返回；否则记下线程并启动 netty-shutdown，调用线程立即返回。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/GracefulShutdown.java",
+      37,
+      46
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停收和等在途都交给 disposeNow，在停机线程上近乎无限期阻塞；正常返回报 IDLE，抛异常报 REQUESTS_ACTIVE。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/GracefulShutdown.java",
+      48,
+      61
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "超时后下一阶段调 stop：先 abort，再带 lifecycleTimeout 释放服务器，IllegalStateException 被吞掉。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+      230,
+      249
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "abort 等停机线程确实进入后中断它，让无限期的 disposeNow 抛出来。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/GracefulShutdown.java",
+      68,
+      76
+     ]
+    }
+   ],
+   "outside": "在途请求怎么数、怎么停收都在 Reactor Netty（channelGroup 加 disposeNow）里。总期限在 Spring Framework 的 DefaultLifecycleProcessor（每阶段缺省 30 秒，到点记日志继续）。",
+   "missing": []
+  },
+  {
+   "id": "Z20-12",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "工厂只拼出一个尚未订阅的 bind，端口没开。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServerFactory.java",
+      149,
+      156
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "Bootstrap 构造时就向工厂要服务器对象，仍未绑定。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/context/RSocketServerBootstrap.java",
+      30,
+      33
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "start 阻塞绑定（可带时限），拿到通道后起非守护线程守着。失败直接抛出。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServer.java",
+      52,
+      59
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "绑定返回后才发已初始化事件。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/context/RSocketServerBootstrap.java",
+      40,
+      44
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "监听者从事件取实际端口，写进 local.rsocket.server.port（含父上下文）。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/context/RSocketPortInfoApplicationContextInitializer.java",
+      56,
+      62
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "生命周期停机直接转给服务器。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/context/RSocketServerBootstrap.java",
+      46,
+      49
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "直接 dispose 通道，不等在途请求，也不等关闭完成。",
+     "cite": [
+      "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServer.java",
+      71,
+      77
+     ]
+    }
+   ],
+   "outside": "绑定、连接和 dispose 的实际动作在 RSocket Java 与 Reactor Netty。",
+   "missing": []
+  },
+  {
+   "id": "Z23-13",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "配了 base-dn 才装配（否则静默不装）。先拼配置，建出服务器对象并存进字段，再导数据。",
+     "cite": [
+      "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+      110,
+      113
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "导 LDIF：位置不存在静默跳过；读不了或格式错抛 IllegalStateException，此时还没监听。",
+     "cite": [
+      "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+      171,
+      186
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "数据灌好才开始监听，再把实际端口写进属性源。",
+     "cite": [
+      "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+      114,
+      115
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "端口写进本上下文和所有父上下文的 local.ldap.port。",
+     "cite": [
+      "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+      188,
+      196
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "连接信息 bean 声明依赖 directoryServer，保证拿到它时服务器已在监听。",
+     "cite": [
+      "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+      242,
+      249
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "配置类销毁时 shutDown(true)，直接关掉现有连接，不等在途。",
+     "cite": [
+      "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+      208,
+      213
+     ]
+    }
+   ],
+   "outside": "监听、连接处理在 UnboundID SDK；销毁回调由 Spring 容器触发。",
+   "missing": []
+  },
+  {
+   "id": "Z24-14",
+   "steps": [
+    {
+     "ring": "关闸",
+     "say": "上下文停时（非关闭）先挂起连接池，新的借用被挡住；没开挂起只告警，闸没关也照样往下驱逐。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+      101,
+      115
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "软驱逐连接，另起异步任务轮询，限时为连接超时加 250ms；超时只告警、照常返回。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+      117,
+      138
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "每 50ms 看一次，判断依据是 Hikari 关连接线程池的活跃数（反射取私有字段），不是借出数。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+      140,
+      150
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "恢复时 start：池在运行就跳过，已关闭则断言失败；允许挂起才 resumePool。检查点本身发生在两者之间。",
+     "cite": [
+      "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+      88,
+      98
+     ]
+    }
+   ],
+   "outside": "挂起时挡借用、借出计数都在 HikariCP；何时调 stop/start（检查点前后）由 Spring Framework 的生命周期处理器和 CRaC 决定。",
+   "missing": [
+    {
+     "ring": "进入和计数",
+     "why": "本类不参与借出：借用走 HikariCP 的 getConnection，这里没有自己的在途计数。"
+    }
+   ]
+  },
+  {
+   "id": "Z04-10",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "早期组件要记录器时，新记录器共用同一张行列表，并记进记录器名单。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLogs.java",
+      59,
+      66
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "记日志时还没有目标就连目标供应器一起入表；切换后直接打出。同一把锁。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLog.java",
+      156,
+      165
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "环境后处理监听器订三个事件，ApplicationPrepared 是正常的兑现边界。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+      106,
+      117
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "在同一把锁里按写入顺序逐条打出，再把所有记录器切成直通，最后清表。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLogs.java",
+      71,
+      82
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "启动失败事件也走同一个收尾，早期日志不会因失败丢掉。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+      134,
+      140
+     ]
+    }
+   ],
+   "outside": "事件由 SpringApplication 启动流程发布、经 Spring Framework 的事件广播器送达。",
+   "missing": []
+  },
+  {
+   "id": "Z13-19",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "取记录器时给一个无目标的 DeferredLog，连来源类记进静态表。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/logger/DevToolsLogFactory.java",
+      37,
+      43
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "记日志时没有目标就只追加到缓存行。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLog.java",
+      156,
+      165
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "只在 ApplicationPreparedEvent 这一个边界兑现：逐个切到来源类的日志后清空表，清表后才取的记录器不再切换。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/logger/DevToolsLogFactory.java",
+      48,
+      62
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "切换时先在锁里把缓存行按序打到目标，再设为直通。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLog.java",
+      188,
+      193
+     ]
+    }
+   ],
+   "outside": "监听器的登记和事件发布在 SpringApplication 启动流程。",
+   "missing": [
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "why": "只监听 ApplicationPreparedEvent，没有处理启动失败的分支；没走到这个事件时缓存的行不会打出。"
+    }
+   ]
+  },
+  {
+   "id": "Z17-02",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "标志为真时加锁再查一次，只把登记器记进集合就返回。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+      147,
+      155
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "全部单例建完时容器回调：在同一把锁里先置假，再处理记下的。之后建的登记器当场绑定。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+      80,
+      86
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "兑现动作固定：按顺序跑全部 MeterBinder。",
+     "cite": [
+      "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+      156,
+      157
+     ]
+    }
+   ],
+   "outside": "「全部单例已实例化」的回调由 Spring Framework 的 bean 工厂触发。",
+   "missing": [
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "why": "没有捕获：绑定器抛错直接抛出回调，后面的不再绑；刷新没走到该回调时记下的登记器一直不绑。"
+    }
+   ]
+  },
+  {
+   "id": "Z21-15",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "开了 printOnlyOnFailure 时，真正的写出器外面套一层延后写出器。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+      92,
+      101
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "每个请求结束把详情整理成行交给写出器。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+      165,
+      170
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "延后写出器只攒进当前线程的缓冲，不输出。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+      244,
+      247
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "测试方法结束时监听器取写出器：有异常才兑现，之后不论成败都清。取不到就静默跳过。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/MockMvcPrintOnlyOnFailureTestExecutionListener.java",
+      26,
+      36
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "把本线程攒下的行一次交给真正的写出器。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+      249,
+      251
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "用例成功时直接丢弃缓冲。清的动作由监听器发起。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+      262,
+      264
+     ]
+    }
+   ],
+   "outside": "测试方法前后回调监听器的是 Spring TestContext 框架。",
+   "missing": []
+  },
+  {
+   "id": "Z07-11",
+   "steps": [
+    {
+     "ring": "登记事件并唤醒",
+     "say": "登记目录到 WatchService，同一个键上挂多条登记；路径不是文件或目录抛 IOException。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      171,
+      184
+     ]
+    },
+    {
+     "ring": "保证只有一个在处理",
+     "say": "锁里检查，首次登记才建并启动唯一的监视线程，以后复用。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      73,
+      84
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "线程以安静期为超时去取事件：取到就攒，整个安静期没事件才执行并清空。自己写时另设最长等待。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      193,
+      218
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "命中登记路径的动作放进 Set，同一动作只留一份。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      229,
+      241
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "单个动作抛任何错只记日志，不影响后面的。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      220,
+      227
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "关闭：置 running 假并关 WatchService，再中断，等线程结束。攒着没执行的动作丢弃。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      133,
+      148
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "关闭服务后，阻塞中的 poll 会抛 ClosedWatchServiceException 让循环退出。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      243,
+      247
+     ]
+    }
+   ],
+   "outside": "文件事件由 JDK 的 WatchService 产生。",
+   "missing": []
+  },
+  {
+   "id": "Z13-07",
+   "steps": [
+    {
+     "ring": "登记事件并唤醒",
+     "say": "没有生产者置位或唤醒：启动前登记目录，之后靠轮询发现变化；启动后再加抛 IllegalStateException。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "保证只有一个在处理",
+     "say": "锁里检查 watchThread 为空才起线程；监听者和目录拷一份交给它。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+      158,
+      171
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "每轮先睡 pollInterval 减 quietPeriod，再反复拍快照直到相隔安静期的两次一致，和基线比。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+      261,
+      274
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "更新基线并保存，有变化文件才一次性通知。设了触发过滤器时比较只看触发文件。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+      299,
+      316
+     ]
+    },
+    {
+     "ring": "取走并处理的循环",
+     "say": "在监视线程上依次调监听者；这里不捕获异常，抛出会让监视线程结束。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+      318,
+      322
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "stop 把剩余扫描次数清零并中断线程，再 join；在监听回调里自己调则不 join。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+      193,
+      213
+     ]
+    },
+    {
+     "ring": "停机",
+     "say": "循环靠剩余次数退出：睡眠被中断时恢复中断标志，这一轮的改动不再通知。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+      245,
+      259
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

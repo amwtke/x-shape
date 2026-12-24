@@ -1,0 +1,63 @@
+{
+ "shape": "X16",
+ "verdicts": [
+  {
+   "id": "Z11-13",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "gap": "期限（5 秒）和到点处置（destroy）都写死，没有处置回调，只服务结束子进程这一件事；调用线程自己轮询计时。",
+   "why": "RunProcess.java:113-133 每 500 毫秒查 isAlive、最多 5 秒；没退出才走 doKill（140-153）。名字里的“强杀”要更正：用的是 process.destroy()，不是 destroyForcibly，之后的 waitFor() 不带时限。"
+  },
+  {
+   "id": "Z12-08",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "gap": "只盯一件事（子进程就绪）；到点处置写死为结束进程，没有实现者回调；期限是“次数×间隔”，不含单次连接和查询耗时，只是近似的总时限。",
+   "why": "StartMojo.java:255-275 限次轮询、次数用尽抛 MojoExecutionException；130-141 行接住 Mojo 异常后 runProcess.kill()。连 JMX 和查 Ready 各用一轮同样的次数（210、235 行），实际最长约两倍 wait×maxAttempts。"
+  },
+  {
+   "id": "Z13-17",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "gap": "有框架计时和总期限（30 秒），缺实现者的处置回调：到点直接返回，不刷新也不记日志。",
+   "why": "DelayedLiveReloadTrigger.java:74-90：先睡 shutdownTime，再每 500 毫秒 isUp()，超过 timeout 就 return；时间只能经 protected setTimings 改。单次 GET 自身没有在这里设期限。"
+  },
+  {
+   "id": "Z26-10",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "gap": "到点处置写死为关连接，使用者只能设时长；每次检查临时起一个守护线程计时，只覆盖 connection.start() 这一种调用；到点和正常返回之间没有原子地认一个。",
+   "why": "JmsHealthIndicator.java:87-110：watchdog 在闩上 await(startTimeout)，超时就 closeConnection，主线程 finally 里 countDown；64 行构造时断言大于 0。这是本单元唯一“旁边另起线程盯一个阻塞调用”的写法。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "src/main（去掉样例和测试支撑，3232 个文件）搜 [Hh]eartbeat|[Ww]atchdog|lease|keepAlive(|lastAccess|isExpired|hasExpired|idleSince：除 JmsHealthIndicator 的 watchdog 和配置缓存的过期（X17，Z03-04）外，全是把属性传给第三方库（Kafka、Rabbit、Cassandra、gRPC、GraphQL、线程池）。没有 Boot 自己的租约。",
+  "搜 await(|get(…TimeUnit)|awaitTermination(|waitFor(|tryLock(|.timeout(：逐个看了 HeapDumpWebEndpoint:71（限时抢锁拿不到回 429，归 Z15-19 X13/NEW 舱壁，不是盯请求期限）、HikariCheckpointRestoreLifecycle:120-140（见 notes）、BackgroundPreinitializing 与 ProcessRunner 的 await（没有期限）、LiveReloadServer:164（停机，X10）、内嵌服务器停机（X10）；其余是传给客户端库的超时。",
+  "搜 deadline|currentTimeMillis()/nanoTime() 比较|Instant.now().plus|isAfter|isBefore：NamedPipeSocket（Z11-29）、RunProcess、ServiceReadinessChecks（Z07-08）、DelayedLiveReloadTrigger、SslHealthIndicator:99（请求时算证书是否快到期，不是盯对方续约）、Packager/BuildImageMojo（只记耗时）。",
+  "搜 Thread.sleep|.wait(|parkNanos：ShutdownHook:143（Z01-09）、ShutdownEndpoint:50（固定延迟再关，Z15-21）、StartMojo:266、FileSystemWatcher 与 FileWatcher:199（安静期合并改动，不是判对方死活，Z13-07/Z07-11）。",
+  "搜 scheduleAtFixedRate|ScheduledExecutor|new Timer|@Scheduled：PrometheusPushGatewayManager（定时推送）、GrpcServerHealthScheduler（定时刷新健康状态，Z18-18），都不判过期。搜 setSoTimeout|SocketTimeoutException|TimeoutException|idle|TimeToLive：LiveReload 的读超时发 ping（Z13-16，已记 X16/S37）、TcpConnectServiceReadinessCheck（Z07-08）。",
+  "慢健康指示器日志（HealthEndpointSupport.java:172-184）是做完之后量耗时再告警，没有期限和处置，不立条。gRPC 的停机宽限期只是传给 spring-grpc 的 GrpcServerLifecycle。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 104 个文件按 sleep|await|TimeUnit|nanoTime|Timeout|Expir|heartbeat|idle 搜：命中 ProcessRunner:182、RemoteSpringApplication:79、JettyThreadPool:34，逐个看过，都不是。"
+ ],
+ "refinements": [
+  {
+   "variant": "S36",
+   "name": "轮询探测到期限",
+   "rule": "对方做完不会回调，只能靠调用线程自己隔一会儿问一次、到点走处置吗？",
+   "ids": [
+    "Z11-13",
+    "Z12-08",
+    "Z13-17"
+   ]
+  }
+ ],
+ "notes": [
+  "Z24-14（X10/S16）也体现 X16/S36：HikariCheckpointRestoreLifecycle 的 closeConnections 另起异步任务轮询，调用线程 get(shutdownTimeout) 限时等，超时只告警；主归属的 also 可补上。",
+  "Z07-08（X02/S14，also 已有 X16/S36）和 Z01-09（also 已有 X16/S36）同属“轮询探测到期限”这种写法。"
+ ]
+}

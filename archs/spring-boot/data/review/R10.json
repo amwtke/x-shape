@@ -1,0 +1,58 @@
+{
+ "shape": "X06",
+ "verdicts": [
+  {
+   "id": "Z02-01",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "gap": "阶段和检查写死在类里，不能登记检查项；生效是逐个 addLast 并回调监听器，不是一次整体替换。",
+   "why": "ConfigDataEnvironment.java 225-236 在贡献者树上分阶段推算，330-331 两项检查过了才在 357 逐个 addLast，之前不写 Environment。check 要补一句：必需位置缺失只在 spring.config.on-not-found 为缺省的 fail 时中止（136-137），设成 ignore 只记日志照常写入。"
+  },
+  {
+   "id": "Z07-12",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "gap": "新包建好就换引用，没有独立的整包校验步骤：只有可选的私钥匹配检查在替换前做。",
+   "why": "SslPropertiesBundleRegistrar.java 71 文件变化后用同一工厂另建一个包，再 updateBundle 换掉引用（DefaultSslBundleRegistry.java 107）；替换前唯一的整包检查是可选的 verify-keys（PropertiesSslBundle.java 122-130），库内容到使用时才装载。上一段是 Z07-11 监视，下一段是 Z05-01 通知与各使用方换新。"
+  },
+  {
+   "id": "Z11-01",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "Repackager.java 107-117 是先把原件改名留底、删目标，再直接往目标路径写。流程不含“备好再切换”，又没有扩展点，单一类内的备份后覆盖。"
+  },
+  {
+   "id": "Z20-10",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "gap": "校验只是能否建出上下文；默认证书和各主机名分别替换，不是一次整体换；没有可插的校验器。",
+   "why": "SslServerCustomizer.java 80、83 先完整建出 SslProvider 才赋 volatile 字段或放进并发表，建不出抛异常、旧引用不动，69 的每次握手回调取新值。与 Tomcat（Z19-13，在原 SSLHostConfig 上重装）流程不同，不合并；上一段是 Z05-01 的更新通知（NettyReactiveWebServerFactory.java 181-183 登记）。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "S10：全部 src/main 搜 two-phase|prepare()|commit()|abort()|canCommit|vote，只命中三种服务器优雅停机的 abort()，与协商无关；Z25-04 的表决一次定结论、没有确认和取消，不是 S10。结论：本框架没有 S10 实例",
+  "“写临时文件再改名”：renameTo|Files.move|ATOMIC_MOVE|StandardCopyOption 命中 7 处，只有 Repackager.renameFile 改名（方向相反，见 Z11-01）；其余是单纯复制；createTempFile/Directory 全部命中没有写完改名发布的",
+  "“先建好再换引用”：private/protected volatile 引用字段 17 个、compareAndSet/getAndSet 逐个看，属于整体换新的只有 SslServerCustomizer（Z20-10）、DefaultSslBundleRegistry（Z05-01）、AbstractRegistry（Z16-01）、WebServerManager 的处理器发布（生命周期）和 TokenValidator 公钥缓存（缓存）",
+  "“整份校验后替换登记表”：unmodifiable*/copyOf 赋值与 validate*( 调用逐行看；AbstractRegistry.java 55-57 复制、验名验重、换引用符合，已记在 Z16-01（also X06/S11），同一段代码不另立；HealthContributorMembershipValidator、CustomLayers、validateBindings 是启动时检查，没有待替换的旧状态",
+  "日志重装：Log4J2LoggingSystem.reconfigure 先把主配置和覆盖项全部载入才 reconfigure（已记 Z04-09）；LogbackLoggingSystem 是先 stopAndReset 再装，相反",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 104 个文件按 renameTo|Files.move|volatile|AtomicReference|createTemp 搜正文，无整体替换的写法"
+ ],
+ "refinements": [
+  {
+   "variant": "S11",
+   "name": "先建好新对象再换引用",
+   "rule": "新状态是不是一个独立对象，建成功后只赋一次引用，建不出旧的原样保留？",
+   "ids": [
+    "Z07-12",
+    "Z20-10"
+   ]
+  }
+ ],
+ "notes": [
+  "Z04-09 现记 OUT：主配置和覆盖项全部载入成功后合成一份、一次 reconfigure 换上（Log4J2LoggingSystem.java reconfigure），任一必需项失败则不换，可考虑记 X06/S11 部分；扩展点只有配置里的覆盖清单，由主持人定"
+ ]
+}

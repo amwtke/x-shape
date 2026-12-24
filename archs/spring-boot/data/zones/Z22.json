@@ -1,0 +1,556 @@
+[
+ {
+  "id": "Z22-01",
+  "name": "按类路径与属性挑 HTTP 客户端实现（ClientHttpRequestFactoryBuilder.detect / ClientHttpConnectorBuilder.detect）",
+  "what": "阻塞和响应式两套客户端各有几家底层库，决定这个应用用哪一家，可用属性点名。",
+  "fixed": "属性 spring.http.clients.imperative.factory / reactive.connector 点了名就用点名的；否则按写死的次序看类路径：请求工厂是 HttpComponents→Jetty→Reactor→JDK→Simple 兜底，连接器是 Reactor→Jetty→HttpComponents→JDK。选中的是 JDK 且开了虚拟线程时再换上虚拟线程执行器，最后过一遍构建器定制器。",
+  "slot": "引类路径依赖、写属性，或自己定义一个 ClientHttpRequestFactoryBuilder / ClientHttpConnectorBuilder bean 整个顶掉；requestFactory 类型可用 of(Class) 或 of(Supplier) 接框架外的实现。",
+  "check": "属性值不是枚举常量时启动绑定失败。连接器一家都探测不到时 detect 抛 IllegalStateException，自动配置的 Condition 接住后整块不生效；请求工厂一侧总能退到 Simple。of() 传接口本身时调用处 Assert 抛错。点名的库不在类路径上没有专门检查。",
+  "anchors": [
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/ClientHttpRequestFactoryBuilder.java",
+    210,
+    "HttpComponentsClientHttpRequestFactoryBuilder"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/reactive/ClientHttpConnectorBuilder.java",
+    191,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/imperative/ImperativeHttpClientAutoConfiguration.java",
+    56,
+    "getFactory"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/reactive/ConditionalOnClientHttpConnectorBuilderDetection.java",
+    25,
+    "detect"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和先后写死在 if 链和枚举里，不能登记新的一家（框架外的只能整个顶掉构建器）；构建时定一次，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-02",
+  "name": "中立设置 HttpClientSettings 翻译成各家参数（各 XxxClientHttpRequestFactoryBuilder / XxxHttpClientBuilder）",
+  "what": "重定向、超时、Cookie、SSL 证书包、地址过滤只写一套，各家客户端库的叫法和能力不同。",
+  "fixed": "build(settings)：settings 为空换成 defaults()；各家 createXxx 用 PropertyMapper 只把非空项翻成本库的调用；Jetty、Reactor、JDK 把超时从底层客户端摘出来改设在工厂或请求上。做不到的当场拒绝：反射构建器和 Simple 用 Assert，Reactor 对 Cookie=ENABLE 抛异常；ENABLE_WHEN_POSSIBLE、FOLLOW_WHEN_POSSIBLE 表示做不到就按本库默认。RestClientSsl/WebClientSsl.fromBundle 也是换上证书包后走同一个 build。",
+  "slot": "一家一个 Builder 实现 createClientHttpRequestFactory(settings) / createClientHttpConnector(settings)。",
+  "check": "运行时（构建客户端时）由各家实现自己 Assert 或抛 IllegalArgumentException。框架不核对某家有没有漏处理某个设置项，仅约定。",
+  "anchors": [
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/AbstractClientHttpRequestFactoryBuilder.java",
+    59,
+    "createClientHttpRequestFactory"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/ReflectiveComponentsClientHttpRequestFactoryBuilder.java",
+    67,
+    "sslBundle"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/ReactorHttpClientBuilder.java",
+    153,
+    "does not support cookie"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/SimpleClientHttpRequestFactoryBuilder.java",
+    70,
+    "ENABLE"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/JettyClientHttpRequestFactoryBuilder.java",
+    138,
+    "withTimeouts"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "方向是反的：一份内部设置翻出给各家（出站翻译），不是把各家输入翻进来；能力缺口由各实现各自写判断，没有统一的能力声明和检查。",
+  "also": [
+   "X04/S06",
+   "X05/P01"
+  ],
+  "refine": "按“做不到时”分：拒绝构建、按 WHEN_POSSIBLE 降级、框架兜底（Simple 的 HTTPS 子类）。"
+ },
+ {
+  "id": "Z22-03",
+  "name": "客户端构建器的不可变定制累加与应用次序（withCustomizer / withXxxCustomizer）",
+  "what": "同一个构建器 bean 被多处继续加配置，不能互相污染，还要定好框架设置和用户回调谁后说话。",
+  "fixed": "每个 withXxx 返回新构建器，回调用 andThen 串起来或并进 List.copyOf 的新清单；底层客户端构建器里先按 settings 设值，再调对应回调；有的工厂（JDK、Jetty、Reactor）随后再把超时设到工厂上；最后 AbstractXxxBuilder.build 按登记次序调工厂级回调。",
+  "slot": "传 Consumer（Reactor 传 UnaryOperator）给 withCustomizer、withHttpClientCustomizer、withConnectionConfigCustomizer 等。",
+  "check": "编译器查回调的参数类型；null 在调用 with 时 Assert 抛错。回调里覆盖掉框架设置没人拦。",
+  "anchors": [
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/AbstractClientHttpRequestFactoryBuilder.java",
+    60,
+    "callbacks"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/AbstractClientHttpRequestFactoryBuilder.java",
+    53,
+    "copyOf"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/HttpComponentsHttpClientBuilder.java",
+    84,
+    "andThen"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/HttpComponentsHttpClientBuilder.java",
+    194,
+    "accept"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/reactive/AbstractClientHttpConnectorBuilder.java",
+    61,
+    "callbacks"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：回调是来改正在装配的对象的，不是只通知（S20），没有裁决（S22），也不是一层包一层（S41）。特别处：清单挂在不可变构建器上，加一个回调得到一个新构建器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-04",
+  "name": "构建器定制器可接力替换整个对象（ClientHttpRequestFactoryBuilderCustomizer / ClientHttpConnectorBuilderCustomizer）",
+  "what": "构建器是不可变的，定制只能返回一个新的，要让多个模块依次接力。",
+  "fixed": "按 orderedStream 次序逐个调 customize(builder)，每次把返回值写回引用交给下一个；LambdaSafe 按定制器的泛型参数跳过类型对不上的。Reactor 的资源工厂定制器以 @Order(0) 登记。",
+  "slot": "声明 Customizer bean，泛型写明只管哪一种构建器，返回改过的构建器。",
+  "check": "编译器查泛型。类型对不上的定制器静默跳过，不报错；返回 null 没有检查。",
+  "anchors": [
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/imperative/ImperativeHttpClientAutoConfiguration.java",
+    70,
+    "customize"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/reactive/ReactiveHttpClientAutoConfiguration.java",
+    76,
+    "customize"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/ClientHttpRequestFactoryBuilderCustomizer.java",
+    25,
+    "customize"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/reactive/ReactiveHttpClientAutoConfiguration.java",
+    100,
+    "withReactorResourceFactory"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：回调返回值整个替换被定制对象，框架按序接力；不是 S20/S22，也拿不到下一层（不是 S41）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-05",
+  "name": "各种 Customizer：容器按次序收集、依次改同一个对象（RestClientCustomizer、WebClientCustomizer、CodecCustomizer 等）",
+  "what": "框架造客户端、编解码器、消息转换器清单、测试客户端时，让各模块往上加配置。接口：RestClientCustomizer、WebClientCustomizer、RestTemplateCustomizer、CodecCustomizer、ClientHttpMessageConvertersCustomizer、ServerHttpMessageConvertersCustomizer、RestDocsMockMvcConfigurationCustomizer、RestDocsWebTestClientConfigurationCustomizer、RestTestClientBuilderCustomizer、WebTestClientBuilderCustomizer。",
+  "fixed": "ObjectProvider.orderedStream() 收齐，按序逐个调 customize(构建器)，然后 build 或交出原型构建器。把消息转换器定制接到 RestClient 上的那一个排在 LOWEST_PRECEDENCE，WebClient 的连接器和编解码定制器排 @Order(0)。RestClient.Builder、WebClient.Builder 是原型 bean，每个注入点各做一份。",
+  "slot": "声明对应接口的 bean，用 @Order 排位。",
+  "check": "编译器查方法签名。两个定制器改同一项时后者覆盖，没有冲突检查。",
+  "anchors": [
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/RestClientBuilderConfigurer.java",
+    60,
+    "customize"
+   ],
+   [
+    "module/spring-boot-webclient/src/main/java/org/springframework/boot/webclient/autoconfigure/WebClientAutoConfiguration.java",
+    52,
+    "customize"
+   ],
+   [
+    "module/spring-boot-resttestclient/src/main/java/org/springframework/boot/resttestclient/autoconfigure/RestTestClientTestAutoConfiguration.java",
+    45,
+    "customize"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/RestClientAutoConfiguration.java",
+    90,
+    "LOWEST_PRECEDENCE"
+   ],
+   [
+    "module/spring-boot-restdocs/src/main/java/org/springframework/boot/restdocs/test/autoconfigure/RestDocsAutoConfiguration.java",
+    52,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：S20 只通知，这里回调的目的就是改结果；S22 要裁决和合并规则，这里没有；S41 要一层包一层，这里是框架拿着清单挨个调。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-06",
+  "name": "RestTemplateBuilder 不可变步骤与固定装配次序（RestTemplateBuilder.configure、RestTemplateBuilderConfigurer）",
+  "what": "一个全局构建器被各处继续配置，造 RestTemplate 时各项按固定先后落上去。",
+  "fixed": "每个配置方法复制出新构建器（集合为不可变副本；xxx() 是替换，additionalXxx() 是追加）。configure 依次：请求工厂（点名的构建器，否则探测）→ 请求初始化器 → 消息转换器 → URI 模板处理器 → 错误处理器 → rootUri 包装 → 拦截器 → RestTemplateCustomizer。自动配置先把全局设置、转换器、定制器灌进构建器。TestRestTemplate 持有它派生出新实例。",
+  "slot": "链式调用各配置方法；传 RestTemplateCustomizer 在最后对成品再改。",
+  "check": "运行时各方法对 null 做 Assert。步骤次序写死，靠注释和代码约定。",
+  "anchors": [
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilder.java",
+    671,
+    "buildRequestFactory"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilder.java",
+    691,
+    "customize"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilder.java",
+    572,
+    "append"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/RestTemplateBuilderConfigurer.java",
+    78,
+    "configure"
+   ],
+   [
+    "module/spring-boot-resttestclient/src/main/java/org/springframework/boot/resttestclient/TestRestTemplate.java",
+    956,
+    "basicAuthentication"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 configure 一个方法里，不能登记新步骤；只有末尾的定制器是登记进来的；中途失败没有统一处理。整个类已标 4.2.0 弃用。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-07",
+  "name": "请求发出前的定制（RestTemplateBuilderClientHttpRequestInitializer / RestTemplateRequestCustomizer）",
+  "what": "认证头、默认请求头和自定义改动要落到每一个请求上，且不盖掉调用方自己写的头。",
+  "fixed": "每个请求初始化时依次：没有 Authorization 头才加基本认证 → 默认头用 putIfAbsent 补缺 → 按泛型匹配逐个调请求定制器。三样都没有时不装这个初始化器。",
+  "slot": "声明 RestTemplateRequestCustomizer<T> bean 或用 requestCustomizers 追加。",
+  "check": "泛型对不上的定制器由 LambdaSafe 静默跳过。定制器里覆盖请求头没人拦。",
+  "anchors": [
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilderClientHttpRequestInitializer.java",
+    46,
+    "initialize"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilderClientHttpRequestInitializer.java",
+    52,
+    "callbacks"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/BasicAuthentication.java",
+    38,
+    "containsHeader"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/RestTemplateBuilder.java",
+    723,
+    "requestCustomizers"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：回调在每个请求上就地改请求对象，没有裁决、不包层。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-08",
+  "name": "HTTP 服务客户端按分组配置（PropertiesRestClient/WebClientHttpServiceGroupConfigurer + HttpServiceClientProperties）",
+  "what": "声明式 HTTP 接口分组，每组要有自己的地址、默认头、超时、证书和接口版本写法，没写的沿用全局。",
+  "fixed": "spring.http.serviceclient.<组名> 绑定成一张表。对每个组：按组名查表 → 组设置叠在全局 HttpClientSettings 之上（orElse，组里没写的用全局）→ 给该组单独造请求工厂或连接器 → 组里写了才设 baseUrl、默认头、默认版本、版本插入方式。本配置器排在最高优先级加 10；全局 XxxClientCustomizer 另由一个排 0 的配置器套到每组。",
+  "slot": "配置文件里按组名写一段；也可再声明自己的 XxxHttpServiceGroupConfigurer（Spring 的接口）。",
+  "check": "属性类型错在启动绑定时失败。证书包名不存在在给该组造客户端时抛错。组名拼错查不到，静默用全局设置，没人拦。",
+  "anchors": [
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/service/PropertiesRestClientHttpServiceGroupConfigurer.java",
+    72,
+    "group.name()"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/HttpClientSettingsPropertyMapper.java",
+    47,
+    "orElse"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/service/HttpServiceClientProperties.java",
+    52,
+    "spring.http.serviceclient"
+   ],
+   [
+    "module/spring-boot-webclient/src/main/java/org/springframework/boot/webclient/autoconfigure/service/PropertiesWebClientHttpServiceGroupConfigurer.java",
+    71,
+    "group.name()"
+   ],
+   [
+    "module/spring-boot-restclient/src/main/java/org/springframework/boot/restclient/autoconfigure/service/RestClientCustomizerHttpServiceGroupConfigurer.java",
+    45,
+    "customize"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "表里一行是一组的覆盖设置而不是开关标志；分组和分发流程在 Spring 的 HttpServiceProxyRegistry，这里只是按组名查表叠默认。",
+  "also": [
+   "X02/S17"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-09",
+  "name": "出站地址过滤（InetAddressFilter 及各客户端库里的套层）",
+  "what": "防服务端请求伪造：只让连到允许的 IP（如只许公网、只许内网、网段白黑名单）。",
+  "fixed": "声明一个 InetAddressFilter bean 就写进 HttpClientSettings；支持的库在解析域名的口子上套一层同接口实现（HttpComponents DnsResolver、Jetty SocketAddressResolver、Reactor ResolvedAddressSelector、JDK 经动态代理包住 ProxySelector 和 CookieHandler），过滤后一个不剩就抛 FilteredHostException；做不到的 Simple 和反射构建器直接拒绝构建。过滤器用 and/or/andNot 组合，自带 externalAddresses、internalAddresses。",
+  "slot": "声明 InetAddressFilter bean（实现 matches），或用 of/not/网段字符串拼。",
+  "check": "运行时连接前拦：抛 FilteredHostException。不支持的客户端在构建时 Assert 失败。网段串写主机名在创建时 Assert 抛错。没声明过滤器就不过滤。",
+  "anchors": [
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/autoconfigure/HttpClientAutoConfiguration.java",
+    36,
+    "withInetAddressFilter"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/FilteredAddresses.java",
+    67,
+    "FilteredHostException"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/HttpComponentsHttpClientBuilder.java",
+    210,
+    "HttpComponentsFilteredDnsResolver"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/JettyHttpClientBuilder.java",
+    232,
+    "JettyFilteredSocketAddressResolver"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/SimpleClientHttpRequestFactoryBuilder.java",
+    72,
+    "inetAddressFilter"
+   ],
+   [
+    "module/spring-boot-http-client/src/main/java/org/springframework/boot/http/client/InetAddressFilter.java",
+    185,
+    "externalAddresses"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41",
+   "X04/S06"
+  ],
+  "refine": "同一个否决条件要在多个底层库的不同口子上执行，接不上的库必须拒绝而不是放过。"
+ },
+ {
+  "id": "Z22-10",
+  "name": "声明成 bean 的消息转换器自动进客户端与服务端清单（DefaultClient/ServerHttpMessageConvertersCustomizer）",
+  "what": "应用里声明一个 HttpMessageConverter bean 就生效，不用改任何总清单。",
+  "fixed": "把所有 HttpMessageConverter bean 按次序收齐；定制时先 registerDefaults()，再逐个放入：Kotlin 序列化转换器进它的专用槽，其余 addCustomConverter。各 JSON、XML、字符串库的支持另用定制器占对应槽位。",
+  "slot": "声明 HttpMessageConverter bean；用 @Order 排位。",
+  "check": "编译器查接口。多个同格式转换器同时存在没有冲突检查。",
+  "anchors": [
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/HttpMessageConvertersAutoConfiguration.java",
+    63,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/DefaultClientHttpMessageConvertersCustomizer.java",
+    24,
+    "registerDefaults"
+   ],
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/DefaultClientHttpMessageConvertersCustomizer.java",
+    30,
+    "addCustomConverter"
+   ],
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/DefaultServerHttpMessageConvertersCustomizer.java",
+    26,
+    "KotlinSerializationJsonHttpMessageConverter"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-11",
+  "name": "消息转换器用哪个 JSON 库（XxxHttpMessageConvertersConfiguration 的条件链）",
+  "what": "类路径上可能同时有 Jackson、Jackson 2、Gson、JSON-B，只让一家占 JSON 槽位。",
+  "fixed": "属性 spring.http.converters.preferred-json-mapper 可点名；不点名时 Jackson 优先，没有 Jackson 定制器才轮 Jackson 2，再 Gson，再 JSON-B。先后靠 @Import 的处理顺序加“前一家的定制器 bean 不在”的条件实现；中选者登记一个定制器调 withJsonConverter。Kotlin 序列化另占一个槽，有别的 JSON 库时只处理带 @Serializable 的类型。",
+  "slot": "引依赖、建对应的映射器 bean、写属性；或自己声明同类型转换器 bean 顶掉。",
+  "check": "启动时条件判断。属性值拼错不报错：点名条件全不命中，退回按“别家缺席”挑。",
+  "anchors": [
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/HttpMessageConvertersAutoConfiguration.java",
+    57,
+    "preferred-json-mapper"
+   ],
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/HttpMessageConvertersAutoConfiguration.java",
+    52,
+    "JacksonHttpMessageConvertersConfiguration"
+   ],
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/GsonHttpMessageConvertersConfiguration.java",
+    95,
+    "ConditionalOnBean"
+   ],
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/JsonbHttpMessageConvertersConfiguration.java",
+    82,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-http-converter/src/main/java/org/springframework/boot/http/converter/autoconfigure/JacksonHttpMessageConvertersConfiguration.java",
+    75,
+    "withJsonConverter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "优先级写死在条件类和导入顺序里，不能登记新的一家；启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-12",
+  "name": "响应式编解码器用哪个 JSON 库（CodecsAutoConfiguration）",
+  "what": "WebFlux/WebClient 的 JSON 编解码器在 Jackson 3 和 Jackson 2 之间二选一。",
+  "fixed": "默认 Jackson（属性缺省视为 jackson）；没有 Jackson 或 spring.http.codecs.preferred-json-mapper=jackson2 时装 Jackson 2；中选者登记 CodecCustomizer 替换缺省编解码器。Kotlin 序列化另装，没有别的 JSON 库时才接管全部类型。",
+  "slot": "引依赖、建映射器 bean、写属性。",
+  "check": "启动时条件判断；有 Jackson 3 而属性写成别的值时两家的定制器都不装，不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-http-codec/src/main/java/org/springframework/boot/http/codec/autoconfigure/CodecsAutoConfiguration.java",
+    54,
+    "preferred-json-mapper"
+   ],
+   [
+    "module/spring-boot-http-codec/src/main/java/org/springframework/boot/http/codec/autoconfigure/CodecsAutoConfiguration.java",
+    73,
+    "NoJacksonOrJackson2Preferred"
+   ],
+   [
+    "module/spring-boot-http-codec/src/main/java/org/springframework/boot/http/codec/autoconfigure/CodecsAutoConfiguration.java",
+    100,
+    "hasAnyJsonSupport"
+   ],
+   [
+    "module/spring-boot-http-codec/src/main/java/org/springframework/boot/http/codec/autoconfigure/CodecsAutoConfiguration.java",
+    64,
+    "jacksonJsonDecoder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选写死在两个配置类里，不能登记；启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-13",
+  "name": "测试客户端按环境挑接法（RestTestClient / WebTestClient 自动配置）",
+  "what": "同一个测试客户端，可能打真服务器、MockMvc 或直接打应用上下文。",
+  "fixed": "固定次序试：有本地测试服务器就连它 → RestTestClient 再看 MockMvc bean，否则绑应用上下文；WebTestClient 看 webHandler bean → 唯一的 MockMvc → WebApplicationContext，都没有抛错。选完按序过定制器再 build。",
+  "slot": "靠起不起服务器、放哪些 bean 决定；可自己声明客户端 bean 顶掉。",
+  "check": "WebTestClient 一个都对不上时创建 bean 时抛 IllegalStateException；RestTestClient 最后一档无条件。",
+  "anchors": [
+   [
+    "module/spring-boot-resttestclient/src/main/java/org/springframework/boot/resttestclient/autoconfigure/RestTestClientTestAutoConfiguration.java",
+    50,
+    "LocalTestWebServer"
+   ],
+   [
+    "module/spring-boot-webtestclient/src/main/java/org/springframework/boot/webtestclient/autoconfigure/WebTestClientAutoConfiguration.java",
+    68,
+    "WEB_HANDLER_BEAN_NAME"
+   ],
+   [
+    "module/spring-boot-webtestclient/src/main/java/org/springframework/boot/webtestclient/autoconfigure/WebTestClientAutoConfiguration.java",
+    82,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-webtestclient/src/main/java/org/springframework/boot/webtestclient/autoconfigure/WebTestClientAutoConfiguration.java",
+    58,
+    "customize"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "没有登记的处理者清单，认领次序写死在 getBuilder 的 if 链里；两个自动配置各写一遍。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-14",
+  "name": "模拟服务器延后绑定，一对多时拒绝（MockRestServiceServerAutoConfiguration、MockServerRestClient/RestTemplateCustomizer）",
+  "what": "测试里注入一个 MockRestServiceServer，但真正要绑的客户端是之后才造出来的，而且可能不止一个。",
+  "fixed": "定制器在每个构建器或 RestTemplate 造出时绑一个模拟服务器并按对象记账。注入的那个是占位，每次用时才查账：一个没绑、两类都绑、同类绑了多个都报错，恰好一个才转发。",
+  "slot": "测试代码注入 MockRestServiceServer；多个客户端时改注入定制器，用 getServer(builder) 指明。",
+  "check": "运行时首次设期望或校验请求时 Assert.state 报错。",
+  "anchors": [
+   [
+    "module/spring-boot-restclient-test/src/main/java/org/springframework/boot/restclient/test/autoconfigure/MockRestServiceServerAutoConfiguration.java",
+    140,
+    "bothBound"
+   ],
+   [
+    "module/spring-boot-restclient-test/src/main/java/org/springframework/boot/restclient/test/autoconfigure/MockRestServiceServerAutoConfiguration.java",
+    101,
+    "getDelegate"
+   ],
+   [
+    "module/spring-boot-restclient-test/src/main/java/org/springframework/boot/restclient/test/MockServerRestClientCustomizer.java",
+    106,
+    "servers.put"
+   ],
+   [
+    "module/spring-boot-restclient-test/src/main/java/org/springframework/boot/restclient/test/MockServerRestClientCustomizer.java",
+    116,
+    "servers.size"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是“用时才找唯一目标、有歧义就拒绝”的延后绑定代理：没有按钥匙或认领选实现（X01），不是缓存、异步或状态机。",
+  "also": [],
+  "refine": ""
+ }
+]

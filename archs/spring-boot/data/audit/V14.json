@@ -1,0 +1,538 @@
+{
+ "unit": "V14",
+ "results": [
+  {
+   "id": "Z02-01",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "ConfigDataEnvironment.java:225-236 三轮展开、:330-333 先查后写，归类成立；:387-389 缺必需位置走 notFoundAction.handle，不一定抛异常。",
+   "fix": {
+    "check": "启动时（环境准备阶段）：写入前 checkForInvalidProperties 抛异常；checkMandatoryLocations 把缺失的必需位置交给 notFoundAction，缺省抛异常、配成 ignore 时只跳过继续写入；profile 名不合法由 ProfilesValidator 抛错。抛出时一条属性源也没写进 Environment。"
+   },
+   "cite": {
+    "fixed": [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+     225,
+     237
+    ],
+    "slot": [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/config/StandardConfigDataLoader.java",
+     31,
+     47
+    ],
+    "check": [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+     365,
+     392
+    ]
+   }
+  },
+  {
+   "id": "Z07-12",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "SslPropertiesBundleRegistrar.java:53-71 同一 supplier 先建整包再 updateBundle；内联 PEM 在 BundleContentProperty.java:47 是断言失败，带专门失败分析的只是非文件资源（:50-51）；verify-keys 只在 PEM 分支（PropertiesSslBundle.java:122）。",
+   "fix": {
+    "fixed": "按属性里的每个名字建包并登记；开了 reload-on-update 就把包里引用的文件交给 Z07-11 监视，变化后用同一个 supplier 重新建一整个包，再调 updateBundle 替换；构建过程抛错则走不到替换。PEM 包开了 verify-keys 时构建阶段核对私钥与证书链（JKS 包没有这一步）。",
+    "check": "启动期：建包或监视失败抛 IllegalStateException；内联 PEM 与非文件资源都不可监视，其中非文件资源抛 BundleContentNotWatchableException（有专门的失败分析）。重载时的异常由监视线程记日志，应用继续用旧包。"
+   },
+   "cite": {
+    "fixed": [
+     "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslPropertiesBundleRegistrar.java",
+     50,
+     66
+    ],
+    "slot": [
+     "core/spring-boot/src/main/java/org/springframework/boot/ssl/DefaultSslBundleRegistry.java",
+     105,
+     123
+    ],
+    "check": [
+     "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/PropertiesSslBundle.java",
+     118,
+     133
+    ]
+   }
+  },
+  {
+   "id": "Z20-10",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "SslServerCustomizer.java:80/83 先 createSslProvider 再赋值；但通知来自 DefaultSslBundleRegistry.java:107-113，登记表在调回调之前已经换成新包，「旧值保留」只对服务器这一侧成立。",
+   "fix": {
+    "check": "启动时：构造器里建不出上下文直接失败。运行时：回调抛异常，服务器继续用旧的 SslProvider；登记表此时已经是新包，不回退。不另做有效期或链校验。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+     77,
+     85
+    ],
+    "slot": [
+     "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+     176,
+     184
+    ],
+    "check": [
+     "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+     94,
+     114
+    ]
+   }
+  },
+  {
+   "id": "Z11-29",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "NamedPipeSocket.java:52-63 是带总时限的重做环，只接 FileSystemException；时限和间隔是 :39-41 的常量，等待器在 :50 按平台写死。",
+   "cite": {
+    "fixed": [
+     "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+     49,
+     64
+    ],
+    "slot": [
+     "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+     186,
+     210
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-02",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "Restarter.java:252-261 循环 doStart 与 handle，只有 ABORT 或成功退出；FileWatchingFailureHandler.java:40 阻塞到有改动、:48 返回 RETRY。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+     251,
+     262
+    ],
+    "slot": [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/FileWatchingFailureHandler.java",
+     33,
+     49
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-11",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ClassPathChangeUploader.java:93-113 只对 SocketException 睡 2000 毫秒重发，无上限；:103 非 200 断言失败即退出循环。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+     91,
+     120
+    ],
+    "slot": [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/RemoteClientConfiguration.java",
+     216,
+     223
+    ],
+    "check": [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+     67,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z26-08",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "AbstractRabbitListenerContainerFactoryConfigurer.java:142-149 与 :156-163 是属性、定制器、策略、耗尽处理的次序；RabbitTemplateConfigurer.java:119-133 发送端不设耗尽处理。循环不在 Boot。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+     141,
+     164
+    ],
+    "slot": [
+     "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+     117,
+     125
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-13",
+   "verdict": "drop",
+   "why": "Neo4jHealthIndicator.java:66-73 只是 catch SessionExpiredException 后把同一方法再调一次，反应式版 :52 是 Retry.max(1)；次数写死、没有别人填的位置，属于一次性的分支，不够一条机制。"
+  },
+  {
+   "id": "Z01-15",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "SpringApplicationBuilder.java:153-156 先 run 父并关掉子的钩子；ParentContextCloserApplicationListener.java:53-54、:82-83 在父上挂监听、父关时关活跃的子。",
+   "cite": {
+    "fixed": [
+     "core/spring-boot/src/main/java/org/springframework/boot/builder/SpringApplicationBuilder.java",
+     150,
+     158
+    ],
+    "slot": [
+     "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextCloserApplicationListener.java",
+     52,
+     66
+    ],
+    "check": [
+     "core/spring-boot/src/main/java/org/springframework/boot/builder/SpringApplicationBuilder.java",
+     228,
+     237
+    ]
+   }
+  },
+  {
+   "id": "Z10-09",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "FileDataBlock.java:235-241 从 0 到 1 打开、:248-264 减到 0 关两种句柄；:62 读前 ensureOpen。",
+   "cite": {
+    "fixed": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+     233,
+     268
+    ],
+    "slot": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/ZipContent.java",
+     567,
+     576
+    ],
+    "check": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/zip/FileDataBlock.java",
+     58,
+     66
+    ]
+   }
+  },
+  {
+   "id": "Z10-14",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "JarUrlClassLoader.java:225-228 compute 里取建并加计数；:284 先 remove 再 close，:466-469 计数小于 0 才关 jar。",
+   "cite": {
+    "fixed": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+     450,
+     476
+    ],
+    "slot": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+     297,
+     310
+    ],
+    "check": [
+     "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/net/protocol/jar/JarUrlClassLoader.java",
+     460,
+     476
+    ]
+   }
+  },
+  {
+   "id": "Z14-14",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "JmxEndpointExporter.java:91-93 建好 EndpointMBean 再 registerMBean；:77 按名单注销，:115 忽略已不存在的。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+     71,
+     82
+    ],
+    "slot": [
+     "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/EndpointObjectNameFactory.java",
+     17,
+     29
+    ],
+    "check": [
+     "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+     88,
+     102
+    ]
+   }
+  },
+  {
+   "id": "Z17-08",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "MeterRegistryCloser.java:51-61 只认本容器事件，先摘全局再逐个 close；名单由 MeterRegistryPostProcessor.java:89、:121 记入。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryCloser.java",
+     50,
+     62
+    ],
+    "slot": [
+     "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+     88,
+     98
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z15-15",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ChildManagementContextInitializer.java:81-82 refresh 成功才存字段、:93-97 按父是否已关选 close/stop；:110 阶段值是优雅停机阶段减 512，原文「之前 512」容易读反停机次序。",
+   "fix": {
+    "fixed": "start 时父上下文是 Web 服务器上下文才动手：第一次建子上下文、登记 bean、refresh，成功后才存进字段；再次 start 只调子上下文的 start。stop 时父已关闭就 close，否则 stop。父启动失败的事件会关掉子上下文。阶段值是优雅停机阶段减 512：停机时排在主服务器排空之后、主服务器停止之前。AOT 下改用生成的初始化器登记 bean。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ChildManagementContextInitializer.java",
+     73,
+     100
+    ],
+    "slot": [
+     "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/autoconfigure/actuate/web/server/TomcatServletManagementContextAutoConfiguration.java",
+     31,
+     39
+    ],
+    "check": [
+     "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/web/server/ManagementContextFactory.java",
+     94,
+     108
+    ]
+   }
+  },
+  {
+   "id": "Z19-03",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "贴合",
+   "why": "ServletWebServerApplicationContext.java:179-184 只建不启并登记两个生命周期，:160-169 先拒流量再停、最后销毁，:129-146 失败清理；排空时限由框架库的生命周期处理器掌握（DefaultLifecycleProcessor.java:665-666），原说明没写。",
+   "fix": {
+    "fixed": "onRefresh 里只创建服务器（不启动），并登记两个 SmartLifecycle：优雅停机（阶段 DEFAULT-1024）和启停（再低 1024），启停先启、优雅停机先停。启停组件 start 时才启动服务器并发事件。关闭时先发 REFUSING_TRAFFIC，再走生命周期停机（先优雅停机后 stop），最后 destroy。refresh 抛异常时 stop 并 destroy 已建的服务器。响应式版先给服务器一个占位处理器，start 时才换成真正的 HttpHandler（可惰性）。期限不在 Boot 的停机类里：Spring Framework 的 DefaultLifecycleProcessor 按阶段用门闩计时，缺省 30 秒（spring.lifecycle.timeout-per-shutdown-phase，由 LifecycleAutoConfiguration 装入）；到点只记一条 info 日志就继续停下一阶段，那里调 WebServer.stop() 打断等待。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+     160,
+     185
+    ],
+    "slot": [
+     "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/WebServerStartStopLifecycle.java",
+     31,
+     43
+    ],
+    "check": [
+     "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+     149,
+     158
+    ]
+   }
+  },
+  {
+   "id": "Z19-04",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "GracefulShutdown.java:57-65 停收、等、回调，:89 只看 aborted 和在途数，本类无时限；TomcatWebServer.java:345 由 stop() 置 aborted。时限在 DefaultLifecycleProcessor.java:665-666，不必再标「推断」。",
+   "fix": {
+    "fixed": "另起线程：先暂停全部连接器并关掉监听套接字，再每 50ms 查各 Context 的异步在途数和 Servlet 占用数；归零回调 IDLE。本类不计时：Spring 的生命周期处理器按阶段等（缺省 30 秒，spring.lifecycle.timeout-per-shutdown-phase），到点记日志后继续停下一阶段，TomcatWebServer.stop() 置 aborted 让循环退出并摘掉连接器；若开始时有在途则回调 REQUESTS_ACTIVE。回调在正常路径上只调一次；调用线程等到开始排空才返回。下次 start() 复位标志。",
+    "slot": "调用方给 GracefulShutdownCallback；server.shutdown=graceful（配置属性的缺省值）时启用，否则直接回调 IMMEDIATE。时限由外层生命周期阶段超时决定。",
+    "check": "无，仅靠流程；超时放弃只记日志，不抛异常。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/GracefulShutdown.java",
+     54,
+     92
+    ],
+    "slot": [
+     "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+     441,
+     449
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z19-05",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "TomcatWebServer.java:109-120 在 START 事件里摘连接器再启动，:136-139 失败清理，:225-240 挂回并检查；JettyWebServer.java:115-118、:147-157 是同一段「先不开端口」流程。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+     107,
+     141
+    ],
+    "slot": [
+     "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+     144,
+     165
+    ],
+    "check": [
+     "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServer.java",
+     255,
+     266
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z20-01",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "GracefulShutdown.java:43-52 起线程后关连接器，:60-72 轮询在途数；JettyWebServer.java:86-88 没有 GracefulHandler 就不建本类。期限原文只说「调用方决定」，实际是生命周期阶段超时。",
+   "fix": {
+    "fixed": "另起 jetty-shutdown 线程，先记下此刻有没有在途请求；调用线程等它记完，再逐个 connector.shutdown()；该线程每 100ms 看一次在途数（请求数加流包装数），归零报 IDLE；被 abort 且开始时见过在途请求就报 REQUESTS_ACTIVE。stop() 先 abort 再停连接器。本类不计时：Spring 的生命周期处理器按阶段等（缺省 30 秒，spring.lifecycle.timeout-per-shutdown-phase），到点记日志后继续停下一阶段，那里调 stop()。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/GracefulShutdown.java",
+     40,
+     73
+    ],
+    "slot": [
+     "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/reactive/JettyReactiveWebServerFactory.java",
+     106,
+     115
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z20-02",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "GracefulShutdown.java:53 以 Long.MAX_VALUE 纳秒 disposeNow，:71-74 强停靠中断；NettyWebServer.java:233-242 stop 先 abort 再带时限释放。期限原文没写是谁、多长。",
+   "fix": {
+    "check": "无。非 GRACEFUL 时直接报 IMMEDIATE。本类无限期等；Spring 的生命周期处理器按阶段计时（缺省 30 秒，spring.lifecycle.timeout-per-shutdown-phase），到点记日志后继续停下一阶段，那里调 stop() 中断停机线程。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/GracefulShutdown.java",
+     48,
+     76
+    ],
+    "slot": [
+     "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+     199,
+     206
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z20-12",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "NettyRSocketServerFactory.java:154-155 只拼未订阅的 bind；NettyRSocketServer.java:54-58 阻塞绑定并起线程，:74 直接 dispose；RSocketServerBootstrap.java:42-43 绑好才发事件。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/context/RSocketServerBootstrap.java",
+     30,
+     49
+    ],
+    "slot": [
+     "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/server/RSocketServerFactory.java",
+     17,
+     30
+    ],
+    "check": [
+     "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServer.java",
+     52,
+     59
+    ]
+   }
+  },
+  {
+   "id": "Z23-13",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "EmbeddedLdapAutoConfiguration.java:110-115 配置、建、导入、监听、公布端口的次序与说明一致，:211 shutDown(true)；:176 资源不存在即跳过。",
+   "cite": {
+    "fixed": [
+     "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+     96,
+     117
+    ],
+    "slot": [
+     "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+     119,
+     130
+    ],
+    "check": [
+     "module/spring-boot-ldap/src/main/java/org/springframework/boot/ldap/autoconfigure/embedded/EmbeddedLdapAutoConfiguration.java",
+     132,
+     142
+    ]
+   }
+  },
+  {
+   "id": "Z24-14",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "HikariCheckpointRestoreLifecycle.java:94-97 resumePool 只在允许挂起时调用，原文「否则 resumePool」漏了条件；:105-114 关闸、驱逐、限时等待成立。",
+   "fix": {
+    "fixed": "stop：数据源在运行且上下文没在关闭时，允许挂起就先 suspendPool，再软驱逐连接，限时（本类自己算：连接超时加 250 毫秒）轮询等关闭线程做完，超时只告警、照常返回；start：池在运行就跳过，已关闭则断言失败，否则仅在允许挂起时 resumePool。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+     101,
+     115
+    ],
+    "slot": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceCheckpointRestoreConfiguration.java",
+     31,
+     41
+    ],
+    "check": [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+     89,
+     98
+    ]
+   }
+  }
+ ]
+}

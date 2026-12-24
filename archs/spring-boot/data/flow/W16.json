@@ -1,0 +1,993 @@
+{
+ "unit": "W16",
+ "results": [
+  {
+   "id": "Z01-01",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "整条启动流程写死在 run 里，从上到下就是次序。第一个 try 包到 Runner 为止；ready 单独一个 try，失败时传 null，不再发 failed 事件。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      293,
+      329
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第一大步：建环境、发 environmentPrepared，之后才把默认属性挪到最后，并把 spring.main.* 绑回启动对象。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      340,
+      354
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "建好上下文后：跑初始化器、发 contextPrepared、关引导上下文、登记几个单例，再装载来源。没有任何来源就断言失败（AOT 模式跳过装载）。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      380,
+      405
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类可以覆盖的两步：刷新和刷新之后。afterRefresh 默认是空的。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      742,
+      752
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者插手最常见的一处：上下文在运行时才取出所有 Runner，按排序依次执行；上下文没在运行就静默跳过。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      754,
+      767
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "统一收尾：放弃启动的异常原样放行；否则定退出码、发 failed、报告失败、关上下文并从关闭钩子摘掉。收尾本身出错只记警告，抛的仍是原异常。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      793,
+      818
+     ]
+    }
+   ],
+   "outside": "refresh() 内部建 Bean、启动生命周期在 Spring Framework 的 AbstractApplicationContext 里；事件分发给监听器用的是 Framework 的事件广播器。",
+   "missing": []
+  },
+  {
+   "id": "Z01-16",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "一个监听器按启动事件的类型分派，次序由 Boot 发事件的先后决定。不认识的事件什么也不做。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+      209,
+      225
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第一步 starting：选定日志系统并先做预初始化，这时配置还没读。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+      227,
+      230
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第二步环境备好后：写系统属性、定日志文件和 debug/trace，再初始化日志系统、设级别，最后按需登记关闭动作。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+      282,
+      294
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类可覆盖的设级别一步：默认把 logging.level.* 绑成表，逐个设置。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+      384,
+      389
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "指定的日志配置加载失败：打到 stderr（此时日志不可用），抛 IllegalStateException 让启动失败。logging.config 以 -D 开头会被当作没配。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+      317,
+      343
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "单个级别设不上只记一条错误日志，不影响启动和其余级别。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+      402,
+      412
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "收尾：没有撤销链，只有整体 cleanUp。有父上下文、或已登记生命周期 Bean 时这里不清（留给它的 stop）；启动失败事件直接清。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+      258,
+      277
+     ]
+    }
+   ],
+   "outside": "事件由 SpringApplication 发出、经 Spring Framework 的事件广播器送达；日志系统本身的初始化在 LoggingSystem 各实现里，底层是 Logback、Log4j2 或 JUL。",
+   "missing": []
+  },
+  {
+   "id": "Z05-04",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "Servlet 上下文初始化时，Boot 把 Bean 工厂里所有 ServletContextInitializer 按序取出，逐个调 onStartup。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/context/servlet/WebApplicationContextInitializer.java",
+      37,
+      45
+     ]
+    },
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "每个登记对象的固定两步，方法是 final：取描述；停用就记日志返回，否则 register。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/RegistrationBean.java",
+      34,
+      42
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "动态登记也是 final：先 addRegistration 再 configure。容器返回 null（多半已登记过）时默认抛错；开了 ignoreRegistrationFailure 只记日志、不再 configure。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/DynamicRegistrationBean.java",
+      103,
+      115
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "过滤器版的 addRegistration：把过滤器交给 Servlet 容器。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/AbstractFilterRegistrationBean.java",
+      219,
+      223
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类在 configure 里往父类设置后面追加：映射和派发类型。没给 Servlet 名也没给 URL 时默认映射 /*。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/AbstractFilterRegistrationBean.java",
+      231,
+      252
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "监听器不走动态登记，自己实现 register；容器抛异常时包成 IllegalStateException 让启动失败。没有撤销。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/ServletListenerRegistrationBean.java",
+      106,
+      114
+     ]
+    }
+   ],
+   "outside": "ServletContext 的 addFilter、addListener 由 Tomcat、Jetty 等容器实现；这段循环由应用上下文刷新时（内嵌服务器则经它的启动回调）触发。",
+   "missing": []
+  },
+  {
+   "id": "Z05-06",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "容器回调 onStartup 后先建根上下文；建出来才登记监听器，用于卸载时清理。返回 null 只记 debug。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/support/SpringBootServletInitializer.java",
+      97,
+      105
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "固定装配：认已有的父上下文、加初始化器和上下文工厂，然后调 configure 钩子，之后再加环境监听并 build。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/support/SpringBootServletInitializer.java",
+      145,
+      157
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "按开关加错误页过滤器配置；关掉 JVM 关闭钩子（由容器管生命周期），最后 run。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/support/SpringBootServletInitializer.java",
+      166,
+      171
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者覆盖的钩子，默认原样返回。通常在这里指定应用的主配置类。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/support/SpringBootServletInitializer.java",
+      214,
+      216
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "configure 没给来源时，只有本类带 @Configuration 才拿自己当来源；仍然没有就拒绝启动。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/support/SpringBootServletInitializer.java",
+      158,
+      165
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "卸载时先关上下文，finally 里注销本应用类加载器加载的 JDBC 驱动、关共享的 Reactor 调度器。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/web/servlet/support/SpringBootServletInitializer.java",
+      263,
+      276
+     ]
+    }
+   ],
+   "outside": "onStartup 由 Servlet 容器经 Spring Framework 的 SpringServletContainerInitializer 调用；上下文的关闭在 Framework 的 ContextLoaderListener 里。",
+   "missing": []
+  },
+  {
+   "id": "Z05-10",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "自动配置备构建器：先按属性逐项设置，再把定制器 Bean 按顺序收进来，最后设装饰器。每次调用返回新对象，所以要接住返回值。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/TaskExecutorConfigurations.java",
+      100,
+      117
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "customizers 是整个换掉：从空集合开始追加，自动配置收好的定制器会全部丢掉，没有提示。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/task/ThreadPoolTaskExecutorBuilder.java",
+      246,
+      251
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "additionalCustomizers 才是追加：在已有的后面接上，按集合去重。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/task/ThreadPoolTaskExecutorBuilder.java",
+      274,
+      281
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "应用的默认执行器从这个构建器 build 出来（平台线程时；虚拟线程走另一个构建器）。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/TaskExecutorConfigurations.java",
+      86,
+      91
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "build 落到这里：先把非空的属性写到目标对象，再按加入顺序调定制器，所以定制器能盖掉属性。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/task/ThreadPoolTaskExecutorBuilder.java",
+      315,
+      331
+     ]
+    }
+   ],
+   "outside": "线程池本身的初始化和关闭等待在 Spring Framework 的 ThreadPoolTaskExecutor 里。调度器和 Simple 版的构建器是同一种写法。",
+   "missing": [
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "why": "configure 里没有 try，定制器抛异常直接向外抛，让该对象创建失败；没有回滚"
+    }
+   ]
+  },
+  {
+   "id": "Z06-01",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "选择步骤写死在这里：读属性→取候选→去重→算排除→校验→删排除→过滤器筛→发事件。总开关关掉时直接给空结果。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      131,
+      144
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "这是延迟导入分组，等用户配置类解析完才执行：每个入口注解调一次上面的链，结果先攒着。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      469,
+      474
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "最后合并：所有入口的排除项取并集再扣一次（一处排除处处生效），然后整体排序交出去。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      478,
+      494
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类覆盖取候选这一步的实例：@ImportAutoConfiguration 改为从注解值里取类名，没写值才读 imports 文件。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ImportAutoConfigurationImportSelector.java",
+      70,
+      84
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "过滤器插手处：每个过滤器对整批给出是否匹配，不匹配的置空剔除；静默丢弃，只有 trace 日志。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      388,
+      416
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "排除了一个类路径上存在、却不在候选里的类，就交给 handleInvalidExcludes，默认抛错。类根本不存在的排除项静默放过。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      201,
+      212
+     ]
+    }
+   ],
+   "outside": "延迟导入分组的调度（何时调 process、selectImports）在 Spring Framework 的 ConfigurationClassParser 里。",
+   "missing": []
+  },
+  {
+   "id": "Z07-07",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "上下文准备好、尚未刷新时触发：绑定属性，建管理器，调 start。整条流程就是 start 里的顺序。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeListener.java",
+      37,
+      43
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "先过三道跳过：AOT、未启用、在测试里等，都只记 trace 后返回；然后定位 compose 文件建客户端。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      89,
+      104
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "取在跑的服务，按管理方式决定要不要启动。默认只要有服务在跑就整个不启动，只记一条 info。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      114,
+      123
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "去掉带忽略标签的服务，按需等就绪，最后发就绪事件。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      138,
+      143
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者插手处：监听 DockerComposeServicesReadyEvent。用临时广播器发给应用上登记的监听器，不经应用上下文。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      196,
+      200
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "文件里没有定义服务：只告警就返回，启动照常。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      105,
+      109
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "启动命令失败：记下 compose 日志后原样抛出。停止动作只在启动成功后、且允许停时登记到关闭钩子，跳过启动的不会被停。",
+     "cite": [
+      "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+      124,
+      135
+     ]
+    }
+   ],
+   "outside": "起停容器由本机的 Docker Compose 命令完成；停止动作由 SpringApplication 的关闭钩子执行。",
+   "missing": []
+  },
+  {
+   "id": "Z08-01",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "固定步骤：断言有配置来源→读注解上的 args 和 useMainMethod→有 main 就调 main，否则自己建 SpringApplication→挂钩子运行。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      121,
+      145
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "configure 依次设主类和源、收集初始化器、定应用类型和上下文工厂、设环境；子类没给环境就挂监听器稍后补。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      215,
+      245
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类可覆盖的一步，默认次序：定制器适配器、应用已有的、注解指定的、父上下文。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      334,
+      350
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "走 main 时靠启动钩子插手：应用一 starting 就执行 configure，把测试配置改上去；AOT 运行时再加生成的初始化器。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      549,
+      560
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "层级上下文不能配 main。找不到启动类或 main 只在 ALWAYS 时报错，WHEN_AVAILABLE 静默改走自建应用。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      156,
+      168
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "运行收尾：AOT 处理时的放弃异常被吞掉；恰有一个失败上下文就包成 ContextLoadException；最后要求根上下文恰好一个。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+      587,
+      608
+     ]
+    }
+   ],
+   "outside": "何时加载、缓存上下文在 Spring Framework 的 TestContext 框架里。",
+   "missing": []
+  },
+  {
+   "id": "Z08-03",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "合并配置的固定步骤：找配置类→处理属性→重建配置→按 Web 环境换成 Servlet 或响应式版本。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      129,
+      146
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "属性处理：注解上的属性插到最前面，随机端口或无 Web 的附加属性排在最后。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      266,
+      282
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "重建合并配置，顺手把代表 @SpringBootTest 注解的定制器加进去。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      342,
+      350
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类覆盖的实例：测试切片只改取属性这一步，改读自己切片注解上的 properties。",
+     "cite": [
+      "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/TestSliceTestContextBootstrapper.java",
+      44,
+      50
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "已经给了非测试用的配置类或资源位置就提前返回，不再向上找。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      195,
+      202
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "要找时沿测试类的包向上找 @SpringBootConfiguration，找不到直接断言失败。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      211,
+      218
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "建测试上下文时另做一次检查：监听真实端口又标 @WebAppConfiguration 就抛错。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+      308,
+      317
+     ]
+    }
+   ],
+   "outside": "调用这些覆盖点的主流程（buildTestContext、合并配置）在 Spring Framework 的 AbstractTestContextBootstrapper 里。",
+   "missing": []
+  },
+  {
+   "id": "Z08-12",
+   "steps": [
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者往清单里加东西：每个 with 方法复制一份配置，只改一项，原运行器不受影响。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      537,
+      542
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "加进清单时也复制整个列表，所以多个测试共用一个基础运行器是安全的。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      590,
+      594
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "run 时才建上下文，交给回调，try 结束自动关闭。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      357,
+      361
+     ]
+    },
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "装配次序写死：父上下文→类加载器→属性→登记 Bean→初始化器→配置类（先合并排序）→按需 refresh。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      411,
+      434
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "装配或刷新抛运行时异常就关掉上下文再抛。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      401,
+      408
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "抛出的异常不会直接让测试失败：断言代理把它接住存为启动失败，留给回调去断言。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/AssertProviderApplicationContextInvocationHandler.java",
+      50,
+      57
+     ]
+    }
+   ],
+   "outside": "上下文的 refresh 在 Spring Framework 里。",
+   "missing": []
+  },
+  {
+   "id": "Z10-01",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "启动步骤写死在 launch：非解开目录先登记协议处理器→建类加载器→定主类（设了 jarmode 就换成工具类）→启动。UncheckedIOException 拆回原异常。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+      45,
+      58
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "建类加载器前，把类路径索引里的条目补进地址清单。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/ExecutableArchiveLauncher.java",
+      41,
+      47
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "最后一步：设线程上下文类加载器，用它加载主类，反射调用 main。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/Launcher.java",
+      86,
+      96
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类插手的实例：war 版只改哪些条目算类路径，多收 lib-provided。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/WarLauncher.java",
+      32,
+      39
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "清单里没有 Start-Class 就抛 IllegalStateException；没有撤销，异常一路抛出进程结束。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/launch/ExecutableArchiveLauncher.java",
+      55,
+      62
+     ]
+    }
+   ],
+   "outside": "类加载委派和反射调用是 JDK 的机制。",
+   "missing": []
+  },
+  {
+   "id": "Z11-02",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "写包顺序写死：分层设置→清单→加载器类→源包条目→依赖库→原生镜像参数→分层索引→签名占位。同名只写先到的，顺序即优先级。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+      198,
+      212
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "写加载器类：自定义布局自己写，否则只有可执行布局才写。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+      214,
+      222
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "清单里填入口：有启动器时 Main-Class 写启动器、应用主类写 Start-Class，这时找不到主类就失败。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+      318,
+      329
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类覆盖的钩子：源是 jar/war 且依赖里有签名库时，补一个空的 META-INF/BOOT.SF。父类默认什么也不做。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Repackager.java",
+      43,
+      50
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "重打包外层：已打过包且原地输出就直接返回。原地输出时先改名做备份再写；finally 里按 backupSource 决定删不删备份。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Repackager.java",
+      105,
+      124
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z11-03",
+   "steps": [
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "源包条目先过改写器，返回 null 就整条丢弃，什么也不记。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+      94,
+      97
+     ]
+    },
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "固定步骤：名字首次出现才往下走→补父目录→设权限和编码→长度未知先算→记分层→落盘。重名静默忽略。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+      241,
+      256
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "补父目录：逐级向上，每级走同一个写入方法，所以目录也只写一次。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+      267,
+      275
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类实现的落地一步（写文件版）：可选地统一时间戳，写条目头和内容。",
+     "cite": [
+      "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/JarWriter.java",
+      62,
+      72
+     ]
+    }
+   ],
+   "outside": "zip 条目的实际编码由 Apache Commons Compress 完成。写失败时异常直接抛出；名字在落盘前就已记为写过。",
+   "missing": []
+  },
+  {
+   "id": "Z11-14",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "前半段写死：校验挂载（只告警）→拉 builder 镜像读元数据→定 run 镜像和平台并拉取；指定了平台时按摘要再拉一次。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      96,
+      111
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "后半段：比发行版（只告警）→解析构建包→造临时 builder→跑 lifecycle→打标签→需要时推送。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      112,
+      123
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者经 BuildRequest 给构建包清单，在这一步解析。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      160,
+      165
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "没指定 run 镜像时从 builder 元数据里取，元数据里也没有就断言失败。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      142,
+      149
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "临时 builder 装进守护进程后，lifecycle 成败都在 finally 里删掉它。打标签、推送失败没有撤销。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      174,
+      181
+     ]
+    }
+   ],
+   "outside": "镜像拉取、容器和卷操作由 Docker 守护进程执行。",
+   "missing": []
+  },
+  {
+   "id": "Z11-15",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "阶段写死：受信 builder 只跑 creator，否则依次五个阶段；cleanCache 时跳过 restorer 并记日志。只能执行一次。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      153,
+      174
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "使用者经请求插手每个阶段的地方：挂载、网络和平台接口版本。阶段本身不能增删。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      351,
+      359
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "每个阶段：配出容器、创建、启动、读日志、等退出码。退出码非零抛 BuilderException，后面阶段不再跑；容器在 finally 里强删。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      369,
+      384
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "第一个需要应用目录的阶段建容器时上传应用内容，之后不再传。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      386,
+      402
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "整个构建结束时删掉层和应用两个临时缓存；构建缓存保留给下次。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      405,
+      408
+     ]
+    }
+   ],
+   "outside": "各阶段的实际逻辑是 builder 镜像里的 Cloud Native Buildpacks lifecycle；容器由 Docker 运行。",
+   "missing": []
+  },
+  {
+   "id": "Z12-06",
+   "steps": [
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "目标入口：pom 工程或配了 skip 就静默返回，只记 debug。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/RepackageMojo.java",
+      164,
+      174
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "固定流程：取源产物→配打包器→取依赖→重打包→更新产物。源文件不存在或写包 IO 出错时抛 MojoExecutionException。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/RepackageMojo.java",
+      176,
+      192
+     ]
+    },
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "打包器的装配次序写在基类：布局工厂→超时警告→主类→布局→分层→jarmode 工具。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractPackagerMojo.java",
+      168,
+      182
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类填布局钩子的实例；基类默认返回 null，即由打包器自己推断。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/RepackageMojo.java",
+      147,
+      150
+     ]
+    }
+   ],
+   "outside": "Maven 决定目标何时执行；实际写包在 loader-tools 的 Repackager 和 Packager 里。",
+   "missing": []
+  },
+  {
+   "id": "Z12-07",
+   "steps": [
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "入口：配了 skip 就返回，否则先定主类（没显式给就在类目录里找唯一的一个）再 run。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractRunMojo.java",
+      220,
+      226
+     ]
+    },
+    {
+     "ring": "步骤和次序在哪定",
+     "say": "命令行拼装次序写死：agent→JVM 参数→类路径→主类→应用参数，再定工作目录和环境变量，交给抽象的 run。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/AbstractRunMojo.java",
+      257,
+      272
+     ]
+    },
+    {
+     "ring": "可以插手的那一步",
+     "say": "子类往 JVM 参数队首插项的实例。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/RunMojo.java",
+      76,
+      82
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "run 目标的落地步：挂一个杀子进程的关闭钩子，前台运行。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/RunMojo.java",
+      85,
+      91
+     ]
+    },
+    {
+     "ring": "逐步执行",
+     "say": "起进程并等它结束；退出码不是 0 也不是 130 就算失败。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/JavaProcessExecutor.java",
+      55,
+      71
+     ]
+    },
+    {
+     "ring": "中途出错或提前结束怎么走",
+     "say": "start 目标是后台起进程，再经 JMX 等应用就绪；等待失败或超时就杀掉子进程再抛。",
+     "cite": [
+      "build-plugin/spring-boot-maven-plugin/src/main/java/org/springframework/boot/maven/StartMojo.java",
+      133,
+      140
+     ]
+    }
+   ],
+   "outside": "子进程就是一次普通的 java 启动；目标的执行顺序由 Maven 决定。",
+   "missing": []
+  }
+ ]
+}

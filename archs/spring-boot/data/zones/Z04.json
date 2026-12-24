@@ -1,0 +1,903 @@
+[
+ {
+  "id": "Z04-01",
+  "name": "日志系统挑选（LoggingSystemFactory / LoggingSystem.get）",
+  "what": "类路径上可能是 Logback、Log4j2 或只有 JUL，启动最早期挑一套来用；系统属性可以直接指定类名或 none。",
+  "fixed": "LoggingSystem.get 先看系统属性：none 给空实现，有类名就反射构造；否则按 spring.factories 里的工厂顺序（@Order）挨个问，第一个返回非 null 的胜出，都返回 null 就抛错。",
+  "slot": "实现 LoggingSystemFactory 并登记到 spring.factories，不适用时返回 null；或用系统属性给出带 ClassLoader 构造器的 LoggingSystem 类名。",
+  "check": "启动时：ApplicationStartingEvent 里调 get；类名错在 get(ClassLoader,String) 包成 IllegalStateException，全部不认领时 Assert.state 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggingSystem.java",
+    159,
+    "getLoggingSystem"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/DelegatingLoggingSystemFactory.java",
+    35,
+    "getLoggingSystem"
+   ],
+   [
+    "core/spring-boot/src/main/resources/META-INF/spring.factories",
+    5,
+    "LogbackLoggingSystem"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystem.java",
+    499,
+    "Order"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    228,
+    "get"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-02",
+  "name": "日志系统能力接口（LoggingSystem）",
+  "what": "框架和监控端点只认一套抽象操作：初始化、设级别、读级别、关闭处理器、生成系统属性。",
+  "fixed": "监听器和 LoggersEndpoint 只调 LoggingSystem 的方法。必须实现的只有 beforeInitialize；其余有默认：initialize、cleanUp 空做，getShutdownHandler 返回 null，设级别和读配置默认抛 UnsupportedOperationException，支持的级别默认全部。",
+  "slot": "继承 LoggingSystem（通常经 AbstractLoggingSystem）覆盖自己支持的方法；Logback、Log4j2、JUL、NoOp 四份。",
+  "check": "编译器只查 beforeInitialize；没覆盖的可选操作运行时抛 UnsupportedOperationException，经监听器设级别时只记 error 日志。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggingSystem.java",
+    75,
+    "beforeInitialize"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggingSystem.java",
+    123,
+    "UnsupportedOperationException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggingSystem.java",
+    179,
+    "NoOpLoggingSystem"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    406,
+    "setLogLevel"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    408,
+    "RuntimeException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-03",
+  "name": "日志系统初始化阶段与已初始化标记",
+  "what": "配置装好之前不让半成品配置往外打日志，同一个日志上下文不重复初始化，应用关闭或启动失败时复原。",
+  "fixed": "beforeInitialize：已初始化就返回；接管 JUL 桥接并挂全拒绝过滤器。initialize：已初始化就返回；装配置；摘掉过滤器；打标记。cleanUp：撤标记、卸桥接处理器、摘过滤器。三步由 LoggingApplicationListener 按应用事件调用。两套实现顺序略有不同：Log4j2 先摘过滤器再装配置。",
+  "slot": "各 LoggingSystem 覆盖 beforeInitialize / initialize / cleanUp，并决定标记放在哪（Logback 放上下文对象，Log4j2 放 externalContext）。",
+  "check": "运行时：重复调用靠标记直接返回；装配置抛错由监听器打印到 System.err 后抛 IllegalStateException 让启动失败。调用顺序仅约定。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystem.java",
+    128,
+    "SUPPRESS_ALL_FILTER"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystem.java",
+    186,
+    "isAlreadyInitialized"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystem.java",
+    193,
+    "markAsInitialized"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+    256,
+    "removeFilter"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    229,
+    "beforeInitialize"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    268,
+    "cleanUp"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "上线一半对得上：装好才放开输出；但关闸期间日志直接丢弃不是等待，cleanUp 也没有等在途用完的排空；Log4j2 在装配置之前就摘了过滤器。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-04",
+  "name": "日志配置文件的来源逐级回退（AbstractLoggingSystem）",
+  "what": "用户可能给了 logging.config、放了原生配置、放了 -spring 配置或什么都没放，框架按固定先后取一份。",
+  "fixed": "指定了位置就只用它（先解占位符）；否则：原生配置存在且没有日志文件时只 reinitialize；否则找 -spring 变体；找到任一就 loadConfiguration；都没有走 loadDefaults（Logback 用代码拼出默认配置，Log4j2、JUL 读打包在框架里的文件）。",
+  "slot": "子类实现 getStandardConfigLocations、loadDefaults、loadConfiguration，可覆盖 getSelfInitializationConfig、getSpringInitializationConfig、reinitialize。",
+  "check": "启动时：指定位置读不到或解析错，loadConfiguration 抛 IllegalStateException；Logback 另在 reportConfigurationErrorsIfNecessary 把状态里的 ERROR 汇总抛出。Log4j2 的 -spring 配置加载抛 ConfigurationException 只告警并当作没有。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/AbstractLoggingSystem.java",
+    50,
+    "configLocation"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/AbstractLoggingSystem.java",
+    65,
+    "getSelfInitializationConfig"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/AbstractLoggingSystem.java",
+    72,
+    "getSpringInitializationConfig"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/AbstractLoggingSystem.java",
+    78,
+    "loadDefaults"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystem.java",
+    239,
+    "DefaultLogbackConfiguration"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "候选来源写死在 initializeWithConventions 里，不是登记进来的认领者；子类只能改名单和加载方式。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-05",
+  "name": "日志级别与记录器配置的统一表示（LogLevel / LogLevels / LoggerConfiguration）",
+  "what": "三套日志库级别名和记录器模型不同，框架和监控端点只用一套 LogLevel 与 LoggerConfiguration。",
+  "fixed": "每个实现用 LogLevels.map 建双向表（同一键先登记者生效）；设级别时统一级别换成原生级别，读取时换回并分成直接配置级别和生效级别，结果按根记录器在前排序。换不回的原生级别 Log4j2 记成自定义级别。",
+  "slot": "各实现在静态块里登记映射，实现 setLogLevel / getLoggerConfigurations / getSupportedLogLevels。",
+  "check": "无：漏映射的级别转换结果是 null（设级别时等于清除）；JUL 和 Logback 读到未映射的生效级别由 Assert.state 在运行时抛错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/AbstractLoggingSystem.java",
+    220,
+    "map"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystem.java",
+    82,
+    "Level.ALL"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+    453,
+    "ofCustom"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/java/JavaLoggingSystem.java",
+    135,
+    "convertSystemToNative"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggerConfiguration.java",
+    235,
+    "ofCustom"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-06",
+  "name": "日志组（LoggerGroup / LoggerGroups）",
+  "what": "一个组名代表一批记录器名，给组设级别等于给每个成员设。",
+  "fixed": "内置组先放进表，再用 logging.group.* 覆盖或追加；设级别时先按名字查组，有成员就记下组的级别并逐个设，否则当普通记录器名。监听器和 LoggersEndpoint 走同一个 configureLogLevel。",
+  "slot": "在配置里写 logging.group.<名>=成员列表。",
+  "check": "无：组名写错会被当成记录器名静默生效；设级别抛错只记 error。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggerGroup.java",
+    53,
+    "configurer"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggerGroups.java",
+    35,
+    "put"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    360,
+    "putAll"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    395,
+    "configureLogLevel"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/logging/LoggersEndpoint.java",
+    95,
+    "configureLogLevel"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体没有「一行是一个别名，对它的操作展开到一组目标」：不是操作定义、字段、规则、例外，也不是生成多处的单一事实源。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-07",
+  "name": "日志属性转成系统属性的对照表（LoggingSystemProperties / LoggingSystemProperty）",
+  "what": "把 Spring 的 logging.* 配置换成各日志库配置文件都能引用的固定变量名。",
+  "fixed": "每项在枚举里写一行：变量名、应用属性名、可选的开关属性；apply 依次取应用属性、缺省解析器、默认值，经转换后交给 setter。默认 setter 不覆盖已有系统属性；Logback 默认配置改用写进日志上下文。子类在 apply 后追加各自的滚动参数。",
+  "slot": "继承后覆盖 apply(logFile, resolver) 追加变量；构造时可换 setter 和缺省解析器；日志配置文件按变量名引用。",
+  "check": "运行时（启动期执行）：类型转换失败抛异常，DataSize 有退路解析；变量名在配置文件里写错无人检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggingSystemProperty.java",
+    58,
+    "CONSOLE_THRESHOLD"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggingSystemProperties.java",
+    122,
+    "thresholdMapper"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/LoggingSystemProperties.java",
+    181,
+    "defaultValueResolver"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystemProperties.java",
+    72,
+    "apply"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4j2LoggingSystemProperties.java",
+    49,
+    "apply"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "名字写在枚举一处，但 apply 仍逐项手写调用，配置文件里再按字符串引用，并非从表生成。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-08",
+  "name": "Log4j2 滚动触发策略挑选（SpringBootTriggeringPolicy）",
+  "what": "按 logging.log4j2.rollingpolicy.strategy 在按大小、按时间、两者、cron 四种触发策略里装一种。",
+  "fixed": "插件构建时读系统属性（缺省 size），转成枚举 RollingPolicyStrategy，switch 构造对应的 Log4j 策略，各自再读参数和缺省值。",
+  "slot": "使用者只配属性；默认 log4j2-file.xml 里声明了 SpringBootTriggeringPolicy 元素。",
+  "check": "无法识别的策略名在 build() 抛 IllegalArgumentException（插件构建期，Log4j2 怎样处理这个异常在本仓库之外）。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/SpringBootTriggeringPolicy.java",
+    95,
+    "resolvedStrategy"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/SpringBootTriggeringPolicy.java",
+    104,
+    "getSystemProperty"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/SpringBootTriggeringPolicy.java",
+    110,
+    "IllegalArgumentException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/RollingPolicyStrategy.java",
+    34,
+    "CRON"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "四种策略写死在 switch 里不能登记新的，只在装配置时选一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-09",
+  "name": "Log4j2 配置叠加覆盖（logging.log4j2.config.override）",
+  "what": "在主配置之上再叠几份覆盖配置。",
+  "fixed": "先逐个加载主配置和覆盖项（optional: 前缀的不存在就跳过），全部加载成功后合成 CompositeConfiguration，一次 reconfigure 换上。",
+  "slot": "在 logging.log4j2.config.override 里按顺序列位置。",
+  "check": "启动时：任一必需项加载失败，在 reconfigure 之前抛错，包装成带位置的 IllegalStateException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+    285,
+    "override"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+    296,
+    "loadOverride"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+    301,
+    "mergeConfigurations"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+    340,
+    "CompositeConfiguration"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是多层配置怎样叠成一份，没有按行解释的表（X03），也不是多家选一（X01）；先全部加载再一次换上只是顺带，合并规则在 Log4j 里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-10",
+  "name": "延迟日志（DeferredLog / DeferredLogs / DeferredLogFactory）",
+  "what": "日志系统初始化之前就要记日志的代码先把记录存下来，等能打了按原顺序补打。",
+  "fixed": "每个记录器拿到的是 DeferredLog，记录连同目标进一张共享列表；switchOverAll 在同一把锁里按写入顺序逐条打到目标，再把所有记录器切成直通，清空列表。环境后处理监听器在 ApplicationPrepared 或启动失败时调它。",
+  "slot": "早期组件从构造参数要 DeferredLogFactory，用 getLog(类) 取记录器；单个 DeferredLog 也可自行 switchTo / replayTo。",
+  "check": "无，仅约定：直接用静态 Log 的早期日志不会被缓存；destination 未设时 switchOver 由 Assert.state 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLog.java",
+    162,
+    "add"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLogs.java",
+    73,
+    "line"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLogs.java",
+    77,
+    "switchOver"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/DeferredLogFactory.java",
+    50,
+    "getLog"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java",
+    139,
+    "switchOverAll"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-11",
+  "name": "Logback 配置的 Spring 扩展元素（SpringBootJoranConfigurator）",
+  "what": "让 XML 配置能按 profile 取舍片段、能读 Spring 环境属性。",
+  "fixed": "在 Logback 的 Joran 流程上追加：元素选择器→动作（建模型）、模型类→处理器、一条结构检查；处理阶段处理器读 Environment，profile 不匹配就把子树标记跳过。Environment 由日志系统事先放进日志上下文。",
+  "slot": "元素 springProperty、springProfile 各配一组 Action / Model / ModelHandler，在三个覆盖方法里登记。",
+  "check": "运行时（装配置期）：springProperty 缺 name 或 source 记 addError，随后 reportConfigurationErrorsIfNecessary 抛错；springProfile 嵌在 appender/logger/root 里只告警。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringBootJoranConfigurator.java",
+    84,
+    "performCheck"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringBootJoranConfigurator.java",
+    89,
+    "addHandler"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringBootJoranConfigurator.java",
+    101,
+    "addRule"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringProfileModelHandler.java",
+    43,
+    "deepMarkAsSkipped"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringPropertyModelHandler.java",
+    48,
+    "addError"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "登记表与解释流程属于 Logback，Boot 这里是往表里加两行的实现方，自己没有再开给使用者的登记口。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-12",
+  "name": "Logback 配置模型在构建期固化、运行期回放（LogbackConfigurationAotContribution）",
+  "what": "原生镜像或 AOT 运行时不再解析 XML。",
+  "fixed": "构建期 processModel 把模型挂到日志上下文，AOT 贡献把序列化模型和模式规则写成资源并登记反射提示；运行期若用生成物且资源存在，读回模型和规则直接处理，跳过常规配置查找。同名资源已存在且内容不同则中止构建。",
+  "slot": "LogbackLoggingSystem 实现 BeanFactoryInitializationAotProcessor 交出贡献；使用者无需填。",
+  "check": "构建时：多个上下文的日志配置不一致，RequireNewOrMatchingContentFileHandler 抛错。运行期读模型失败抛 RuntimeException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringBootJoranConfigurator.java",
+    131,
+    "LogbackConfigurationAotContribution"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringBootJoranConfigurator.java",
+    121,
+    "processModel"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/SpringBootJoranConfigurator.java",
+    435,
+    "equals"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/LogbackLoggingSystem.java",
+    216,
+    "configureUsingAotGeneratedArtifacts"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是把解析结果冻结到产物里再回放：没有失效或校验源头（不是 X17），没有多个消费方从同一份清单生成（不是 X03/S30）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-13",
+  "name": "结构化日志格式登记与按名创建（StructuredLogFormatterFactory）",
+  "what": "用一个格式名或类名决定每条日志怎么序列化。",
+  "fixed": "先按常用名 ecs / gelf / logstash 查工厂表（忽略大小写），查不到当全限定类名实例化；构造器参数从固定的可用参数表里注入；类名方式还校验接口和事件类型泛型；都不行抛错并列出常用名。",
+  "slot": "Logback 编码器与 Log4j2 布局各自用 CommonFormatters.add 登记三种常用格式；使用者实现 StructuredLogFormatter<事件类型> 并把类名写进 logging.structured.format.console/file。",
+  "check": "创建编码器或布局时检查（装日志配置期间）：未知格式抛 IllegalArgumentException，类型泛型不符由 Assert.state 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+    116,
+    "commonFormatters"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+    121,
+    "IllegalArgumentException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+    140,
+    "logEventType"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/StructuredLogEncoder.java",
+    76,
+    "add"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/StructuredLogLayout.java",
+    100,
+    "add"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-14",
+  "name": "结构化日志成员定制链（StructuredLoggingJsonMembersCustomizer）",
+  "what": "在格式自带的 JSON 成员之后，让配置和扩展代码增删改名。",
+  "fixed": "格式化器先声明自带成员，再调定制器：先是按 logging.structured.json 配置的那个（挂路径过滤、改名、追加字段、调配置里列的类），再是 spring.factories 里登记的；逐个就地改 JsonWriter.Members。",
+  "slot": "实现 StructuredLoggingJsonMembersCustomizer，经 spring.factories 或 logging.structured.json.customizer 类名接入。",
+  "check": "实例化失败在创建格式化器时抛错；事件类型不匹配的定制器怎样处理由 LambdaSafe 决定（allowAll 只用于工厂里那一批）。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/JsonWriterStructuredLogFormatter.java",
+    42,
+    "andThen"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+    223,
+    "loadStructuredLoggingJsonMembersCustomizers"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLogFormatterFactory.java",
+    240,
+    "customize"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLoggingJsonPropertiesJsonMembersCustomizer.java",
+    51,
+    "customize"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLoggingJsonMembersCustomizer.java",
+    43,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "钩子不是只通知也不是表决，而是依次就地改同一个成员清单。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-15",
+  "name": "日志键值对的中间表示与命名（ContextPairs）",
+  "what": "MDC、SLF4J 键值对、Log4j2 上下文数据来源不同，各格式要扁平或嵌套、拼接规则也不同。",
+  "fixed": "格式化器用 Pairs 登记取数函数，全部变成 (名字,值) 流；名字经 Joiner 拼前缀，返回空就丢弃；扁平模式直接写出，嵌套模式按点号建子对象并查重；include=false 时什么都不写。",
+  "slot": "格式化器提供取数函数和 Joiner（GELF 的 Joiner 拒绝非法字段名）。",
+  "check": "运行时：嵌套时同名冲突由 Assert.state 抛错；GELF 非法字段名记 warn 后丢弃该对。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/ContextPairs.java",
+    173,
+    "addedPairs"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/ContextPairs.java",
+    218,
+    "join"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/ContextPairs.java",
+    212,
+    "state"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/GraylogExtendedLogFormatStructuredLogFormatter.java",
+    128,
+    "null"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/LogstashStructuredLogFormatter.java",
+    57,
+    "flat"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-16",
+  "name": "JsonWriter 的声明式成员表（JsonWriter.Members / Member）",
+  "what": "不依赖 JSON 库，声明一次「写哪些字段、从哪取、什么时候写」，之后反复写任意实例。",
+  "fixed": "JsonWriter.of 时执行声明得到成员列表并校验结构；写出时按声明顺序对每个成员取值、过条件、变换，跳过的不写，再写名字和值；usingMembers / usingPairs 嵌套展开。",
+  "slot": "用 add / from 登记取值函数，接 whenNotNull、whenHasLength、as、usingMembers、usingPairs。",
+  "check": "构造时：没有任何成员、多成员里有无名成员、重复声明 pairs/members 由 Assert.state 抛错（JsonWriter.of 被调用时）；写出时重名抛错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonWriter.java",
+    176,
+    "accept"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonWriter.java",
+    181,
+    "state"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonWriter.java",
+    330,
+    "member"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonWriter.java",
+    638,
+    "extract"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/ElasticCommonSchemaProperties.java",
+    76,
+    "whenHasLength"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "行是输出字段而不是带类型、范围、默认值的输入字段，没有按行做的值校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-17",
+  "name": "JsonWriter 的路径过滤、改名与值处理",
+  "what": "声明好的成员在写出时还能按路径剔除、改名、改值，嵌套层级的规则叠加生效。",
+  "fixed": "进入一层 Members 压入它的过滤器和处理器，出来弹出；写每个键值对时先算路径，任一过滤器为真就整项不写，否则名字依次过 NameProcessor；每个值依次过 ValueProcessor，类型不匹配的处理器跳过。",
+  "slot": "applyingPathFilter / applyingNameProcessor / applyingValueProcessor；ValueProcessor 可用 whenHasPath、whenInstanceOf 限定范围。",
+  "check": "运行时：改名结果为空、改名后同层重名由 Assert.state 抛错；值处理器类型不符由 LambdaSafe 跳过。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonValueWriter.java",
+    73,
+    "addLast"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonValueWriter.java",
+    250,
+    "isFilteredPath"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonValueWriter.java",
+    337,
+    "state"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonValueWriter.java",
+    354,
+    "ValueProcessor"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonWriter.java",
+    295,
+    "pathFilters"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLoggingJsonPropertiesJsonMembersCustomizer.java",
+    39,
+    "applyingPathFilter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/NEW"
+  ],
+  "refine": "纯否决（过滤）与逐个改写（改名、改值）混在同一写出点。"
+ },
+ {
+  "id": "Z04-18",
+  "name": "JSON 嵌套深度上限（JsonValueWriter / BasicJsonParser）",
+  "what": "防止自引用或恶意深层结构把栈耗尽。",
+  "fixed": "写出时每开一层对象或数组先比当前层数，缺省上限 500；BasicJsonParser 解析时逐层传深度，超 1000 抛错。",
+  "slot": "上限是常量；JsonValueWriter 有带 maxNestingDepth 的构造器，但 JsonWriter.of 用缺省。",
+  "check": "运行时：写出由 Assert.state 带当前路径抛错；解析抛错后包装成 JsonParseException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonValueWriter.java",
+    166,
+    "maxNestingDepth"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonValueWriter.java",
+    41,
+    "DEFAULT_MAX_NESTING_DEPTH"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/BasicJsonParser.java",
+    56,
+    "MAX_DEPTH"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonWriter.java",
+    145,
+    "JsonValueWriter"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "限的是单个对象的结构深度，不是按层记账、水位或多方取最严；使用者不能配置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-19",
+  "name": "JSON 解析器按类路径挑选（JsonParserFactory）",
+  "what": "框架内部需要解析 JSON 时，不强依赖某个库。",
+  "fixed": "getJsonParser 依次探测 Jackson、Gson，都没有用内置 BasicJsonParser；AbstractJsonParser 统一做首字符检查并把解析异常包成 JsonParseException。",
+  "slot": "实现 JsonParser（parseMap / parseList）；工厂的候选是写死的，使用者只能换类路径或直接 new。",
+  "check": "运行时：内容不是期望的对象/数组或解析失败抛 JsonParseException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonParserFactory.java",
+    27,
+    "isPresent"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JsonParserFactory.java",
+    33,
+    "BasicJsonParser"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/AbstractJsonParser.java",
+    39,
+    "JsonParseException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/json/JacksonJsonParser.java",
+    22,
+    "AbstractJsonParser"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "按类路径固定先后挑，不能配置指定，也不能运行中换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-20",
+  "name": "资源协议解析器链（ProtocolResolver / ApplicationResourceLoader）",
+  "what": "让 base64: 之类的自定义前缀能像普通资源位置一样用。",
+  "fixed": "取资源时按 spring.factories 里的解析器挨个问，第一个返回非 null 的胜出，都不认就交给底层 ResourceLoader；应用上下文启动时另一个初始化器把同一批解析器加进上下文。",
+  "slot": "实现 ProtocolResolver，登记到 spring.factories；框架自带 Base64ProtocolResolver。",
+  "check": "无：前缀不认领就按普通路径处理，读时才报找不到；base64 内容错在 getResource 时抛异常。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/io/ApplicationResourceLoader.java",
+    284,
+    "resolve"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/io/ApplicationResourceLoader.java",
+    152,
+    "ProtocolResolver"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/io/Base64ProtocolResolver.java",
+    28,
+    "BASE64_PREFIX"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/io/ProtocolResolverApplicationContextInitializer.java",
+    29,
+    "addProtocolResolver"
+   ],
+   [
+    "core/spring-boot/src/main/resources/META-INF/spring.factories",
+    82,
+    "Base64ProtocolResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-21",
+  "name": "资源路径解析器链（ApplicationResourceLoader.FilePathResolver）",
+  "what": "要求优先按文件解析时，把不带前缀、本会落到类路径或 Web 根的路径改当文件路径。",
+  "fixed": "仅 preferFileResolution 时装载；取到资源后挨个问解析器，第一个返回路径的胜出，换成文件资源，否则原样返回。",
+  "slot": "实现 FilePathResolver 登记到 spring.factories；本模块有类路径版，另有 Servlet 与 Reactive Web 版。",
+  "check": "无，仅约定：不认领返回 null。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/io/ApplicationResourceLoader.java",
+    297,
+    "resolveFilePath"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/io/ApplicationResourceLoader.java",
+    154,
+    "FilePathResolver"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/io/ClassPathResourceFilePathResolver.java",
+    24,
+    "isClassPathUrl"
+   ],
+   [
+    "core/spring-boot/src/main/resources/META-INF/spring.factories",
+    86,
+    "ClassPathResourceFilePathResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-22",
+  "name": "异常栈打印器的选择与组合（StackTracePrinter / StandardStackTracePrinter）",
+  "what": "结构化日志里的异常栈可以换格式、限长、过滤帧、加哈希。",
+  "fixed": "按 logging.structured.json.stacktrace.printer：loggingsystem（或什么都没配）用日志库自带；standard 或只配了参数用按属性组装的 StandardStackTracePrinter；其它当类名实例化，可注入标准打印器和 Environment。标准打印器固定递归顺序、去重循环引用、超长用省略号截断。",
+  "slot": "实现 StackTracePrinter 并配类名；或用 withXxx 在不可变对象上叠过滤和格式函数。",
+  "check": "创建格式化器时：类名实例化失败抛错；withMaximumLength / withMaximumThrowableDepth 参数非法由 Assert.isTrue 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLoggingJsonProperties.java",
+    96,
+    "loggingsystem"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/structured/StructuredLoggingJsonProperties.java",
+    107,
+    "instantiate"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/StackTracePrinter.java",
+    44,
+    "printStackTrace"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/StandardStackTracePrinter.java",
+    92,
+    "seen"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/StandardStackTracePrinter.java",
+    172,
+    "isTrue"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/logging/logback/Extractor.java",
+    22,
+    "Extractor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只在创建格式化器时按配置定一次，不能运行中换。",
+  "also": [],
+  "refine": ""
+ }
+]

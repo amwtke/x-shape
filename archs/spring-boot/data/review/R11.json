@@ -1,0 +1,72 @@
+{
+ "shape": "X07",
+ "verdicts": [
+  {
+   "id": "Z11-29",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "新写法“瞬时故障退避重试·单次调用型”（同 Spring Framework 的命名）：原样重做同一操作，不比对冲突凭据、不换手段。只是构造器用的一个私有循环，次数和总时限写死，没有别人可填的位置。",
+   "why": "NamedPipeSocket.java:52-65：while(true) 打开，只接 FileSystemException，超过 TIMEOUT（1 秒，35 行）抛最后一次异常，否则调 awaiter；awaiter 只按平台二选一（50 行，186-207 行），不是扩展点。"
+  },
+  {
+   "id": "Z13-02",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "现有变体都不是：同一件事原样重做，何时重做由处理器阻塞到条件变了（代码被改好）决定。扩展点和两种回答齐了；次数上限、间隔、终局动作都不由框架掌握，“回答 RETRY 前要先等”也没人查。",
+   "why": "Restarter.java:251-261 的 do-while 由框架持有，FailureHandler.handle 回答 ABORT/RETRY（FailureHandler.java:28）；接口注释只说实现可以阻塞（23-24 行），立即回 RETRY 就会空转。比照 Spring Framework 的断线重连（缺次数和间隔的规则检查判部分），从清点的“贴合”降一档。FileWatchingFailureHandler.java:40-48 等到有改动后回 RETRY。"
+  },
+  {
+   "id": "Z13-11",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "瞬时故障退避重试·单次调用型里没有上限的一种：固定隔 2 秒、次数和总时限都不设、没有终局动作，重试策略不可替换。",
+   "why": "ClassPathChangeUploader.java:93-113：循环只接 SocketException（108 行），睡 2 秒原样再 POST；非 200 由 103 行 Assert.state 抛出、不重试，其它 IOException（含读超时）也不重试。地址格式错在构造器 74 行抛出，清点的说法属实。重发的是整份文件内容，重做无害靠内容本身，没人检查。"
+  },
+  {
+   "id": "Z26-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "重试循环和退避在 Spring AMQP / Spring Core 里，Boot 只固定装配次序（属性→设置→定制器→策略→耗尽处理）；定制器和 MessageRecoverer 是真扩展点。监听端有耗尽处理，发送端没有。",
+   "why": "AbstractRabbitListenerContainerFactoryConfigurer.java:142-148、155-165 与 RabbitTemplateConfigurer.java:119-135 可见装配次序；check 需要更正一处：RabbitAnnotationDrivenConfiguration.java:121 用 getIfUnique，是“多个且没有主候选”时才静默退回拒绝不重新入队。定制器部分同时属于 X12/NEW。"
+  },
+  {
+   "id": "Z27-13",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "瞬时故障退避重试·单次调用型的最小形态：只认一种异常、只多试一次、没有间隔；次数写死，业务插不进来，两个实现各写一遍。",
+   "why": "Neo4jHealthIndicator.java:65-78 只对 SessionExpiredException 再调一次 runHealthCheckQuery（每次开新会话），第二次失败落到 down；Neo4jReactiveHealthIndicator.java:52 的 Retry.max(1).filter 步骤相同，合为一条正确。规模接近一次性的 if，与 Spring Framework 保留 JMX 重连一次（Z08-11）同一尺度。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "全部 src/main 的 .java（5165 个文件，含样例和测试支撑目录）搜 [Rr]etry|[Rr]etries|[Rr]etryable|[Bb]ack[Oo]ff|maxAttempts|[Aa]ttempts?（去注释行和 import）：约 240 行。Kafka、Pulsar、Redis、Flyway、R2DBC、Neo4j 属性、gRPC ServiceConfig 都只是把属性转给第三方库的重试设置，Boot 没有循环，不立条；KafkaAutoConfiguration.java:189-210 的重试主题是按属性调一次构建器，没有自己的扩展点。RetryPolicySettings 是值对象，随 Z26-08。测试支撑代码（ModifiedClassPathClassLoader、TestImage）不在范围内。",
+  "搜 while (true)|for (;;)|while (!|do {：38 处，逐个看了可能是重试的：NamedPipeSocket（Z11-29）、Restarter:252（Z13-02）、ClassPathChangeUploader（Z13-11）、DelayedLiveReloadTrigger（Z13-17）、ServiceReadinessChecks（Z07-08）、FileSystemWatcher:265（安静期重扫，Z13-07）、SpringIterableConfigurationPropertySource:233（见 notes）、BufferingApplicationStartup:103/118（单个 CAS 循环，算法，随 Z05-14，不立条）、LogbackLoggingSystem:429（无期限地等日志工厂就绪，不是重做操作）、ConfigDataEnvironmentContributors:101（工作清单处理，不是重试）；其余是解析、遍历、保活循环。",
+  "升级类：destroyForcibly|forceStop|shutdownNow|.destroy()|awaitTermination：逐个看了 RunProcess（Z11-13，先等后 destroy）、ProcessRunner:131（被中断时 destroy，一步）、内嵌服务器停机（X10）；forceStop 是 Rabbit 属性直传。没有 src/main 的 destroyForcibly，没找到多级阶梯。",
+  "乐观重试：catch (Optimistic|Concurrent)|compareAndSet：只有 SpringIterableConfigurationPropertySource:238 是撞车后重读；其余 compareAndSet 是只做一次的标志。",
+  "回退类：[Ff]allback\\w*( ：都是取值回落或配置叠加，不是失败后换手段。公钥没命中重取（CloudFoundry TokenValidator）是缓存未命中填充（Z14-17），签名失败不重取，不算。ProcessRunner:101-118 在 macOS 上换目录找可执行文件是按候选挨个试，属认领链一类的小代码，不立条。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 104 个文件按 [Rr]etry|[Bb]ack[Oo]ff|[Aa]ttempt|while (true)|for (;;) 搜：只命中 RemoteSpringApplication:77（主线程保活），打开看过，不是。"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "瞬时故障退避重试·单次调用型",
+   "rule": "有没有调用者在等这次操作的结果？有：次数或时限耗尽后把异常交回调用者（Z13-11 没设上限是缺项）。",
+   "ids": [
+    "Z11-29",
+    "Z27-13",
+    "Z26-08",
+    "Z13-11"
+   ]
+  }
+ ],
+ "notes": [
+  "Z03-04（X17/S40）也体现 X07/S13：SpringIterableConfigurationPropertySource.java:232-244 读键名时撞上 ConcurrentModificationException 就整段重读，超过 10 次抛出；同一段缓存刷新代码，不另立条。",
+  "Z07-08（X02/S14）也体现 X07/NEW 单次调用型：ServiceReadinessChecks.java:62-76 整批重查、隔 1 秒、总期限到了抛异常。",
+  "Z12-08（X16/S36）也体现 X07/NEW 单次调用型：StartMojo.java:255 的公开方法 execute(wait, maxAttempts, callback) 是一个通用的限次重试循环，回调返回 null 表示再来一次。"
+ ]
+}

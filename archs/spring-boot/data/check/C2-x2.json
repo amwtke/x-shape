@@ -1,0 +1,66 @@
+{
+ "pages": [
+  {
+   "page": "x2/S14-wait-for-dependencies.md",
+   "claims": 14,
+   "wrong": [
+    {
+     "was": "一个卡死、另一个照样探（虚拟线程）",
+     "now": "JDK 21 单载体时卡在 synchronized 里的探测会饿死别的探测和关闭任务；改平台守护线程，每依赖至多一个",
+     "proof": "实测 -Djdk.virtualThreadScheduler.parallelism=1：改前到期名单含“好”，改后只有“卡死”"
+    }
+   ],
+   "skel": [
+    "探测和关闭改平台守护线程，注释写明原因",
+    "全就绪的同时收到停机时 await 仍会返回、业务继续；加 checkOpen",
+    "删 TcpDependency、OrderService（改一句话和 Runnable then）",
+    "摘录：就绪循环补上 check()；testcontainers 换成整个方法；TCP 摘录改一句话"
+   ],
+   "unsure": [
+    "骨架仍有 135 行，页长正好 300"
+   ]
+  },
+  {
+   "page": "x2/S32-startup-runners.md",
+   "claims": 9,
+   "wrong": [
+    {
+     "was": "两块骨架直接合用，只换装配",
+     "now": "两块都有 final class App，须都删掉，否则重复定义",
+     "proof": "两块骨架源码"
+    },
+    {
+     "was": "（漏写）停机途中 own 当场关",
+     "now": "钩子可能已结束，关闭跑不完；构造即连接的资源有漏关窗口，先 own 再连",
+     "proof": "AppRuntime.own/close（推断，钩子结束即 halt）"
+    }
+   ],
+   "skel": [
+    "关闭任务改平台守护线程",
+    "Outbox 占位改为从待发集合摘走（删 sent/done/release）",
+    "两条 import 分行"
+   ],
+   "unsure": [
+    "骨架仍有 139 行",
+    "监听端口在就绪前已开（原标推断）"
+   ]
+  }
+ ],
+ "tests": [
+  "三块（含合并装配）javac 21 通过",
+  "子进程 SIGTERM：等依赖、预热、开入口中、刚开完、关闭卡住加抛 Error：rc 均 143，无死锁无残留",
+  "Dependencies、AppRuntime 与 close 随机交错各 3000 次：漏关 0，停后仍就绪 0",
+  "主路径、发送失败放回、任务超时且另一关闭抛 Error"
+ ],
+ "pick": {
+  "tried": [
+   "数据库能连了才启动 → 等别的服务，对",
+   "上线前预热补发、失败别接单 → 启动时各跑一次，对",
+   "建表完才起消费者 → 声明先建谁，对",
+   "加过滤器只写一个类 → 按类型取，对",
+   "装了哪个渠道包用哪个、配置不全不装 → 按条件装配，对"
+  ],
+  "moved": [],
+  "reworded": []
+ }
+}

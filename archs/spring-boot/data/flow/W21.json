@@ -1,0 +1,751 @@
+{
+ "unit": "W21",
+ "results": [
+  {
+   "id": "R16+1",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "容器里全部 EventListener bean 按注入的列表顺序收进发布器。使用者自己定义了 EventPublisher bean，这个就静默不装。",
+     "cite": [
+      "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+      197,
+      201
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "框架自带的一个监听者：把链路号写进日志 MDC。它和使用者的监听者在同一个列表里。",
+     "cite": [
+      "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+      209,
+      214
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "发布器交给链路库的 OtelTracer 和换作用域对象配套使用；事件由链路库在换作用域等时刻触发，Boot 里没有发的代码。",
+     "cite": [
+      "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+      181,
+      189
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "同一线程里按列表顺序逐个调 onEvent。没有 try：一个抛错，后面的全收不到，异常直接回到触发事件的链路调用处。",
+     "cite": [
+      "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+      230,
+      235
+     ]
+    }
+   ],
+   "outside": "事件在什么时刻发出由 Micrometer Tracing 的 OpenTelemetry 桥接库决定；列表按 @Order 等排序由 Spring Framework 注入时完成。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "没有任何出错处理：循环里无 try，抛错后后面的监听者不再被通知，已收到的也不撤销。"
+    }
+   ]
+  },
+  {
+   "id": "R16+2",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "登记就是把监听器加进引导上下文自带的广播器。这个广播器是新建的 SimpleApplicationEventMulticaster，没设错误处理器。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      73,
+      75
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "使用方的例子：配置数据加载器构造时登记一个待建对象，同时挂上关闭监听器。",
+     "cite": [
+      "smoke-test/spring-boot-smoke-test-bootstrap-registry/src/main/java/smoketest/bootstrapregistry/external/svn/SubversionConfigDataLoader.java",
+      33,
+      36
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "发的时机固定：初始化器和 contextPrepared 监听都跑完之后、装载 bean 定义之前，关一次引导上下文。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      380,
+      382
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "只广播一次，事件带着应用上下文。挨个调监听器的循环在广播器里。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+      128,
+      130
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "监听器抛错，后面的收不到；异常从 prepareContext 冒到这里，按启动失败处理。先执行过的监听器不会单独收到撤销通知。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      319,
+      321
+     ]
+    }
+   ],
+   "outside": "遍历监听器、按 @Order 排序的逻辑在 Spring Framework 的 SimpleApplicationEventMulticaster；没有错误处理器时异常原样抛出。",
+   "missing": []
+  },
+  {
+   "id": "Z01-02",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "启动最开头从 spring.factories 装全部运行监听器，钩子给的那个追加在最后。名单就此固定。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      440,
+      451
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "各阶段在主流程的固定位置发。starting 在 try 外面，它抛错直接传出，不会回调 failed。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      301,
+      321
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "每个阶段包一个 StartupStep，按列表顺序 forEach。某个监听器抛错，后面的收不到，step 也不会 end。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationRunListeners.java",
+      113,
+      121
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "内置监听器把阶段翻成应用事件：started 之后置存活状态 CORRECT，ready 之后置就绪状态 ACCEPTING_TRAFFIC。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java",
+      91,
+      101
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "ready 阶段单独一个 try，失败时传 null 作监听器清单，所以只退出不回调 failed。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      322,
+      327
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "environmentPrepared 到 started 阶段的异常走到这里，先处理退出码，再回调 failed。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      798,
+      804
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "只有 failed 阶段逐个兜住：一个监听器在这里抛错只记日志，后面的照样收到。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationRunListeners.java",
+      89,
+      107
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "上下文不活跃时，内置监听器改用自带广播器发失败事件，并设只记日志的错误处理器；活跃时走上下文发布。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java",
+      104,
+      122
+     ]
+    }
+   ],
+   "outside": "spring.factories 里多个监听器按 @Order/Ordered 排序由 Spring Framework 的 SpringFactoriesLoader 完成；应用事件挨个分发也在 Spring 的广播器里。",
+   "missing": []
+  },
+  {
+   "id": "Z01-03",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "钩子只有一个线程局部槽位：执行动作前放进去，finally 里移除。嵌套设置会覆盖外层，内层结束后直接清空。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      1452,
+      1460
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "启动时取钩子返回的监听器，追加在 spring.factories 那批之后；返回 null 就当没有。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      445,
+      451
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "插手方的例子：只覆写 contextLoaded，装载完定义就抛 AbandonedRunException 叫停，不做刷新。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationAotProcessor.java",
+      100,
+      110
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "钩子监听器和其他监听器一样按列表顺序被调，排在最后，所以前面的都已经收到本阶段。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationRunListeners.java",
+      62,
+      64
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "叫停异常原样返回：不回调 failed、不报告、不关闭上下文。钩子抛别的异常则按启动失败处理。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      795,
+      797
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "发起方接住叫停异常，从里面取出上下文；动作正常结束说明钩子没被触发，抛 IllegalStateException。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationAotProcessor.java",
+      112,
+      126
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-10",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "能带监听器进来的只有这个 applyTo 重载。正常启动走 postProcessEnvironment，构造时没给监听器。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentPostProcessor.java",
+      152,
+      160
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "没传就用空实现 NONE。只有一个槽位，没有清单和次序。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      142,
+      143
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "每建一个导入节点时调 onConfigDataOptions，返回值会替换原选项，所以它不只是通知。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironmentContributor.java",
+      432,
+      441
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "全部算完后落到环境：先加属性源，再设默认和激活的 profile，最后调 onSetProfiles。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      332,
+      341
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "按贡献者顺序逐个处理：未激活的跳过且不回调；激活的先加进环境，再调 onPropertySourceAdded。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      347,
+      362
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "回调处没有 try：抛错直接中断启动，之前已加进环境的属性源不撤回。"
+    }
+   ]
+  },
+  {
+   "id": "Z06-08",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "在 spring.factories 按接口名登记。自带的是记条件报告的那一个。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/resources/META-INF/spring.factories",
+      11,
+      12
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "每次要发事件时现装一遍监听器，装载用 SpringFactoriesLoader。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      314,
+      316
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "候选去掉排除项、再过过滤器之后发，事件里是留下的候选和排除名单。自动配置被总开关关掉时走不到这里，没人报错。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      138,
+      143
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "没有监听器就不建事件。否则逐个先回填 Aware 再调用；循环里无 try，一个抛错后面的收不到，启动失败。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportSelector.java",
+      303,
+      312
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "所有监听器共用同一个事件，两个集合包成只读视图，改了会抛 UnsupportedOperationException。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurationImportEvent.java",
+      25,
+      29
+     ]
+    }
+   ],
+   "outside": "监听器的排序在 Spring Framework 的 SpringFactoriesLoader；这段筛选由 Spring 的配置类解析过程触发。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "没有出错处理：异常原样向上抛，启动失败，后面的监听器不再调用。"
+    }
+   ]
+  },
+  {
+   "id": "Z11-26",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "拉镜像时调用方就地建一个进度监听器传进去。每次调用只收这一个调用方监听者，没有订阅清单。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      279,
+      282
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "固定次序：onStart，边读边发事件，finally 里 onFinish。内部的摘要捕获器先收，调用方后收。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+      230,
+      246
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "从响应流里一个个解析 JSON，在读流的线程上同步回调。回调抛错就停止读取，后续事件不再发。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/json/JsonStream.java",
+      55,
+      67
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "自带实现：按层号累计进度，出现过进度字段后才开始上报总百分比；onFinish 强制记满 100。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/TotalProgressListener.java",
+      52,
+      66
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "装载时内部监听者先于调用方：它抛错则调用方收不到这条。读完还查是否收到过有效响应；onFinish 无论成败都调。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+      285,
+      299
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "推送时的内部监听者：事件带错误详情就抛异常中止读取。拉取路径没有这种检查。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+      617,
+      623
+     ]
+    }
+   ],
+   "outside": "事件内容由 Docker 守护进程产生。",
+   "missing": []
+  },
+  {
+   "id": "Z11-27",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "构造时只收一个 BuildLog，没有清单和次序。公开构造器还会把它适配给 DockerApi 接告警。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      85,
+      91
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "只有继承 AbstractBuildLog 的实现能收到 DockerApi 的告警，其他实现静默改打标准输出。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      335,
+      340
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "构建主流程在固定点直接调 BuildLog（开始、绑定告警等），拉取、打标签、推送在各自方法里同样直接调。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      95,
+      123
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "每个执行阶段先向 BuildLog 要一个日志消费者，再把容器日志喂给它。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      370,
+      376
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "基类给的消费者：每条容器日志加上阶段名前缀后交给 log。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/AbstractBuildLog.java",
+      75,
+      80
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "阶段日志的消费者若抛 IllegalStateException，会被接住：消息当作一条错误输出再喂给它，其余日志读掉丢弃。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/LogUpdateEvent.java",
+      66,
+      80
+     ]
+    }
+   ],
+   "outside": "容器日志由 Docker 守护进程产生；接收端通常在 Gradle 或 Maven 插件里把文字打到各自日志系统。",
+   "missing": []
+  },
+  {
+   "id": "Z13-16",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "浏览器连上后先进列表再运行，finally 里摘掉。次序就是接入先后。整个服务器类从 4.1.0 起标记弃用。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/LiveReloadServer.java",
+      280,
+      288
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "触发点：上下文刷新完，或类路径变化且不需要重启时。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/LocalDevToolsAutoConfiguration.java",
+      178,
+      183
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "持锁遍历全部连接逐个发。单条失败只记 debug 日志，后面的照样收到，失败的连接不在这里摘除。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/LiveReloadServer.java",
+      194,
+      207
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "每条连接：只有完成 WebSocket 握手的才写 reload 帧，其余静默跳过。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/Connection.java",
+      128,
+      133
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "连接线程自身出错（读超时后没回 pong、帧不支持等）只记日志，随后走 finally 从列表摘掉。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/LiveReloadServer.java",
+      251,
+      263
+     ]
+    }
+   ],
+   "outside": "收到 reload 后刷新页面的是浏览器端的 livereload.js。",
+   "missing": []
+  },
+  {
+   "id": "Z15-01",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "有 AuditEventRepository bean 且开关未关才装默认监听者；使用者自己有 AbstractAuditListener 就不装。条件不满足时没人报错。",
+     "cite": [
+      "module/spring-boot-actuator-autoconfigure/src/main/java/org/springframework/boot/actuate/autoconfigure/audit/AuditAutoConfiguration.java",
+      30,
+      39
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "框架里的发布例子：认证事件转成 AuditApplicationEvent 发出。没拿到发布器时静默丢弃。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/security/AbstractAuthenticationAuditListener.java",
+      38,
+      42
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "广播器逐个叫到监听者后，基类只做一件事：拆出 AuditEvent 交给子类。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/listener/AbstractAuditListener.java",
+      19,
+      24
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "默认监听者：记一行 debug 日志，再写进仓库。",
+     "cite": [
+      "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/audit/listener/AuditListener.java",
+      34,
+      39
+     ]
+    }
+   ],
+   "outside": "把事件挨个分给监听者（以及排序、异步、错误处理器）在 Spring Framework 的事件广播器里。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "Boot 这几处没有 try；抛错后后面的监听者通不通知取决于 Spring 广播器，没设错误处理器时异常抛回发布处、后面的收不到。"
+    }
+   ]
+  },
+  {
+   "id": "Z19-12",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "框架经 spring.factories 装这个初始化器，它把自己登记成监听者。写端口文件的监听者默认不装，要使用者自己加。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/ServerPortInfoApplicationContextInitializer.java",
+      46,
+      49
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "Servlet 版：服务器启动成功后才发，事件里能拿到实际端口。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/WebServerStartStopLifecycle.java",
+      32,
+      37
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "响应式版：同样在启动之后发，只是事件子类不同。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/reactive/context/WebServerManager.java",
+      42,
+      47
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "默认监听者按服务器命名空间拼出 local.<名>.port；主服务器用 server。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/ServerPortInfoApplicationContextInitializer.java",
+      52,
+      55
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "写进本上下文的环境，并递归写进所有父上下文。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/ServerPortInfoApplicationContextInitializer.java",
+      62,
+      69
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "写端口文件的监听者自己兜住异常，只记 warn（不带原因）。默认监听者没有兜底，它抛错会传回启动过程。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/context/WebServerPortFileWriter.java",
+      76,
+      87
+     ]
+    }
+   ],
+   "outside": "把事件挨个分给监听者的循环在 Spring Framework 广播器里：监听者抛错且没设错误处理器时，后面的收不到，启动失败。start() 由 Spring 的生命周期处理器调用。",
+   "missing": []
+  },
+  {
+   "id": "Z25-12",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "默认装一个收结果的监听者。容器里已有任何 ExitCodeGenerator bean 时静默不装。",
+     "cite": [
+      "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/BatchJobLauncherAutoConfiguration.java",
+      57,
+      61
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "每个任务启动调用返回后发一次事件；没有发布器就不发。启动本身抛异常时走不到发事件。",
+     "cite": [
+      "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobLauncherApplicationRunner.java",
+      177,
+      183
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "监听者只把执行记录攒进线程安全列表，此时不算退出码。",
+     "cite": [
+      "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobExecutionExitCodeGenerator.java",
+      25,
+      28
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "要退出码时才按记录顺序找第一个状态序号大于 0 的。要有人调 SpringApplication.exit 才会问到它。",
+     "cite": [
+      "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/JobExecutionExitCodeGenerator.java",
+      30,
+      38
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "监听者抛错会从发布处传回任务执行器，剩下的任务不再跑；异常被包成 IllegalStateException，启动失败。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      787,
+      791
+     ]
+    }
+   ],
+   "outside": "事件挨个分给监听者在 Spring Framework 广播器里：默认没有错误处理器，一个抛错后面的监听者收不到。",
+   "missing": []
+  },
+  {
+   "id": "Z01-06",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "默认装一个记状态的监听者；已有 ApplicationAvailability bean 就不装。其他订阅方就是普通事件监听器。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/availability/ApplicationAvailabilityAutoConfiguration.java",
+      25,
+      29
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "改状态就是发一个带状态的事件，任何部件都能调，不检查能不能这样改。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/availability/AvailabilityChangeEvent.java",
+      78,
+      82
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "框架的发布点之一：ready 事件之后置为接收流量；started 之后同样置存活状态。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java",
+      97,
+      101
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "关闭 Web 应用时，上下文还活跃就先置为拒绝流量，再做常规关闭。响应式版相同。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/servlet/context/ServletWebServerApplicationContext.java",
+      161,
+      165
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "记状态的监听者按状态类型只留最后一个事件，后写覆盖先写。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/availability/ApplicationAvailabilityBean.java",
+      64,
+      70
+     ]
+    }
+   ],
+   "outside": "把事件挨个分给订阅方的循环、次序和错误处理都在 Spring Framework 的事件广播器里。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "Boot 没有处理代码；按 Spring 广播器默认行为，一个抛错后面的收不到、异常抛回改状态的地方。"
+    }
+   ]
+  }
+ ]
+}

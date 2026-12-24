@@ -1,0 +1,1073 @@
+[
+ {
+  "id": "Z11-01",
+  "name": "原地重打包：先把原件改名留底，再写新包（Repackager.repackage）",
+  "what": "重打包的输出路径和输入是同一个文件时，不能边读边覆盖。",
+  "fixed": "先取好布局；已经打过包且目标就是原件就直接返回；目标与原件相同时删掉旧的 .original、把原件改名成它；删掉目标；从工作副本读、往目标写；最后按 backupSource 决定删不删留底。指定了 lastModifiedTime 时写完再改文件时间。",
+  "slot": "使用者选目标文件、setBackupSource、setBackupFile 不适用于此类；步骤本身不能换。",
+  "check": "运行时：目标是目录由 Assert 拒绝（repackage 入口）；改名失败抛 IllegalStateException，删不掉留底也抛。写包途中的异常直接上抛。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Repackager.java",
+    99,
+    "repackage"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Repackager.java",
+    112,
+    "renameFile"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Repackager.java",
+    105,
+    "isAlreadyPackaged"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    367,
+    "original"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "新内容直接写到目标路径；换回原件和写后校验不在这段流程里，自己写时用临时件加一次改名替换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-02",
+  "name": "写包固定顺序与条目改写（Packager.write 模板）",
+  "what": "把普通 jar/war 和依赖库写成可执行包，重打包和做镜像两条路共用同一套顺序。",
+  "fixed": "依次写清单、加载器类、源包条目（经 EntryTransformer 改路径）、依赖库与类路径索引、原生镜像参数文件、分层索引、签名占位文件。",
+  "slot": "子类覆盖 writeSignatureFileIfNecessary、findMainMethod；写到哪里由传入的 AbstractJarWriter 决定（JarWriter 写文件，DelegatingJarWriter 交给回调）。",
+  "check": "运行时：找不到主类、布局推断不出、依赖库同名时抛 IllegalStateException（写包过程中）。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    198,
+    "write"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    211,
+    "writeSignatureFileIfNecessary"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Repackager.java",
+    43,
+    "writeSignatureFileIfNecessary"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/ImagePackager.java",
+    57,
+    "write"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 write 一个方法里，不是登记进来的；子类只能覆盖个别步骤；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-03",
+  "name": "归档条目写入模板：同名只写第一次（AbstractJarWriter.writeEntry）",
+  "what": "清单、加载器类、源包条目和依赖库可能撞名，写包时要保证每个名字只出现一次且父目录齐全。",
+  "fixed": "名字第一次出现才写；先递归补父目录；设权限和 UTF-8 标志；长度未知时先缓冲算长度；记进分层索引；最后交给 writeToArchive。",
+  "slot": "子类实现 writeToArchive(entry, entryWriter)；内容由 EntryWriter 提供。",
+  "check": "无，仅约定：后来的同名条目静默丢弃，所以先写者胜，写入顺序就是优先级。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+    244,
+    "writtenEntries"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+    265,
+    "writeToArchive"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/JarWriter.java",
+    62,
+    "writeToArchive"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/ImagePackager.java",
+    74,
+    "exporter"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定步骤写在一个私有方法里，只有一个落地钩子；没有上下文对象和撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-04",
+  "name": "可执行包的格式约定：嵌套库不压缩、解压标记、清单属性与索引文件",
+  "what": "打包方写出的东西要能被运行期加载器直接读，两边靠固定格式对上。",
+  "fixed": "嵌套库先整个读一遍算出长度和 CRC，以 STORED 方式写入；要求解压的库在条目注释写 UNPACK；类、库、索引的位置取自 Layout 并写进清单的 Spring-Boot-* 属性。",
+  "slot": "库用 Library.isUnpackRequired 表明要解压；布局给出各个位置。",
+  "check": "无，仅约定：打包时没有检查加载器是否认得；读的一方在加载器分区。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+    334,
+    "STORED"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+    336,
+    "UNPACK"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+    143,
+    "writeNestedLibrary"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    403,
+    "BOOT_CLASSES_ATTRIBUTE"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是写包与读包两方之间的产物格式规矩，不是接口版本演进，也不是运行中的协商或分发。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-05",
+  "name": "可重现产物：固定时间戳与固定顺序",
+  "what": "同样的输入要打出逐字节相同的包和镜像层。",
+  "fixed": "指定 lastModifiedTime 时依赖库按路径排序（TreeMap）、每个条目改成同一时间并抵消本机时区；镜像层的 tar 条目一律用 1980-01-01 00:00:01；镜像创建时间没给就用同一个常量；嵌套库时间取库内第一个文件的时间。",
+  "slot": "使用者传 lastModifiedTime 或 createDate；新的写入点要自己沿用这些常量。",
+  "check": "无，仅约定：没有地方检查新写入点是否用了固定时间。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    533,
+    "TreeMap"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/JarWriter.java",
+    65,
+    "removeFrom"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/io/TarArchive.java",
+    33,
+    "NORMALIZED_TIME"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/io/TarLayoutWriter.java",
+    61,
+    "NORMALIZED_MOD_TIME"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/type/ImageArchive.java",
+    264,
+    "WINDOWS_EPOCH_PLUS_SECOND"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是产物确定性的写入约定，17 个构形都不回答「怎样让输出可重现」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-06",
+  "name": "布局工厂的发现与选用（LayoutFactory）",
+  "what": "打包成哪种结构可以由别人整个换掉。",
+  "fixed": "已设 layout 直接用；否则取显式设置的工厂，其次从 spring.factories 加载 LayoutFactory，没有就用 DefaultLayoutFactory（按扩展名推断 jar/war/zip/目录）。结果只取一次并记住。",
+  "slot": "实现 LayoutFactory 并登记到 META-INF/spring.factories，或调 setLayoutFactory。",
+  "check": "运行时（打包时第一次 getLayout）：登记了不止一个工厂、或返回 null、或扩展名推断不出时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    387,
+    "loadFactories"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    391,
+    "LayoutFactory"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/LayoutFactory.java",
+    25,
+    "getLayout"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Layouts.java",
+    38,
+    "forFile"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-07",
+  "name": "布局接口表与可选能力（Layout / RepackagingLayout / CustomLoaderLayout）",
+  "what": "打包器不认识具体结构，只问布局：启动类、类与库放哪、要不要索引和加载器。",
+  "fixed": "打包器按接口取值：库位置返回 null 就不打这个库；索引位置为空就不写索引；实现了 RepackagingLayout 才改写类路径；实现了 CustomLoaderLayout 就由它写加载器，否则可执行时写默认加载器。",
+  "slot": "实现 Layout 的必备方法，按需覆盖默认方法或再实现两个可选接口。",
+  "check": "编译器查必备方法；可选能力靠 instanceof，没实现就走默认。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    216,
+    "CustomLoaderLayout"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    548,
+    "location"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Layout.java",
+    51,
+    "getClasspathIndexFileLocation"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Layouts.java",
+    127,
+    "War"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-08",
+  "name": "构建工具的依赖翻成统一的库清单（Libraries / Library / LibraryScope）",
+  "what": "Maven、Gradle 各有自己的依赖模型，打包器只认一种。",
+  "fixed": "打包器调 doWithLibraries 收集；不是 zip 的丢掉；按需追加工具模式库；按 Layout 给的位置归位，再统一写入。",
+  "slot": "构建插件实现 Libraries，把每个依赖翻成 Library（名字、文件、范围、坐标、是否解压、是否本模块、是否打入）交给回调。",
+  "check": "运行时（收集时）：同一路径出现两个库抛 Duplicate library；非 zip 文件静默跳过。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    534,
+    "doWithLibraries"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Libraries.java",
+    30,
+    "doWithLibraries"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Library.java",
+    63,
+    "Library"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    551,
+    "Duplicate"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-09",
+  "name": "分层接口与分层索引（Layers / LayersIndex）",
+  "what": "镜像要按变化频率分层，每个打进包的文件归哪一层要能换规则。",
+  "fixed": "设了 layers 才分层；写每个文件条目时问 getLayer（库和应用资源各一个方法）记进索引；最后按层的声明顺序写 layers.idx，整个目录同属一层时只记目录。",
+  "slot": "实现 Layers（自带 StandardLayers、隐式的 ImplicitLayerResolver、可配置的 CustomLayers），用 setLayers 设入。",
+  "check": "编译器查接口方法；层名不合法或用了保留名在 new Layer 时抛异常。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/AbstractJarWriter.java",
+    260,
+    "getLayer"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    152,
+    "setLayers"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Layers.java",
+    54,
+    "getLayer"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/ImplicitLayerResolver.java",
+    14,
+    "StandardLayers"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/LayersIndex.java",
+    84,
+    "writeTo"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-10",
+  "name": "自定义分层规则表：按声明次序匹配选择器（CustomLayers / ContentSelector）",
+  "what": "不写代码就能定义哪些资源和依赖进哪一层。",
+  "fixed": "应用资源和库各有一张选择器表，按声明次序问，第一个 contains 的决定层；选择器先看 include（空表示全收）再看 exclude；一个都不中就报错。",
+  "slot": "构建脚本给出层次序和每条「层 + include/exclude 模式」；匹配器有路径通配和坐标通配两种。",
+  "check": "构造 CustomLayers 时：选择器没有层或指向未声明的层抛异常；打包时某个资源或库没有任何选择器匹配抛 did not match any layer。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/layer/CustomLayers.java",
+    80,
+    "selector"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/layer/CustomLayers.java",
+    85,
+    "match"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/layer/CustomLayers.java",
+    52,
+    "validateSelectorLayers"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/layer/IncludeExcludeContentSelector.java",
+    59,
+    "isExcluded"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-11",
+  "name": "主类的来源次序与扫描（Packager.getMainClass / MainClassFinder）",
+  "what": "清单里要写应用主类，使用者不一定指定。",
+  "fixed": "先用显式设置的值，再用源清单的 Main-Class，都没有就扫描类目录：按深度和名字排序读字节码找 main；优先带 @SpringBootApplication 的；多于一个候选就报错；超过 10 秒通知监听者。",
+  "slot": "使用者 setMainClass 或写清单；子类覆盖 findMainMethod；扫描结果回调接口 MainClassCallback 返回非 null 即停。",
+  "check": "运行时（打包时）：候选多于一个抛异常；布局需要启动类而没找到时 Assert 报 Unable to find main class。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    331,
+    "getMainClass"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/MainClassFinder.java",
+    451,
+    "matchingMainClasses"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/MainClassFinder.java",
+    359,
+    "doWith"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/Packager.java",
+    354,
+    "findMainMethod"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "三个来源写成顺序的 if，不是登记进来的候选者，外部加不进新的来源。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-12",
+  "name": "解包和转包时校验归档条目名",
+  "what": "把外来压缩包的条目搬进镜像前，不让条目名跳到别处。",
+  "fixed": "逐条读条目名，规范化后与原样或目标根目录比对，不过就用 Assert 中止整个转换。",
+  "slot": "无扩展点；新的转包代码要自己照做。",
+  "check": "运行时（写层时）：抛 IllegalStateException。没有地方强制新代码做这个检查。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/io/ZipFileTarArchive.java",
+    89,
+    "normalize"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/TarGzipBuildpack.java",
+    88,
+    "startsWith"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/ImageBuildpack.java",
+    157,
+    "normalize"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是单点的输入校验（防路径穿越），没有固定流程加扩展点的结构，不属于任何构形。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-13",
+  "name": "子进程收到中断后限时等待再强杀（RunProcess.handleSigInt）",
+  "what": "构建工具拉起应用后按 Ctrl-C，要给应用机会自己退出，又不能一直挂着。",
+  "fixed": "收到 SIGINT 后最多等 5 秒，每 500 毫秒看子进程是否还活着；仍活着就 destroy 并等它结束。",
+  "slot": "调用方建 RunProcess 并 run；处置动作和时限固定。",
+  "check": "无：时限写死，没有要实现者照守的接口。",
+  "anchors": [
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/RunProcess.java",
+    118,
+    "currentTimeMillis"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/RunProcess.java",
+    110,
+    "doKill"
+   ],
+   [
+    "loader/spring-boot-loader-tools/src/main/java/org/springframework/boot/loader/tools/RunProcess.java",
+    74,
+    "handleSigInt"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "期限和处置（destroy）都写死，没有实现者的处置回调，也只服务这一个场景。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-14",
+  "name": "镜像构建的固定步骤（Builder.build）",
+  "what": "从应用内容到可推送的镜像要按固定顺序做完。",
+  "fixed": "校验挂载（只告警）→取 builder 镜像和元数据→定 run 镜像和平台并拉取→比发行版（只告警）→解析构建包→造临时 builder 并装进守护进程→跑 lifecycle→打附加标签→需要时推送。",
+  "slot": "调用方给 BuildRequest（builder、run 镜像、构建包、挂载、缓存、策略）、BuildLog 和 BuilderDockerConfiguration。",
+  "check": "运行时：缺元数据标签、平台不符、引擎返回错误时抛异常中止；请求对象的参数在 withXxx 里当场 Assert。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    93,
+    "build"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    119,
+    "executeLifecycle"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    115,
+    "getBuildpacks"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/EphemeralBuilder.java",
+    64,
+    "archiveUpdate"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 build 一个方法里，不是登记进来的；步骤间靠局部变量传话；没有逐步撤销，只有临时资源在 finally 里删。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-15",
+  "name": "构建阶段链：每阶段一个容器，非零退出即中止（Lifecycle / Phase）",
+  "what": "按 Cloud Native Buildpacks 的要求分阶段构建，并只让需要的阶段拿到守护进程访问权。",
+  "fixed": "受信 builder 只跑 creator；否则依次 analyzer、detector、restorer（cleanCache 时跳过并记日志）、builder、exporter。每个阶段建容器、启动、读日志、等退出码、强删容器；第一个用到应用目录的阶段建容器时上传应用内容，只传一次。detector 和 builder 不配守护进程访问。受信名单决定走哪条。",
+  "slot": "每个阶段用 Phase 声明参数、挂载、环境；使用者经 BuildRequest 给缓存、网络、挂载、安全选项和是否信任。",
+  "check": "运行时：lifecycle 只能 execute 一次（Assert）；阶段退出码非零抛 BuilderException。阶段顺序无人校验。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    152,
+    "execute"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    163,
+    "analyzePhase"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    378,
+    "BuilderException"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Phase.java",
+    183,
+    "apply"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/BuildRequest.java",
+    46,
+    "KNOWN_TRUSTED_BUILDERS"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    400,
+    "applicationVolumePopulated"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "阶段写死在 execute 里，不能增删；阶段间靠挂载卷传话而不是上下文对象；没有撤销。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-16",
+  "name": "构建用的临时资源用完必删（容器、临时 builder 镜像、层卷与应用卷）",
+  "what": "一次构建会造出容器、镜像和卷，成败都不能留下。",
+  "fixed": "阶段容器在 finally 里强删；临时 builder 镜像装入后在 finally 里删；Lifecycle 作为 Closeable 在 try-with-resources 里删层和应用的卷或目录。构建缓存和启动缓存保留，cleanCache 时开跑前先删构建缓存。删目录失败只记警告。",
+  "slot": "使用者用 buildWorkspace、buildCache、launchCache 决定用卷、目录绑定还是缓存镜像；清理动作固定。",
+  "check": "无：靠每处自己写 finally / close，没有地方检查新资源是否配了删除。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    168,
+    "Lifecycle"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    180,
+    "remove"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    382,
+    "remove"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    405,
+    "close"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    428,
+    "failedCleaningWorkDir"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作写死在几个固定位置，不是每拿到一样就登记；没有统一的资源清单按反序归还。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-17",
+  "name": "构建包引用的认领链（BuildpackResolvers）",
+  "what": "使用者写的一串构建包引用，可能指 builder 自带、本地目录、压缩包或镜像，事先分不清。",
+  "fixed": "按固定次序问 builder 内置、目录、tar.gz、镜像四个解析器，第一个返回非 null 的认领；全不认领抛 Invalid buildpack reference；解析出的构建包依次写层，末尾再写一层 order.toml。",
+  "slot": "解析器实现 resolve(context, reference)，不归自己就返回 null；Buildpack 实现 getCoordinates 和 apply(layers)。",
+  "check": "运行时（构建时解析引用）：无人认领抛异常；带专属前缀（urn:cnb:builder:、docker://）而找不到时认领者直接报错；不带前缀的镜像引用拉取失败会按不认领处理。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/BuildpackResolvers.java",
+    32,
+    "resolve"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/BuildpackResolvers.java",
+    60,
+    "resolver"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/BuildpackResolver.java",
+    25,
+    "resolve"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/ImageBuildpack.java",
+    94,
+    "unambiguous"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Buildpacks.java",
+    47,
+    "addOrderLayerContent"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "解析器接口和清单都是包内的，写死在 getResolvers 里，没有对外登记口。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-18",
+  "name": "按拉取策略取镜像并核对平台（Builder.ImageFetcher / PullPolicy）",
+  "what": "builder、run、构建包三类镜像用同一套规则决定拉不拉、平台对不对。",
+  "fixed": "ALWAYS 直接拉；否则先查本地，IF_NOT_PRESENT 且 404 才拉，其余引擎错误上抛；取到后与要求的平台比对，不符报平台不匹配。指定了平台时 run 镜像再按摘要重取一次。",
+  "slot": "BuildRequest.withPullPolicy 在三种策略里选一个。",
+  "check": "编译器限定枚举值；运行时：NEVER 且本地没有时引擎错误上抛；平台不符抛 PlatformMismatchException。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    234,
+    "pullPolicy"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    242,
+    "IF_NOT_PRESENT"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/PullPolicy.java",
+    14,
+    "PullPolicy"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    292,
+    "PlatformMismatchException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "三种策略是枚举加一个方法里的分支，不是登记的实现，外部加不了新策略。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-19",
+  "name": "平台接口版本协商（ApiVersions.findLatestSupported）",
+  "what": "不同 builder 带的 lifecycle 支持不同的平台接口版本，要选一个双方都认的。",
+  "fixed": "框架声明支持 0.3 到 0.14；从高到低找第一个能支持对方所列版本的；结果经 CNB_PLATFORM_API 传给每个阶段；0.4、0.5 时补默认进程类型。",
+  "slot": "builder 镜像元数据里的 lifecycle.apis.platform（旧字段 lifecycle.api.platform）声明支持列表。",
+  "check": "运行时（构造 Lifecycle 时）：没有交集抛 IllegalStateException 并列出双方版本。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/ApiVersions.java",
+    40,
+    "findLatestSupported"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/ApiVersions.java",
+    26,
+    "SUPPORTED_PLATFORMS"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+    142,
+    "findLatestSupported"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ApiVersion.java",
+    62,
+    "supports"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-20",
+  "name": "守护进程接口版本协商与按特性降级（DockerApi.buildUrl / Feature）",
+  "what": "本机 Docker 版本不一，新参数旧版本不认。",
+  "fixed": "首次用到时 HEAD /_ping 读 API-Version 并记住（失败记为未知）；每个特性在 Feature 里写最低版本；拼地址时取首选版本与对方版本中较低者，低于特性要求就报错；查询类的 platform 参数不支持时不带。",
+  "slot": "新增特性在 Feature 枚举加一行最低版本，并经 buildUrl(feature, …) 拼地址。",
+  "check": "运行时（发请求前）：版本不够抛 IllegalStateException；版本未知时按首选版本发送。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+    131,
+    "buildUrl"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+    117,
+    "supports"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+    637,
+    "PLATFORM_IMAGE_EXPORT"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+    539,
+    "apiVersionHeader"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-21",
+  "name": "Docker 主机与上下文的来源优先级（ResolvedDockerHost.from）",
+  "what": "连哪个 Docker，可能来自环境变量、构建配置、Docker 自己的配置文件或默认值。",
+  "fixed": "依次取 DOCKER_CONTEXT、构建配置里的 context、DOCKER_HOST、构建配置里的 host、config.json 的 currentContext，最后是平台默认套接字；context 按名字的 SHA-256 找 meta.json 和 tls 目录。",
+  "slot": "使用者设环境变量、DockerConnectionConfiguration（Host 或 Context 两种）或 Docker 配置文件。",
+  "check": "运行时（建传输时）：context 不存在或文件解析失败抛异常；sealed 接口让配置只能是两种之一。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/ResolvedDockerHost.java",
+    86,
+    "from"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/ResolvedDockerHost.java",
+    97,
+    "DOCKER_HOST"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerConfigurationMetadata.java",
+    121,
+    "asHash"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerConnectionConfiguration.java",
+    18,
+    "DockerConnectionConfiguration"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "来源次序写成一个方法里的连续 if，不是登记的候选者，外部加不进新来源。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-22",
+  "name": "本地与远程传输的选择（HttpTransport.create）",
+  "what": "同一套接口调用要能走 TCP/TLS、Unix 套接字或命名管道。",
+  "fixed": "地址是 tcp 或 http 开头就建远程传输（需要时装 TLS），否则建本地传输（npipe 前缀或 Windows 用命名管道，其余用 Unix 套接字）；请求统一走一个 execute，把 400 到 500 的状态翻成 DockerEngineException、IO 错误翻成 DockerConnectionException。",
+  "slot": "两个实现继承 HttpClientTransport，可覆盖 beforeExecute；调用方只认 HttpTransport。",
+  "check": "运行时：安全连接缺证书目录或缺证书文件时 Assert 报错（建传输时）。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/transport/HttpTransport.java",
+    99,
+    "createIfPossible"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/transport/RemoteHttpClientTransport.java",
+    50,
+    "isRemote"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/transport/HttpClientTransport.java",
+    169,
+    "beforeExecute"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/transport/LocalHttpClientTransport.java",
+    113,
+    "UnixDomainSocket"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "只有两家、次序写死在 create 一个表达式里，没有登记口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-23",
+  "name": "PEM 私钥解析器按序认领（PemPrivateKeyParser）",
+  "what": "私钥有 PKCS1、SEC1、PKCS8、加密 PKCS8 几种写法。",
+  "fixed": "按固定次序用各解析器的首尾行正则匹配，命中者解码并依算法列表生成私钥；都不成抛 Missing private key or unrecognized format。",
+  "slot": "每种格式是静态表里一个 PemParser（首尾行、取 KeySpec 的函数、候选算法）。",
+  "check": "运行时（读证书目录时）：无法识别或解码失败抛 IllegalStateException。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ssl/PemPrivateKeyParser.java",
+    199,
+    "PEM_PARSERS"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ssl/PemPrivateKeyParser.java",
+    96,
+    "PemParser"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ssl/PemPrivateKeyParser.java",
+    209,
+    "unrecognized"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "解析器表在静态块里写死，类和接口都不对外，加格式只能改这个文件。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-24",
+  "name": "镜像仓库认证的挑选与凭据助手（DockerRegistryAuthentication）",
+  "what": "拉和推镜像时的认证可以是显式账号、令牌，或沿用本机 Docker 登录。",
+  "fixed": "读配置的实现按镜像域名定仓库地址：先问凭据助手（credHelpers 按地址，否则 credsStore），再查 auths 条目，最后用兜底认证；结果编成请求头。助手是外部程序 docker-credential-<名字>，出错只交给异常处理回调。",
+  "slot": "实现 getAuthHeader，或用 token/user/configuration 三个工厂；构建和发布两处分别配置。",
+  "check": "运行时：auth 字段格式错抛异常；助手失败不中断，回落到下一来源。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+    77,
+    "getAuthentication"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+    130,
+    "getCredHelpers"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryAuthentication.java",
+    45,
+    "getAuthHeader"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/CredentialHelper.java",
+    46,
+    "get"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+    93,
+    "fallback"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "配置认证内部的来源次序写死在一个方法里；对外只能整个换实现。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-25",
+  "name": "凭据助手结果缓存（credentialFromHelperCache）",
+  "what": "调外部凭据程序很慢，同一仓库地址会问多次。",
+  "fixed": "按仓库地址 computeIfAbsent 调助手取凭据；取不到（null）不记，下次再问。",
+  "slot": "填充函数固定是 CredentialHelper。",
+  "check": "缓存是进程级静态表，条目随进程存在。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+    35,
+    "credentialFromHelperCache"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+    111,
+    "computeIfAbsent"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/configuration/DockerRegistryConfigAuthentication.java",
+    114,
+    "computeCredentialsFromHelper"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充固定走 CredentialHelper。自己写时：键带上凭据来源，并给条目定过期。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-26",
+  "name": "引擎进度事件流与监听者（UpdateListener）",
+  "what": "拉、推、装载镜像是长操作，要边读边报进度并从流里发现错误。",
+  "fixed": "onStart→逐个解析 JSON 事件，先给内部的摘要或错误捕获器、再给调用方监听者→finally 里 onFinish；装载结束后检查收到过有效响应。TotalProgressListener 把各层进度合成总百分比。",
+  "slot": "调用方实现 UpdateListener（或继承 TotalProgressListener 给出要跟踪的状态名）。",
+  "check": "运行时：事件里带错误详情时内部捕获器抛异常，中止读取。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+    263,
+    "onUpdate"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/DockerApi.java",
+    295,
+    "assertValidResponseReceived"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/UpdateListener.java",
+    16,
+    "UpdateListener"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/TotalProgressListener.java",
+    52,
+    "onUpdate"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/json/JsonStream.java",
+    62,
+    "accept"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "每次调用只收一个调用方监听者，没有订阅清单和次序规则。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-27",
+  "name": "构建过程通知（BuildLog / AbstractBuildLog）",
+  "what": "构建插件要把同一套构建事件打到各自的日志系统。",
+  "fixed": "Builder 和 Lifecycle 在固定点调 BuildLog 的方法（开始、拉取、执行阶段、跳过、打标签、告警等）；阶段日志按 8 字节头分帧读出后交给该阶段的消费者；AbstractBuildLog 统一拼文案。",
+  "slot": "继承 AbstractBuildLog 实现 log 和 getProgressConsumer，或直接实现 BuildLog。",
+  "check": "编译器查方法是否实现；不是 AbstractBuildLog 的实现收不到 DockerApi 的告警（改打到标准输出）。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+    95,
+    "start"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/AbstractBuildLog.java",
+    136,
+    "log"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/PrintStreamBuildLog.java",
+    20,
+    "AbstractBuildLog"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/LogUpdateEvent.java",
+    66,
+    "readAll"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "只能挂一个接收者，不是订阅清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-28",
+  "name": "导出镜像的两种包格式翻成统一的层归档（ExportedImageTar）",
+  "what": "不同 Docker 版本导出的镜像用 index.json 或 manifest.json 描述层。",
+  "fixed": "先落到临时文件；扫一遍选工厂（有 index.json 优先）；再遍历条目，工厂认出层就按压缩类型包成 TarArchive 交给回调；关闭时删临时文件。",
+  "slot": "每种格式一个 LayerArchiveFactory 子类实现 getLayerArchive；上层只见 TarArchive。",
+  "check": "运行时：两种描述都没有时抛异常；zstd 压缩层读时报不支持。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ExportedImageTar.java",
+    75,
+    "getLayerArchive"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ExportedImageTar.java",
+    105,
+    "getLayerArchive"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ExportedImageTar.java",
+    134,
+    "IndexLayerArchiveFactory"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/docker/ExportedImageTar.java",
+    90,
+    "delete"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译器是私有嵌套类，选哪个写死在 create 里，加一种格式要改这个文件。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-29",
+  "name": "命名管道忙时限时重试打开（NamedPipeSocket.open）",
+  "what": "Windows 命名管道暂时没有空闲实例时打开会失败。",
+  "fixed": "循环打开；遇 FileSystemException 就等 100 毫秒再试，累计超过 1 秒抛出最后一次异常。",
+  "slot": "等待方式按平台二选一（Windows 调 WaitNamedPipe，其余 sleep）。",
+  "check": "无：次数、间隔写死。",
+  "anchors": [
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+    52,
+    "while"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+    58,
+    "TIMEOUT"
+   ],
+   [
+    "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+    50,
+    "awaiter"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体没有「瞬时故障退避重试」（单次调用型）：不比对冲突凭据、不换手段。这里只是一个构造器里的私有循环，没有别人可填的位置。",
+  "also": [],
+  "refine": ""
+ }
+]

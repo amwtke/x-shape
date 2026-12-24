@@ -1,0 +1,900 @@
+[
+ {
+  "id": "Z13-01",
+  "name": "热重启的停起流程 Restarter.restart（stop → start）",
+  "what": "开发时类改了，不重启 JVM，关掉应用上下文、清缓存、换一个新类加载器重新跑 main。",
+  "fixed": "备用线程上先 stop 再 start：stop 在 stopLock 里逐个关闭登记的根上下文并移出列表、清 Introspector/Spring 的缓存、按开关强制回收引用，出锁后 gc；start 用当前 urls 和类文件副本新建 RestartClassLoader，在新线程里反射调 main 并 join 取异常。",
+  "slot": "根上下文由 RestartApplicationListener 在 ApplicationPreparedEvent 时经 prepare 登记；额外的 URL 和类文件经 addUrls / addClassLoaderFiles 加入；失败处理传 FailureHandler；stop/start/relaunch 是 protected 方法。",
+  "check": "enabled 为 false 时 restart 只记 debug 日志返回；找不到主类要到 doStart 的 Assert 才报（构造时取主类名的异常被吞）；停起中抛出的异常由 LeakSafeThread.run 打印后 System.exit(1)。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    233,
+    "restart"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    294,
+    "stop"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    264,
+    "doStart"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    409,
+    "rootContexts"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartLauncher.java",
+    41,
+    "invoke"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 stop/doStart 两个方法里，不是登记进来的；要清的缓存是框架手写的清单，别人加不进去；没有撤销。",
+  "also": [
+   "X10/S15",
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-02",
+  "name": "重启失败处理 FailureHandler 与等改动再重试",
+  "what": "改坏了代码导致起不来时，不退出进程，等下一次文件改动后自动再起。",
+  "fixed": "Restarter.start 是一个循环：doStart 返回异常就交给 FailureHandler，回答 ABORT 结束，回答 RETRY 重新建类加载器再跑。FileWatchingFailureHandler 另起一个监视器阻塞到有改动，停掉监视器后回答 RETRY。",
+  "slot": "实现 FailureHandler.handle，传给 Restarter.restart(failureHandler)；NONE 永远 ABORT。",
+  "check": "返回值是枚举 Outcome，编译器保证只有两种回答；回答 RETRY 前是否真的等过没有人查，也没有次数上限。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    251,
+    "start"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    257,
+    "handle"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/FailureHandler.java",
+    28,
+    "handle"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/FileWatchingFailureHandler.java",
+    33,
+    "handle"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/FileWatchingFailureHandler.java",
+    48,
+    "RETRY"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都不是：再来的是同一件事，但不是和别人撞车（S13），也没换更重的手段（S12）；是等外部条件变了（代码被改好）再原样重做，何时重做由处理器阻塞决定。",
+  "also": [],
+  "refine": "失败后等外部信号再重做"
+ },
+ {
+  "id": "Z13-03",
+  "name": "热重启开关与初始类路径 RestartInitializer",
+  "what": "决定这次启动要不要进热重启模式、监视哪些目录：打成 jar 运行、测试里、有重载代理时都不该重启。",
+  "fixed": "RestartApplicationListener 在 ApplicationStartingEvent 时按系统属性 spring.devtools.restart.enabled 和启用推断选一个初始化器（或 disable）；Restarter 构造时调 getInitialUrls，返回 null 就不做立即重启；检测到重载代理时 restartOnInitialize 为 false。",
+  "slot": "实现 RestartInitializer.getInitialUrls，或继承 DefaultRestartInitializer 覆盖 isMain / isDevelopmentClassLoader / getUrls，经 Restarter.initialize 传入。",
+  "check": "传 null 初始化器在 Restarter 构造时 Assert 报错；返回 null 是合法值，静默不重启；被关掉时记一条 info 日志。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    130,
+    "getInitialUrls"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartInitializer.java",
+    33,
+    "getInitialUrls"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/DefaultRestartInitializer.java",
+    26,
+    "getInitialUrls"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartApplicationListener.java",
+    69,
+    "DefaultRestartInitializer"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/system/DevToolsEnablementDeducer.java",
+    45,
+    "shouldEnable"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "没有登记处，实现由启动监听器里的 if 写死挑选；进程内只定一次，运行中换不了。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-04",
+  "name": "重启范围的包含排除规则 DevToolsSettings（各 jar 自带 spring-devtools.properties）",
+  "what": "哪些类路径条目进可重载的类加载器、哪些留在基础加载器，让任何 jar 能自己声明。",
+  "fixed": "DevToolsSettings.load 读类路径上所有 META-INF/spring-devtools.properties，按键前缀 restart.include. / restart.exclude. / defaults. 归堆；ChangeableUrls 对每个 URL 判：（命中 include 或是目录）且没命中 exclude 才可重载。",
+  "slot": "在自己的 jar 里放 META-INF/spring-devtools.properties，写带前缀的键和正则（或默认属性值），不改框架任何清单。",
+  "check": "正则写错时 Pattern.compile 抛错，load 包成 IllegalStateException，在第一次调 DevToolsSettings.get() 时发生（启动期）；不认识的键静默忽略。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/settings/DevToolsSettings.java",
+    112,
+    "getResources"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/settings/DevToolsSettings.java",
+    52,
+    "restart.include."
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/ChangeableUrls.java",
+    49,
+    "isRestartInclude"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S23"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-05",
+  "name": "跨热重启保留对象 @RestartScope 与 Restarter 属性表",
+  "what": "有些对象（如 LiveReload 服务端、监听端口的东西）重启时不该重建。",
+  "fixed": "自定义作用域 restart 把 get 转给 Restarter.getOrAddAttribute：属性表里没有就调工厂造一个放进去；Restarter 是静态单例，上下文关掉后表还在。",
+  "slot": "bean 上标 @RestartScope；作用域经 spring.factories 登记的 RestartScopeInitializer 注册进每个上下文。",
+  "check": "无：对象是否引用了会被换掉的应用类没有人查；registerDestructionCallback 是空实现，销毁回调不会执行。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    434,
+    "getOrAddAttribute"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartScopeInitializer.java",
+    35,
+    "getOrAddAttribute"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartScopeInitializer.java",
+    25,
+    "registerScope"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartScope.java",
+    27,
+    "restart"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "有未命中时调工厂填充；缺同键只填一次的保证（先查后放两步），也没有任何失效规则。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-06",
+  "name": "不带应用类加载器引用的线程接力 LeakSafeThread",
+  "what": "重启时旧类加载器要能被回收，所以执行停起的线程和长期后台线程不能从应用线程派生。",
+  "fixed": "Restarter 构造时预造一个备用线程放进队列；要用时 takeFirst 取走，它一运行就先补一个新的备用线程，再执行任务；getThreadFactory 造线程时经它派生并设回基础类加载器。",
+  "slot": "长期后台线程经 Restarter.getThreadFactory() 拿线程工厂（如 LiveReloadServer）。",
+  "check": "无，仅约定：直接 new Thread 不会被拦。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    604,
+    "LeakSafeThread"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    426,
+    "takeFirst"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+    625,
+    "setContextClassLoader"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/LocalDevToolsAutoConfiguration.java",
+    70,
+    "getThreadFactory"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "解决的是线程从哪里派生才不拽住旧类加载器（内存泄漏隔离），不是选实现、延后执行或资源归还的问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-07",
+  "name": "文件监视器：轮询、安静期、快照比对 FileSystemWatcher",
+  "what": "编译器一次会改很多文件，要等写完了把这一批改动合成一次通知。",
+  "fixed": "单个监视线程每轮先睡 pollInterval-quietPeriod，再反复拍目录快照、睡 quietPeriod，直到两次一致；和上次基线有差异才更新基线、保存快照、把 ADD/MODIFY/DELETE 集合一次性发给监听者。设了触发文件过滤器时，只有触发文件变了才算有差异，此前的改动攒在基线差里一起发出。",
+  "slot": "启动前 addSourceDirectory、addListener（FileChangeListener）、setTriggerFilter；监视器实例由 FileSystemWatcherFactory 造。",
+  "check": "构造器 Assert：pollInterval、quietPeriod 为正且前者大于后者（在 bean 调工厂造监视器时，启动期）；start 之后再加监听者或目录抛 IllegalStateException。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+    262,
+    "sleep"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+    270,
+    "isDifferent"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+    320,
+    "onChange"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+    93,
+    "pollInterval"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/DirectorySnapshot.java",
+    75,
+    "triggerFilter"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/TriggerFileFilter.java",
+    30,
+    "equals"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S21",
+  "fit": "部分",
+  "gap": "合并靠轮询比快照，不是各处置位叫醒工人；只有一个线程消费、重复改动自动合并这两点对得上。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "安静期去抖；触发文件作显式放行点"
+ },
+ {
+  "id": "Z13-08",
+  "name": "监视基线跨重启保存 SnapshotStateRepository",
+  "what": "重启期间（旧监视器已停、新的还没起）发生的改动不能丢。",
+  "fixed": "start 时先 restore，有某目录的旧快照就用它当基线，没有才现拍；每次更新基线后 save。",
+  "slot": "实现 save/restore，经 FileSystemWatcher 构造器传入；自带 NONE（什么都不记）和 STATIC（存静态单例，跨类加载器重启仍在）。",
+  "check": "无：restore 返回 Object，监视器做未检查强转。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+    175,
+    "restore"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/FileSystemWatcher.java",
+    312,
+    "save"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/filewatch/SnapshotStateRepository.java",
+    39,
+    "STATIC"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/LocalDevToolsAutoConfiguration.java",
+    139,
+    "STATIC"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有两个框架实现、由构造参数指定，没有登记和挑选规则；接口以 Object 传状态，没有类型约束。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-09",
+  "name": "类路径改动的分类处置 ClassPathRestartStrategy 与 ClassPathChangedEvent",
+  "what": "改静态资源只需刷新浏览器，改类才需要重启。",
+  "fixed": "ClassPathFileChangeListener 逐个文件问策略要不要重启（有重载代理时一律不要），发一个带 restartRequired 的 ClassPathChangedEvent；需要重启且配置了就停掉监视器。事件的订阅者各自处置：重启、LiveReload、远程上传。",
+  "slot": "自己定义 ClassPathRestartStrategy bean 替换默认的按排除模式实现；订阅 ClassPathChangedEvent 接入处置。",
+  "check": "返回值类型由编译器检查；默认 bean 带 @ConditionalOnMissingBean，用户定义即替换。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/classpath/ClassPathFileChangeListener.java",
+    70,
+    "isRestartRequired"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/classpath/ClassPathFileChangeListener.java",
+    58,
+    "publishEvent"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/classpath/ClassPathRestartStrategy.java",
+    27,
+    "isRestartRequired"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/classpath/PatternClassPathRestartStrategy.java",
+    38,
+    "match"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/LocalDevToolsAutoConfiguration.java",
+    207,
+    "restart"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "生效实现由容器里有没有用户 bean 决定，没有多套登记，运行中不能换。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-10",
+  "name": "内存类文件覆盖层 ClassLoaderFiles 与 RestartClassLoader",
+  "what": "远程推来的改动类不落盘也要能生效：新增、修改盖住原来的，删除要让它像不存在。",
+  "fixed": "RestartClassLoader 在类和资源查找时先查覆盖层：DELETED 直接当找不到，有内容就用内存字节；类加载是子优先：覆盖层和自己的 URL 里找不到才交父加载器。ClassLoaderFilesResourcePatternResolver 对上下文的资源扫描做同样的增删。",
+  "slot": "实现 ClassLoaderFileRepository.getFile 作替换来源，或往 ClassLoaderFiles.addFile 填条目；Restarter.prepare 给上下文装上覆盖用的资源解析器。",
+  "check": "ClassLoaderFile 构造器 Assert：DELETED 不得带内容、其它必须带内容（构造时抛错）。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/classloader/RestartClassLoader.java",
+    101,
+    "getFile"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/classloader/RestartClassLoader.java",
+    112,
+    "forName"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/classloader/ClassLoaderFileRepository.java",
+    33,
+    "getFile"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/ClassLoaderFilesResourcePatternResolver.java",
+    107,
+    "isDeleted"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/classloader/ClassLoaderFile.java",
+    51,
+    "DELETED"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只套一层、顺序由 Restarter 固定建出，没有层序可配；被包的是 JDK 的类加载器和资源解析器，改写了默认的父优先委派。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-11",
+  "name": "远程更新的客户端上传 ClassPathChangeUploader",
+  "what": "本机改了类，推给远端正在运行的应用。",
+  "fixed": "收到 ClassPathChangedEvent：把改动集合翻成 ClassLoaderFiles（类型映射表、读文件字节），Java 序列化后 POST；非 200 断言失败；SocketException 时睡 2 秒原样重发，直到成功或被中断。",
+  "slot": "传入上传地址和 ClientHttpRequestFactory；密钥头由 HttpHeaderInterceptor 拦截器加上。",
+  "check": "地址写错在构造器抛 IllegalArgumentException（建 bean 时，启动期）；重发没有次数和总时限上限。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+    93,
+    "true"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+    112,
+    "sleep"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+    139,
+    "addFile"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/RemoteClientConfiguration.java",
+    220,
+    "ClassPathChangeUploader"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体里没有瞬时故障退避重试（不比冲突凭据、不换手段）；这里固定间隔、无上限、无终局动作，没有给别人填的重试策略。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "瞬时故障退避重试·单次调用型"
+ },
+ {
+  "id": "Z13-12",
+  "name": "远程更新在服务端的应用 RestartServer.updateAndRestart",
+  "what": "收到远端推来的类文件后让它生效。",
+  "fixed": "对每个文件先尝试写进类路径上的目录（只改已存在且可写的），再按源目录名匹配 jar URL；更新这些 URL 的时间戳；把 URL 和类文件交给 Restarter 后重启。HTTP 层：要求有内容、反序列化、成功回 200、异常回 500。",
+  "slot": "实现 SourceDirectoryUrlFilter.isMatch（默认按目录名对 jar 名）；restart 是 protected 方法可覆盖。",
+  "check": "请求无内容或反序列化失败由 handle 捕获，记 warn 回 500；匹配不到任何 URL 不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/RestartServer.java",
+    71,
+    "updateAndRestart"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/RestartServer.java",
+    85,
+    "restart"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/SourceDirectoryUrlFilter.java",
+    27,
+    "isMatch"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/DefaultSourceDirectoryUrlFilter.java",
+    32,
+    "isMatch"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/HttpRestartServer.java",
+    73,
+    "updateAndRestart"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 updateAndRestart 里，不能增删；中途失败不撤回已经写盘的文件。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-13",
+  "name": "远程上传内容的反序列化白名单 ClassLoaderFilesObjectInputFilter",
+  "what": "上传体是 Java 序列化数据，不能让它造出任意类。",
+  "fixed": "读对象前给流装过滤器：数组取元素类型，在许可集合里或是 Map 的子类型放行，其余拒绝。",
+  "slot": "别人不能填；改 ClassLoaderFiles 的字段类型时要同步改许可集合。",
+  "check": "被拒的类让 readObject 抛异常，handle 捕获后回 500；许可集合和实际字段是否一致没有人查。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/HttpRestartServer.java",
+    70,
+    "setObjectInputFilter"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/HttpRestartServer.java",
+    84,
+    "PERMITTED_CLASSES"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/server/HttpRestartServer.java",
+    99,
+    "REJECTED"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是反序列化入口的白名单校验（缺省拒绝），没有多实现选择，也不是每个回调给裁决的钩子。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-14",
+  "name": "远程请求分派器 Dispatcher 与 HandlerMapper",
+  "what": "在应用自己的 Servlet 链前面认出远程开发请求，交给对应处理器。",
+  "fixed": "DispatcherFilter 包装请求交给 Dispatcher：按 @Order 排好的 HandlerMapper 挨个 getHandler，第一个非空的负责，先过 AccessManager 再 handle；都不认就放行给后面的过滤器链。",
+  "slot": "声明 HandlerMapper bean（通常用 UrlHandlerMapper 配一个 Handler），框架收集成集合传给 Dispatcher。",
+  "check": "UrlHandlerMapper 构造器 Assert 地址非空且以 / 开头（建 bean 时）；两个映射认同一地址时静默取排前面的。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/server/Dispatcher.java",
+    50,
+    "mapper"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/server/Dispatcher.java",
+    39,
+    "sort"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/server/HandlerMapper.java",
+    27,
+    "getHandler"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/server/UrlHandlerMapper.java",
+    35,
+    "handler"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/RemoteDevToolsAutoConfiguration.java",
+    88,
+    "Dispatcher"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-15",
+  "name": "远程访问的密钥检查 AccessManager",
+  "what": "远程更新等于远程执行代码，每个请求要验密钥。",
+  "fixed": "Dispatcher 找到处理器后、执行前调 isAllowed，不通过回 403 并结束；默认实现按请求头取值，用 MessageDigest.isEqual 和配置的密钥比。",
+  "slot": "自己声明 AccessManager bean 替换默认实现。",
+  "check": "默认装配要求配了 spring.devtools.remote.secret 才启用；密钥为空串在 HttpHeaderAccessManager 构造器报错（建 bean 时）。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/server/Dispatcher.java",
+    61,
+    "isAllowed"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/server/AccessManager.java",
+    30,
+    "isAllowed"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/server/HttpHeaderAccessManager.java",
+    38,
+    "isEqual"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/RemoteDevToolsAutoConfiguration.java",
+    74,
+    "HttpHeaderAccessManager"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "固定检查点和否决权有，但只有一个检查者，不是一串登记的裁决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-16",
+  "name": "LiveReload 连接登记与广播 LiveReloadServer",
+  "what": "资源改了让开着的浏览器页面自动刷新。",
+  "fixed": "监听线程 accept 后交线程池：建 Connection、登记进列表、run、finally 摘掉；run 按请求头做 WebSocket 握手或返回 livereload.js；读超时发 ping，回的不是 pong 就结束连接；triggerReload 给登记的每条连接发 reload，单条失败只记日志。",
+  "slot": "连接方是浏览器；代码侧只有 protected createConnection 可覆盖，触发方调 triggerReload。",
+  "check": "帧分片或超长帧在 Frame.read 里断言失败并断开该连接；端口起不来时 OptionalLiveReloadServer 只记 warn 并置空。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/LiveReloadServer.java",
+    282,
+    "addConnection"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/LiveReloadServer.java",
+    286,
+    "removeConnection"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/LiveReloadServer.java",
+    199,
+    "triggerReload"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/LiveReloadServer.java",
+    229,
+    "createConnection"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/Connection.java",
+    116,
+    "PING"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/livereload/Frame.java",
+    77,
+    "Fragmented"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "订阅者是网络连接而不是登记的回调，通知内容固定为 reload 一种。",
+  "also": [
+   "X05/S09",
+   "X16/S37"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-17",
+  "name": "远端重启完成的就绪探测 DelayedLiveReloadTrigger",
+  "what": "远端重启要几秒，马上刷新浏览器会撞上还没起来的服务。",
+  "fixed": "先睡 1 秒，每 500 毫秒 GET 一次远端地址直到 200 才触发刷新；超过 30 秒直接返回。",
+  "slot": "别人不填；时间参数只有 protected setTimings。",
+  "check": "无：超时静默放弃，不记日志。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/DelayedLiveReloadTrigger.java",
+    78,
+    "isUp"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/DelayedLiveReloadTrigger.java",
+    80,
+    "timeout"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/DelayedLiveReloadTrigger.java",
+    97,
+    "OK"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/RemoteClientConfiguration.java",
+    154,
+    "DelayedLiveReloadTrigger"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "有框架计时和期限，缺实现者的处置回调。",
+  "also": [
+   "X07/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-18",
+  "name": "重启时显式关掉内存数据库 InMemoryDatabase 表",
+  "what": "进程不退出的热重启里，内存库不显式关就带着旧表结构活下来。",
+  "fixed": "执行器 bean 销毁时按枚举顺序找第一个匹配（URL 前缀加驱动类名）的数据库种类，执行它的关停动作后返回；JPA 场景让 EntityManagerFactory 依赖该执行器以保证销毁顺序。",
+  "slot": "框架内部加一个枚举常量：URL 前缀、驱动类名、可选的 ShutdownHandler（默认执行 SHUTDOWN）。",
+  "check": "无：都不匹配时什么也不做、不报错；是否装配由自定义 Condition 在注册 bean 阶段判断（单个且自动配置的 DataSource）。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/DevToolsDataSourceAutoConfiguration.java",
+    101,
+    "InMemoryDatabase"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/DevToolsDataSourceAutoConfiguration.java",
+    103,
+    "shutdown"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/DevToolsDataSourceAutoConfiguration.java",
+    130,
+    "H2"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/DevToolsDataSourceAutoConfiguration.java",
+    83,
+    "inMemoryDatabaseShutdownExecutor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "顺序认领对得上；实现是封闭枚举、外人加不了，没人认领时不报错。",
+  "also": [
+   "X03/S24"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-19",
+  "name": "早期日志先记后放 DevToolsLogFactory",
+  "what": "日志系统还没初始化时 devtools 就要打日志。",
+  "fixed": "getLog 返回一个 DeferredLog 并登记来源类；ApplicationPreparedEvent 时监听器把登记的全部切到真实日志并清表。",
+  "slot": "启动早期就要用的类调 DevToolsLogFactory.getLog 取日志。",
+  "check": "无，仅约定：直接用 LogFactory 不会被拦。",
+  "anchors": [
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/logger/DevToolsLogFactory.java",
+    39,
+    "DeferredLog"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/logger/DevToolsLogFactory.java",
+    55,
+    "switchTo"
+   ],
+   [
+    "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/settings/DevToolsSettings.java",
+    38,
+    "getLog"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现点固定；启动在 ApplicationPreparedEvent 之前失败时这些记录没有人兑现。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-20",
+  "name": "jarmode 工具的命令表 Command / Runner",
+  "what": "java -Djarmode=tools 下的若干子命令，参数解析、报错和帮助只写一遍。",
+  "fixed": "Runner 按第一个参数查命令名，找不到打印错误和帮助；Command.run 按声明的 Options 解析参数（未知选项、缺值抛专用异常）再调子类；Runner 捕获后打印该命令帮助；帮助由名字、描述、选项声明生成。",
+  "slot": "继承 Command，在构造器声明名字、描述、Options、Parameters，加进 ToolsJarMode.getCommands 的清单。",
+  "check": "运行时：未知选项 UnknownOptionException、缺值 MissingValueException，打印提示；命令重名无人查，取第一个。",
+  "anchors": [
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/Runner.java",
+    42,
+    "find"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/Command.java",
+    97,
+    "claimArg"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/Command.java",
+    112,
+    "run"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ToolsJarMode.java",
+    57,
+    "ExtractCommand"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/HelpCommand.java",
+    96,
+    "getJavaCommand"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S28",
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-21",
+  "name": "解包的两种落点 FileResolver（分层与不分层）",
+  "what": "同一个解包流程，有 --layers 时按层分目录，没有时放一个目录。",
+  "fixed": "ExtractCommand 先检查归档和目标目录，按选项选一个 FileResolver，建目录；遍历条目时问 resolve 要目标文件，null 就跳过；最后生成应用 jar 并补目录时间。",
+  "slot": "实现 createDirectories / resolve / resolveApplication 三个方法（仅本类内部两个实现）。",
+  "check": "接口由编译器检查；--layers 但归档没有层索引时 Layers.get 抛 JarModeErrorException（执行命令时）。",
+  "anchors": [
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    180,
+    "LAYERS_OPTION"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    227,
+    "resolve"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    454,
+    "resolve"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    524,
+    "resolve"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两个实现是私有嵌套类，按一次命令的选项 new 出来，没有登记处。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-22",
+  "name": "层索引决定每个条目归哪层 IndexedLayers",
+  "what": "镜像分层要知道每个文件属于哪一层，分法由打包时写进归档的索引决定。",
+  "fixed": "读清单指的层索引成两张表（整文件名、目录前缀，重复项先到先得）；查时先精确匹配，再按目录前缀顺序找第一个，找不到抛错。",
+  "slot": "打包工具写 layers.idx（层名加成员列表）；运行时经 Layers 接口读。",
+  "check": "索引格式错或为空在构造时抛错；有文件没归层在 getLayer 时抛 IllegalStateException（解包过程中）。",
+  "anchors": [
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/IndexedLayers.java",
+    57,
+    "layers"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/IndexedLayers.java",
+    91,
+    "startsWith"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/IndexedLayers.java",
+    95,
+    "No layer defined"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/Layers.java",
+    44,
+    "getLayer"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "是“匹配条件→层名”的数据表、按固定顺序求值；随归档定死，运行中不能换，动作只有归层一种。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-23",
+  "name": "解包路径越界与目标目录检查 assertFileIsContainedInDirectory",
+  "what": "归档里的条目名或层名可能带 ..，不能写到目标目录外面。",
+  "fixed": "目标目录非空且没给 --force 就拒绝；每个落点和层目录都取规范路径，断言在输出目录之内才返回给写入方。",
+  "slot": "别人不填；新的落点实现要照样调这个断言。",
+  "check": "运行时 Assert 抛 IllegalStateException；新实现忘了调没有人查。",
+  "anchors": [
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    395,
+    "isFileContainedInDirectory"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    483,
+    "assertFileIsContainedInDirectory"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    555,
+    "isFileContainedInDirectory"
+   ],
+   [
+    "loader/spring-boot-jarmode-tools/src/main/java/org/springframework/boot/jarmode/tools/ExtractCommand.java",
+    139,
+    "not empty"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "路径穿越防护和覆盖保护，是输入校验，不是任何构形的结构。",
+  "also": [],
+  "refine": ""
+ }
+]

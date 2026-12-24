@@ -1,0 +1,200 @@
+{
+ "shape": "X12",
+ "verdicts": [
+  {
+   "id": "Z01-02",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "SpringApplicationRunListeners.java:116 按清单 forEach、没有 try（failed 除外）：一个监听器抛错，后面的收不到本阶段；异常回到 SpringApplication.run（:318-320）后转 failed 阶段发给清单里全部监听器，每个单独 try（SpringApplicationRunListeners.java:91-105），已通知过的由此得知失败。两处例外：starting 在 try 之外（SpringApplication.java:302），抛错不发 failed；ready 阶段抛错时传入的清单是 null（:326），同样不发 failed。failed 时上下文不活跃才用带 LoggingErrorHandler 的广播器逐个隔离（EventPublishingRunListener.java:119-120），上下文活跃时走 context.publishEvent（:109）。"
+  },
+  {
+   "id": "Z01-03",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "SpringApplication.java:445-449 只从一个 ThreadLocal 槽取钩子，把它给的监听器追加在清单末尾；前面的监听器抛错时它收不到本阶段（SpringApplicationRunListeners.java:116）。它自己抛 AbandonedRunException 时 handleRunFailure 原样返回（:795-797），不发 failed，已通知过的监听器不被告知；发起方（withHook 的调用者）拿到该异常。",
+   "gap": "钩子只有一个线程局部槽位，不是多方登记；叫停靠抛约定异常，不是裁决返回值。"
+  },
+  {
+   "id": "Z01-06",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AvailabilityChangeEvent.publish 走容器广播，ApplicationAvailabilityBean.java:69 按状态类型记最后一次。框架自己不隔离异常：缺省广播下一个监听器抛错，后面的收不到、异常回到调 publish 的一方，先收到的不会被告知；ApplicationAvailabilityBean 没声明次序，排在它前面的监听器抛错时状态查询值就没更新（推论自缺省广播行为）。状态之间的迁移没有任何检查。"
+  },
+  {
+   "id": "Z01-11",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "SpringApplication.java:754-767 按类型收 Runner、按次序挨个调，与 Spring 的 SmartInitializingSingleton 同判。一个抛错（callRunner 包成 IllegalStateException，:788-790）后面的不再执行，启动走 handleRunFailure：运行监听器收到 failed、ready 不发、上下文关闭；已执行过的 Runner 不单独回调，做过的事不会撤。"
+  },
+  {
+   "id": "Z02-10",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ConfigDataEnvironment.java:341、358 在固定点调唯一的监听器，缺省 NONE（:142-143）；只能经 ConfigDataEnvironmentPostProcessor.applyTo 传入（:154）。只有一个接收者，不存在「后面的」；它抛错直接传给调用方、装载中断，已回调过的内容不会收到撤销。与 Spring 的单监听者（ReaderEventListener）同判部分。",
+   "gap": "只有一个槽位，没有清单和次序；onConfigDataOptions 的返回值会被采用，不纯是通知。"
+  },
+  {
+   "id": "Z05-11",
+   "verdict": "move",
+   "to": "X12/NEW",
+   "why": "LambdaSafe 是「按泛型过滤后挨个调一批回调」的调用工具（util/LambdaSafe.java 的 Callbacks.invoke），src/main 里的调用处绝大多数是 Customizer 套到待建对象上（CacheManagerCustomizers.java:42、TransactionManagerCustomizers.java:39 等），另有 EndpointFilter 裁决（EndpointDiscoverer.java:336、356），没有一处是事件通知；按主持人尺度 6 归 X12/NEW，作为「按泛型类型匹配」这一实质特点。失败行为：除 lambda 类型转换异常外照抛，后面的回调不再调，已改过的对象不回退。"
+  },
+  {
+   "id": "Z06-08",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AutoConfigurationImportSelector.java:302-310 装监听器、逐个回填 Aware 后调用，没有 try：一个抛错后面的收不到，异常回到导入处理、启动失败；已通知过的监听器不再收到任何导入事件层面的失败回调。监听器清单来自 spring.factories（:315）。"
+  },
+  {
+   "id": "Z11-26",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "DockerApi.java:231-242、259-269、284-298：onStart → 每条事件先给内部捕获器、再给调用方的一个监听者 → finally 里 onFinish。监听者抛错则读流中止、onFinish 仍调、异常回发起方；推送时内部 ErrorCaptureUpdateListener 在前（:263-264），它抛错时调用方监听者收不到那条错误事件，只能从 onFinish 和异常得知。",
+   "gap": "每次调用只收一个调用方监听者，没有订阅清单和次序。"
+  },
+  {
+   "id": "Z11-27",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "Builder 持有唯一的 BuildLog（build/Builder.java:44），在固定点调它的方法；AbstractBuildLog 统一拼文案。只有一个接收者；它抛错则构建中断、异常回发起方，代码里没有另发失败通知给它的通用步骤。",
+   "gap": "只能挂一个接收者，不是订阅清单。"
+  },
+  {
+   "id": "Z13-16",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "LiveReloadServer.java:199-211 对登记的每条连接单独 try，一条发送失败只记 debug：后面的照发，调 triggerReload 的一方不知道，已发到的也不需要知道。连接在 run 前登记、finally 摘除（ConnectionHandler.runConnection）。",
+   "gap": "订阅者是浏览器网络连接而不是登记的回调，通知固定只有 reload 一种。"
+  },
+  {
+   "id": "Z15-01",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AbstractAuditListener.onApplicationEvent 拆出 AuditEvent 交给 onAuditEvent，发布走容器广播。框架不隔离异常：缺省广播下一个监听器或仓库 add 抛错，后面的监听器收不到、异常回到发布审计事件的业务线程，先收到的不回收。AuditAutoConfiguration 用 ConditionalOnBean(AuditEventRepository) 决定是否装配。与 Spring Security 的认证、授权事件同判。"
+  },
+  {
+   "id": "Z19-12",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "WebServerStartStopLifecycle.java:32-37 服务器启动后 publishEvent，响应式在 WebServerManager.java:46。清点写「填错无人查」不够准确：监听器抛错会沿 SmartLifecycle.start 传出、上下文启动失败（运行时），同一事件的后续监听器收不到，已收到的（如已写好的端口属性）不被告知；WebServerPortFileWriter 自己吞掉异常只告警（:76-84 一段）。"
+  },
+  {
+   "id": "Z25-12",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "JobLauncherApplicationRunner.java:178-182 启动任务后 publishEvent，JobExecutionExitCodeGenerator 订阅并累积。框架不隔离异常：一个监听器抛错，后面的收不到，异常从 execute 传出、本次 Runner 里剩下的任务不再启动、应用启动按失败处理；任务本身已执行过，不会回退，先收到事件的也不被告知。"
+  }
+ ],
+ "added": [
+  {
+   "name": "应用的链路事件扇出（OTelEventPublisher）",
+   "what": "链路库的内部事件（换作用域、行李变化等）要分给多个监听者，如写 MDC 的监听者。",
+   "fixed": "把容器里全部 EventListener bean 收成列表，交给链路库的 Tracer；每个事件按列表顺序逐个调 onEvent，没有 try。",
+   "slot": "再声明一个 EventListener bean；或自己定义 EventPublisher bean 整个换掉。",
+   "check": "运行时：无隔离。一个监听者抛错，后面的收不到，异常回到触发事件的链路调用处；已收到的不被告知。",
+   "anchors": [
+    [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+     199,
+     "otelTracerEventPublisher"
+    ],
+    [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+     232,
+     "for"
+    ],
+    [
+     "module/spring-boot-micrometer-tracing-opentelemetry/src/main/java/org/springframework/boot/micrometer/tracing/opentelemetry/autoconfigure/OpenTelemetryTracingAutoConfiguration.java",
+     187,
+     "eventPublisher"
+    ]
+   ],
+   "variant": "S20",
+   "fit": "贴合",
+   "gap": ""
+  },
+  {
+   "name": "引导上下文关闭通知（BootstrapRegistry.addCloseListener / BootstrapContextClosedEvent）",
+   "what": "启动早期建的对象要在应用上下文备好时移交或收尾，登记方和启动主流程互不认识。",
+   "fixed": "登记的监听器进引导上下文自带的广播器；prepareContext 在 contextPrepared 之后调 close，向全部监听器广播一次，事件带应用上下文。",
+   "slot": "启动早期拿到 BootstrapRegistry 的扩展点里调 addCloseListener。",
+   "check": "运行时（启动期）：广播器没有错误处理器，一个监听器抛错后面的收不到、启动按失败处理；先执行的不单独回调，只能靠运行监听器的 failed 阶段得知。",
+   "anchors": [
+    [
+     "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/BootstrapRegistry.java",
+     80,
+     "addCloseListener"
+    ],
+    [
+     "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+     129,
+     "multicastEvent"
+    ],
+    [
+     "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+     382,
+     "close"
+    ]
+   ],
+   "variant": "S20",
+   "fit": "贴合",
+   "gap": ""
+  }
+ ],
+ "searches": [
+  "全部 src/main（5163 个 java）搜 publishEvent( ：20 处，逐个看归属；AvailabilityChangeEvent、运行监听器、批任务、服务器就绪已在单元内；DockerCompose/父上下文/类路径改动/RSocket 就绪事件已记在 Z07-07、Z01-15、Z13-09、Z20-12；ExitCodeEvent 属 Z01-08 的一步",
+  "implements/extends ApplicationListener：45 行；(class|interface) *Listener|Observer|Subscriber：77 行，看过类名与归属，可疑的打开正文：DefaultBootstrapContext（补充）、RestartListener（全仓库无调用方，不是机制）、LogListener（CLI 单一静态槽，不是）、Packager 的 MainClassTimeoutWarningListener（只为打印一条超时告警、仅一个自带实现，不够机制）",
+  "listeners.forEach / for(...Listener) / fire*( / add*Listener( ：25 行，逐个看；新发现 OTelEventPublisher（补充）",
+  "extends *ApplicationEvent 22 个、@EventListener 1 个（文档示例）",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的 104 个文件搜 listener|publishEvent|observer|subscri|notify|callback：命中 Log、LogListener、RemoteSpringApplication、RestartListener、GraphQlRSocketController，打开看过或按命中行判断，都不是"
+ ],
+ "refinements": [
+  {
+   "variant": "S20",
+   "name": "异常穿透、链就此中断",
+   "rule": "遍历里没有 try，一个监听者抛错后面的收不到、异常回到发出方吗？",
+   "ids": [
+    "Z01-02",
+    "Z01-11",
+    "Z06-08",
+    "Z19-12"
+   ]
+  },
+  {
+   "variant": "S20",
+   "name": "逐个隔离监听者异常",
+   "rule": "一个监听者抛错，其余的还收得到吗？收得到（每个单独 try 或带错误处理器）。",
+   "ids": [
+    "Z13-16",
+    "Z01-02"
+   ]
+  },
+  {
+   "variant": "S20",
+   "name": "发应用事件交给容器广播",
+   "rule": "框架在固定点只调一次 publishEvent，挨个通知由 Spring 做，订阅者没有否决返回值？",
+   "ids": [
+    "Z01-06",
+    "Z15-01",
+    "Z19-12",
+    "Z25-12"
+   ]
+  }
+ ],
+ "notes": [
+  "Z01-04（主归属 X17/S38）：同一类里的关闭通知是独立流程，已在本单元补充；若不另立则给 Z01-04 的 also 加 X12/S20",
+  "Z20-12：RSocketServerInitializedEvent 与 Z19-12 同一写法，可在 also 里写 X12/S20"
+ ]
+}

@@ -1,0 +1,73 @@
+{
+ "shape": "X14",
+ "verdicts": [
+  {
+   "id": "Z25-22",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "TestEntityManager.java:225-229 的 getEntityManager 取事务绑定实例、取不到就 Assert.state 抛错，读写方法都经它（按主键取标识的 getId 走工厂工具类，不需要事务）。前提只写在这一处断言里，按两批里手写断言的尺度判部分。",
+   "gap": "前提只是运行期一处手写断言，没有写成声明给编译器或工具查，也不能给别处复用。"
+  }
+ ],
+ "added": [
+  {
+   "name": "容器连接信息：Bean 初始化前不许取容器（ContainerConnectionDetails.getContainer）",
+   "what": "Testcontainers 的连接信息对象先建出来，容器实例要等 Bean 初始化时才向来源要；早取会拿到空的。",
+   "fixed": "基类把 container 字段设为私有，afterPropertiesSet 里赋值；子类只能经 final 的 getContainer 取：没赋值就抛错，容器可启动就先启动再交出。",
+   "slot": "各模块的连接工厂写一个子类继承 ContainerConnectionDetails，在取地址、账号的方法里调 getContainer()。",
+   "check": "运行时：getContainer 里 Assert.state 抛 IllegalStateException（初始化前不能取）；子类碰不到字段，绕不过。",
+   "anchors": [
+    [
+     "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+     161,
+     "container"
+    ],
+    [
+     "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+     176,
+     "getContainerSupplier"
+    ],
+    [
+     "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+     184,
+     "getContainer"
+    ],
+    [
+     "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+     186,
+     "Assert.state"
+    ],
+    [
+     "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+     189,
+     "TestcontainersStartup.start"
+    ],
+    [
+     "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/testcontainers/JdbcContainerConnectionDetailsFactory.java",
+     54,
+     "getContainer"
+    ]
+   ],
+   "variant": "S31",
+   "fit": "部分",
+   "gap": "前提只靠一句运行期断言和私有字段保证，没有可供工具检查的声明；只管这一个前提。"
+  }
+ ],
+ "searches": [
+  "src/main 去掉样例、文档、构建脚本共 3987 个文件。Assert.state/IllegalStateException 消息里带 already|before|after|not yet|once|started|initiali|closed|thread|transaction 的约 90 处，逐条看消息；参数值、配置内容类的不算调用场合。",
+  "checkNotStarted|assertNot*|ensureOpen：FileSystemWatcher.java:151（只能启动前登记，属 Z13-07）、SpringApplicationShutdownHook.java:156（关闭进行中不许登记，属 Z01-09）、loader 的已关闭检查（JDK 资源约定，不是框架给扩展者的规矩）、TomcatWebServer 的连接器启动检查（结果检查）。",
+  "一次性与冻结：DefaultBootstrapContext.java:51（造过实例后不许换供应函数，属 Z01-04）、buildpack Lifecycle.java:153（只能执行一次，属 Z11-15）、BufferingApplicationStartup.java:85 与 BufferedStartupStep.java:89（属 Z05-14）、maven CacheInfo（配置项只能设一次，值校验）、SingleUseSpringApplicationHook（属 Z01-03）、SpringApplicationBuilder.run 第二次直接返回原上下文、不算检查。",
+  "阶段检查：AbstractNestedCondition.java:124-133（解析阶段的组合条件不许带注册阶段的成员，属 Z06-10）、InactiveConfigDataAccessException（用户配置内容的校验，Z02-07）、AbstractJsonMarshalTester.java:316-319（用前须 initFields，属 Z08-17）、MockServer 定制器未绑定即抛（Z22-14）、WebServerManager 处理器未初始化（Z19-03）。",
+  "测试服务器须已就绪：LocalTestWebServer.java:56-95 只在注释里写「服务器完全起来后才能调」，没有任何检查，够不上本构形，账本在 Z08-18（提供者链）。",
+  "isNonBlockingThread|inEventLoop|isActualTransactionActive|holdsLock、DslMarker：0 处框架自有的线程或锁场合检查。",
+  "账本 none:UTIL/GLUE/BASE/ALG 的 104 个文件按 Assert.state、IllegalStateException、UnsupportedOperationException、ensureOpen、只能/必须在某时调用搜正文，命中的全是参数或格式错误、缺环境能力，InfoProperties 的不可改只是迭代器不许 remove。"
+ ],
+ "refinements": [],
+ "notes": [
+  "Z13-07 建议 also 加 X14/S31：FileSystemWatcher.java:107-152 启动后不许再加监听者和目录。",
+  "Z06-10 建议 also 加 X14/S31：AbstractNestedCondition.java:124-133 按成员声明的求值阶段核对。",
+  "Z01-04 建议 also 加 X14/S31：DefaultBootstrapContext.java:48-53 实例造出后不许换供应函数。",
+  "Z01-09 建议 also 加 X14/S31：SpringApplicationShutdownHook.java:156-158、165-185 关闭进行中不许增删动作。"
+ ]
+}

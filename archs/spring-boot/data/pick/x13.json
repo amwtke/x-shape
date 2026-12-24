@@ -1,0 +1,178 @@
+{
+ "shape": "X13",
+ "ask": "限的是什么（同时在跑几个、单次多大、内存里留几条、有多少个不同的键、一段时间几次、名额记在谁名下）？到了上限，对新来的这一份怎么办？",
+ "say": "「最多同时几个」「导出这种重操作一次只能跑一个」「只看最近 200 条」「统计项别无限涨」「一分钟最多发一次、登录最多试几次」「同一账号最多两台设备」「附件太大转磁盘」「嵌套层数、请求大小上限」「推送太慢的踢掉」「处理不过来让上游慢下来」「防重放记录不能撑爆内存」「部门、个人几级额度」「几处配置取最严」。",
+ "rows": [
+  {
+   "variant": "NEW",
+   "name": "内存里只留最近 N 条",
+   "signal": "「只看最近 200 条」「排查时查一下刚才发生了什么」「别把内存记爆」。",
+   "when": "内容可以丢，只为查看。",
+   "not": "一条都不许丢的落库。",
+   "page": "NEW-keep-latest-n.md",
+   "ids": [
+    "Z15-03",
+    "Z15-06",
+    "Z05-14"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "很重的操作同一时刻只许一个",
+   "signal": "「导出全量数据一次只能跑一个」「有人在导就让别人稍后再来」「导完把临时文件删掉」。",
+   "when": "名额是一个，产出临时文件。",
+   "not": "允许 N 个且没有临时文件的用「限同时在跑几个」。",
+   "page": "NEW-one-at-a-time.md",
+   "ids": [
+    "Z15-19"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "不同取值的个数设上限",
+   "signal": "「按来访地址统计，别无限涨」「标签太多监控撑爆了」「超过的归到其他」。",
+   "when": "键由外部决定、只增不减。",
+   "not": "超了必须拒绝请求的用「记录表限条数」。",
+   "page": "NEW-distinct-values-cap.md",
+   "ids": [
+    "Z17-07"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "单次操作设死上限，超了整次失败",
+   "signal": "「嵌套太深直接拒」「规则最多算一万步」「防止恶意输入拖死」。",
+   "when": "只限一次操作自己的大小或步数。",
+   "not": "限很多请求加起来的量用别的行。",
+   "fallback": "archs/spring/x13/NEW-hard-cap.md",
+   "ids": [
+    "Z04-18"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "内存放不下就转磁盘",
+   "signal": "「文件大小事先不知道」「大附件别占内存」。",
+   "when": "内容必须收下。",
+   "not": "短字段超了直接拒。",
+   "fallback": "archs/spring/x13/NEW-spill-to-disk.md",
+   "ids": [
+    "M13+1"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "一段时间内最多几次",
+   "signal": "「同一手机号每分钟最多发 1 条」「同一 IP 每小时最多试 20 次登录」「接口每秒最多 50 个请求」。",
+   "when": "次数不归还，只随时间回来。",
+   "not": "限同时在跑几个的用下一行。",
+   "fallback": "archs/own/x13/NEW-rate-limit.md",
+   "ids": []
+  },
+  {
+   "variant": "NEW",
+   "name": "限同时在跑几个：短调用等一小会儿或当场拒",
+   "signal": "「最多同时 20 个在途请求」「超了提示系统忙」。",
+   "when": "走一个腾一个，调用方在等结果。",
+   "not": "活要跑几分钟的看那页第二块骨架。",
+   "fallback": "archs/spring/x13/NEW-concurrency-throttle.md",
+   "ids": []
+  },
+  {
+   "variant": "NEW",
+   "name": "限同时在跑几个：长任务受理后排队，稍后来取",
+   "signal": "「报表最多同时跑 5 个」「点了之后过一会儿再下载」。",
+   "when": "活超过网关超时。",
+   "not": "几秒能做完的用上一行。",
+   "fallback": "archs/spring/x13/NEW-concurrency-throttle.md",
+   "ids": []
+  },
+  {
+   "variant": "NEW",
+   "name": "同一账号最多几个同时在线",
+   "signal": "「只能两台设备登录」「新登录把旧的挤下线」。",
+   "when": "限活着的会话数。",
+   "not": "限请求次数的用「一段时间内最多几次」。",
+   "fallback": "archs/spring-security/x13/NEW-concurrent-session-limit.md",
+   "ids": []
+  },
+  {
+   "variant": "NEW",
+   "name": "用过即记的记录表限总条数和单个来源",
+   "signal": "「防重放记录不能撑爆内存」「一个商户不能占光名额」。",
+   "when": "要记住用过没有，满了拒绝。",
+   "not": "只做统计分组的用「不同取值设上限」。",
+   "fallback": "archs/spring-security/x13/S26-replay-record-quota.md",
+   "ids": []
+  },
+  {
+   "variant": "NEW",
+   "name": "下游要多少给多少，不要就停收",
+   "signal": "「处理不过来让上游慢下来」。",
+   "when": "上游能暂停。",
+   "not": "上游停不下来的用「丢最旧或断开」。",
+   "fallback": "archs/spring/x13/NEW-demand-backpressure.md",
+   "ids": []
+  },
+  {
+   "variant": "NEW",
+   "name": "对方收得慢：丢最旧的或断开",
+   "signal": "「推送太慢的踢掉」「慢客户端别拖垮服务」。",
+   "when": "往慢的一方推消息。",
+   "not": "每条都不能丢的要落盘排队。",
+   "fallback": "archs/spring/x13/NEW-drop-or-disconnect.md",
+   "ids": []
+  },
+  {
+   "variant": "S25",
+   "name": "S25 约束聚合",
+   "signal": "「总开关最多只让读」「几方限额取最严」。",
+   "when": "多方提限制，结果取最严。",
+   "not": "只有一个上限数字用不着。",
+   "fallback": "shapes/S25-constraint-aggregation.md",
+   "ids": [
+    "Z15-10"
+   ]
+  },
+  {
+   "variant": "S26",
+   "name": "S26 层级配额记账",
+   "signal": "「集团、部门、个人几级额度」。",
+   "when": "一次占用要逐层记到顶。借的页只有总数和单个来源两级、记的是条数；记金额或三级以上的，层级记账照规格卡 shapes/S26-hierarchical-charge.md。",
+   "not": "只有一层的不用。",
+   "fallback": "archs/spring-security/x13/S26-replay-record-quota.md",
+   "ids": []
+  },
+  {
+   "variant": "S27",
+   "name": "S27 双水位背压",
+   "signal": "「积压过高暂停拉取，降下来再恢复」。",
+   "when": "高低两条水位停和放。",
+   "not": "按下游请求量放行的用「要多少给多少」。",
+   "fallback": "shapes/S27-watermark-backpressure.md",
+   "ids": []
+  }
+ ],
+ "go": [
+  {
+   "if": "登录或接口限流（一段时间内最多几次）",
+   "to": "../own/x13/NEW-rate-limit.md"
+  },
+  {
+   "if": "等名额、任务本身要有期限，长时间没动静要清掉",
+   "to": "x16/README.md"
+  },
+  {
+   "if": "被拒或失败后隔一会儿再试",
+   "to": "x7/README.md"
+  },
+  {
+   "if": "停机时让在跑的做完、不收新的",
+   "to": "x10/README.md"
+  },
+  {
+   "if": "缓存要按条数淘汰、改了要失效",
+   "to": "x17/README.md"
+  }
+ ]
+}

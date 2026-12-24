@@ -1,0 +1,819 @@
+[
+ {
+  "id": "Z08-01",
+  "name": "测试上下文加载的固定步骤（SpringBootContextLoader.loadContext）",
+  "what": "把测试的合并配置变成一次 SpringApplication 启动：普通、AOT 处理、AOT 运行三种模式走同一套步骤，也可以改为执行应用自己的 main 方法。",
+  "fixed": "先断言有配置类或资源位置；从定制器里取注解上的 args 和 useMainMethod；有 main 就调 main、否则新建 SpringApplication；configure 依次设主类和源、收集初始化器、定应用类型和上下文工厂、设初始化器、设环境（或挂最高优先级的监听器补环境）；最后挂启动钩子运行，取唯一的根上下文。",
+  "slot": "子类覆盖 getSpringApplication、getEnvironment、getInlinedProperties、getInitializers、getApplicationContextFactory、detectDefaultConfigurationClasses。",
+  "check": "启动时（测试加载上下文时）：loadContext 开头 assertHasClassesOrLocations 抛错；getMainMethod 对层级上下文、找不到启动类或 main 抛错；ContextLoaderHook.run 断言根上下文恰好一个，只有一个失败上下文时包成 ContextLoadException。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    118,
+    "loadContext"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    215,
+    "configure"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    300,
+    "getSpringApplication"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    334,
+    "getInitializers"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    606,
+    "rootContexts"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    152,
+    "getMainMethod"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 loadContext 和 configure 两个方法里，不是登记进来的；步骤之间不靠共享上下文对象传话，没有撤销。",
+  "also": [],
+  "refine": "模板方法加可覆盖步骤；另有一条“执行用户 main、靠启动钩子接管”的旁路。"
+ },
+ {
+  "id": "Z08-02",
+  "name": "测试上下文定制器的接入与相等约定（ContextCustomizer）",
+  "what": "Boot 的各项测试功能（过滤器、属性映射、导入、条件报告等）要在 refresh 之前改上下文，并且改法不同的测试不能共用缓存的上下文。",
+  "fixed": "工厂登记在 spring.factories，按测试类返回定制器或 null；加载器把合并配置里的每个定制器包成初始化器，收集时排在应用自带和测试声明的初始化器之前（SpringApplication 执行前再按 @Order 稳定排序）；定制器本身是合并配置的一部分，用 equals、hashCode 参与上下文缓存键（缓存在 Spring Test）。",
+  "slot": "实现 ContextCustomizerFactory 和 ContextCustomizer，并在 spring.factories 里登记工厂；无状态的定制器按类相等，有状态的按内容相等。",
+  "check": "无，仅约定：没写 equals、hashCode 时没有任何检查，结果只是相同配置的测试各建一份上下文。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    337,
+    "getContextCustomizers"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootContextLoader.java",
+    475,
+    "customizeContext"
+   ],
+   [
+    "core/spring-boot-test/src/main/resources/META-INF/spring.factories",
+    2,
+    "ContextCustomizerFactory"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/ExcludeFilterContextCustomizer.java",
+    29,
+    "getClass"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/PropertyMappingContextCustomizer.java",
+    51,
+    "equals"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    345,
+    "SpringBootTestAnnotation"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体都对不上：回调能直接改正在装配的上下文（不是 S20），没有放行或拒绝的裁决（不是 S22），拿不到下一层（不是 S41）；回调对象还要参与缓存键。",
+  "also": [],
+  "refine": "就地修改装配中的对象，且回调的相等性决定结果能否复用。"
+ },
+ {
+  "id": "Z08-03",
+  "name": "测试引导器合并配置的固定步骤（SpringBootTestContextBootstrapper）",
+  "what": "把测试类上的注解补成一份完整的合并配置：配置类、内联属性、定制器、Web 环境类型。",
+  "fixed": "processMergedContextConfiguration 固定依次：查配置类；复制属性并追加区分用属性，再处理注解属性（放最前）和随机端口、无 Web 的附加属性；重建合并配置并加入注解定制器；按 Web 环境换成 Servlet 或响应式的合并配置。buildTestContext 另做一次注解组合检查。",
+  "slot": "子类覆盖 getAnnotation、getClasses、getProperties、getWebEnvironment、getDifferentiatorPropertySourceProperty、processPropertySourceProperties、verifyConfiguration；切片引导器只改 getProperties，改读切片注解的 properties。",
+  "check": "启动时：buildTestContext 里 verifyConfiguration 对“监听端口又用 @WebAppConfiguration”抛错；切片引导器构造时断言泛型参数能解析。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    129,
+    "processMergedContextConfiguration"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    194,
+    "getOrFindConfigurationClasses"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    266,
+    "processPropertySourceProperties"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    277,
+    "server.port=0"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/TestSliceTestContextBootstrapper.java",
+    44,
+    "getProperties"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    308,
+    "verifyConfiguration"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，子类覆盖其中几步；不是登记进来的步骤，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-04",
+  "name": "向上按包查找配置类并缓存（AnnotatedClassFinder）",
+  "what": "测试没有指定配置类时，从测试类所在包逐级向上找唯一带指定注解的类，避免每个测试类重复扫描类路径。",
+  "fixed": "先查按包名做键的 LRU 缓存（上限 40），没有就从本包向父包扫描，一层里找到就停，超过一个报错，结果放进缓存；引导器另把找到的类名记进 AOT 属性，运行期优先读它。",
+  "slot": "构造时给要找的注解类型。",
+  "check": "启动时（构建合并配置时）：同层多于一个在 scanPackage 抛错；一个也没找到由引导器 findConfigurationClass 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+    69,
+    "findFromPackage"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+    73,
+    "scanPackage"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+    113,
+    "maxSize"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotatedClassFinder.java",
+    42,
+    "AnnotatedClassFinder"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    207,
+    "aotTestAttributes"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/SpringBootTestContextBootstrapper.java",
+    212,
+    "found"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缺同一个键只填一次：get 和 put 之间没有占位；找不到的结果不记；没有作废（类路径在进程内视为不变）。",
+  "also": [
+   "X13/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-05",
+  "name": "导入型测试的缓存键推导（ContextCustomizerKey / DeterminableImports）",
+  "what": "测试类用 @Import 时，要判断两个测试类能否共用同一个缓存的上下文：按“实际会导入什么”比，而不是按测试类比。",
+  "fixed": "收集测试类层级上的注解（滤掉 JDK、Kotlin、Spock、JUnit 的）；对每个 @Import 的目标：能自报导入清单的取清单，是选择器或注册器但不能自报的放弃推导，普通类取类名；推导成功则键为导入集合加组件扫描注解，否则键为全部注解。",
+  "slot": "ImportSelector、ImportBeanDefinitionRegistrar 实现 DeterminableImports 返回自己会导入的东西。",
+  "check": "无人拦错报：返回的清单与实际导入不一致时不会被发现；没实现接口则退回按全部注解比。实现类实例化失败在构造定制器时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+    239,
+    "ContextCustomizerKey"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+    262,
+    "determineImports"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+    278,
+    "DeterminableImports"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/ImportsContextCustomizer.java",
+    245,
+    "synthesize"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/annotation/DeterminableImports.java",
+    33,
+    "DeterminableImports"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有三个变体都不是：没有失效动作也不比版本，而是把决定结果的输入折成键，输入不同自然落到另一份。缓存表和填充在 Spring Test，本条只有键的推导。",
+  "also": [],
+  "refine": "缓存键由可插拔的自报接口决定，报不出时退回保守键。"
+ },
+ {
+  "id": "Z08-06",
+  "name": "测试注解属性映射成配置属性（@PropertyMapping）",
+  "what": "切片注解上的开关要变成普通配置属性，让自动配置的条件直接读到，加一个开关不写解析代码。",
+  "fixed": "沿父类和外围类读测试类上的每种注解；按注解和属性上的 @PropertyMapping 定前缀、名字（缺省转短横线）和跳过规则，数组展开成下标、嵌套注解递归；结果作为最高优先级的属性源加入环境，并装一个后处理器禁止组件类同时用映射注解。",
+  "slot": "在注解或它的属性上标 @PropertyMapping（value 为前缀或名字，skip 为跳过策略）。",
+  "check": "注解类型和属性都没标 @PropertyMapping 的属性静默跳过。运行时（建 bean 时）：PropertyMappingCheckBeanPostProcessor 对同时带 @Component 和映射注解的类抛错。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotationsPropertySource.java",
+    57,
+    "getProperties"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/AnnotationsPropertySource.java",
+    76,
+    "collectProperties"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/PropertyMappingContextCustomizer.java",
+    43,
+    "addFirst"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/PropertyMapping.java",
+    43,
+    "PropertyMapping"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/PropertyMappingContextCustomizer.java",
+    77,
+    "isEmpty"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/json/AutoConfigureJsonTesters.java",
+    35,
+    "PropertyMapping"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "行是注解属性，只声明名字和“默认值要不要带出”，类型靠编译器，没有范围和必填校验。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-07",
+  "name": "测试声明的排除过滤器委派（@TypeExcludeFilters）",
+  "what": "组件扫描时让各切片、各测试一起决定哪些类不进上下文，而应用类上的扫描声明不用改。",
+  "fixed": "沿类层级和外围类收集 @TypeExcludeFilters 列出的过滤器类，按顺序实例化（优先带测试类参数的构造器），注册一个委派过滤器；根过滤器向容器里所有 TypeExcludeFilter 依次询问，任何一个说排除就排除。",
+  "slot": "写一个 TypeExcludeFilter 子类并在 @TypeExcludeFilters 里列出；要实现 equals、hashCode（参与缓存键）。",
+  "check": "启动时：过滤器造不出来、或没覆盖 hashCode（定制器构造时放进 LinkedHashSet 即调到基类抛错）都抛 IllegalStateException；只缺 equals 要到比较缓存键时才抛。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeExcludeFiltersContextCustomizer.java",
+    59,
+    "Unable to create filter"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeExcludeFiltersContextCustomizer.java",
+    44,
+    "filters.add"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/TypeExcludeFilter.java",
+    81,
+    "hashCode"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeExcludeFiltersContextCustomizer.java",
+    88,
+    "filters"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeExcludeFiltersContextCustomizer.java",
+    78,
+    "registerSingleton"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeExcludeFiltersContextCustomizerFactory.java",
+    44,
+    "TypeExcludeFilters"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/TypeExcludeFilter.java",
+    58,
+    "delegate.match"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-08",
+  "name": "切片过滤规则：显式包含、默认包含、显式排除（AnnotationCustomizableTypeExcludeFilter）",
+  "what": "一个切片只留某几类组件，使用者还能在注解上增删。",
+  "fixed": "注解在场时：保留条件是（显式 includeFilters 命中，或开着默认过滤且命中默认清单）并且不命中 excludeFilters，否则排除；注解里的 @Filter 按类型翻译成扫描过滤器；相等性由全部规则内容决定。",
+  "slot": "子类给 getKnownIncludes、getComponentIncludes 等；使用者在切片注解上填 includeFilters、excludeFilters、useDefaultFilters。",
+  "check": "运行时（匹配时）：FilterAnnotations 对类型与参数不符的 @Filter 抛错；切片注解不在场时整个过滤器不排除任何类（静默）。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/AnnotationCustomizableTypeExcludeFilter.java",
+    47,
+    "include"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/AnnotationCustomizableTypeExcludeFilter.java",
+    58,
+    "isUseDefaultFilters"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/StandardAnnotationCustomizableTypeExcludeFilter.java",
+    65,
+    "FILTER_TYPE_ATTRIBUTES"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/FilterAnnotations.java",
+    59,
+    "createTypeFilter"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/AnnotationCustomizableTypeExcludeFilter.java",
+    97,
+    "getDefaultIncludes"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/json/JsonTypeExcludeFilter.java",
+    16,
+    "JsonTypeExcludeFilter"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "规则行是注解里的 @Filter 和默认类清单；求值顺序按“包含、默认、排除”写死，不按行序，运行中不能替换。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-09",
+  "name": "切片默认包含清单的类路径收集（META-INF/spring/*.includes）",
+  "what": "哪些类型默认属于某个切片，由各技术模块自己声明，切片过滤器不认识它们。",
+  "fixed": "按切片注解全名取类路径上所有同名 .includes 文件，逐行去注释，能加载的类收进集合，加载不了的只记 debug 日志后忽略；与过滤器自带的已知包含合并。",
+  "slot": "模块在自己的 jar 里放 META-INF/spring/<注解全名>.includes，一行一个类名。",
+  "check": "无：写错或缺依赖的类名静默忽略（仅 debug 日志）；文件读不了才抛错。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeIncludes.java",
+    71,
+    "load"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeIncludes.java",
+    93,
+    "getResources"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/TypeIncludes.java",
+    108,
+    "ignored"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/filter/annotation/StandardAnnotationCustomizableTypeExcludeFilter.java",
+    77,
+    "TypeIncludes.load"
+   ],
+   [
+    "module/spring-boot-jackson/src/main/resources/META-INF/spring/org.springframework.boot.test.autoconfigure.json.JsonTest.includes",
+    1,
+    "JacksonComponent"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只收集成无序集合，没有级别和顺序，也没有统一初始化；清单是类型白名单而不是要启动的部件。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-10",
+  "name": "测试切片的组成约定（@XxxTest 元注解组合）",
+  "what": "只启动应用的一层来测：每个切片用同一套元注解拼出来，新增切片不改加载器。",
+  "fixed": "切片注解固定挂：自己的引导器、OverrideAutoConfiguration(enabled=false)、本切片的类型过滤器、若干 AutoConfigureXxx 与 ImportAutoConfiguration；enabled=false 时定制器写属性关掉全量自动配置，只有各注解的 .imports 列出的配置生效。",
+  "slot": "写一个 @XxxTest 注解、一行引导器子类、一个过滤器子类；各模块在 .imports 和 .includes 文件里追加自己的行。",
+  "check": "无，仅约定：漏挂过滤器或 OverrideAutoConfiguration 没有检查；引导器泛型写错在构造时断言。",
+  "anchors": [
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/json/JsonTest.java",
+    62,
+    "BootstrapWith"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/json/JsonTest.java",
+    64,
+    "OverrideAutoConfiguration"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/json/JsonTest.java",
+    65,
+    "TypeExcludeFilters"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/OverrideAutoConfigurationContextCustomizerFactory.java",
+    39,
+    "DisableAutoConfigurationContextCustomizer"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/OverrideAutoConfigurationContextCustomizerFactory.java",
+    49,
+    "ENABLED_OVERRIDE_PROPERTY"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/resources/META-INF/spring/org.springframework.boot.test.autoconfigure.json.AutoConfigureJsonTesters.imports",
+    1,
+    "JsonTestersAutoConfiguration"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "模块靠清单文件自己加入切片这一点对得上；但切片本身要手工拼元注解，没有扫描和级别排序。清单的导入由自动配置分区的选择器做。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-11",
+  "name": "上下文运行器的借用式执行（run / prepare）",
+  "what": "在一个测试方法里起一个小上下文给断言用，结束后上下文、系统属性、线程类加载器都不留痕。",
+  "fixed": "run 依次：换线程上下文类加载器、临时设系统属性、造上下文并装配（父上下文、类加载器、环境属性、bean 注册、初始化器、按规则排序的配置类、按需 refresh）、交给回调；离开时反序关上下文、恢复系统属性、换回类加载器；装配抛 RuntimeException 时先关再抛。",
+  "slot": "使用者给 ContextConsumer 回调和各项配置；子类（应用、Web、响应式运行器）给上下文工厂和断言类型。",
+  "check": "运行时：类加载器给了非 DefaultResourceLoader 的上下文、bean 注册给了非 GenericApplicationContext 的上下文时断言抛错。归还靠 try/finally 与 try-with-resources。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    336,
+    "withContextClassLoader"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    358,
+    "try"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    375,
+    "setContextClassLoader"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    406,
+    "close"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    421,
+    "initialize"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/WebApplicationContextRunner.java",
+    40,
+    "withMockServletContext"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还的是写死的三样，靠嵌套的 try 得到反序，没有边拿边登记的清单。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-12",
+  "name": "运行器的不可变链式配置（RunnerConfiguration）",
+  "what": "一个配好的运行器要能在多个测试方法里共用，各自追加配置而互不影响。",
+  "fixed": "每个 with 方法复制一份配置对象，只改一项（列表复制后追加），再用子类给的实例工厂造一个新运行器返回。",
+  "slot": "子类把自己的构造器作为 instanceFactory 传给基类。",
+  "check": "编译器：自限泛型 SELF 保证返回子类类型；复制构造器漏拷字段没有检查。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    323,
+    "newInstance"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    511,
+    "RunnerConfiguration"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    546,
+    "environmentProperties"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+    590,
+    "add"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/ApplicationContextRunner.java",
+    43,
+    "super"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是“改一项就复制一份”的值对象写法：没有要选的实现、没有准备后提交的生效点，也没有缓存或发布，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-13",
+  "name": "启动失败当作结果来断言（ApplicationContextAssertProvider 动态代理）",
+  "what": "启动失败本身也是要测的行为：上下文起不来时仍要拿到一个可断言的对象。",
+  "fixed": "代理构造时取上下文，抓住 RuntimeException 存起来；调用按方法名分发：取失败原因、取断言对象、关闭直接处理，其余转给真实上下文，未启动则抛 IllegalStateException 并带原因；各断言先查启动失败再查内容。",
+  "slot": "使用者声明扩展接口（Assertable*ApplicationContext 或 additionalContextInterfaces），由 get 造代理。",
+  "check": "运行时：get 断言类型都是接口；对起不来的上下文调普通方法在 getStartedApplicationContext 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/AssertProviderApplicationContextInvocationHandler.java",
+    54,
+    "RuntimeException"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/AssertProviderApplicationContextInvocationHandler.java",
+    148,
+    "failed to start"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/ApplicationContextAssert.java",
+    72,
+    "startupFailure"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/ApplicationContextAssertProvider.java",
+    128,
+    "newProxyInstance"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/ApplicationContextAssert.java",
+    447,
+    "hasFailed"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是把异常存成值供事后断言：代理只为此分发五个方法，没有可叠加的层次、裁决、撤销或重试，17 个构形回答的问题都对不上。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-14",
+  "name": "测试属性值的合并与系统属性临时改还原（TestPropertyValues）",
+  "what": "测试要加一批属性到环境，或临时改全局系统属性且保证改回原样。",
+  "fixed": "值对象只增不改，and 返回新对象；applyTo 并入同名同类型的属性源，否则插到最前；applyToSystemProperties 先逐项设置（空值表示删除）并记下旧值，在 try-with-resources 里执行动作，结束时按记录恢复或删除。",
+  "slot": "使用者给键值对和要执行的动作。",
+  "check": "编译器与 try-with-resources 保证归还；并发测试同时改系统属性无任何保护。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+    178,
+    "SystemPropertiesHandler"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+    385,
+    "previous"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+    399,
+    "restore"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+    196,
+    "getSourceClass"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+    177,
+    "applyToSystemProperties"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管系统属性一种资源，按记录顺序（不是反序）恢复；使用者不能往里登记别的归还动作。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-15",
+  "name": "控制台输出捕获的栈与归还（OutputCapture）",
+  "what": "测试要断言打印内容，类级和方法级可嵌套，结束后 System.out、System.err 必须还原。",
+  "fixed": "push 把当前输出流包一层压栈（最外层时顺带关 ANSI 颜色并记原值），写入先复制到缓冲再转给原始流；pop 弹栈并装回上一层的流，最后一层恢复颜色设置；读取时拼接各层缓冲并缓存结果，有新写入就清掉缓存。",
+  "slot": "JUnit 扩展在每个类和方法前后调 push、pop，旧式 Rule 在 finally 里调；测试用参数注入 CapturedOutput 读取。",
+  "check": "运行时：没有任何捕获时读取在 get 里断言抛错。配对靠回调框架。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+    62,
+    "addLast"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+    70,
+    "removeLast"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+    202,
+    "onCapture"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCaptureExtension.java",
+    100,
+    "push"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCaptureExtension.java",
+    105,
+    "pop"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCaptureRule.java",
+    68,
+    "pop"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只登记输出流这一种资源，归还动作固定。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-16",
+  "name": "按谓词隐藏类与资源的类加载器（FilteredClassLoader）",
+  "what": "不改构建依赖，就能测“某个类或资源不在类路径上”时的装配行为。",
+  "fixed": "加载类、取资源、取资源流、定义类这几个入口先逐个问过滤谓词，命中就装作不存在（或拒绝定义），否则交给父加载器。",
+  "slot": "给要隐藏的类、包、资源，或任意 Predicate<String>；自带 ClassFilter、PackageFilter、ClassPathResourceFilter。",
+  "check": "编译器只保证谓词类型；类已被父加载器加载过也照样按名拦。publicDefineClass 命中时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/FilteredClassLoader.java",
+    101,
+    "loadClass"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/FilteredClassLoader.java",
+    107,
+    "super.loadClass"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/FilteredClassLoader.java",
+    112,
+    "resourcesFilters"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/FilteredClassLoader.java",
+    153,
+    "ClassFilter"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/FilteredClassLoader.java",
+    180,
+    "PackageFilter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有一层包在父加载器上，没有层的登记和排序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-17",
+  "name": "多 JSON 库的序列化测试器（AbstractJsonMarshalTester 与 FieldInitializer）",
+  "what": "同一套读写与断言接口套在 Jackson、Gson、Jsonb 上，测试字段自动按泛型造好。",
+  "fixed": "公共读取入口先校验已初始化，把各种来源归一成流或字符流再交子类，结果包成 JsonContent 或 ObjectContent；字段初始化有两条路：initFields 扫测试实例里类型匹配的空字段并按泛型创建；切片里后处理器对已有的空壳测试器调 initialize。",
+  "slot": "子类实现 writeObject 和 readObject(Reader)，可选覆盖 readObject(InputStream)、getJsonContent；再配一个 FieldInitializer 子类。",
+  "check": "编译器要求实现抽象方法；运行时：未初始化在 verify 抛错。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/json/AbstractJsonMarshalTester.java",
+    316,
+    "verify"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/json/AbstractJsonMarshalTester.java",
+    328,
+    "writeObject"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/json/AbstractJsonMarshalTester.java",
+    350,
+    "readObject"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/json/JacksonTester.java",
+    127,
+    "readObject"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/json/GsonTester.java",
+    72,
+    "writeObject"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/json/AbstractJsonMarshalTester.java",
+    377,
+    "doWithFields"
+   ],
+   [
+    "core/spring-boot-test-autoconfigure/src/main/java/org/springframework/boot/test/autoconfigure/json/JsonTestersAutoConfiguration.java",
+    82,
+    "initialize"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-18",
+  "name": "本机测试服务器地址的提供者链（LocalTestWebServer.Provider）",
+  "what": "测试客户端要知道被测应用实际监听的协议、端口和路径，而不依赖具体是哪种服务器或模拟环境。",
+  "fixed": "从 spring.factories 载入全部提供者并注入应用上下文，挨个问，取第一个非空；obtain 在都没有时报统一错误；地址到第一次用时才解析且只解析一次。",
+  "slot": "实现 Provider 并在 spring.factories 登记，不能处理时返回 null。",
+  "check": "运行时：obtain 断言非空；get 返回 null 由调用方处理。提供者自身的地址解析错误在首次使用时才暴露。",
+  "anchors": [
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/http/server/LocalTestWebServer.java",
+    163,
+    "Provider.class"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/http/server/LocalTestWebServer.java",
+    167,
+    "findFirst"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/http/server/LocalTestWebServer.java",
+    148,
+    "No local test web server available"
+   ],
+   [
+    "core/spring-boot-test/src/main/java/org/springframework/boot/test/http/server/LocalTestWebServer.java",
+    212,
+    "interface Provider"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/resources/META-INF/spring.factories",
+    16,
+    "LocalTestWebServer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ }
+]

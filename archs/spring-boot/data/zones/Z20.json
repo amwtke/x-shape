@@ -1,0 +1,937 @@
+[
+ {
+  "id": "Z20-01",
+  "name": "Jetty 优雅停机：关连接器、按在途计数等完、可被强停打断（GracefulShutdown + GracefulHandler）",
+  "what": "停机时不再收新请求，等正在处理的请求做完；外面等不及了调 stop 打断。和 Tomcat（另一分区）不同：在途数由套在最外层的 GracefulHandler 计，本类只轮询这个数。",
+  "fixed": "另起 jetty-shutdown 线程，先记下此刻有没有在途请求；调用线程等它记完，再逐个 connector.shutdown()；该线程每 100ms 看一次在途数（请求数加流包装数），归零报 IDLE；被 abort 且开始时见过在途请求就报 REQUESTS_ACTIVE。stop() 先 abort 再停连接器。期限不在这里，由调用方决定何时调 stop。",
+  "slot": "配置 shutdown=GRACEFUL，装配时把 GracefulHandler 套在最外层；调用方给 GracefulShutdownCallback。没有让别人填停机动作的位置。",
+  "check": "无，仅约定：处理链里找不到 GracefulHandler（只沿 Handler.Wrapper 往里找）时，停机直接报 IMMEDIATE，不等请求。",
+  "anchors": [
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/GracefulShutdown.java",
+    43,
+    "jetty-shutdown"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/GracefulShutdown.java",
+    62,
+    "activeRequests"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/GracefulShutdown.java",
+    50,
+    "getConnectors"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+    92,
+    "getCurrentStreamWrapperCount"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+    258,
+    "abort"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    175,
+    "GracefulHandler"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/reactive/JettyReactiveWebServerFactory.java",
+    111,
+    "GracefulHandler"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有下线一半（摘入口、等在途、释放）；没有给别人登记释放动作的位置，期限在本类之外。",
+  "also": [
+   "X10/S16"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-02",
+  "name": "Reactor Netty 优雅停机：后台线程做无限期 dispose，强停用线程中断",
+  "what": "停机时等 Netty 把在途请求处理完；和 Jetty 不同，不自己数请求，而是交给 disposeNow 阻塞等。",
+  "fixed": "另起 netty-shutdown 线程，置 shuttingDown 后调 disposeNow(Long.MAX_VALUE)；正常返回报 IDLE，抛异常报 REQUESTS_ACTIVE。stop() 先 abort：等到 shuttingDown 置位后中断该线程，再带 lifecycleTimeout 释放服务器。",
+  "slot": "配置 shutdown=GRACEFUL 时构造器建出 GracefulShutdown；调用方给回调。没有别的填空处。",
+  "check": "无。非 GRACEFUL 时直接报 IMMEDIATE；期限由调用方调 stop 来施加。",
+  "anchors": [
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/GracefulShutdown.java",
+    53,
+    "disposeNow"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/GracefulShutdown.java",
+    59,
+    "REQUESTS_ACTIVE"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/GracefulShutdown.java",
+    74,
+    "interrupt"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+    98,
+    "GracefulShutdown"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+    234,
+    "abort"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有下线一半；摘入口和排空都在 Reactor Netty 里面，Boot 只管线程和打断；没有给别人填的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-03",
+  "name": "Jetty 两段式启动：先起服务器不挂连接器，应用就绪后再初始化 Servlet、开端口（JettyWebServer.initialize / start）",
+  "what": "应用还没装好时不能有请求进来；启动中途失败要把已起的部分停掉。",
+  "fixed": "构造时取下全部连接器再 server.start()；start() 时装回连接器，server.start()，做延迟的 Servlet 初始化，再逐个 connector.start()；端口绑定失败转成 PortInUseException；任何异常先 stopSilently 再抛。stop() 只停连接器，destroy() 才停服务器。",
+  "slot": "子类覆盖 handleDeferredInitialize；JettyServletWebServer 沿处理器树找到 JettyEmbeddedWebAppContext，执行被它推迟的 ServletHandler.initialize。",
+  "check": "启动时：start() 里端口占用抛 PortInUseException，其它失败包成 WebServerException；构造阶段失败同样先停再抛。context 设了 setThrowUnavailableOnStartupException。",
+  "anchors": [
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+    116,
+    "setConnectors"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+    147,
+    "setConnectors"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+    153,
+    "handleDeferredInitialize"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+    161,
+    "throwIfPortBindingException"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServer.java",
+    123,
+    "stopSilently"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyEmbeddedWebAppContext.java",
+    48,
+    "initialize"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServer.java",
+    44,
+    "deferredInitialize"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "做到了“建好才开端口”和失败清理；下线的排空另在停机机制里，留给别人的只有一个可覆盖方法。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-04",
+  "name": "Jetty 内嵌服务器装配固定步骤（getWebServer / createJettyServer）",
+  "what": "把连接器、应用上下文、压缩、SSL、限连接数、定制回调、转发头、优雅停机按固定先后装到一个 Server 上。",
+  "fixed": "建 Server 和连接器 → 建上下文并套处理器包装 → SSL 时换连接器 → 限连接数 → 跑定制回调 → 转发头 → 最外层套 GracefulHandler。Servlet 版另按固定顺序组 WebApp Configuration：初始化器、错误页、MIME、监听器、用户追加。",
+  "slot": "子类覆盖 createConnector、addHandlerWrappers、postProcessWebAppContext、getWebAppContextConfigurations；使用者 addConfigurations、addServerCustomizers。",
+  "check": "启动时（建工厂产物时）：配了按主机名分证书直接断言失败；开了 SSL 而 ssl 为空、HTTP/2 缺依赖也在此抛；证书别名不存在在连接器启动时抛。",
+  "anchors": [
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    154,
+    "createServer"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    159,
+    "addHandlerWrappers"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    162,
+    "customizeSsl"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    167,
+    "getServerCustomizers"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    172,
+    "ForwardHeadersCustomizer"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    386,
+    "getServletContextInitializerConfiguration"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    449,
+    "postProcessWebAppContext"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/reactive/JettyReactiveWebServerFactory.java",
+    103,
+    "getServerCustomizers"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServerFactory.java",
+    200,
+    "Server name SSL bundles"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/SslServerCustomizer.java",
+    211,
+    "assertContainsAlias"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 getWebServer 里，不是登记进来的；没有撤销；Servlet 版和响应式版各写一遍同样的顺序。",
+  "also": [
+   "X12/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-05",
+  "name": "Jetty Handler 套层（压缩、Server 头、Cookie SameSite、优雅停机计数）",
+  "what": "请求进出前后要加压缩、改响应头、改 Set-Cookie、计在途数，每件事一层，不改业务处理器。",
+  "fixed": "每层是 Handler.Wrapper，包住下一层，做完自己的事调 super.handle；层序在一处定：压缩在内，Server 头其次，SameSite 再外，GracefulHandler 最外。SameSite 层跳过会话 Cookie，多个供应者取第一个非空。",
+  "slot": "子类覆盖 addHandlerWrappers 并用 applyWrapper 再套一层；SameSite 规则由 CookieSameSiteSupplier 提供（接口在内嵌服务器公共层）。",
+  "check": "编译器：层必须是 Handler.Wrapper；层序无检查。",
+  "anchors": [
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServerFactory.java",
+    204,
+    "addHandlerWrappers"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServerFactory.java",
+    215,
+    "setHandler"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyHandlerWrappers.java",
+    71,
+    "super.handle"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    197,
+    "SuppliedSameSiteCookieHandlerWrapper"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    549,
+    "super.handle"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    615,
+    "findFirst"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    177,
+    "setHandler"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-06",
+  "name": "内嵌服务器与协议组件的各种 Customizer：按序对同一个待建对象动手（JettyServerCustomizer、RSocketServerCustomizer、RSocketStrategiesCustomizer、RSocketMessageHandlerCustomizer、ResourceConfigCustomizer、ManagementContextResourceConfigCustomizer 及 RSocketConnectorConfigurer）",
+  "what": "框架建好对象后、启用前，让别的模块按顺序改它。",
+  "fixed": "框架取全部 Customizer 按 orderedStream（或登记顺序）逐个调用，传同一个对象。Jetty 上用户的 bean 在建工厂时先放进集合，按属性生成的定制后追加，所以后者后执行。JSON/CBOR 编解码器、观测、管理端点资源也走这条路接入。",
+  "slot": "声明对应接口的 bean，或调工厂的 addServerCustomizers / addRSocketServerCustomizers。",
+  "check": "编译器管签名；回调抛异常则创建失败、启动中止。两个回调改同一项时后者胜，无检查。",
+  "anchors": [
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    168,
+    "customize"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/autoconfigure/servlet/JettyServletWebServerAutoConfiguration.java",
+    60,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServerFactory.java",
+    161,
+    "customize"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketStrategiesAutoConfiguration.java",
+    57,
+    "customize"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketMessagingAutoConfiguration.java",
+    44,
+    "customize"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    78,
+    "customize"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/actuate/web/JerseySameManagementContextConfiguration.java",
+    44,
+    "customize"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketRequesterAutoConfiguration.java",
+    44,
+    "rsocketConnector"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyServerCustomizer.java",
+    26,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体对不上：回调的目的就是改框架正在建的对象。S20 不能改结果，S22 只交裁决，S41 要求包同一接口并自己调下一层。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-07",
+  "name": "NettyServerCustomizer：每个定制返回一个新的 HttpServer 串下去",
+  "what": "HttpServer 是不可变式的配置对象，定制要能整个替换它。",
+  "fixed": "工厂先按固定顺序配 SSL、压缩、协议与转发头，再依登记顺序调 server = customizer.apply(server)，结果喂给下一个。属性生成的定制追加在用户 bean 之后。",
+  "slot": "声明 NettyServerCustomizer bean 或 addServerCustomizers；框架自带的 SSL、压缩定制也实现同一接口。",
+  "check": "编译器：必须返回 HttpServer。返回时丢掉前面配置无人查。",
+  "anchors": [
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+    209,
+    "apply"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+    156,
+    "applyCustomizers"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyServerCustomizer.java",
+    20,
+    "Function"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/CompressionCustomizer.java",
+    44,
+    "apply"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/autoconfigure/NettyReactiveWebServerFactoryCustomizer.java",
+    84,
+    "addServerCustomizers"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/autoconfigure/NettyReactiveWebServerAutoConfiguration.java",
+    53,
+    "orderedStream"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和“改同一个对象”的回调相比，这里每步返回新对象，可以整个换掉；S41 要求每层自己调下一层，这里由框架串。",
+  "also": [],
+  "refine": "按顺序改对象的回调可分：原地改、返回替换物。"
+ },
+ {
+  "id": "Z20-08",
+  "name": "NettyRouteProvider：按序登记路由，最后兜底给主处理器",
+  "what": "同一个端口上除了 Web 应用还要挂别的路径（如 RSocket 的 WebSocket）。",
+  "fixed": "没有提供者时直接 handle 主处理器；有则依次让每个提供者往路由表里加路由，最后加一条匹配一切的路由交给主处理器。",
+  "slot": "实现 NettyRouteProvider（HttpServerRoutes 进出的函数），作为 bean 按 orderedStream 收集；框架自带 RSocket 的实现。",
+  "check": "无：路径重叠时先登记者先匹配（匹配在 Reactor Netty 里，推断），没有冲突检查。",
+  "anchors": [
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+    210,
+    "apply"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyWebServer.java",
+    212,
+    "ALWAYS"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyRouteProvider.java",
+    20,
+    "NettyRouteProvider"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketWebSocketNettyRouteProvider.java",
+    52,
+    "ws"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/autoconfigure/NettyReactiveWebServerAutoConfiguration.java",
+    52,
+    "addRouteProviders"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "登记的钥匙是路径，但查表在底层库里；没有查重，优先级只靠登记顺序。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-09",
+  "name": "按 SNI 主机名挑证书，查不到用默认（Netty 与 RSocket-over-WebSocket 的 SslProvider 表）",
+  "what": "一个端口服务多个域名，每个域名用自己的证书。",
+  "fixed": "启动时为默认证书和每个配置的主机名各建一个 SslProvider，放进忽略大小写的有序并发表；握手时按主机名取，取不到或没带主机名用默认。",
+  "slot": "配置 server.ssl 的 serverNameBundles（主机名→证书包名）。表里是数据，不是代码。",
+  "check": "启动时：证书包名在 SslBundles 里取不到会抛；主机名写错无人查，静默走默认证书。Jetty 不支持，启动时断言拒绝。",
+  "anchors": [
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+    69,
+    "setSniAsyncMappings"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+    73,
+    "getOrDefault"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+    88,
+    "CASE_INSENSITIVE_ORDER"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServerFactory.java",
+    284,
+    "getOrDefault"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServerFactory.java",
+    207,
+    "toMap"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/JettyWebServerFactory.java",
+    200,
+    "getServerNameBundles"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "登记项是配置数据而不是各家实现；只做精确匹配（忽略大小写），多一个默认兜底。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": "钥匙对应数据而非代码的查表。"
+ },
+ {
+  "id": "Z20-10",
+  "name": "Netty 证书热更新：新 SslProvider 建好后换引用（SslServerCustomizer.updateSslBundle）",
+  "what": "证书到期换新时不停服务。",
+  "fixed": "向 SslBundles 按包名登记更新回调；回调里先完整建出新的 SslProvider，再赋给 volatile 字段或放进并发表；之后的握手读到新值。建不出就抛，旧值保留。",
+  "slot": "配置证书包（通知机制在 SSL 证书包分区）；默认证书和每个主机名各登记一次。没有填空处。",
+  "check": "运行时：新证书建不出上下文时回调抛异常；不另做有效期或链校验。",
+  "anchors": [
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+    181,
+    "addBundleUpdateHandler"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+    182,
+    "updateSslBundle"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+    80,
+    "createSslProvider"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+    83,
+    "put"
+   ],
+   [
+    "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+    49,
+    "volatile"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "“校验”只是能不能建出来；默认证书和各主机名分别替换，不是一次整体换；没有可插的校验器。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-11",
+  "name": "静态资源里藏起加载器自己的类（LoaderHidingResource）",
+  "what": "可执行 war 解开当文档根时，org/springframework/boot/ 下的加载器类不该被当静态文件下载。",
+  "fixed": "包住根资源：resolve 以该前缀开头的子路径返回空，列目录过滤掉该路径，派生出的资源再包一层。",
+  "slot": "无：只在配置了文档根时由工厂套上。",
+  "check": "运行时：命中前缀返回 null。",
+  "anchors": [
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/LoaderHidingResource.java",
+    154,
+    "startsWith"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/LoaderHidingResource.java",
+    158,
+    "LoaderHidingResource"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/LoaderHidingResource.java",
+    145,
+    "nonLoaderResource"
+   ],
+   [
+    "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+    313,
+    "LoaderHidingResource"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是缺省从严的路径遮挡：写法像同接口装饰，但只有固定一层、没有层序也没有给别人填的位置，问题不是“让别的模块插手调用”。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-12",
+  "name": "RSocket 服务器工厂与生命周期（RSocketServerFactory、RSocketServer、RSocketServerBootstrap）",
+  "what": "独立端口的 RSocket 服务要随应用启停，实现可以整体换掉。",
+  "fixed": "工厂 create 只拼出尚未绑定的启动 Mono（按枚举选 TCP 或 WebSocket，套 SSL、定制回调）；SmartLifecycle start 时阻塞绑定（可带时限）、起非守护线程守着，然后发布已启动事件，监听者写入端口属性；stop 释放通道。",
+  "slot": "提供自己的 RSocketServerFactory 或 RSocketServerBootstrap bean；默认是 NettyRSocketServerFactory。",
+  "check": "启动时：绑定失败或超时在 start() 抛；地址为空断言失败。",
+  "anchors": [
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServerFactory.java",
+    154,
+    "bind"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServerFactory.java",
+    165,
+    "WEBSOCKET"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/context/RSocketServerBootstrap.java",
+    32,
+    "create"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/context/RSocketServerBootstrap.java",
+    43,
+    "publishEvent"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServer.java",
+    54,
+    "block"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/netty/NettyRSocketServer.java",
+    74,
+    "dispose"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/server/RSocketServerFactory.java",
+    28,
+    "create"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有“先建后绑、绑好才发事件”；下线直接 dispose，不等在途；接口只有一个自带实现。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-13",
+  "name": "RSocket 挂在现有 Web 端口还是另开端口（按应用类型与属性二选一）",
+  "what": "响应式应用可以把 RSocket 走 WebSocket 复用 HTTP 端口，也可以单独监听。",
+  "fixed": "复用：要同时满足响应式 Web 应用、没配独立端口（或配 false）、配了 mapping-path、transport=websocket，才登记一个路由提供者；另开：配了端口才建工厂和启动器。",
+  "slot": "只靠属性；两套装配写在同一个自动配置里。",
+  "check": "启动时：条件不满足则对应一套静默不装；transport 或 mapping-path 只配一半不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    63,
+    "OnRSocketWebServerCondition"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    89,
+    "spring.rsocket.server.port"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    131,
+    "AllNestedConditions"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+    152,
+    "websocket"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两套写死在条件里，启动时定一次，运行中不换，不能登记第三套。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-14",
+  "name": "RSocket 编解码用哪个 JSON/CBOR 库（Jackson 3 优先，Jackson 2 兜底）",
+  "what": "类路径上可能有两代 Jackson，只能接一套编解码器。",
+  "fixed": "spring.rsocket.preferred-mapper 缺省 jackson；没有 Jackson 3 的 JsonMapper 类或显式设 jackson2 才走 Jackson 2。每套里 CBOR 排在 JSON 前面登记。",
+  "slot": "改属性；或自己声明 RSocketStrategiesCustomizer 追加编解码器。",
+  "check": "无：缺对应 Mapper bean 时那一项静默不登记。",
+  "anchors": [
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketStrategiesAutoConfiguration.java",
+    62,
+    "preferred-mapper"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketStrategiesAutoConfiguration.java",
+    105,
+    "NoJacksonOrJackson2Preferred"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketStrategiesAutoConfiguration.java",
+    167,
+    "jackson2"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketStrategiesAutoConfiguration.java",
+    73,
+    "@Order"
+   ],
+   [
+    "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketStrategiesAutoConfiguration.java",
+    57,
+    "customize"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选写死在两组配置类里，启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-15",
+  "name": "STOMP WebSocket 消息转换用哪个 JSON 库（同样的 Jackson 两代挑选）",
+  "what": "消息代理的 JSON 转换器只接一套。",
+  "fixed": "spring.websocket.messaging.preferred-json-mapper 缺省 jackson 且有 JsonMapper bean 时装 Jackson 3 转换器；没有 Jackson 3 或设 jackson2 时装 Jackson 2。",
+  "slot": "改属性；或自己实现 WebSocketMessageBrokerConfigurer 加转换器。",
+  "check": "无：两个条件都不满足时 Boot 不加任何 JSON 转换器，不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-websocket/src/main/java/org/springframework/boot/websocket/autoconfigure/servlet/WebSocketMessagingAutoConfiguration.java",
+    70,
+    "preferred-json-mapper"
+   ],
+   [
+    "module/spring-boot-websocket/src/main/java/org/springframework/boot/websocket/autoconfigure/servlet/WebSocketMessagingAutoConfiguration.java",
+    98,
+    "NoJacksonOrJackson2Preferred"
+   ],
+   [
+    "module/spring-boot-websocket/src/main/java/org/springframework/boot/websocket/autoconfigure/servlet/WebSocketMessagingAutoConfiguration.java",
+    133,
+    "jackson2"
+   ],
+   [
+    "module/spring-boot-websocket/src/main/java/org/springframework/boot/websocket/autoconfigure/servlet/WebSocketMessagingAutoConfiguration.java",
+    88,
+    "add"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选写死在两个配置类里，启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-16",
+  "name": "Jersey 以过滤器还是 Servlet 运行（spring.jersey.type）",
+  "what": "同一份 ResourceConfig 可以两种方式接进 Servlet 容器。",
+  "fixed": "type=filter 注册过滤器（带顺序和上下文路径）；缺省或 servlet 注册 Servlet，同名已存在时忽略失败并只补初始化参数。RequestContextFilter 排在 Jersey 过滤器顺序减一处。",
+  "slot": "改属性；或用同名 bean jerseyFilterRegistration / jerseyServletRegistration 整个替换。",
+  "check": "启动时：没有 ResourceConfig bean 则整个配置不生效；type 写错在属性绑定时报。",
+  "anchors": [
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    99,
+    "filter"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    121,
+    "servlet"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    102,
+    "ServletContainer"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    124,
+    "ServletContainer"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+    86,
+    "setOrder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两种写死，启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-17",
+  "name": "监控端点操作到 Jersey 资源的适配（JerseyEndpointResourceFactory）",
+  "what": "端点操作与 Web 框架无关，Jersey 下要把每个操作变成一个资源，并把请求和返回值翻译过去。",
+  "fixed": "每个操作建一个资源（方法、consumes、produces、路径）；调用时收路径、查询、请求体参数和安全上下文拼成 InvocationContext，invoke 后把结果转成 JAX-RS 响应：空值按 GET 给 404 否则 204，参数错给 400。健康分组的附加路径复用同一套。",
+  "slot": "端点操作由端点框架分区提供；附加路径工厂用 JerseyRemainingPathSegmentProvider 换取剩余路径的办法。",
+  "check": "运行时：InvalidEndpointRequestException 转 400。",
+  "anchors": [
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/actuate/endpoint/web/JerseyEndpointResourceFactory.java",
+    81,
+    "createResource"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/actuate/endpoint/web/JerseyEndpointResourceFactory.java",
+    168,
+    "InvocationContext"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/actuate/endpoint/web/JerseyEndpointResourceFactory.java",
+    171,
+    "invoke"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/actuate/endpoint/web/JerseyEndpointResourceFactory.java",
+    232,
+    "convertToJaxRsResponse"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/actuate/endpoint/web/JerseyHealthEndpointAdditionalPathResourceFactory.java",
+    62,
+    "getResource"
+   ],
+   [
+    "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/actuate/endpoint/web/JerseyRemainingPathSegmentProvider.java",
+    16,
+    "JerseyRemainingPathSegmentProvider"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "这里只是一家翻译器；中立表示 WebOperation、InvocationContext 定义在端点框架分区，本区没有新增翻译器的位置。",
+  "also": [
+   "X03/S24"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-18",
+  "name": "Servlet 过滤器的默认次序约定（OrderedFilter 与 REQUEST_WRAPPER_FILTER_MAX_ORDER）",
+  "what": "多个内置过滤器有先后要求：编码最先，改请求方法、读表单在前，请求上下文其次，安全过滤器要排在请求包装类之后。",
+  "fixed": "每个内置过滤器带缺省 order：以常量 0 为基准做减法（隐藏方法 -10000、表单 -9900、请求上下文 -105，安全在另一分区取 -100），编码过滤器取最高优先级；排序与登记由 ServletContextInitializer 一侧完成。",
+  "slot": "过滤器实现 OrderedFilter 或给注册 bean 设 order；各类可用 setOrder 改。",
+  "check": "无，仅约定：包装请求的过滤器应不大于 0，没有代码检查。",
+  "anchors": [
+   [
+    "module/spring-boot-servlet/src/main/java/org/springframework/boot/servlet/filter/OrderedFilter.java",
+    23,
+    "REQUEST_WRAPPER_FILTER_MAX_ORDER"
+   ],
+   [
+    "module/spring-boot-servlet/src/main/java/org/springframework/boot/servlet/filter/OrderedHiddenHttpMethodFilter.java",
+    22,
+    "10000"
+   ],
+   [
+    "module/spring-boot-servlet/src/main/java/org/springframework/boot/servlet/filter/OrderedRequestContextFilter.java",
+    20,
+    "105"
+   ],
+   [
+    "module/spring-boot-servlet/src/main/java/org/springframework/boot/servlet/filter/OrderedCharacterEncodingFilter.java",
+    19,
+    "HIGHEST_PRECEDENCE"
+   ],
+   [
+    "module/spring-boot-security/src/main/java/org/springframework/boot/security/autoconfigure/web/servlet/SecurityFilterProperties.java",
+    38,
+    "REQUEST_WRAPPER_FILTER_MAX_ORDER"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "层序不是在一个地方定，而是散在各类的常量里；链由 Servlet 容器执行。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-19",
+  "name": "WebServiceTemplate 的不可变 Builder 与固定装配顺序",
+  "what": "一个共享的起点配置，逐项追加后建出多个模板，互不影响。",
+  "fixed": "每个设置方法返回新的 Builder，集合用不可变副本；configure 按固定顺序：消息发送器（只追加时再并上探测出的 HTTP 发送器，显式指定则替换）→ 内部定制 → 编组器等属性 → 合并拦截器 → 用户定制回调。",
+  "slot": "链式调用设置项；WebServiceTemplateCustomizer、WebServiceMessageSenderFactory 作为 bean 注入缺省 Builder。",
+  "check": "运行时调用设置方法时断言非空；顺序由代码固定。",
+  "anchors": [
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/client/WebServiceTemplateBuilder.java",
+    116,
+    "WebServiceTemplateBuilder"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/client/WebServiceTemplateBuilder.java",
+    524,
+    "unmodifiableSet"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/client/WebServiceTemplateBuilder.java",
+    503,
+    "isOnlyAdditional"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/client/WebServiceTemplateBuilder.java",
+    476,
+    "internalCustomizers"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/client/WebServiceTemplateBuilder.java",
+    489,
+    "applyCustomizers"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/client/WebServiceTemplateBuilder.java",
+    497,
+    "customize"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/client/WebServiceMessageSenderFactory.java",
+    62,
+    "ClientHttpRequestMessageSender"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 configure 一个方法里，只有定制回调两处可填；没有撤销。",
+  "also": [
+   "X12/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-20",
+  "name": "按目录登记契约资源：WSDL、XSD 文件各成一个 Bean（WsdlDefinitionBeanFactoryPostProcessor）",
+  "what": "加一份契约只放一个文件，不写 bean 声明。",
+  "fixed": "启动期绑定 spring.webservices.wsdl-locations，对每个目录找 *.wsdl 和 *.xsd，以去扩展名的文件名为 bean 名登记定义。",
+  "slot": "把文件放进配置的目录。",
+  "check": "启动时：目录读不出时 IOException 被吞，当作没有文件；重名的处理交给容器的覆盖开关（推断：Boot 缺省禁止覆盖会抛）。",
+  "anchors": [
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/autoconfigure/WebServicesAutoConfiguration.java",
+    98,
+    "postProcessBeanDefinitionRegistry"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/autoconfigure/WebServicesAutoConfiguration.java",
+    103,
+    "*.wsdl"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/autoconfigure/WebServicesAutoConfiguration.java",
+    105,
+    "*.xsd"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/autoconfigure/WebServicesAutoConfiguration.java",
+    121,
+    "registerBeanDefinition"
+   ],
+   [
+    "module/spring-boot-webservices/src/main/java/org/springframework/boot/webservices/autoconfigure/WebServicesAutoConfiguration.java",
+    130,
+    "new Resource[0]"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "有“放文件即登记”；没有级别和先后。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,275 @@
+{
+ "unit": "F02",
+ "results": [
+  {
+   "id": "Z20-13",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "RSocketServerAutoConfiguration.java:63 与 :89 是两套装配的条件，:131-157 要求响应式、端口未配或为 false、有 mapping-path、transport=websocket 四项同时成立；主题是服务挂在哪个端口，和链路导出器无关。",
+   "fix": {
+    "slot": "用属性选；RSocketServerFactory、RSocketServerBootstrap、路由提供者都可用自定义 bean 顶掉，另可给 RSocketServerCustomizer。",
+    "check": "无：条件不满足的那套静默不装；没配端口、WebSocket 条件又没凑齐时两套都不装，也不报错。",
+    "gap": "两套写死在条件里，启动时定一次，运行中不换，不能登记第三套。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+     131,
+     155
+    ],
+    "slot": [
+     "module/spring-boot-rsocket/src/main/java/org/springframework/boot/rsocket/autoconfigure/RSocketServerAutoConfiguration.java",
+     95,
+     110
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z20-16",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "JerseyAutoConfiguration.java:97-130 两个 @Bean 按 spring.jersey.type 互补，:128 设忽略注册失败，:141-148 给同名已有注册补初始化参数；主题是 Jersey 以什么身份进容器。",
+   "fix": {
+    "gap": "两种接法写死，启动时定一次。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+     97,
+     110
+    ],
+    "slot": [
+     "module/spring-boot-jersey/src/main/java/org/springframework/boot/jersey/autoconfigure/JerseyAutoConfiguration.java",
+     119,
+     130
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z26-02",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "RabbitAnnotationDrivenConfiguration.java:77-115 与 RabbitStreamConfiguration.java:62-64 三个方法登记同名 bean，各带属性条件和同名缺席条件；是容器种类三选一。",
+   "fix": {
+    "fixed": "三个工厂方法登记同名 Bean rabbitListenerContainerFactory，各带属性条件，缺省 simple；使用者已定义同名 Bean 时全部让位。simple、direct 先套配置器再挂容器定制器，stream 直接套属性和定制器。",
+    "check": "启动时：属性绑到枚举 ContainerType，写枚举外的值绑定失败。选 stream 而类路径没有 spring-rabbit-stream 时默认工厂静默不装，Boot 不专门报错。",
+    "gap": "候选写死为三个带条件的方法，不能登记第四种；启动时定一次，运行中不换。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+     77,
+     87
+    ],
+    "slot": [
+     "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+     105,
+     115
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-06",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "PulsarAutoConfiguration.java:236-265 两个 @Bean 条件相反、都要求没有 PulsarProducerFactory；:267-273 先套属性定制器再套用户的。",
+   "fix": {
+    "check": "启动时：两个属性条件按字面 true/false（不分大小写）匹配，最多建一个；写成别的值两个都静默不装。缓存参数的合法性 Boot 不查。",
+    "gap": "启动时按属性定一次，运行中不能换；缓存本身在 Spring Pulsar 库里。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+     250,
+     265
+    ],
+    "slot": [
+     "module/spring-boot-pulsar/src/main/java/org/springframework/boot/pulsar/autoconfigure/PulsarAutoConfiguration.java",
+     236,
+     248
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-11",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "SessionDataRedisAutoConfiguration.java:69-80 与 JdbcSessionAutoConfiguration.java:46-52 都以还没有 SessionRepository 为条件，:77/:104 按 repository-type 分缺省和索引；是会话存哪，和过滤链无关。",
+   "fix": {
+    "fixed": "Redis 和 JDBC 的自动配置都排在 SessionAutoConfiguration 之前，都以“还没有会话仓库”为条件，装上一个后另一个让位；两者之间没有写 before/after（按排序器缺省次序 Redis 在前，属推断）。JDBC 只有 Servlet 分支。Redis 再按 repository-type 选缺省或索引实现。属性经 SessionRepositoryCustomizer 套上，Servlet 分支标了最高优先级，使用者的定制器排在其后可覆盖。",
+    "check": "启动时：Servlet 分支的缺省 Redis 仓库配了 cleanup-cron，建定制器时抛异常。没有任何存储可用时静默不装，没有会话仓库也没有会话过滤器。",
+    "gap": "候选是各模块写死的几套，启动时定一次；Redis 与 JDBC 之间谁优先没有显式声明。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+     69,
+     80
+    ],
+    "slot": [
+     "module/spring-boot-session-jdbc/src/main/java/org/springframework/boot/session/jdbc/autoconfigure/JdbcSessionAutoConfiguration.java",
+     65,
+     77
+    ],
+    "check": [
+     "module/spring-boot-session-data-redis/src/main/java/org/springframework/boot/session/data/redis/autoconfigure/SessionDataRedisAutoConfiguration.java",
+     82,
+     99
+    ]
+   }
+  },
+  {
+   "id": "Z25-10",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "BatchAutoConfiguration.java:31、BatchJdbcAutoConfiguration.java:59-64、BatchDataMongoAutoConfiguration.java:51-55 都以缺 DefaultBatchConfiguration 为条件，后两者 before 缺省那套；是元数据存哪。",
+   "fix": {
+    "fixed": "使用者开了 @EnableBatchProcessing 或给了 DefaultBatchConfiguration 就全部让位；JDBC、Mongo 两套排在缺省（内存）那套之前装配，装上任一套后缺省那套退出。JDBC 与 Mongo 之间没有写先后（按缺省次序 JDBC 在前，属推断）。",
+    "check": "无：实际装了哪一套不提示，缺 DataSource 或事务管理器时 JDBC 那套静默不装。只有 Mongo 开了 schema.initialize 而脚本资源不存在时，启动时抛异常。",
+    "gap": "靠装配条件在启动时定一套，没有登记表和指定用哪套的配置项，运行中不能换。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-batch-jdbc/src/main/java/org/springframework/boot/batch/jdbc/autoconfigure/BatchJdbcAutoConfiguration.java",
+     59,
+     70
+    ],
+    "slot": [
+     "module/spring-boot-batch/src/main/java/org/springframework/boot/batch/autoconfigure/BatchAutoConfiguration.java",
+     35,
+     49
+    ],
+    "check": [
+     "module/spring-boot-batch-data-mongodb/src/main/java/org/springframework/boot/batch/mongodb/autoconfigure/BatchDataMongoAutoConfiguration.java",
+     65,
+     78
+    ]
+   }
+  },
+  {
+   "id": "Z28-05",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DataRedisAutoConfiguration.java:40 先导 Lettuce 后导 Jedis；LettuceConnectionConfiguration.java:60 与 JedisConnectionConfiguration.java:52 都 matchIfMissing；是客户端库二选一，和连接池无关。",
+   "fix": {
+    "check": "无：点名的客户端库不在类路径上时连接工厂静默不装，要到别处需要它时才暴露。另外 Jedis 遇到主从静态配置在建工厂时抛 IllegalStateException。",
+    "gap": "只有写死的两个候选和固定次序，不能登记第三种；启动时定一次。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/LettuceConnectionConfiguration.java",
+     81,
+     90
+    ],
+    "slot": [
+     "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/JedisConnectionConfiguration.java",
+     65,
+     81
+    ],
+    "check": [
+     "module/spring-boot-data-redis/src/main/java/org/springframework/boot/data/redis/autoconfigure/JedisConnectionConfiguration.java",
+     86,
+     99
+    ]
+   }
+  },
+  {
+   "id": "Z16-13",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "MailSenderAutoConfiguration.java:33-59 是外层条件和导入次序，MailSenderJndiConfiguration.java:41-60 与 MailSenderPropertiesConfiguration.java:39-45 是两条路；是邮件发送器，不是数据源。",
+   "fix": {
+    "check": "启动时：JNDI 查不到会话，建 bean 时抛 IllegalStateException。两个属性都没配时静默不装，只在有人注入 MailSender 时启动失败，由 NoSuchMailSenderBeanFailureAnalyzer 解释。连通性默认不查，开 spring.mail.test-connection 才在启动时试连。",
+    "gap": "启动时定一次，运行中不换；候选和先后写死在导入顺序与条件注解里，没有登记表。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderAutoConfiguration.java",
+     31,
+     49
+    ],
+    "slot": [
+     "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderJndiConfiguration.java",
+     41,
+     60
+    ],
+    "check": [
+     "module/spring-boot-mail/src/main/java/org/springframework/boot/mail/autoconfigure/MailSenderJndiConfiguration.java",
+     51,
+     60
+    ]
+   }
+  },
+  {
+   "id": "Z16-14",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "FreeMarkerAutoConfiguration.java:34 导三份按应用类型的配置，MustacheAutoConfiguration.java:33 导两份，TemplateEngineConfigurations.java:35、:49-53 响应式引擎先装、默认版让位；和任务执行器无关。",
+   "fix": {
+    "fixed": "引擎自动配置导入几份配置，视图解析器按应用类型只生效一份（FreeMarker 另有非 Web 版，Mustache 只有 Servlet 和响应式）。Thymeleaf 的引擎先导响应式版，默认版不看应用类型，在已有 ISpringTemplateEngine 时让位。",
+    "gap": "启动时定一次，运行中不换；候选写死在 @Import 和条件注解里，没有登记表。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-thymeleaf/src/main/java/org/springframework/boot/thymeleaf/autoconfigure/TemplateEngineConfigurations.java",
+     48,
+     64
+    ],
+    "slot": [
+     "module/spring-boot-thymeleaf/src/main/java/org/springframework/boot/thymeleaf/autoconfigure/TemplateEngineConfigurations.java",
+     34,
+     44
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-18",
+   "verdict": "restore",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DataJpaRepositoriesAutoConfiguration.java:80-95 静态探测 Envers 类、ImportSelector 返回两个登记器之一；是仓库登记方式，和 JSON 解析器无关。按条件挑实现，写死两个记部分。",
+   "fix": {
+    "fixed": "静态判断 EnableEnversRepositories 类在不在，ImportSelector 返回两个登记器之一；Envers 版只覆盖 getConfiguration，换成带 @EnableEnversRepositories 的配置类。",
+    "check": "无：已有 JpaRepositoryFactoryBean 或 JpaRepositoryConfigExtension、或关掉 spring.data.jpa.repositories.enabled 时整段静默不装。",
+    "gap": "按类路径在两个写死的实现里挑，没有登记表和指定实现的配置项。"
+   },
+   "cite": {
+    "fixed": [
+     "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesAutoConfiguration.java",
+     82,
+     95
+    ],
+    "slot": [
+     "module/spring-boot-data-jpa/src/main/java/org/springframework/boot/data/jpa/autoconfigure/DataJpaRepositoriesRegistrar.java",
+     39,
+     52
+    ],
+    "check": null
+   }
+  }
+ ]
+}

@@ -1,0 +1,137 @@
+{
+ "shape": "X05",
+ "verdicts": [
+  {
+   "id": "Z01-09",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "只有全局动作反序归还，上下文按登记正序关；一个动作抛错后面的不再执行；登记与取得资源是两步。",
+   "why": "SpringApplicationShutdownHook.java 168-174 边用边 add 归还动作，102-103 取快照后反序，关闭中再登记由 156-158 拒绝；但 105-106 的上下文按登记正序关，105-107 全是不带 try 的 forEach。"
+  },
+  {
+   "id": "Z03-05",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "只借还缓存过期设置一样东西；组合还原按取得顺序而非反序；使用者不能登记别的归还动作。",
+   "why": "Binder.java 354 用 try-with-resources 取 CacheOverride，SoftReferenceConfigurationPropertyCache.java 68-79 存旧值改为不过期、139-143 只还原一次；组合来源在 ConfigurationPropertySourcesCaching.java 的 CacheOverrides 里按取得顺序还原。属于借出设置再还原原值。"
+  },
+  {
+   "id": "Z08-11",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "归还的是写死的三样，靠嵌套的 try 得到反序，没有边拿边登记的清单。",
+   "why": "AbstractApplicationContextRunner.java 336-337 换类加载器和系统属性、358 try-with-resources 关上下文、369-375 finally 换回，402-408 装配失败先关再抛：嵌套得到反序。"
+  },
+  {
+   "id": "Z08-14",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "只管系统属性一种资源，按记录顺序恢复；使用者不能登记别的归还动作。",
+   "why": "TestPropertyValues.java 178 起在 try-with-resources 里执行动作，SystemPropertiesHandler 构造时记旧值，close 按记录逐个恢复或删除；与 Z08-11 是两段代码（后者调用它），不合并。"
+  },
+  {
+   "id": "Z08-15",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "只登记输出流这一种资源，归还动作固定。",
+   "why": "OutputCapture.java push 压入一层并接管 System.out、err，pop 取出最后一层装回上一层的流（removeLast().release()）；配对由 OutputCaptureExtension.java 90-108 与 OutputCaptureRule.java 的 finally 保证。"
+  },
+  {
+   "id": "Z10-12",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "归还顺序按资源种类写死而非登记的反序；只服务这一个类。",
+   "why": "NestedJarFile.java 354 开流即登记、771 流自己关时注销；NestedJarFileResources.java 146-151 按解压器、流、zip 内容、清单内容的固定次序归还，关流异常收集后继续。"
+  },
+  {
+   "id": "Z10-13",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "作用域是单个对象的寿命，一次登记一个动作，没有一串按反序归还的链；只执行一次由 JDK 保证。",
+   "why": "NestedJarFile.java 138、796，NestedUrlConnection.java 63，NestedByteChannel.java 47 都是构造即向 Cleaner 登记归还动作，close 调 clean()；Cleaner.java 是包了 JDK Cleaner 的单方法接口。它承载 Z10-12 的归还，但另有四类用户，不合并。"
+  },
+  {
+   "id": "Z11-16",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "归还动作写死在几个固定位置，不是拿到一样登记一样；漏配没有检查。",
+   "why": "Builder.java 168-181（try-with-resources 套 finally 删临时镜像）、Lifecycle.java 382 强删阶段容器、405-408 删层和应用的卷：每处手写，没有清单。"
+  },
+  {
+   "id": "Z15-20",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "只绑一样资源，没有登记清单和反序归还，也没有扩展点；流从未打开时没有别的清理路径。",
+   "why": "HeapDumpWebEndpoint.java 261、278 改写通道和流的 close，284-290 在 finally 里删文件；一种资源绑在自己的流上，私有类。和前两批“一种资源一对固定动作”同判。"
+  },
+  {
+   "id": "Z19-16",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "只登记目录一种资源，删除不按反序；Tomcat 在销毁后、Jetty 在停止后清，走不到就不清。",
+   "why": "AbstractConfigurableWebServerFactory.java 256-259 建目录与记名在同一个方法，272-281 逐个删、忽略异常；触发点：TomcatWebServerFactory.java 的 CleanTempDirsListener 挂 AFTER_DESTROY，Jetty（JettyServletWebServerFactory.java 629 起）挂 lifeCycleStopped。清点只写了 Tomcat 的事件。"
+  },
+  {
+   "id": "Z21-16",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "取用时不登记归还动作，归还写死为对 WebDriver 调 quit；无反序，一个 quit 抛错后面的不执行、表也不清。",
+   "why": "WebDriverScope.java 48-56 按名懒建并缓存，84-95 在测试方法后逐个 quit 并清空，67-68 销毁回调登记是空的；实例数量运行时才定，作用域由监听器结束。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "S08：全部 src/main 5163 个 .java 搜 rollback|rollBack 29 处（全是事务、Kafka、Liquibase 配置项与 jOOQ 事务适配）、undo|compensat 0 处；reverse|removeLast|pollLast 等 27 处逐行看，只有关闭钩子和输出捕获与撤销有关",
+  "S08“启动到一半失败倒着撤”：看了 SpringApplication 失败收尾（Z01-01，P01）、TomcatWebServer.initialize/start、JettyWebServer.start（失败时整台 stopSilently/destroySilently，不是逐步撤销）、DockerComposeLifecycleManager.start（只在自己启动时登记一个 stop 到关闭钩子）、TestcontainersLifecycleBeanPostProcessor（启停成对，无步骤表）、Restarter.stop。结论：没有“步骤表 + 每步撤销”的实例",
+  "S09：implements/extends Closeable|AutoCloseable 20 处、addShutdownHook|deleteOnExit|registerShutdownHook 14 处、setContextClassLoader 22 处、System.setProperty/setOut 等 24 处、previous/original=get* 17 处、finally { 79 处、createTempFile|createTempDirectory 全部命中；打开看了 Binder.Context 的 push/pop（单类内部递归状态，不另立）、ImageBuildpack 与 InspectedContent 的临时文件（归 Z11-17/Z11-12 的就地清理）、UrlJarFileFactory（复制失败删临时文件，一次性）、TCCL 临时替换的几处（各自单点 try/finally，不成机制）、LiquibaseEndpoint 与 DataRedisHealthIndicator（单次取还）",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 104 个文件按 finally|Closeable|close()|restore|previous|createTemp|deleteOnExit|volatile 等搜正文，命中 AppendableByteArray、ProcessRunner、ApplicationContextTestUtils、ChangelogWriter、LazyDelegatingInputStream 等，均为单个对象的清理，不算机制",
+  "测试后复位监听器 MockRestServiceServerResetTestExecutionListener、MockWebServiceServerTestExecutionListener 打开看过：只是一个接口接入点里的循环 reset，账本记 ext: 合适；test-support 的 ResourcesExtension 不在范围内"
+ ],
+ "refinements": [
+  {
+   "variant": "S09",
+   "name": "绑定后还原",
+   "rule": "要还的是不是一个原值或原上下文（缓存设置、系统属性、类加载器、标准输出流），换下再放回？",
+   "ids": [
+    "Z03-05",
+    "Z08-11",
+    "Z08-14",
+    "Z08-15"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "拿到即记账，宿主结束时统一归还",
+   "rule": "归还对象的个数是不是运行时才定，记在某个宿主的清单里，宿主关闭或作用域结束时挨个收？",
+   "ids": [
+    "Z01-09",
+    "Z10-12",
+    "Z19-16",
+    "Z21-16"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "就地手写归还",
+   "rule": "漏掉归还是不是只因为某处自己没写 finally 或 close，没有清单兜底？",
+   "ids": [
+    "Z11-16",
+    "Z15-20"
+   ]
+  }
+ ],
+ "notes": [
+  "Z07-07 DockerComposeLifecycleManager.start 只有本次由自己启动时才向关闭钩子登记 stop（按实际做过什么决定撤什么），建议 also 补 X05/S09（主归属不动）"
+ ]
+}

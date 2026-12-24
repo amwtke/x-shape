@@ -1,0 +1,97 @@
+{
+ "shape": "X13",
+ "verdicts": [
+  {
+   "id": "Z04-18",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "JsonValueWriter.java:166-168 每开一层比一次层数，超限 Assert 带当前路径；BasicJsonParser.java:56 超 1000 抛错，经 tryParse 包成 JsonParseException。带上限的构造器是包级的（:67），使用者改不了。是单次处理的死上限：超了拒绝，不记账不归还。",
+   "gap": "单个对象结构深度的固定上限，超了抛错；现有 S25/S26/S27 都不是，扩展处没有。"
+  },
+  {
+   "id": "Z14-05",
+   "verdict": "merge",
+   "into": "Z15-10",
+   "why": "与 Z15-10 是同一段流程记了两次：级别在 PropertiesEndpointAccessResolver.java:72-74 定出并压顶，Z14-05 讲的是定义和执行处（Access.cap、OperationFilter.java:36 按级别筛操作、ServletEndpointRegistrar.java:82-100 不注册或加只读过滤器、两个 ControllerEndpointHandlerMapping）。合并后这些执行点写进 Z15-10。"
+  },
+  {
+   "id": "Z15-03",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "InMemoryAuditEventRepository 的 add 在锁内按下标取模写定长数组（缺省 1000），满了覆盖最旧；定长内存、不拒绝写入。负容量建数组时抛错，0 要到 add 取模时才抛；setCapacity 换新数组，原记录全丢。",
+   "gap": "单层条数上限，满了丢最旧：不逐层记账、没有双水位、不是多方提要求。"
+  },
+  {
+   "id": "Z15-06",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "InMemoryHttpExchangeRepository.add 在锁内 while(size>=capacity) 删最旧再插（缺省 100），findAll 返回副本；容量 0 时 add 会越界抛错，setter 不校验。实现与 Z15-03 各写各的（链表删除对环形数组），接口也不同，不合并。",
+   "gap": "单层条数上限，满了删最旧：不记账归还、没有水位、不是多方提要求。"
+  },
+  {
+   "id": "Z15-10",
+   "verdict": "keep",
+   "variant": "S25",
+   "fit": "部分",
+   "why": "PropertiesEndpointAccessResolver.java:72-74 按端点缓存：逐端点属性、全局缺省、注解缺省依次取第一个有的，再与 max-permitted 取较严（Access.cap）。max-permitted 在构造时读一次，没有撤销重算，按尺度 8 只是一次性取严。新旧属性同时配置抛互斥异常（全局在构造时，单端点在首次解析，OnAvailableEndpointCondition.java:129 即触发）。执行点（原 Z14-05）：OperationFilter.java:36、ServletEndpointRegistrar.java:82-100、MVC 与 WebFlux 的 ControllerEndpointHandlerMapping。",
+   "gap": "只有上限这一处取严，其余是按优先级覆盖；各方不能在运行中提出、撤回要求。"
+  },
+  {
+   "id": "Z15-19",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "HeapDumpWebEndpoint.heapDump 用 ReentrantLock tryLock 最多 10 秒，拿到才生成文件，finally 放锁，否则 429；中断时恢复中断标志同样回 429。锁只管生成文件，不管传输。单并发名额闸，与 Spring 的并发限流同族，但只服务这一个端点。",
+   "gap": "名额固定为 1，只能在子类里改等待时间；不是通用的限流部件。"
+  },
+  {
+   "id": "Z16-05",
+   "verdict": "move",
+   "to": "X12/S22",
+   "why": "HealthEndpointSupport.java 的 getAggregateDescriptor 每次请求现场调每个指示器，SimpleStatusAggregator.getAggregateStatus 按严重度表合出一个状态，之后不留、下次从头再问。这是「各模块各给一个结论、引擎按固定规则合并」（尺度 8 的第三种），X13 问的资源额度与此无关。移过去建议记部分：裁决不拦主流程。只认顺序表里的状态、无人认得时 UNKNOWN 就是它的缺省值。"
+  },
+  {
+   "id": "Z17-07",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "MaximumAllowableTagsMeterFilter.java:85-97 只数一层：见过的取值个数到上限就 DENY 新值并告警一次（:99-105），已收的不删、也不归还；不是 S26 的逐层记账。与 Spring Security 的单次使用登记容量上限（在册数量、满了拒新）同判 NEW。后处理器让它对自动组合登记器也生效（MeterRegistryPostProcessor.java:111-112）。",
+   "gap": "单层在册个数上限，只增不减，超了拒绝新的；没有层级、归还和水位。"
+  },
+  {
+   "id": "Z18-17",
+   "verdict": "move",
+   "to": "X12/S22",
+   "why": "GrpcServerHealth.java:64-93 每轮现场遍历指示器、聚合器按严重度取最靠前、映射器翻成 SERVING 等，不保留要求、不增量重算；与 Z16-05 同判。代码与 Z16-05 分开且多出按服务分组、状态映射和轮内去重（:120-127），不合并。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "全部 src/main 搜 Semaphore|BlockingQueue|BlockingDeque|ArrayDeque|RingBuffer|new *Queue：31 行；看了 BufferingApplicationStartup（定长丢新，账本是 Z05-14 OUT，见 notes）、NestedJarFileResources（解压器空闲池上限 20，属 Z10-12 的细节）、JettyThreadPool（只把配置变成队列，不算机制）、JsonValueWriter（Z04-18）；其余是遍历用队列或 smoke-test",
+  "removeEldestEntry|evict(|removeFirst|removeLast|pollFirst|.poll( ：19 行；TemplateAvailabilityProviders 的 LRU 上限属缓存 Z07-14/15，其余是队列消费",
+  "size/count/depth 与 max/limit/capacity 比较：4 行（AnnotatedClassFinder→Z08-04 已带 X13，HttpExchange→Z15-06，MaximumAllowableTags→Z17-07，ByteArrayDataBlock 是读越界）",
+  "static final *MAX|LIMIT|CAPACITY* 常量 18 行：ConfigTreePropertySource 目录遍历深度 100（Z02-13 的参数）、InspectedContent 超 4KB 转临时文件（账本 none:ALG，单个固定阈值的缓冲工具，未补）、StandardStackTracePrinter 的最大长度截断（Z04-22 的一个选项）、CachingOperationInvoker 清理阈值（属缓存 Z14-07）",
+  "tryLock|tryAcquire|RejectedExecution|Overflow|TooMany|429：7 行，限流的只有 HeapDumpWebEndpoint；compareAndSet(false,true)/running 标志 14 行，没有单飞机制",
+  "setMax*|setQueueCapacity|setConcurrencyLimit|maxConcurren：167 行，按文件看归属，都是把配置值交给容器、连接池、客户端（Tomcat、Netty、Jetty、Kafka 等），框架自己不计数",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的 104 个文件按上述痕迹搜正文：命中 JettyThreadPool、MultipartConfigFactory（只传限额）、AppendableByteArray、ZipString 等，没有限额机制"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "腾掉旧的或断开",
+   "rule": "满了以后是丢掉、淘汰已经在里面的东西（而不是拒绝新来的）吗？",
+   "ids": [
+    "Z15-03",
+    "Z15-06"
+   ]
+  }
+ ],
+ "notes": [
+  "Z05-14（现为 OUT）：应归 X13/NEW 部分。BufferingApplicationStartup 按构造给定的容量收启动步骤，满了丢新的（与 Z15-03/06 丢旧相反），可 drain 取走腾出名额",
+  "Z16-05、Z18-17：移到 X12/S22；R18 尺度是「每次请求现场收结论合并」归 S22，「对配置值一次性取严」留 X13/S25 部分（Z15-10），Z25-04 请按同一条判",
+  "Z17-07：变体由 S26 改为 NEW"
+ ]
+}

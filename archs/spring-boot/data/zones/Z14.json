@@ -1,0 +1,760 @@
+[
+ {
+  "id": "Z14-01",
+  "name": "端点就地声明与发现（@Endpoint + EndpointDiscoverer / EndpointsSupplier）",
+  "what": "各模块的监控端点散在各处，框架要收成一张清单，再按暴露技术做成各自的端点对象。",
+  "fixed": "getEndpoints 第一次调用时发现并缓存：按注解扫出 @Endpoint bean（跳过作用域代理目标），按 EndpointId 建索引，挂上扩展，对允许暴露的建操作、查重复，没有操作的端点丢掉。EndpointId 比较时忽略大小写和标点。",
+  "slot": "使用者给类标 @Endpoint(id=…)；暴露技术继承 EndpointDiscoverer，实现 createEndpoint、createOperation、createOperationKey 三个方法，可覆盖 isEndpointTypeExposed、isInvocable。",
+  "check": "运行时抛异常：getEndpoints 里检查空 id（EndpointBean 构造器）、两个端点同 id、同一端点内重复操作；EndpointId 构造器检查字符。JMX、Web 的装配方法在建 bean 时调 getEndpoints，所以通常启动即报；重复操作只查被暴露的端点。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    120,
+    "getEndpoints"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    144,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    384,
+    "createEndpoint"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/Endpoint.java",
+    53,
+    "id"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/EndpointId.java",
+    47,
+    "VALID_PATTERN"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-02",
+  "name": "端点操作定义表（@ReadOperation / @WriteOperation / @DeleteOperation + Operation）",
+  "what": "每个对外操作要有类型、参数、产出类型、访问级别和调用器，加一个操作只加一个方法。",
+  "fixed": "工厂逐个扫端点对象的方法，按三种注解认出操作类型，建参数表和反射调用器，套上 advisor，交给本技术的 createOperation 成一行；分发时按行的键（Web 请求谓词或 JMX 操作名）找到行再调调用器。端点声明的 defaultAccess 和操作类型决定这一行在当前访问级别下是否保留。",
+  "slot": "端点类里写带注解的方法；注解上给 produces、producesFrom，端点注解上给 defaultAccess。",
+  "check": "运行时：重复的行在发现时抛异常；JMX 调不存在的操作名抛 ReflectionException；缺参在调用时抛 MissingParametersException。没标注解的方法静默不暴露。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/DiscoveredOperationsFactory.java",
+    64,
+    "createOperation"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/DiscoveredOperationsFactory.java",
+    87,
+    "createOperation"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/ReadOperation.java",
+    27,
+    "ReadOperation"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/EndpointMBean.java",
+    80,
+    "operations"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/Operation.java",
+    32,
+    "invoke"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-03",
+  "name": "端点扩展按技术覆盖原操作（@EndpointExtension，含 Web / JMX / Cloud Foundry 扩展）",
+  "what": "同一个端点在某种技术上要换掉个别操作（例如 Web 上要带状态码），又不能改原端点。",
+  "fixed": "扩展按它声明的端点类找到归属；过滤器认这项技术、扩展类型也允许才挂上。先建原端点的操作，再建扩展的：同键时扩展第一次出现会顶掉原来那行。一个端点挂上两个扩展、扩展内部重键都报错。Cloud Foundry 发现器覆盖 isExtensionTypeExposed，健康端点只认它专用的扩展。",
+  "slot": "使用者写类标 @EndpointWebExtension / @EndpointJmxExtension / @EndpointCloudFoundryExtension(endpoint=…)；发现器子类可覆盖 isExtensionTypeExposed。",
+  "check": "运行时（发现时，通常即启动期）抛异常：扩展指向的类没有 @Endpoint、找不到对应 id 的端点 bean、端点不能承载该扩展、多个扩展、重复操作。扩展方法的键对不上原操作时不报错，只是多出一个操作。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    168,
+    "state"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    225,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    244,
+    "replaceLast"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointExtension.java",
+    51,
+    "filter"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/CloudFoundryWebEndpointDiscoverer.java",
+    62,
+    "isExtensionTypeExposed"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/annotation/EndpointWebExtension.java",
+    29,
+    "EndpointExtension"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "按键登记处理者的形状对得上，但两层固定：后来的扩展顶掉原端点的同键行，选择在发现期做完一次，不是请求来了查表；每个端点最多挂一个扩展。",
+  "also": [],
+  "refine": "基础实现加按场景覆盖层：同键覆盖、层内不许重复"
+ },
+ {
+  "id": "Z14-04",
+  "name": "端点与操作过滤器（EndpointFilter / OperationFilter / @FilteredEndpoint）",
+  "what": "哪些端点、哪些操作在某种技术上露面，要能从外面插手否决。",
+  "fixed": "发现时对每个端点依次问所有 EndpointFilter，任何一个说否就不暴露；对每个操作依次问所有 OperationFilter，任何一个说否就不建这一行。端点注解上指定的过滤器类由框架当场实例化，泛型不匹配按否决处理。",
+  "slot": "装配时把过滤器 bean 交给发现器；或在自定义端点注解上标 @FilteredEndpoint(过滤器类)，扩展注解用 filter 属性。框架自带 DiscovererEndpointFilter 一族。",
+  "check": "编译器查接口签名；回调返回空值时运行期断言报错。过滤结果静默生效，被滤掉没有提示。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    305,
+    "filter"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    345,
+    "filter"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/EndpointDiscoverer.java",
+    324,
+    "instantiateClass"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/EndpointFilter.java",
+    23,
+    "match"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/OperationFilter.java",
+    25,
+    "match"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/DiscovererEndpointFilter.java",
+    32,
+    "match"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/FilteredEndpoint.java",
+    45,
+    "value"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-05",
+  "name": "端点访问级别与上限（Access / EndpointAccessResolver / OperationFilter.byAccess）",
+  "what": "每个端点要能声明默认开到什么程度，部署方能改，还能压一个总上限。",
+  "fixed": "访问级别分 NONE、READ_ONLY、UNRESTRICTED；解析器按端点 ID 和声明的默认值给出级别，Access.cap 取它和上限中较低的。byAccess 过滤器据此：NONE 全去掉，READ_ONLY 只留读操作。Servlet 端点不走操作表：注册时 NONE 不注册，READ_ONLY 加过滤器只放 GET、HEAD，其它回 405。",
+  "slot": "端点注解写 defaultAccess；实现 EndpointAccessResolver（框架实现 PropertiesEndpointAccessResolver 在自动配置模块，含上限配置）。",
+  "check": "编译器查枚举分支齐全。级别在发现时应用一次，之后改配置不生效。ServletEndpointRegistrar 的两参构造器缺省给 NONE。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/Access.java",
+    40,
+    "maxPermitted"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/OperationFilter.java",
+    36,
+    "accessFor"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/EndpointAccessResolver.java",
+    23,
+    "accessFor"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/ServletEndpointRegistrar.java",
+    83,
+    "NONE"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/ServletEndpointRegistrar.java",
+    123,
+    "sendError"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/Endpoint.java",
+    60,
+    "defaultAccess"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S25",
+  "fit": "部分",
+  "gap": "只有默认值、配置值、总上限三方取较严，一次算定；没有各方挂上要求、撤销后自动重算。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-06",
+  "name": "操作调用器套层（OperationInvoker + OperationInvokerAdvisor）",
+  "what": "缓存之类的横切处理要包在任何端点操作外面，不改端点。",
+  "fixed": "建操作时先造反射调用器，再按 advisor 列表顺序逐个调 apply，返回值作为新的调用器；后套的在外层。",
+  "slot": "实现 OperationInvokerAdvisor，返回原调用器或包一层的 OperationInvoker，作为 bean 交给发现器。",
+  "check": "编译器查接口；层序由传入列表顺序决定，无人检查。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/DiscoveredOperationsFactory.java",
+    94,
+    "apply"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoke/OperationInvokerAdvisor.java",
+    28,
+    "apply"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoke/OperationInvoker.java",
+    28,
+    "invoke"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoker/cache/CachingOperationInvokerAdvisor.java",
+    38,
+    "CachingOperationInvoker"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-07",
+  "name": "读操作结果按时间缓存、按身份分键（CachingOperationInvoker）",
+  "what": "有的读操作很贵，在一段时间内重复请求直接给上次的结果。",
+  "fixed": "只给读操作且必填参数都是缓存键认得的类型、配了存活时间的套上；带任何非空调用参数时直接绕过；键为接口版本、身份、服务器命名空间；过期或没有就调下层再存；条目超过 40 时顺手清过期的；返回 Mono、Flux 时另加同时长的响应式缓存。",
+  "slot": "按端点 ID 给存活时间（函数传给 CachingOperationInvokerAdvisor）。",
+  "check": "运行时：存活时间不大于 0 时构造器断言；advisor 对这种值直接不套。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoker/cache/CachingOperationInvoker.java",
+    83,
+    "isStale"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoker/cache/CachingOperationInvoker.java",
+    96,
+    "CacheKey"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoker/cache/CachingOperationInvoker.java",
+    74,
+    "hasInput"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoker/cache/CachingOperationInvoker.java",
+    125,
+    "containsType"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoker/cache/CachingOperationInvokerAdvisor.java",
+    35,
+    "isApplicable"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有就调填充函数这一半对得上，但不单飞：并发未命中各算一次；只按时间过期，源头变了不作废。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-08",
+  "name": "操作参数映射与缺参检查（ReflectiveOperationInvoker / ParameterValueMapper）",
+  "what": "各种来源的参数都是字符串或松散对象，端点方法要拿到校验并转换好的类型化值。",
+  "fixed": "调用前先找出全部缺失的必填参数（未标 @Nullable、不能按类型注入、按名也取不到），一次报齐；再逐个参数：能按类型注入的用注入值，否则按名取实参交给 ParameterValueMapper 转换，转换失败包成 ParameterMappingException。",
+  "slot": "端点方法签名即声明；实现 ParameterValueMapper，或用 @EndpointConverter 标记转换器接入缺省的转换服务实现。",
+  "check": "运行时：MissingParametersException、ParameterMappingException，都是 InvalidEndpointRequestException；参数名取不到在建操作时断言失败。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoke/reflect/ReflectiveOperationInvoker.java",
+    74,
+    "MissingParametersException"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoke/reflect/ReflectiveOperationInvoker.java",
+    101,
+    "mapParameterValue"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoke/ParameterValueMapper.java",
+    31,
+    "mapParameterValue"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoke/convert/ConversionServiceParameterValueMapper.java",
+    52,
+    "ParameterMappingException"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/invoke/reflect/OperationMethodParameter.java",
+    48,
+    "NULLABLE"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "每个参数是一行（名字、类型、是否必填）并由通用代码校验转换，但行从方法签名推出，没有范围和默认值。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-09",
+  "name": "按类型注入调用上下文对象（OperationArgumentResolver / InvocationContext）",
+  "what": "端点方法要拿身份、接口版本、服务器命名空间这类不是请求参数的东西。",
+  "fixed": "InvocationContext 先放调用方给的解析器，再追加内置的 SecurityContext、Principal、ApiVersion；取某类型时按顺序问，第一个认得且给出非空值的生效，都没有返回空，调用器转而按参数名取。",
+  "slot": "暴露技术构造 InvocationContext 时传入自己的 OperationArgumentResolver；最简单的用 OperationArgumentResolver.of(类型, 供给函数)。",
+  "check": "编译器查接口；同类型多个解析器按先后生效，不提示。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/InvocationContext.java",
+    71,
+    "argumentResolvers"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/InvocationContext.java",
+    51,
+    "ApiVersion"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/OperationArgumentResolver.java",
+    28,
+    "canResolve"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/ProducibleOperationArgumentResolver.java",
+    40,
+    "canResolve"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "按序挨个问、先认领先得对得上；都给不出值时改按参数名取实参。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-10",
+  "name": "响应类型与版本按 Accept 协商（Producible / ProducibleOperationArgumentResolver）",
+  "what": "一个操作能产出几种格式或接口版本，要按客户端接受的类型挑一个，没指定给缺省。",
+  "fixed": "枚举列出可产出的类型；没有 Accept 或通配时取标了 isDefault 的，没标则取最后声明的常量；否则在所有能匹配的里取序号最大的；注解 producesFrom 从同一个枚举生成路由的产出类型清单。",
+  "slot": "写一个实现 Producible 的枚举，给 getProducedMimeType，需要时覆盖 isDefault。框架自带 ApiVersion。",
+  "check": "运行时：同一枚举标了多个缺省时，第一次解析时断言失败；全都不匹配时解析结果为空，这里不报错。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/ProducibleOperationArgumentResolver.java",
+    59,
+    "mostRecent"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/ProducibleOperationArgumentResolver.java",
+    89,
+    "Multiple"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/Producible.java",
+    47,
+    "isDefault"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/ApiVersion.java",
+    28,
+    "V3"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/DiscoveredOperationMethod.java",
+    48,
+    "getProducedMimeType"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S30"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-11",
+  "name": "敏感值遮盖函数链（Sanitizer / SanitizingFunction / Show）",
+  "what": "端点吐出配置值时，缺省要遮住；允许看时也要让使用者决定哪些键值仍遮盖。",
+  "fixed": "值为空原样返回；不允许显示时一律换成 ******；允许时按登记顺序调各函数（先过它自己的 filter），第一个把值改掉的结果生效，都没改就原样返回。是否允许显示由 Show（NEVER、WHEN_AUTHORIZED、ALWAYS）加角色判断。",
+  "slot": "使用者声明 SanitizingFunction bean，可用 ifLikelySensitive、ifKeyEndsWith、ifValueStringMatches 等组合出过滤条件。",
+  "check": "编译器查接口；键规则写错静默不匹配。没注册任何函数而又允许显示时原样输出。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/Sanitizer.java",
+    63,
+    "SANITIZED_VALUE"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/Sanitizer.java",
+    66,
+    "applyUnlessFiltered"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/SanitizingFunction.java",
+    61,
+    "filter"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/SanitizingFunction.java",
+    366,
+    "newFilter"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/Show.java",
+    62,
+    "isAuthorized"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "按序挨个问、第一个动了值的负责对得上，但都不认领时原样放行而不是报错。",
+  "also": [],
+  "refine": "先整体开关、后逐项认领的两级遮盖"
+ },
+ {
+  "id": "Z14-12",
+  "name": "一份操作声明生成路由、管理元数据和链接（RequestPredicateFactory / MBeanInfoFactory / EndpointLinksResolver）",
+  "what": "同一个操作方法要同时给出 HTTP 方法与路径、可收可出的类型、JMX 签名和发现链接，不能各写一遍。",
+  "fixed": "由操作类型定 GET、POST、DELETE；由 @Selector 参数拼路径变量；POST 且有非路径参数才声明 consumes；按返回类型定 produces。同一批操作还生成 MBeanInfo 和根路径链接表。Web 重复判断用把路径变量名抹掉后的路径。",
+  "slot": "端点方法的签名、@Selector、注解上的 produces；JMX 描述可用 Spring 的 @ManagedOperation。",
+  "check": "运行时（发现时）：ALL_REMAINING 的 Selector 只能有一个且在最后；抹掉变量名后谓词相同的操作按重复报错。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/annotation/RequestPredicateFactory.java",
+    56,
+    "WebOperationRequestPredicate"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/annotation/RequestPredicateFactory.java",
+    72,
+    "ALL_REMAINING"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/WebOperationRequestPredicate.java",
+    61,
+    "replaceAll"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/MBeanInfoFactory.java",
+    63,
+    "ModelMBeanOperationInfo"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/EndpointLinksResolver.java",
+    85,
+    "links"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/annotation/Selector.java",
+    34,
+    "match"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-13",
+  "name": "端点根路径映射（PathMapper / AdditionalPathsMapper / PathMappedEndpoints）",
+  "what": "端点缺省用 ID 作路径，部署方要能按端点改路径或加挂别名路径。",
+  "fixed": "按列表顺序问 PathMapper，第一个给出非空文本的生效，否则用端点 ID；附加路径则把所有 AdditionalPathsMapper 的结果按服务器命名空间拼起来。",
+  "slot": "实现 PathMapper 或 AdditionalPathsMapper 作为 bean。",
+  "check": "编译器查接口；返回空白视为不认领。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/PathMapper.java",
+    46,
+    "getRootPath"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/PathMapper.java",
+    52,
+    "endpointId"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/AdditionalPathsMapper.java",
+    32,
+    "getAdditionalPaths"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/annotation/WebEndpointDiscoverer.java",
+    81,
+    "getRootPath"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/PathMappedEndpoints.java",
+    62,
+    "put"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "第一个认领者生效对得上，但没人认领时用端点 ID 兜底，不报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-14",
+  "name": "JMX 端点登记与注销（JmxEndpointExporter）",
+  "what": "把端点作为 MBean 挂到 MBeanServer，容器关闭时撤掉。",
+  "fixed": "属性设置完后，对每个有操作的端点取 ObjectName、建好 EndpointMBean 再 registerMBean，记下名字；销毁时按记下的名字逐个注销，已经不在的忽略。",
+  "slot": "实现 EndpointObjectNameFactory 决定名字；提供 JmxEndpointsSupplier。",
+  "check": "运行时（启动期 afterPropertiesSet）：名字非法抛 IllegalStateException，登记失败抛 MBeanExportException；注销失败抛 JmxException。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+    93,
+    "registerMBean"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+    113,
+    "unregisterMBean"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxEndpointExporter.java",
+    72,
+    "register"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/EndpointObjectNameFactory.java",
+    27,
+    "getObjectName"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "建完再露面、关闭时撤入口对得上；没有等在途调用结束这一步。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-15",
+  "name": "各暴露技术的请求翻成统一调用上下文（InvocationContext / JmxOperationResponseMapper）",
+  "what": "HTTP 和 JMX 传参、身份、返回值的形状不同，端点只写一遍。",
+  "fixed": "各技术把实参拍平成名到值的 Map、身份包成 SecurityContext、构造 InvocationContext 调操作；Web 依次合并查询参数、路径变量、请求体并处理剩余路径段；JMX 按位置配参数名、切换类加载器、阻塞响应式结果、经 ResponseMapper 转成 JDK 类型，并翻译异常。",
+  "slot": "新技术自己构造 InvocationContext；JMX 返回值实现 JmxOperationResponseMapper（自带 Jackson 与已弃用的 Jackson 2 两个）。",
+  "check": "编译器查接口；参数错误经 InvalidEndpointRequestException 统一表达，各技术自己翻成本协议的错误。",
+  "anchors": [
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/EndpointMBean.java",
+    115,
+    "InvocationContext"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/EndpointMBean.java",
+    120,
+    "mapResponse"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/web/WebOperationInvocationArguments.java",
+    103,
+    "body"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/jmx/JmxOperationResponseMapper.java",
+    30,
+    "mapResponse"
+   ],
+   [
+    "module/spring-boot-actuator/src/main/java/org/springframework/boot/actuate/endpoint/SecurityContext.java",
+    41,
+    "getPrincipal"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-16",
+  "name": "Cloud Foundry 令牌逐项校验（TokenValidator，Servlet 与响应式两版）",
+  "what": "平台来的请求带 JWT，放行前要逐项验明。",
+  "fixed": "依次验签名算法必须 RS256、按 kid 取公钥验签、未过期、签发者等于 UAA 地址、scope 含 actuator.read；任一步失败抛带原因码的异常，后面不做。",
+  "slot": "无使用者插口；Servlet 版与响应式版各实现一份同样的顺序。",
+  "check": "运行时：CloudFoundryAuthorizationException，原因枚举对应 HTTP 状态码。",
+  "anchors": [
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/TokenValidator.java",
+    42,
+    "validateAlgorithm"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/TokenValidator.java",
+    46,
+    "validateAudience"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/reactive/TokenValidator.java",
+    43,
+    "validateAlgorithm"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/CloudFoundryAuthorizationException.java",
+    55,
+    "ACCESS_DENIED"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 validate 里，不是登记进来的，没有给别人填的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-17",
+  "name": "公钥按 kid 缓存、没命中才重取（TokenValidator.tokenKeys / SecurityService）",
+  "what": "UAA 的签名公钥会轮换，不能每个请求都去取，换了新钥匙又要跟得上。",
+  "fixed": "缓存里有这个 kid 就直接用；没有就向 UAA 整表重取（Servlet 版取到了这个 kid 才换缓存，响应式版取到就换），重取后仍没有则拒绝。UAA 地址另从 Cloud Controller 的 /info 取一次后一直留用。",
+  "slot": "无插口；取钥匙的动作在 SecurityService。",
+  "check": "运行时：取不到报 SERVICE_UNAVAILABLE，kid 对不上报 INVALID_KEY_ID。",
+  "anchors": [
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/TokenValidator.java",
+    63,
+    "hasValidKeyId"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/TokenValidator.java",
+    64,
+    "fetchTokenKeys"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/reactive/TokenValidator.java",
+    88,
+    "copyOf"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/reactive/SecurityService.java",
+    65,
+    "cacheInvalidateIf"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/SecurityService.java",
+    130,
+    "uaaUrl"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "未命中去取对得上；整表一起换，出现没见过的 kid 时更新。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-18",
+  "name": "Cloud Foundry 按访问级别放行端点（SecurityInterceptor / AccessLevel）",
+  "what": "平台用户分能看敏感数据和不能看的两档，每个端点调用前要问平台这个令牌属于哪档。",
+  "fixed": "每个 Web 操作外包一层：预检请求放行；缺应用 ID 或 Cloud Controller 地址一律 503；取 Bearer 令牌、校验、向 Cloud Controller 查权限得 FULL 或 RESTRICTED；RESTRICTED 只许 health、info 和根链接；通过才调里层。根链接页按级别过滤链接，其余路径兜底 403。",
+  "slot": "无使用者插口；套层挂在处理器映射的 wrapServletWebOperation / wrapReactiveWebOperation 上。",
+  "check": "运行时：原因码映射 401、403、503；其它异常回 500。",
+  "anchors": [
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/SecurityInterceptor.java",
+    87,
+    "isAccessAllowed"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/AccessLevel.java",
+    23,
+    "RESTRICTED"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/CloudFoundryWebEndpointServletHandlerMapping.java",
+    159,
+    "delegate"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/reactive/CloudFoundryWebFluxEndpointHandlerMapping.java",
+    150,
+    "flatMapResponse"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/SecurityService.java",
+    65,
+    "FULL"
+   ],
+   [
+    "module/spring-boot-cloudfoundry/src/main/java/org/springframework/boot/cloudfoundry/autoconfigure/actuate/endpoint/servlet/CloudFoundryWebEndpointServletHandlerMapping.java",
+    76,
+    "FORBIDDEN"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "同接口包一层、由本层决定是否往里传对得上；只有框架这一层，使用者不能加层，层序无从声明。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ }
+]

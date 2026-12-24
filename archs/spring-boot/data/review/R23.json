@@ -1,0 +1,159 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z03-04",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "键=每个可枚举来源一份（整份键名映射）；作废：使用时查期限（SoftReferenceConfigurationPropertyCache.java:88-118），默认没设 TTL 即每次访问都调刷新，刷新里比键名数组（SpringIterableConfigurationPropertySource 的 tryUpdate），不可变来源永不过期；条数=来源数，软引用可回收；并发：不加锁，可能同时刷新；不记查无（系统环境的 containsDescendantOf 另有结果表）。",
+   "gap": "源头没有版本号，靠期限和逐个比键名数组发现变化；建法与刷新写死在来源里，使用者只能开关和调期限。"
+  },
+  {
+   "id": "Z05-01",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "键=证书包名；作废：改证书的一方调 updateBundle（DefaultSslBundleRegistry.java:57、:103-113）逐个推给登记者；条数=包数，登记的回调只增不减、没有注销；并发：bundle 是 volatile、回调表 CopyOnWrite，两次并发更新之间不串行；取不到名字抛异常、不记。上一段是 Z07-11 监视、Z07-12 整包重建（SslPropertiesBundleRegistrar.java:71 调 updateBundle），下一段是 Z17-10、Z19-13、Z20-10。有登记、唯一入口，但回调不是只作废。",
+   "gap": "回调不是只作废：把新值直接推给使用方当场应用；没有注销。"
+  },
+  {
+   "id": "Z08-05",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "键=实际会导入的东西的集合加组件扫描注解，推不出时退回全部注解（ImportsContextCustomizer.java:239-257）；作废：没有，输入不同自然是另一个键；条数上限和缓存表在 Spring Test；并发与查无不归这里。从 NEW 改为 S38：规格卡的「键与比较办法」就是扩展点，DeterminableImports 是让别人参与定键；不需要另立变体。",
+   "gap": "只实现了键这一个扩展点（equals/hashCode 加 DeterminableImports）；缓存表、填充和淘汰在 Spring Test。"
+  },
+  {
+   "id": "Z09-06",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "键=元数据项；作废：下一次增量编译出结果时逐条验旧项（MetadataCollectors.java:68-71：有来源类型、类型还在、本轮没处理过才补回）；条数=上次输出的项数；单线程编译，无并发问题；旧文件 IOException 当没有（MetadataStore.java:81），内容坏了会报 ERROR（:156-158），check 里「读不到就当没有」只对前一种。",
+   "gap": "没有版本号，靠「类型还在不在、这次处理过没有」判旧项能不能用；只补属性和分组；没有别人填的填充函数。"
+  },
+  {
+   "id": "Z09-07",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "键=属性全名；作废：每次写出成功后整份覆盖缓存文件（DescriptionCache.java update），删掉的类型随之消失；条数=本次属性数；编译期单线程；缓存里没有就留空。使用条件是类型只剩 class 文件且本次说明为空（ConfigurationMetadataAnnotationProcessor.java:293、:422-432）。",
+   "gap": "用前只看「这次能不能自己算出来」，缓存项不记来源版本；没有回源。"
+  },
+  {
+   "id": "Z10-16",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "键=无，是整清入口；作废：JarUrlClassLoader.java:235-245 按写死的名单依次清四处，触发者是 ClearCachesApplicationListener（ContextRefreshedEvent 时反射调 clearCache）和使用者；不重建，下次用到再填；并发无额外协调。与 Spring 的整表清（Z11-08 S39 部分）同尺度。",
+   "gap": "缓存持有者不登记，名单写死在方法里；触发时机是启动完而不是源头改变。"
+  },
+  {
+   "id": "Z17-10",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "键=(证书包名,指标登记器)；作废：登记回调和更新回调触发重算（SslMeterBinder.java:65-81），MultiGauge.register(rows,true) 整批覆盖（:95）；条数=包数×登记器数；并发表保存，重算之间不串行；没有到期时间的链跳过。是 Z05-01 的使用方一段；和服务器换证不同处：它还订阅以后新登记的包，重建的是派生指标行，所以不与 Z19-13 合并。",
+   "gap": "回调里当场重建而不是只作废；派生物是指标行；没有注销。"
+  },
+  {
+   "id": "Z19-13",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "键=SNI 主机名；作废：Z05-01 的更新回调（TomcatWebServerFactory.java:495-509）调同一装配方法重装该主机；条数=server-name-bundles 行数加默认；内联 PEM/JKS 不订阅，不热更新；并发靠单一监视线程；找不到主机配置就新建。与 Netty（Z20-10，先建好新 SslProvider 再换引用）流程不同：Tomcat 在现用 SSLHostConfig 上就地改（SslConnectorCustomizer.java:87-96、:105 起），所以两条都留。check 要改：Assert 只查协议处理器类型和 SslBundles 是否在，这段代码没有查信任材料。",
+   "gap": "只是一个接入点，没有给别人填的失效回调；回调里直接重建；就地改在用对象，没有先验后换。"
+  }
+ ],
+ "added": [
+  {
+   "name": "属性来源适配对象缓存：按来源名命中后再核对底层对象是不是同一个（SpringConfigurationPropertySources.adapt）",
+   "what": "每个 PropertySource 的适配对象建一次复用；来源可能被同名的新对象替换，而 PropertySource 的相等只看名字，命中不代表还是那一个。",
+   "fixed": "按来源查软引用表；命中且 getUnderlyingSource() == source 才用，否则重新适配并覆盖。attach 挂到环境上的那一层用同样办法：记着的来源集合不是当前这个就重建。键=PropertySource（按名相等）；作废靠用时核对；条数=来源数，软引用可回收；并发先查后放，可能适配两次；不记查无。",
+   "slot": "没有扩展点；来源可实现 PropertySourceInfo 给前缀。",
+   "check": "运行时：只有这一处引用相等判断，漏写不会有人发现。",
+   "anchors": [
+    [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringConfigurationPropertySources.java",
+     57,
+     "getUnderlyingSource() == source"
+    ],
+    [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringConfigurationPropertySources.java",
+     54,
+     "cache.get"
+    ],
+    [
+     "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySources.java",
+     82,
+     "isUsingSources"
+    ]
+   ],
+   "variant": "S40",
+   "fit": "部分",
+   "gap": "比的是对象是否同一个，不是递增版本号；填充写死；来源对象内部内容变了这里不管（键名那层由 Z03-04 管）。"
+  },
+  {
+   "name": "热重启停旧应用后清框架静态缓存（Restarter.cleanupKnownCaches）",
+   "what": "旧类加载器丢掉后，JDK 和 Spring 的静态缓存里还留着按旧类做键的项，会拖住类加载器或让新应用拿到旧结果。",
+   "fixed": "stop 里关掉上下文后固定依次清 Introspector、ResolvableType、CachedIntrospectionResults、ReflectionUtils、AnnotationUtils；私有表用反射清，Map 只删键是 RestartClassLoader 加载的类的项，Set 整清；清不掉只记 debug。键=类；条数不归这里；不重建，下次用到再填。",
+   "slot": "没有；新增一个静态缓存要在这个方法里加一行。",
+   "check": "无：漏清没人发现，字段改名反射失败也只记 debug。",
+   "anchors": [
+    [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+     319,
+     "cleanupKnownCaches"
+    ],
+    [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+     302,
+     "cleanupCaches"
+    ],
+    [
+     "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+     329,
+     "CachedIntrospectionResults"
+    ]
+   ],
+   "variant": "S39",
+   "fit": "部分",
+   "gap": "缓存持有者不登记，名单写死在改源头一侧；和 Z10-16 同一种写法但清的是另一批表。它是 Z13-01 停起流程里的一步，若按一段流程算可并入 Z13-01。"
+  }
+ ],
+ "searches": [
+  "S39 痕迹：clearCache|invalidate|evict|cache.clear|reload|addAttribute|update.*Handler；另搜 addBundleUpdateHandler(|addBundleRegisterHandler(|updateBundle(：非测试调用方：订阅的是 Tomcat、Netty、SslMeterBinder，发布的是 SslPropertiesBundleRegistrar。clearCache 在 loader 内 7 个定义点都在 Z10-16/Z10-15 链上。命中并打开的：Restarter.cleanupCaches（补充）、ClearCachesApplicationListener（是 Z10-16 的触发者，并入其说明）、CachesEndpoint.clearCache（Z28-04，运维按名清 Spring 缓存，没有登记和依赖，不记 S39）、HikariCheckpointRestoreLifecycle 的 softEvictConnections（连接池不是缓存）。",
+  "S40 痕迹：lastModified|ETag|If-Modified|checkNotModified|stale|expire|hasExpired|getUnderlyingSource\\(\\) ==：HTTP 条件请求在 Boot 自己代码里没有（只有 NestedUrlConnection 回 last-modified 头、静态资源属性转给 Spring）；devtools FileSnapshot、FileWatcher 的时间戳比较是变更探测，不是缓存校验。补到 SpringConfigurationPropertySources.adapt 一条。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 104 个文件按正文搜同样痕迹，只有常量表；宽搜命中的 4 个打开看过，没有失效逻辑。",
+  "NEW（键的推导）：ContextCustomizer 的 equals/hashCode、CacheKey 记录：ServiceConnectionContextCustomizer.CacheKey、PropertyMapping 定制器同 Z08-05 的用途，已分别在各自机制里，不另记。"
+ ],
+ "refinements": [
+  {
+   "variant": "S39",
+   "name": "登记回调、改时逐个推新值 / 改的一方按写死名单整清",
+   "rule": "缓存持有者能不能自己登记、不改通知方代码就收到通知？",
+   "ids": [
+    "Z05-01",
+    "Z17-10",
+    "Z19-13",
+    "Z10-16"
+   ]
+  },
+  {
+   "variant": "S40",
+   "name": "用前核对期限或源值 / 对不上才发现（用坏了才丢）",
+   "rule": "取用前手上的信息能否判出过时？（期限、键名数组、对象是否同一个 可以；要等 kid 找不到、验签失败 不行）",
+   "ids": [
+    "Z03-04",
+    "Z09-06",
+    "Z14-07",
+    "Z14-17"
+   ]
+  }
+ ],
+ "notes": [
+  "Z20-10（Netty 换证）记 X06/S11 为主、Z19-13（Tomcat 换证）记 X17/S39：同一条链的使用方一段两家归属不同。差别确实在「先建后换」对「就地改」，若主持人认为主问题是订阅通知，Z20-10 应并到 X17/S39。",
+  "Z05-01 的 also X12/S20 保留即可，主归属仍是 X17/S39。"
+ ]
+}

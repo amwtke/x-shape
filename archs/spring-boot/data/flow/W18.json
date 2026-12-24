@@ -1,0 +1,1140 @@
+{
+ "unit": "W18",
+ "results": [
+  {
+   "id": "Z01-09",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "上下文在 refresh 之前登记：首次登记才向 JVM 挂唯一的钩子（run 里没开启则不挂）；关闭已开始时断言抛错。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+      67,
+      80
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "全局动作（如日志系统收尾）经 getShutdownHandlers().add 登记；集合按对象同一性去重，关闭进行中登记抛 Shutdown in progress。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+      167,
+      175
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "SpringApplication 先登记再 refresh，之后应用照常使用这个上下文；setRegisterShutdownHook(false) 时不登记。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      428,
+      433
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "JVM 退出时钩子执行：置 inProgress、拷贝清单；先按登记顺序关上下文，全局动作反过来执行。某个动作抛错，后面的不再执行。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+      94,
+      108
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "每个活跃上下文 close 后轮询到不活跃；超时或被中断只记 warn，接着处理下一个。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+      132,
+      154
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "启动失败时 SpringApplication 先关掉上下文，再从钩子清单里摘掉。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      805,
+      811
+     ]
+    }
+   ],
+   "outside": "钩子线程由 JVM 在退出时启动；context.close() 里销毁 bean、按阶段停机在 Spring Framework。",
+   "missing": []
+  },
+  {
+   "id": "Z03-05",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "借出：记下原 ttl 和访问时间（装在返回对象里），原来没设 ttl 的先清一次，再改成永不过期。永不过期的缓存直接给空操作。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SoftReferenceConfigurationPropertyCache.java",
+      63,
+      75
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "对多个来源借出时逐个调 override，取到一个登记进列表一个；不支持缓存的来源静默跳过。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySourcesCaching.java",
+      49,
+      65
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "绑定期间来源反复从缓存取值；ttl 为 UNLIMITED 时不判过期，也就不重复刷新。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SoftReferenceConfigurationPropertyCache.java",
+      88,
+      114
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "组合对象 close 时按取得顺序（不是反序）逐个归还。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySourcesCaching.java",
+      74,
+      81
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "单个归还只生效一次（compareAndSet），把原 ttl 和访问时间写回缓存。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SoftReferenceConfigurationPropertyCache.java",
+      138,
+      143
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "Binder.bind 用 try-with-resources 包住整次绑定：绑定抛错先交给 handler，离开代码块时照样归还。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+      354,
+      367
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-11",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "run 嵌套三层：先换线程类加载器，再临时设系统属性，最里层造上下文。prepare（350 行起）相同，只是不 refresh。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      335,
+      339
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "给了类加载器才替换，旧值存局部变量，finally 换回。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      363,
+      378
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "try-with-resources 造出可断言的上下文代理，交给使用者的回调。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      357,
+      361
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "离开 try 时关代理，代理转调真实上下文的 close；装配失败时这里没有上下文可关。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/AssertProviderApplicationContextInvocationHandler.java",
+      130,
+      135
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "回调这层返回后系统属性由 try-with-resources 恢复原值，之后类加载器换回。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+      177,
+      185
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "装配或 refresh 抛 RuntimeException 时先关掉半成品上下文，再抛出。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/runner/AbstractApplicationContextRunner.java",
+      401,
+      408
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "代理接住这个异常记为启动失败：run 的调用方收不到异常，回调照常执行，可对失败做断言。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/context/assertj/AssertProviderApplicationContextInvocationHandler.java",
+      50,
+      57
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-14",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "处理器一构造就逐项改系统属性并记下旧值；空串和 null 表示删除。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+      379,
+      395
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "使用者入口：Runnable 包成 Callable，动作执行期间能看到改过的全局系统属性。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+      163,
+      168
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "按记录顺序恢复：原来有值写回，原来没有则清除。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+      397,
+      409
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "try-with-resources 保证动作抛错也先恢复，再把原异常原样抛出（受检异常也不包装）。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/util/TestPropertyValues.java",
+      177,
+      185
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-15",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "push：最外层先关 ANSI 颜色并记原值，再压入一层捕获。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+      57,
+      63
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "新一层记下当前的 System.out / err 作为上一层，并把全局流换成自己的包装。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+      179,
+      185
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "测试读 CapturedOutput 时拼接各层缓冲并缓存结果；栈空（没注册捕获）时断言抛错。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+      143,
+      153
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "JUnit 扩展在每个类、每个方法前后成对调 push / pop。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCaptureExtension.java",
+      93,
+      106
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "pop 弹出栈顶并归还；弹到最后一层才恢复颜色设置。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+      68,
+      75
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "归还动作就是把 System.out / err 装回这一层压栈前的流。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCapture.java",
+      187,
+      190
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "JUnit 4 的 Rule 用 try/finally：测试失败也做匹配断言，断言再失败也还是 pop。",
+     "cite": [
+      "core/spring-boot-test/src/main/java/org/springframework/boot/test/system/OutputCaptureRule.java",
+      56,
+      70
+     ]
+    }
+   ],
+   "outside": "JUnit 决定何时回调扩展和 Rule，测试失败后 after 回调仍会执行由 JUnit 保证。",
+   "missing": []
+  },
+  {
+   "id": "Z10-12",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "打开 jar 时建资源持有者，并向 Cleaner 登记：忘了 close 也会在对象回收时执行同一清理。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+      136,
+      138
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "每开一个条目流就登记进弱引用集合（压缩条目套解压流）；登记前后抛错就地把流关掉。关闭后开流被 ensureOpen 拒绝。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+      342,
+      362
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "使用者读流时先查 jar 和流是否已关，已关抛 ZipException。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+      718,
+      731
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "流自己关闭时关掉内容并从集合注销。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+      765,
+      772
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "jar 的 close 只做一次，调 cleanable.clean()；把 UncheckedIOException 拆回原异常抛出。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFile.java",
+      381,
+      395
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "归还次序按资源种类写死：解压器、还开着的流、zip 内容、清单用的外层内容。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFileResources.java",
+      146,
+      155
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "解压器用完：池未满（上限 20）且没关就重置回池，否则直接 end。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFileResources.java",
+      123,
+      135
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "关某个流抛错不中断：异常串成一个继续关其余的，最后由 releaseAll 一起抛出。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/jar/NestedJarFileResources.java",
+      172,
+      185
+     ]
+    }
+   ],
+   "outside": "对象不可达后触发清理由 JDK 的 java.lang.ref.Cleaner 负责。",
+   "missing": []
+  },
+  {
+   "id": "Z10-13",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "构造时先打开资源，放进独立的 Resources，再以通道对象为键向 Cleaner 登记。NestedJarFile、NestedUrlConnection 同样各登记一份。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/nio/file/NestedByteChannel.java",
+      45,
+      49
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "默认实现转给 JDK Cleaner；action 为 null 时不登记。清理动作不能反向引用宿主，否则永远回收不掉，没人检查。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/ref/DefaultCleaner.java",
+      25,
+      31
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "使用者从通道读数据，读前检查是否已关闭。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/nio/file/NestedByteChannel.java",
+      71,
+      83
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "显式 close 只做一次，调 clean() 跑登记的动作；被回收时 JDK 跑同一个，动作最多执行一次。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/nio/file/NestedByteChannel.java",
+      57,
+      68
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "动作本身很小：Runnable 转到 releaseAll。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/nio/file/NestedByteChannel.java",
+      141,
+      144
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "数据块关闭抛错仍继续关 zip 内容，异常串起来包成 UncheckedIOException。",
+     "cite": [
+      "loader/spring-boot-loader/src/main/java/org/springframework/boot/loader/nio/file/NestedByteChannel.java",
+      146,
+      166
+     ]
+    }
+   ],
+   "outside": "对象回收时调用清理动作、保证只执行一次，都由 JDK 的 java.lang.ref.Cleaner 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z11-16",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "Lifecycle 是 Closeable，用 try-with-resources 持有整个构建过程。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      167,
+      171
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "层卷和应用卷在构造 Lifecycle 时定名：给了 buildWorkspace 用它加后缀，否则取随机卷名。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      267,
+      279
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "把临时 builder 镜像装进 Docker 后执行各阶段；finally 里强删该镜像。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Builder.java",
+      173,
+      182
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "每个阶段建一个容器、启动、等退出码，非 0 抛 BuilderException；finally 里强删容器。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      369,
+      384
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "try 结束时只删层和应用两处；构建缓存和启动缓存保留（cleanCache 时开跑前先删构建缓存）。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      404,
+      408
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "卷交给 Docker 删，目录绑定在本机递归删。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      410,
+      421
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "出错时靠前面的 finally 和 try-with-resources 清理；删本机目录失败只记日志不抛。删卷、删容器失败则照常抛。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/build/Lifecycle.java",
+      423,
+      430
+     ]
+    }
+   ],
+   "outside": "卷、镜像、容器的实际删除由 Docker 守护进程完成。",
+   "missing": []
+  },
+  {
+   "id": "Z19-16",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "建临时目录的同时记下路径；不经 TempDirs 建的目录不会被清。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/AbstractConfigurableWebServerFactory.java",
+      256,
+      267
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "Tomcat：baseDir 没配置才建临时目录，并在 Server 上挂清理监听器，之后 Tomcat 用这个目录运行。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      430,
+      435
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "Jetty：建 Server 后先挂清理监听器，再配置 web 应用（其间按需向同一个 TempDirs 申请 docbase）。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+      156,
+      158
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "Tomcat 在 Server 的 AFTER_DESTROY 事件里清理，只停不销毁则不清。",
+     "cite": [
+      "module/spring-boot-tomcat/src/main/java/org/springframework/boot/tomcat/TomcatWebServerFactory.java",
+      561,
+      565
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "Jetty 在停止完成回调里清理。",
+     "cite": [
+      "module/spring-boot-jetty/src/main/java/org/springframework/boot/jetty/servlet/JettyServletWebServerFactory.java",
+      638,
+      640
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "逐个递归删除；某个目录删失败时 IOException 被静默吞掉，继续删下一个，最后清空记录。",
+     "cite": [
+      "module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/AbstractConfigurableWebServerFactory.java",
+      272,
+      282
+     ]
+    }
+   ],
+   "outside": "生命周期事件由 Tomcat / Jetty 在销毁或停止时发出。",
+   "missing": []
+  },
+  {
+   "id": "Z21-16",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "测试上下文定制时注册 webDriver 作用域；类路径没有 WebDriver 就什么都不做，没人报错。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+      103,
+      112
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "把没写作用域的 WebDriver 类 bean 归进这个作用域；自己写了作用域的不归它管。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+      114,
+      123
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "第一次取时创建并记进表，之后同名取到同一个实例。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+      48,
+      57
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "每个测试方法后监听器调 reset；确实清过东西就要求下次重新注入依赖。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverTestExecutionListener.java",
+      30,
+      36
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "对 WebDriver 调 quit 后清表；某个 quit 抛错，后面的不执行、表也不清。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+      84,
+      96
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "作用域的销毁回调登记是空实现：归还只靠上面的 reset，不随上下文关闭发生。",
+     "cite": [
+      "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+      67,
+      68
+     ]
+    }
+   ],
+   "outside": "测试方法后回调监听器由 Spring TestContext 框架完成。",
+   "missing": [
+    {
+     "ring": "出错时释放",
+     "why": "没有单独的出错路径：成败都走同一个测试方法后回调（由 Spring TestContext 调用），作用域自身不捕获异常，销毁回调又是空的。"
+    }
+   ]
+  },
+  {
+   "id": "Z02-01",
+   "steps": [
+    {
+     "ring": "取副本或暂存",
+     "say": "三轮展开（无激活条件、定平台、定 profile）都在旁边的贡献者树上算，此时不写 Environment。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      225,
+      237
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "写入前先扫全部贡献者，有禁用属性就抛。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      365,
+      369
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "禁用属性的判据：固定清单，另有 profile 专属文件里不许出现的几项。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/InvalidConfigDataPropertyException.java",
+      97,
+      117
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "再查必需位置：生效的非 optional 导入没加载到，交给 notFoundAction。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      371,
+      392
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "两项检查都过才开始写，defaultProperties 挪到末尾，最后设默认和激活 profile。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      327,
+      342
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "逐个把生效的属性源 addLast 并回调监听器，不是一次整体替换；未激活的跳过。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataEnvironment.java",
+      347,
+      362
+     ]
+    },
+    {
+     "ring": "放弃",
+     "say": "缺必需位置默认 FAIL 抛出，此时一条属性源都没写进去；配成 IGNORE 只记 trace 继续写。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/context/config/ConfigDataNotFoundAction.java",
+      23,
+      41
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-09",
+   "steps": [
+    {
+     "ring": "取副本或暂存",
+     "say": "加载日志配置时先读出覆盖项清单，再交给 reconfigure。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+      273,
+      279
+     ]
+    },
+    {
+     "ring": "取副本或暂存",
+     "say": "覆盖项来自属性 logging.log4j2.config.override，绑成列表，没配就是空。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+      281,
+      287
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "唯一判据是建得出来：返回 null 就抛。没有可插的校验项。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+      309,
+      320
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "optional: 前缀的文件不存在返回 null，静默跳过；其他项照常要求加载成功。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+      322,
+      334
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "主配置和每份覆盖先逐个建进局部列表（现用配置不动），全部成功后只调一次 reconfigure 换上。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+      291,
+      302
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "只有一份就原样用，多份合成 CompositeConfiguration。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+      336,
+      341
+     ]
+    },
+    {
+     "ring": "放弃",
+     "say": "任一步抛异常就走不到切换，包成带位置和覆盖清单的 IllegalStateException。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/logging/log4j2/Log4J2LoggingSystem.java",
+      303,
+      306
+     ]
+    }
+   ],
+   "outside": "实际的替换由 Log4j Core 的 LoggerContext.reconfigure 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z07-12",
+   "steps": [
+    {
+     "ring": "取副本或暂存",
+     "say": "启动时按每个名字用同一个 supplier 建整包并登记；开了 reload-on-update 再监视文件。建失败启动失败。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslPropertiesBundleRegistrar.java",
+      52,
+      65
+     ]
+    },
+    {
+     "ring": "取副本或暂存",
+     "say": "文件变化后的回调：先用 supplier 重新建一整个新包，建完才调 updateBundle。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslPropertiesBundleRegistrar.java",
+      68,
+      76
+     ]
+    },
+    {
+     "ring": "取副本或暂存",
+     "say": "PEM 包：先分别装载密钥库和信任库，组成新对象。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/PropertiesSslBundle.java",
+      108,
+      116
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "只有开了 verify-keys 的 PEM 库核对私钥与证书链是否匹配；JKS 包没有这一步。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/PropertiesSslBundle.java",
+      118,
+      133
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "换引用后逐个通知更新回调；没有任何回调只记 warn。回调抛错时登记表已是新包。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/ssl/DefaultSslBundleRegistry.java",
+      105,
+      114
+     ]
+    },
+    {
+     "ring": "放弃",
+     "say": "重载时建包抛错走不到替换：监视线程只记日志，应用继续用旧包。",
+     "cite": [
+      "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+      220,
+      227
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-10",
+   "steps": [
+    {
+     "ring": "取副本或暂存",
+     "say": "建服务器时为默认证书和每个主机名按包名登记更新回调；没写包名的不登记，不会热更新。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/NettyReactiveWebServerFactory.java",
+      176,
+      184
+     ]
+    },
+    {
+     "ring": "取副本或暂存",
+     "say": "新的 SslProvider 在旁边完整建出来。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+      94,
+      96
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "校验只是能否用新包建出上下文规格；不另查有效期或证书链。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+      103,
+      114
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "建成后才赋给 volatile 字段或放进并发表；默认和各主机名分别替换，不是一次整体换。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+      77,
+      85
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "之后的握手读到新值；没匹配的主机名用默认的。",
+     "cite": [
+      "module/spring-boot-reactor-netty/src/main/java/org/springframework/boot/reactor/netty/SslServerCustomizer.java",
+      72,
+      75
+     ]
+    },
+    {
+     "ring": "放弃",
+     "say": "回调抛错时服务器保留旧 SslProvider；但登记表在调回调前已换成新包，不回退。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/ssl/DefaultSslBundleRegistry.java",
+      107,
+      113
+     ]
+    }
+   ],
+   "outside": "通知由 SSL 包登记表和文件监视线程发起；握手和建上下文在 Reactor Netty / Netty。",
+   "missing": []
+  },
+  {
+   "id": "Z11-29",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "打开命名管道；成功直接返回。只有 FileSystemException 算可重试的失败，别的异常直接抛出。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+      53,
+      56
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "失败后看累计时间：满 1 秒抛最后一次异常，否则等一会儿回到循环。没有次数上限。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+      57,
+      62
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "非 Windows 固定睡 100 毫秒，被中断只恢复中断标志，循环继续。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+      188,
+      196
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "Windows 改用 WaitNamedPipe 最多等 100 毫秒。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+      205,
+      209
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "时限用完的异常经构造器直接抛给创建套接字的调用方。",
+     "cite": [
+      "buildpack/spring-boot-buildpack-platform/src/main/java/org/springframework/boot/buildpack/platform/socket/NamedPipeSocket.java",
+      45,
+      47
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-02",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "类路径变化且需要重启时，监听器带上等文件改动的失败处理器调 restart。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/LocalDevToolsAutoConfiguration.java",
+      203,
+      209
+     ]
+    },
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "新线程里跑应用的 main；任何 Throwable 记进 error，这就是失败判定。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/RestartLauncher.java",
+      36,
+      47
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "循环：没有错误就结束；有错误问处理器，ABORT 结束，RETRY 再来。没有次数上限。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+      251,
+      262
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "每一轮用新的类加载器和最新改过的类文件重新启动。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/restart/Restarter.java",
+      264,
+      273
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "没有定时间隔：另起监视器阻塞到有文件改动，停掉后回答 RETRY。被中断时也回答 RETRY。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/autoconfigure/FileWatchingFailureHandler.java",
+      33,
+      49
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "次数或时间用完的结局",
+     "why": "没有次数或时间上限；只有处理器回答 ABORT（如 FailureHandler.NONE）才结束，文件监视处理器从不回答 ABORT。"
+    }
+   ]
+  },
+  {
+   "id": "Z13-11",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "收到类路径变化事件：把改动文件打包序列化，然后上传。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+      80,
+      89
+     ]
+    },
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "每次尝试都新建 POST 请求，发同一份字节。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+      95,
+      100
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "拿到非 200 响应断言失败直接退出循环，不重试；200 返回。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+      101,
+      106
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "只有 SocketException 才重试：记 warn，固定睡 2 秒不退避；其他 IOException 直接抛出。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+      108,
+      113
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "没有次数和总时限；只有线程被中断才结束，恢复中断标志后抛 IllegalStateException。",
+     "cite": [
+      "module/spring-boot-devtools/src/main/java/org/springframework/boot/devtools/remote/client/ClassPathChangeUploader.java",
+      116,
+      119
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z26-08",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "监听端：开了 retry 才装拦截器，按 stateless 选有状态或无状态；没开则不装，没人报错。",
+     "cite": [
+      "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+      143,
+      145
+     ]
+    },
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "发送端：开了 retry 才给 RabbitTemplate 装 RetryTemplate。",
+     "cite": [
+      "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitTemplateConfigurer.java",
+      102,
+      104
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "监听端的策略：属性翻成设置，按序跑定制器改设置，再生成 RetryPolicy。",
+     "cite": [
+      "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+      156,
+      164
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "设置里非空的项才写进 RetryPolicy.Builder（含哪些异常重试）；给了 factory 由它收尾。",
+     "cite": [
+      "core/spring-boot/src/main/java/org/springframework/boot/retry/RetryPolicySettings.java",
+      78,
+      91
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "属性默认：最多重试 3 次，初始间隔 1 秒、倍数 1.0、上限 10 秒。",
+     "cite": [
+      "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitProperties.java",
+      1147,
+      1155
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "监听端用尽后交给 MessageRecoverer，默认拒绝且不重新入队。发送端没装耗尽处理。",
+     "cite": [
+      "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/AbstractRabbitListenerContainerFactoryConfigurer.java",
+      146,
+      149
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "MessageRecoverer 用 getIfUnique 取：声明了多个又无首选时得到 null，静默退回默认。",
+     "cite": [
+      "module/spring-boot-rabbitmq/src/main/java/org/springframework/boot/rabbitmq/autoconfigure/RabbitAnnotationDrivenConfiguration.java",
+      117,
+      125
+     ]
+    }
+   ],
+   "outside": "重试循环、失败判定和退避计时在 Spring AMQP 与 Spring Framework 的重试实现里，Boot 只做装配。",
+   "missing": []
+  }
+ ]
+}

@@ -1,0 +1,784 @@
+[
+ {
+  "id": "Z24-01",
+  "name": "连接池属性对照表（DataSourceBuilder / MappedDataSourceProperties）",
+  "what": "同样是地址、用户名、密码、驱动类，各家连接池和数据源的方法名不同；建造器只认四个中立属性，按目标类型查对照表写进去，也能从已有数据源读出来再写到新类型上。",
+  "fixed": "build() 先按目标类型取对照（先池、再基础数据源、都没有就按方法名反射），实例化，再按四个属性逐个取值：显式给的优先，否则从来源数据源读（目标能写才读），写入；最后若给了地址没给驱动类，按地址推出驱动类补上。",
+  "slot": "框架内每个数据源类型写一个 MappedDataSourceProperties 子类，用 add(属性, getter, setter) 登记；未登记的类型靠 set/get 方法名（url 或 URL、username 或 user）反射匹配。子类是文件内私有类。",
+  "check": "运行时（建数据源时）：非可选属性没有对应的读写方法，抛 UnsupportedDataSourcePropertyException（372、573 行）；驱动类是可选属性，缺了静默跳过。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DataSourceBuilder.java",
+    164,
+    "build"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DataSourceBuilder.java",
+    306,
+    "MappedDataSourceProperties"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DataSourceBuilder.java",
+    602,
+    "HikariDataSourceProperties"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DataSourceBuilder.java",
+    657,
+    "add"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DataSourceBuilder.java",
+    228,
+    "derivedFrom"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译器是文件内的私有类，使用者和第三方加不进新的一家，只能靠方法名反射兜底；翻译方向是进出两向（读旧对象、写新对象）。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-02",
+  "name": "连接池挑选（DataSourceConfiguration 各配置 / DataSourceBuilder.findType）",
+  "what": "类路径上可能同时有几种连接池，要定下用哪一个；使用者可用 spring.datasource.type 点名。",
+  "fixed": "自动配置按 @Import 顺序 Hikari、Tomcat、DBCP2、Oracle UCP、Generic 依次处理，每个都要求类在场、还没有 DataSource、且 type 没指向别家（缺省匹配），第一个成立的建出数据源；Generic 只在指定了 type 时兜底。DataSourceBuilder 不指定类型时按另一张写死的次序 Hikari、Tomcat、DBCP2、UCP、C3P0、Vibur 取第一个在场的。",
+  "slot": "使用者用 spring.datasource.type 指定，或自己声明 DataSource bean 让全部退让；候选清单写在框架里。",
+  "check": "启动时：点名的类型没有对应池配置时走 Generic，由 DataSourceBuilder 在建 bean 时按对照表或方法名反射写属性，写不了抛异常；一个池都没有且不能用内嵌库时，相应配置不生效。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceAutoConfiguration.java",
+    64,
+    "DataSourceConfiguration"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceConfiguration.java",
+    102,
+    "ConditionalOnProperty"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceConfiguration.java",
+    189,
+    "Generic"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DataSourceBuilder.java",
+    389,
+    "lookup"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceAutoConfiguration.java",
+    108,
+    "findType"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和顺序写死在 @Import 清单和 lookupPooled 里，不能登记新的一家；启动时定一次，运行中不换。建造器和自动配置的两张次序表分开维护，C3P0、Vibur 只在建造器那张里。",
+  "also": [],
+  "refine": "按类路径探测给缺省，显式指定优先"
+ },
+ {
+  "id": "Z24-03",
+  "name": "数据源来源挑选（JNDI / XA / 内嵌库 / 连接池）",
+  "what": "一个应用的 DataSource 可能来自容器的 JNDI、XA 包装、内嵌库或自建连接池，只能出一个。",
+  "fixed": "用自动配置先后固定优先级：JNDI（设了 jndi-name）排在 XA 和普通数据源之前，XA（有 XADataSourceWrapper bean）排在普通数据源之前，各自以「还没有 DataSource」为前提；普通数据源内部：设了 url 或有可用池就不用内嵌库。",
+  "slot": "使用者用 spring.datasource.jndi-name / type / url、类路径和自己的 bean 影响选择。",
+  "check": "启动时：推不出 url 或驱动类时 determineUrl / determineDriverClassName 抛 DataSourceBeanCreationException，由 FailureAnalyzer 解释。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/JndiDataSourceAutoConfiguration.java",
+    32,
+    "before"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/XADataSourceAutoConfiguration.java",
+    53,
+    "XADataSourceWrapper"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceAutoConfiguration.java",
+    130,
+    "getMatchOutcome"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceAutoConfiguration.java",
+    132,
+    "hasDataSourceUrlProperty"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceProperties.java",
+    228,
+    "DataSourceBeanCreationException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选固定为四种来源，靠注解上的 before 和条件排先后，没有可登记的清单；启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-04",
+  "name": "内嵌数据库识别与挑选（EmbeddedDatabaseConnection，JDBC 与 R2DBC 各一份）",
+  "what": "没配地址时要按类路径挑一个内存库并拼出地址；之后别处要判断手里的连接是不是内嵌库（决定缺省用户名、要不要跑脚本）。",
+  "fixed": "枚举按声明顺序（H2、Derby、HSQLDB；R2DBC 只有 H2）取第一个驱动在类路径上的；判断是否内嵌时，按驱动类和地址里的内存标记，或连上库看产品名和地址。",
+  "slot": "框架在枚举里加一行（驱动类、地址模板、内嵌判定）；使用者只能通过类路径和显式配置影响。",
+  "check": "运行时：JDBC 取连接失败按「不是内嵌库」处理（164-166 行）；R2DBC 版要求连接工厂带着选项，否则断言失败（94 行）。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/EmbeddedDatabaseConnection.java",
+    176,
+    "get"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/EmbeddedDatabaseConnection.java",
+    136,
+    "isEmbedded"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/EmbeddedDatabaseConnection.java",
+    34,
+    "H2"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/EmbeddedDatabaseConnection.java",
+    99,
+    "values"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和顺序写死在枚举里，使用者加不了一家；启动时定一次。",
+  "also": [
+   "X03/S30"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-05",
+  "name": "数据库方言总表 DatabaseDriver",
+  "what": "驱动类名、XA 数据源类名、探活语句、地址前缀、产品名这些按数据库分的常量，只写一处。",
+  "fixed": "每种数据库是枚举里一行；fromJdbcUrl 按「:前缀:」、fromProductName 按产品名依声明顺序找第一行，找不到给 UNKNOWN；驱动推断、XA 类名、探活语句、脚本平台名都从这张表取。",
+  "slot": "框架加一行，个别行覆盖 getUrlPrefixes、matchProductName、getId。",
+  "check": "运行时：非 jdbc 开头的地址断言失败（305 行）；认不出的只返回 UNKNOWN，由调用方决定。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DatabaseDriver.java",
+    303,
+    "fromJdbcUrl"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DatabaseDriver.java",
+    324,
+    "fromProductName"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DatabaseDriver.java",
+    61,
+    "MYSQL"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/DatabaseDriver.java",
+    153,
+    "getId"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceConfiguration.java",
+    85,
+    "fromJdbcUrl"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "表是封闭枚举，使用者加不了行；只生成查询结果，不生成别的产物。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-06",
+  "name": "连接信息压到已建连接池上（JdbcConnectionDetailsBeanPostProcessor）",
+  "what": "连接信息来自容器等外部来源时，要盖过 spring.datasource.<池> 绑定进来的地址和账号，各家池的设置方法又不同。",
+  "fixed": "初始化前处理名为 dataSource 且类型匹配的 bean；连接信息不是来自配置属性时才覆盖；顺序值 HIGHEST_PRECEDENCE+2，使覆盖发生在属性绑定之后。",
+  "slot": "每种池写一个子类实现 processDataSource（Hikari、Tomcat、DBCP2、UCP 四个），由对应的池配置注册。",
+  "check": "编译器要求实现 processDataSource；名字不是 dataSource 的 bean 静默不处理。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/JdbcConnectionDetailsBeanPostProcessor.java",
+    40,
+    "postProcessBeforeInitialization"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/JdbcConnectionDetailsBeanPostProcessor.java",
+    50,
+    "processDataSource"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/HikariJdbcConnectionDetailsBeanPostProcessor.java",
+    27,
+    "processDataSource"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/JdbcConnectionDetailsBeanPostProcessor.java",
+    55,
+    "HIGHEST_PRECEDENCE"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "方向是从一种中立描述翻到各家；子类是包内类，外部加不进；只覆盖四种池，经 Generic 建的数据源没有这一步。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-07",
+  "name": "XA 数据源包装口（XADataSourceWrapper）",
+  "what": "用 JTA 时普通连接池不够，需要事务管理器把 XADataSource 包成能参与分布式事务的 DataSource。",
+  "fixed": "容器里有 XADataSourceWrapper 时：取现成的 XADataSource bean，没有就按类名实例化并把 spring.datasource.xa.properties 加上账号地址绑进去（user 与 username 互为别名），再交给 wrapDataSource。",
+  "slot": "事务管理器提供方实现 XADataSourceWrapper 并注册成 bean。",
+  "check": "启动时：类名缺失或不是 XADataSource 在建 bean 时抛异常（80、95 行）。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/XADataSourceWrapper.java",
+    30,
+    "wrapDataSource"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/XADataSourceAutoConfiguration.java",
+    70,
+    "wrapDataSource"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/XADataSourceAutoConfiguration.java",
+    102,
+    "bind"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/XADataSourceAutoConfiguration.java",
+    118,
+    "addAliases"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "本仓库里没有任何实现，只有接口和调用流程；只有一个方法，没有可选实现与默认行为。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-08",
+  "name": "连接池元数据的统一视图（DataSourcePoolMetadata）",
+  "what": "监控和健康检查要看活动、空闲、上限、探活语句，各家池的取法不同。",
+  "fixed": "上层只认这个接口；拿不到的值返回 null；使用率由基类按 active/max 算（max 为负返回 -1）。",
+  "slot": "每家池写一个 AbstractDataSourcePoolMetadata 子类（Hikari、Tomcat、DBCP2、UCP）。",
+  "check": "编译器要求实现抽象方法；取值异常在 Hikari、UCP 实现里吞掉返回 null。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metadata/DataSourcePoolMetadata.java",
+    20,
+    "DataSourcePoolMetadata"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metadata/AbstractDataSourcePoolMetadata.java",
+    32,
+    "getUsage"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metadata/HikariDataSourcePoolMetadata.java",
+    29,
+    "getActive"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metadata/OracleUcpDataSourcePoolMetadata.java",
+    32,
+    "getBorrowedConnectionsCount"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-09",
+  "name": "连接池元数据提供者挨个问（DataSourcePoolMetadataProvider / Composite）",
+  "what": "拿到一个不知道底细的 DataSource，要找出认识它的那一家取元数据。",
+  "fixed": "Composite 按注册顺序逐个调用 getDataSourcePoolMetadata，第一个非 null 的胜出，都不认返回 null；各提供者先解开包装再判断类型。",
+  "slot": "声明一个 DataSourcePoolMetadataProvider bean，不认识时返回 null。",
+  "check": "无：都不认时返回 null，健康检查不带探活语句、指标不绑定。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metadata/CompositeDataSourcePoolMetadataProvider.java",
+    39,
+    "providers"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metadata/DataSourcePoolMetadataProvider.java",
+    27,
+    "getDataSourcePoolMetadata"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourcePoolMetadataProvidersConfiguration.java",
+    65,
+    "hikariPoolDataSourceMetadataProvider"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/health/DataSourceHealthContributorAutoConfiguration.java",
+    75,
+    "CompositeDataSourcePoolMetadataProvider"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-10",
+  "name": "连接池元数据缓存（DataSourcePoolMetrics.CachingDataSourcePoolMetadataProvider）",
+  "what": "指标每次采样都要找元数据，找一次后按 DataSource 记住。",
+  "fixed": "静态 ConcurrentReferenceHashMap 按 DataSource 做 computeIfAbsent；缺元数据不建指标。",
+  "slot": "无扩展点。",
+  "check": "无。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metrics/DataSourcePoolMetrics.java",
+    90,
+    "ConcurrentReferenceHashMap"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/metrics/DataSourcePoolMetrics.java",
+    109,
+    "computeIfAbsent"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是一个按键缓存的数据结构用法，没有固定流程加扩展点，17 个构形都不对应；按本批要求记下。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-11",
+  "name": "数据库初始化先后（DatabaseInitializerDetector 收集、串成批次并加 depends-on）",
+  "what": "建表脚本、迁移工具要先跑，用数据库的 bean 后建；谁是初始化者、谁依赖它由各模块自己声明。",
+  "fixed": "启动期改定义阶段：从 spring.factories 收两类检测器（按 Ordered 排）；每个初始化检测器找到的 bean 为一批，后批 depends-on 前批；全部检测完回调 detectionComplete；再让依赖方 depends-on 所有初始化者。AOT 生成物运行时整步跳过。",
+  "slot": "在 spring.factories 登记 DatabaseInitializerDetector / DependsOnDatabaseInitializationDetector（可继承按类型查找的基类），或在 bean 上标 @DependsOnDatabaseInitialization。",
+  "check": "启动时：成环由 Spring 的 depends-on 检查报错；按类型查找的基类里任何异常都吞掉当作没找到（28-29 行），漏检无人知道。",
+  "anchors": [
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/dependency/DatabaseInitializationDependencyConfigurer.java",
+    90,
+    "postProcessBeanFactory"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/dependency/DatabaseInitializationDependencyConfigurer.java",
+    103,
+    "setDependsOn"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/dependency/DatabaseInitializationDependencyConfigurer.java",
+    151,
+    "SpringFactoriesLoader"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/dependency/DatabaseInitializerDetector.java",
+    32,
+    "detect"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/init/DataSourceScriptDatabaseInitializerDetector.java",
+    30,
+    "getOrder"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/dependency/AnnotationDependsOnDatabaseInitializationDetector.java",
+    25,
+    "DependsOnDatabaseInitialization"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-12",
+  "name": "脚本初始化模板（AbstractScriptDatabaseInitializer）",
+  "what": "应用和各组件启动时按模式跑建表脚本和数据脚本，JDBC 与 R2DBC 共用。",
+  "fixed": "bean 初始化时先 schema 后 data：解析位置（optional: 前缀可缺，通配结果按 URL 排序，读不到的必选位置抛错），有脚本且模式允许（ALWAYS，或 EMBEDDED 且库是内嵌的）才执行；缺位置的检查在看模式之前。应用脚本缺省位置是 schema-{platform}.sql、schema.sql（data 同理）。",
+  "slot": "子类实现 runScripts 和 isEmbeddedDatabase；DataSource 版另有 customize(populator) 钩子；参数装在 DatabaseInitializationSettings。",
+  "check": "启动时（afterPropertiesSet）：脚本缺失抛 IllegalStateException；执行出错按 continueOnError 决定；子类没覆盖 isEmbeddedDatabase 而模式是 EMBEDDED 时抛错。",
+  "anchors": [
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/AbstractScriptDatabaseInitializer.java",
+    74,
+    "initializeDatabase"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/AbstractScriptDatabaseInitializer.java",
+    108,
+    "isEnabled"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/AbstractScriptDatabaseInitializer.java",
+    131,
+    "IllegalStateException"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/init/AbstractScriptDatabaseInitializer.java",
+    158,
+    "runScripts"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/init/DataSourceScriptDatabaseInitializer.java",
+    65,
+    "runScripts"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/init/R2dbcScriptDatabaseInitializer.java",
+    47,
+    "runScripts"
+   ],
+   [
+    "module/spring-boot-sql/src/main/java/org/springframework/boot/sql/autoconfigure/init/SettingsCreator.java",
+    43,
+    "optional"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死为 schema、data 两步，子类只填「怎么执行」和「是不是内嵌库」，步骤不能登记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-13",
+  "name": "脚本平台名解析与例外表（PlatformPlaceholderDatabaseDriverResolver / PropertiesBasedDataSourceScriptDatabaseInitializer）",
+  "what": "组件自带的建表脚本按数据库分文件，位置里写 @@platform@@ 占位。",
+  "fixed": "占位符换成平台名：配置了 platform 用它；否则读产品名认出 DatabaseDriver，缺省用它的 id，个别库查例外表换名；只在出现占位符时才连库，且一次调用只连一次。",
+  "slot": "组件继承 DatabaseInitializationProperties 给缺省脚本位置，用 driverMappings / withDriverPlatform 登记例外（Batch、Session、Quartz、Integration 在别的分区）。",
+  "check": "启动时（建初始化器时）：认不出数据库抛错（122 行）；平台名对应的脚本不存在由脚本模板报缺失。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/init/PlatformPlaceholderDatabaseDriverResolver.java",
+    123,
+    "getOrDefault"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/init/PlatformPlaceholderDatabaseDriverResolver.java",
+    71,
+    "withDriverPlatform"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/init/PropertiesBasedDataSourceScriptDatabaseInitializer.java",
+    74,
+    "withDriverPlatform"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/init/DatabaseInitializationProperties.java",
+    76,
+    "getDefaultSchemaLocation"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-14",
+  "name": "检查点前后暂停连接池（HikariCheckpointRestoreLifecycle）",
+  "what": "做 CRaC 检查点时进程里不能留着打开的连接，恢复后要接着用。",
+  "fixed": "stop：上下文没在关闭时，允许挂起就先 suspendPool，再软驱逐连接，限时（连接超时加 250 毫秒）轮询等关闭线程做完，超时只告警；start：池在运行就跳过，已关闭则报错，否则 resumePool。",
+  "slot": "无扩展点；使用者只能开 allow-pool-suspension。",
+  "check": "运行时：没开挂起只记警告照样驱逐（110 行）；数据源已关闭时 start 断言失败。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+    101,
+    "stop"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+    107,
+    "suspendPool"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+    119,
+    "softEvictConnections"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/HikariCheckpointRestoreLifecycle.java",
+    96,
+    "resumePool"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceCheckpointRestoreConfiguration.java",
+    39,
+    "HikariCheckpointRestoreLifecycle"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "部分",
+  "gap": "固定流程和规则有，没有扩展点：只针对 Hikari 一家写死；未开挂起时不关闸，只驱逐。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-15",
+  "name": "R2DBC 连接工厂挑选（属性池化 / URL 池化 / 不池化）",
+  "what": "池化可以写在 URL 里，也可以用 spring.r2dbc.pool 配，两种不能混用。",
+  "fixed": "先看 URL 是否带 :pool:：带且又配了 pool 属性就抛冲突；配了 pool 属性但缺 r2dbc-pool 抛缺依赖；启用（缺省）且类在场则建 ConnectionPool，否则走普通配置。选项来源：有连接信息用它，否则内嵌库，再否则报错。",
+  "slot": "使用者用 url、spring.r2dbc.pool.*、类路径和自己的 ConnectionFactory bean 影响。",
+  "check": "启动时（条件判断阶段）抛 MultipleConnectionPoolConfigurationsException / MissingR2dbcPoolDependencyException，各有 FailureAnalyzer。",
+  "anchors": [
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryConfigurations.java",
+    148,
+    "MultipleConnectionPoolConfigurationsException"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryConfigurations.java",
+    153,
+    "MissingR2dbcPoolDependencyException"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryConfigurations.java",
+    109,
+    "ConnectionPool"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryOptionsInitializer.java",
+    42,
+    "getConnectionFactoryOptions"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选固定为池化与不池化两套配置，不能登记；启动时定一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-16",
+  "name": "R2DBC 连接工厂组装与逐层外包装（ConnectionFactoryBuilder / ConnectionFactoryDecorator）",
+  "what": "从选项建连接工厂，并让代理、观测等在外面一层层包上；还要能从包过的工厂找回当初的选项来派生新的。",
+  "fixed": "build：按选项取驱动工厂（类路径有 r2dbc-pool 且是 pool 协议则拆出内层协议再套 ConnectionPool），用 OptionsCapableConnectionFactory 记住选项，再按列表顺序逐个 decorate；derivedFrom 顺着 Wrapped 链找回选项。",
+  "slot": "声明 ConnectionFactoryDecorator bean（按 @Order），实现返回同接口的包装；要能被解开需实现 Wrapped。",
+  "check": "运行时：解不出选项时 derivedFrom 抛异常（96 行）；装饰器不实现 Wrapped 只会让找回选项和取池失败，取池那处静默不绑指标。",
+  "anchors": [
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/ConnectionFactoryBuilder.java",
+    197,
+    "decorators"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/ConnectionFactoryBuilder.java",
+    198,
+    "decorate"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/ConnectionFactoryDecorator.java",
+    25,
+    "decorate"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/ConnectionFactoryBuilder.java",
+    233,
+    "ConnectionPool"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/OptionsCapableConnectionFactory.java",
+    74,
+    "Wrapped"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/R2dbcProxyAutoConfiguration.java",
+    32,
+    "connectionFactory"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "池化层与装饰层的内外次序随配置方式变：URL 池化时装饰器包在池外，属性池化时池包在装饰器外"
+ },
+ {
+  "id": "Z24-17",
+  "name": "R2DBC 的两种定制回调（ConnectionFactoryOptionsBuilderCustomizer / ProxyConnectionFactoryCustomizer）",
+  "what": "应用或模块想在建连接工厂的选项、或代理的构建器上改几笔。",
+  "fixed": "按 @Order 收齐同类 bean，在 build 之前依次把构建器交给每一个。",
+  "slot": "声明 ConnectionFactoryOptionsBuilderCustomizer 或 ProxyConnectionFactoryCustomizer bean；观测模块就用后者挂监听器（顺序值 0）。",
+  "check": "编译器保证签名；做错内容无人拦。",
+  "anchors": [
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryConfigurations.java",
+    62,
+    "customize"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/R2dbcProxyAutoConfiguration.java",
+    34,
+    "customize"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/ConnectionFactoryOptionsBuilderCustomizer.java",
+    26,
+    "customize"
+   ],
+   [
+    "module/spring-boot-r2dbc/src/main/java/org/springframework/boot/r2dbc/autoconfigure/observation/R2dbcObservationAutoConfiguration.java",
+    62,
+    "listener"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-18",
+  "name": "事务管理器定制（TransactionManagerCustomizers）",
+  "what": "多个模块各自建事务管理器，超时、提交失败回滚、执行监听器这些设置要统一套上。",
+  "fixed": "收齐 TransactionManagerCustomizer（按顺序），各模块建完事务管理器后调 customize；按回调的泛型类型只调用适用于该管理器的那些。框架自带：spring.transaction 属性、把 TransactionExecutionListener bean 全部挂上。",
+  "slot": "声明 TransactionManagerCustomizer<T> bean。",
+  "check": "运行时：泛型类型对不上的回调被 LambdaSafe 静默跳过（lambda 解不出泛型时靠吞 ClassCastException，记调试日志）；自建事务管理器而不调 customize 的不受影响。",
+  "anchors": [
+   [
+    "module/spring-boot-transaction/src/main/java/org/springframework/boot/transaction/autoconfigure/TransactionManagerCustomizers.java",
+    39,
+    "LambdaSafe"
+   ],
+   [
+    "module/spring-boot-transaction/src/main/java/org/springframework/boot/transaction/autoconfigure/TransactionManagerCustomizationAutoConfiguration.java",
+    33,
+    "orderedStream"
+   ],
+   [
+    "module/spring-boot-transaction/src/main/java/org/springframework/boot/transaction/autoconfigure/TransactionProperties.java",
+    57,
+    "customize"
+   ],
+   [
+    "module/spring-boot-transaction/src/main/java/org/springframework/boot/transaction/autoconfigure/ExecutionListenersTransactionManagerCustomizer.java",
+    31,
+    "addListener"
+   ],
+   [
+    "module/spring-boot-jdbc/src/main/java/org/springframework/boot/jdbc/autoconfigure/DataSourceTransactionManagerAutoConfiguration.java",
+    53,
+    "customize"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-19",
+  "name": "实体扫描包登记与汇总（@EntityScan / EntityScanPackages）",
+  "what": "多处配置各自声明实体所在的包，持久层要拿到并集。",
+  "fixed": "@EntityScan 的登记器把包名并进同一个 bean 定义；EntityScanner 取并集扫描，没人声明就退回自动配置包。",
+  "slot": "在配置类上标 @EntityScan，或调用 EntityScanPackages.register。",
+  "check": "启动时：在默认包里用 @EntityScan 断言失败（144 行）；包名写错静默扫不到。",
+  "anchors": [
+   [
+    "module/spring-boot-persistence/src/main/java/org/springframework/boot/persistence/autoconfigure/EntityScanPackages.java",
+    104,
+    "addPackageNames"
+   ],
+   [
+    "module/spring-boot-persistence/src/main/java/org/springframework/boot/persistence/autoconfigure/EntityScan.java",
+    34,
+    "Registrar"
+   ],
+   [
+    "module/spring-boot-persistence/src/main/java/org/springframework/boot/persistence/autoconfigure/EntityScanner.java",
+    89,
+    "getPackageNames"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-20",
+  "name": "测试时换成内嵌库（TestDatabaseAutoConfiguration 的 Replace 策略）",
+  "what": "切片测试缺省不能连到应用配置的真实库，但指向测试专用库（服务连接容器、动态属性、jdbc:tc:）时要保留。",
+  "fixed": "改定义阶段找到唯一或 primary 的 DataSource 定义，按策略判断可否替换：NON_TEST 下「不是自动配置出来的」或「不是连着测试库」就换成内嵌库工厂 bean；ANY 一律换。",
+  "slot": "测试用 @AutoConfigureTestDatabase 或 spring.test.database.replace / connection 选策略。",
+  "check": "启动时：需要内嵌库但类路径没有时断言失败（285 行）；找不到可替换的定义只记警告。",
+  "anchors": [
+   [
+    "module/spring-boot-jdbc-test/src/main/java/org/springframework/boot/jdbc/test/autoconfigure/TestDatabaseAutoConfiguration.java",
+    137,
+    "registerBeanDefinition"
+   ],
+   [
+    "module/spring-boot-jdbc-test/src/main/java/org/springframework/boot/jdbc/test/autoconfigure/TestDatabaseAutoConfiguration.java",
+    171,
+    "isAutoConfigured"
+   ],
+   [
+    "module/spring-boot-jdbc-test/src/main/java/org/springframework/boot/jdbc/test/autoconfigure/TestDatabaseAutoConfiguration.java",
+    212,
+    "isBoundToDynamicValuesPropertySource"
+   ],
+   [
+    "module/spring-boot-jdbc-test/src/main/java/org/springframework/boot/jdbc/test/autoconfigure/TestDatabaseAutoConfiguration.java",
+    73,
+    "ConditionalOnProperty"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "缺省从严的替换保护：固定流程写死，策略只是几个枚举值，没有扩展点；不是在多个实现里按规则派发，也不是钩子或例外表。",
+  "also": [],
+  "refine": ""
+ }
+]

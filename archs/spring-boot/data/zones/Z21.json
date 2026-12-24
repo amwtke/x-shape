@@ -1,0 +1,720 @@
+[
+ {
+  "id": "Z21-01",
+  "name": "错误信息归一成一张属性表（ErrorAttributes / DefaultErrorAttributes，MVC 与 WebFlux）",
+  "what": "容器错误属性、处理器抛出的异常、校验结果、ResponseStatusException 来源不同，先整理成同一张 Map，HTML 错误页、JSON、管理端口错误接口都只读它。",
+  "fixed": "MVC 版作为优先级最高的异常解析器先把异常存进请求属性并返回 null（不接手）；取属性时依次放入时间、状态码、异常与消息（BindingResult、MethodValidationResult 另外展开 errors）、路径。WebFlux 版先 storeErrorInformation 存异常，再按 ResponseStatusException、@ResponseStatus 定状态码。",
+  "slot": "实现 ErrorAttributes（getErrorAttributes、getError，响应式另有 storeErrorInformation）并注册成 bean，默认实现让位；BasicErrorController、ManagementErrorEndpoint、DefaultErrorWebExceptionHandler 只通过接口取数。",
+  "check": "运行时：响应式默认实现取不到已存的异常时抛 IllegalStateException；响应式处理器发现表里的 status 不是 Integer 时断言失败。自定义实现漏填其它键无人检查。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/error/DefaultErrorAttributes.java",
+    92,
+    "getErrorAttributes"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/error/ErrorAttributes.java",
+    36,
+    "getErrorAttributes"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/error/DefaultErrorAttributes.java",
+    76,
+    "storeErrorAttributes"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/error/DefaultErrorAttributes.java",
+    150,
+    "storeErrorInformation"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/DefaultErrorWebExceptionHandler.java",
+    245,
+    "instanceof Integer"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "中立表示是字符串键的 Map，没有类型约束；各类异常来源在默认实现里用 instanceof 逐个判断，不是各写各的翻译器，新增来源要整个替换或继承改写。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-02",
+  "name": "错误细节缺省不给，按配置或请求参数放行（ErrorAttributeOptions）",
+  "what": "决定堆栈、异常类名、消息、校验明细、路径哪些能出现在错误响应里。",
+  "fixed": "起点是只含 path、status、error 的默认选项；异常类名看布尔配置，其余四项各看 ALWAYS / NEVER / ON_PARAM（带 trace、message、errors、path 请求参数且值不是 false 才给）；默认实现收集完后用 retainIncluded 删掉没放行的键。",
+  "slot": "配置 spring.web.error.include-*；或继承控制器、响应式处理器覆盖 isIncludeStackTrace、getErrorAttributeOptions 等方法。同一套判断在 BasicErrorController、DefaultErrorWebExceptionHandler、ManagementErrorEndpoint 各写一份。",
+  "check": "无：过滤由默认 ErrorAttributes 自己调 retainIncluded 完成，自定义实现不调就原样输出，没有任何一处兜底检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/web/error/ErrorAttributeOptions.java",
+    81,
+    "includes"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/error/DefaultErrorAttributes.java",
+    88,
+    "retainIncluded"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/BasicErrorController.java",
+    130,
+    "ON_PARAM"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/DefaultErrorWebExceptionHandler.java",
+    186,
+    "ON_PARAM"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/actuate/web/ManagementErrorEndpoint.java",
+    74,
+    "ON_PARAM"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问的是对外输出哪些敏感细节（缺省从严加白名单过滤）。没有对操作或调用者的裁决（不是 S22），字段表不管类型与默认值校验（不是 S28），17 个构形没有「输出遮盖」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-03",
+  "name": "错误视图解析链与缺省错误视图（ErrorViewResolver）",
+  "what": "浏览器访问出错时用哪个视图，事先不知道，让使用者插自己的判断。",
+  "fixed": "控制器构造时把全部 ErrorViewResolver 按 Order 排序；出错时依次调用，第一个返回非 null 的生效；都返回 null 用名为 error 的视图（没有模板时是内置 Whitelabel 页，可用配置关掉）。",
+  "slot": "实现 ErrorViewResolver 注册成 bean；DefaultErrorViewResolver 只在没有任何用户实现时装配。整个控制器可用自定义 ErrorController bean 替换。",
+  "check": "无：解析器返回 null 就走下一个；视图缺失时没有启动期检查。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/AbstractErrorController.java",
+    139,
+    "ErrorViewResolver"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/AbstractErrorController.java",
+    59,
+    "sortIfNecessary"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/ErrorViewResolver.java",
+    32,
+    "resolveErrorView"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/BasicErrorController.java",
+    83,
+    "error"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/ErrorMvcAutoConfiguration.java",
+    126,
+    "ErrorViewResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-04",
+  "name": "按状态码逐级降级找错误页（error/404 → error/4xx → 兜底，模板优先于静态 HTML）",
+  "what": "使用者只放文件、不写代码，就能为某个状态码或某一类状态码定制错误页。",
+  "fixed": "先用具体状态码作名字，再用 4xx/5xx 系列名；每个名字先问模板引擎有没有，再到各静态目录找同名 .html。MVC 版找不到就交回控制器用 error 视图；响应式版还多试一档 error/error，最后内置页或把异常继续抛出。",
+  "slot": "在模板目录或静态资源目录放 error/<状态码>.html、error/4xx.html、error/5xx.html。",
+  "check": "无：文件名写错就静默落到下一级；读静态目录时的异常被吞掉。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/DefaultErrorViewResolver.java",
+    92,
+    "resolve"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/DefaultErrorViewResolver.java",
+    100,
+    "error/"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/DefaultErrorViewResolver.java",
+    113,
+    "createRelative"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/DefaultErrorWebExceptionHandler.java",
+    133,
+    "error/"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/AbstractErrorWebExceptionHandler.java",
+    186,
+    "isTemplateAvailable"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "登记靠文件命名约定，没有显式的键表；降级顺序写死在代码里，只能用状态码或系列两级键。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-05",
+  "name": "响应式错误处理模板（AbstractErrorWebExceptionHandler）",
+  "what": "响应式链路里冒出的异常由一段固定流程变成响应，子类只决定渲染成什么。",
+  "fixed": "handle：响应已提交或客户端断开就原样抛回；存异常；用子类给的路由挑处理函数，没匹配上继续抛原异常；执行、记日志（500 打 error）、写出响应。",
+  "slot": "继承并实现 getRoutingFunction（默认实现按 Accept 分 HTML 和 JSON 两条路由），或实现 ErrorWebExceptionHandler 整个替换；logError 可覆盖。",
+  "check": "编译器强制实现 getRoutingFunction；启动时 afterPropertiesSet 在没有 messageWriters 时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/AbstractErrorWebExceptionHandler.java",
+    278,
+    "handle"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/AbstractErrorWebExceptionHandler.java",
+    275,
+    "getRoutingFunction"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/AbstractErrorWebExceptionHandler.java",
+    260,
+    "IllegalArgumentException"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/DefaultErrorWebExceptionHandler.java",
+    107,
+    "acceptsTextHtml"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/error/ErrorWebFluxAutoConfiguration.java",
+    46,
+    "ErrorWebExceptionHandler"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子：步骤写死在 handle 一个方法里，不是登记进来的；只有路由和日志两处可换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-06",
+  "name": "欢迎页挑选（静态 index.html 优先于 index 模板，MVC 与 WebFlux）",
+  "what": "没有写根路径处理器时，决定 / 返回什么。",
+  "fixed": "静态目录里有 index.html 且静态资源路径模式是 /** 时用它，否则看有没有 index 模板，都没有就不建映射；只响应接受 text/html 的请求。MVC 另建一个排在很后面的映射，让没人接手的请求得到 406。",
+  "slot": "在静态目录放 index.html 或在模板目录放 index 模板；没有代码扩展点。",
+  "check": "无：两样都没有就不注册映射；读资源出错按没有处理。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WelcomePage.java",
+    61,
+    "indexHtmlResource"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WelcomePage.java",
+    64,
+    "getProvider"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WelcomePageNotAcceptableHandlerMapping.java",
+    39,
+    "NOT_ACCEPTABLE"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/WelcomePageRouterFunctionFactory.java",
+    73,
+    "welcomePage"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WelcomePageHandlerMapping.java",
+    59,
+    "isHtmlTextAccepted"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "两个来源和先后写死在一个方法里，没有登记候选者的位置；使用者只能放文件。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-07",
+  "name": "管理子上下文的组合认领链（CompositeHandlerMapping / HandlerAdapter / HandlerExceptionResolver）",
+  "what": "独立管理端口的子上下文里，DispatcherServlet 只认固定名字的一个映射器、适配器、异常解析器；组合对象把上下文里所有的实现串起来。",
+  "fixed": "子上下文关掉 detectAll，用固定 bean 名放三个组合对象；首次使用时收集全部实现、去掉自己、按 Order 排序；映射和异常解析取第一个非 null，适配器取第一个 supports 的；异常解析器还向父工厂收集，一个都没有时补 DefaultErrorAttributes 和 DefaultHandlerExceptionResolver。",
+  "slot": "往子上下文（异常解析器还可以是父上下文）放 HandlerMapping、HandlerAdapter、HandlerExceptionResolver bean。",
+  "check": "无：清单首次使用时缓存，之后新增的不再收；都不认领时返回 null，由 DispatcherServlet 处理。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/actuate/web/CompositeHandlerMapping.java",
+    37,
+    "getHandler"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/actuate/web/CompositeHandlerAdapter.java",
+    57,
+    "supports"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/actuate/web/CompositeHandlerExceptionResolver.java",
+    45,
+    "resolveException"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/actuate/web/WebMvcEndpointChildContextConfiguration.java",
+    69,
+    "setDetectAllHandlerMappings"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/actuate/web/CompositeHandlerExceptionResolver.java",
+    74,
+    "getParentBeanFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-08",
+  "name": "Web 基础部件替换表（WebMvcRegistrations / WebFluxRegistrations）",
+  "what": "想换掉请求映射器、适配器、异常解析器的实现，又不想接管整个 MVC 配置（接管会让自动配置整体失效）。",
+  "fixed": "Boot 继承 Spring 的委派配置类，覆盖 createXxx：有登记对象且对应方法返回非 null 就用它，否则调父类默认。",
+  "slot": "实现接口里要换的默认方法（默认返回 null），注册成唯一的 bean。",
+  "check": "编译器查返回类型；有多个同类 bean 且分不出主次时 getIfUnique 返回 null，全部不生效且没有报错。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    563,
+    "mvcRegistrations"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcRegistrations.java",
+    38,
+    "getRequestMappingHandlerMapping"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    429,
+    "getIfUnique"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/WebFluxAutoConfiguration.java",
+    370,
+    "getRequestMappingHandlerMapping"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/WebFluxRegistrations.java",
+    41,
+    "getRequestMappingHandlerAdapter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-09",
+  "name": "各种 Customizer：按序改同一个构建对象（ResourceHandlerRegistrationCustomizer、WebHttpHandlerBuilderCustomizer、MockMvcBuilderCustomizer、MockMvcHtmlUnitDriverCustomizer）",
+  "what": "自动配置造好一个构建器或注册项后，让别的模块按需追加设置，而不用整个替换。",
+  "fixed": "框架先填自己的缺省设置，再按 Order 依次调用每个定制 bean，传入同一个对象，最后构建。",
+  "slot": "实现对应接口注册成 bean，用 @Order 定先后。MockMvc 侧的过滤器接入、打印，以及 REST Docs、安全测试模块都走 MockMvcBuilderCustomizer。",
+  "check": "编译器查签名；定制之间互相覆盖没人查，后调用的生效。",
+  "anchors": [
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/HttpHandlerAutoConfiguration.java",
+    61,
+    "handlerBuilderCustomizers"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    364,
+    "customizer"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/MockMvcConfiguration.java",
+    46,
+    "customize"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/MockMvcWebDriverAutoConfiguration.java",
+    52,
+    "customize"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/WebHttpHandlerBuilderCustomizer.java",
+    23,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都装不下：S20 只通知，这里回调的目的就是改结果；S22 要裁决和合并规则，这里没有；S41 要一层包一层，这里是框架拿着清单挨个调。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-10",
+  "name": "静态资源默认映射与处理链装配（webjars、静态目录、版本化与预压缩解析器）",
+  "what": "把静态资源挂到路径上，并按配置给它加缓存头、预压缩文件查找和带版本号的网址。",
+  "fixed": "先看总开关；对 webjars 和静态两个路径模式，使用者已登记过同一模式就让位，否则登记位置、缓存设置，再过定制器。资源链打开时按固定顺序加解析器：先预压缩，后版本解析；版本解析按路径模式登记固定版本或内容哈希两种策略。",
+  "slot": "配置 spring.web.resources.* 与静态路径模式；自定义 ResourceHandlerRegistrationCustomizer 追加环节；解析器接口和链本身在 Spring Framework。",
+  "check": "启动时：开了固定版本策略却没给 version，定制时 Assert.state 失败；路径模式之间重叠无人检查。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    340,
+    "hasMappingForPattern"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    657,
+    "EncodedResourceResolver"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcAutoConfiguration.java",
+    669,
+    "version"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/ResourceChainResourceHandlerRegistrationCustomizer.java",
+    42,
+    "getVersionResourceResolver"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/autoconfigure/WebFluxAutoConfiguration.java",
+    243,
+    "hasMappingForPattern"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "Boot 只决定加哪几层和次序；层接口与链在 Spring Framework，可选的层写死两种，由配置开关。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-11",
+  "name": "端点操作表注册成请求映射（AbstractWebMvc/WebFluxEndpointHandlerMapping）",
+  "what": "监控端点的操作不写控制器，按一张「端点→操作」表自动变成 HTTP 路由，含首页链接和健康检查的额外路径。",
+  "fixed": "启动时对每个端点的每个操作按其路径、方法、consumes、produces 建一条映射，指向统一的处理壳；需要时加首页链接映射。子类可只挑一部分行、换路径重新登记（健康分组额外路径只登记带剩余路径段变量的操作）。",
+  "slot": "端点和操作由发现器提供；子类覆盖 wrapServletWebOperation / wrapReactiveWebOperation 加一层检查、给出 getLinksHandler、调 registerCatchAllMapping；CORS 配置由构造参数传入。",
+  "check": "编译器强制实现 getLinksHandler；Boot 这一层不查路径冲突，交给父类 registerMapping（在 Spring Framework，本源码树看不到）。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/endpoint/web/AbstractWebMvcEndpointHandlerMapping.java",
+    162,
+    "registerMappingForOperation"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/endpoint/web/AbstractWebMvcEndpointHandlerMapping.java",
+    202,
+    "wrapServletWebOperation"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/endpoint/web/AbstractWebFluxEndpointHandlerMapping.java",
+    151,
+    "registerMappingForOperation"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/endpoint/web/AdditionalHealthEndpointPathsWebMvcHandlerMapping.java",
+    59,
+    "registerMapping"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/endpoint/web/AbstractWebMvcEndpointHandlerMapping.java",
+    279,
+    "getLinksHandler"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "行来自端点注解扫描（发现器在别的分区），不是一张手写总表；行里只有路由信息，权限和参数检查不由这里的分发处按行做。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-12",
+  "name": "HTTP 请求翻成操作调用上下文、结果翻回状态码（ServletWebOperationAdapter / ReactiveWebOperationAdapter）",
+  "what": "Servlet 和响应式两套 Web 栈对同一个端点操作给出一样的入参和一样的应答规则。",
+  "fixed": "取查询参数、路径变量、POST 请求体、剩余路径段合成参数表，连同安全上下文、服务器名空间、可接受媒体类型装进 InvocationContext 调操作；结果为空时 GET 回 404、其余回 204，WebEndpointResponse 带自己的状态码和类型，InvalidEndpointRequestException 转 400。",
+  "slot": "操作本身只认 InvocationContext；每种 Web 栈写一个适配器。响应式侧读、写分两个处理壳，读操作不解析请求体。",
+  "check": "运行时：参数缺失或类型错由操作调用方抛 InvalidEndpointRequestException，这里统一转 400。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/endpoint/web/AbstractWebMvcEndpointHandlerMapping.java",
+    340,
+    "getInvocationContext"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/endpoint/web/AbstractWebMvcEndpointHandlerMapping.java",
+    423,
+    "NOT_FOUND"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/endpoint/web/AbstractWebFluxEndpointHandlerMapping.java",
+    403,
+    "InvocationContext"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/endpoint/web/AbstractWebFluxEndpointHandlerMapping.java",
+    469,
+    "BAD_REQUEST"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/endpoint/web/AbstractWebFluxEndpointHandlerMapping.java",
+    167,
+    "OperationType.WRITE"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-13",
+  "name": "响应式端点调用套层：阻塞操作改派线程、异常装进 Mono（OperationInvoker 包装）",
+  "what": "端点操作可能是阻塞的，不能在事件循环线程上跑；同步抛出的异常也要走响应式通道。",
+  "fixed": "适配器创建时看 operation.isBlocking()：阻塞的包一层丢到 boundedElastic，非阻塞的包一层把异常转成 Mono.error。",
+  "slot": "两层都实现 OperationInvoker 接口；操作只需如实声明是否阻塞。",
+  "check": "无：声明错了会在事件循环上阻塞，没有检查。",
+  "anchors": [
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/endpoint/web/AbstractWebFluxEndpointHandlerMapping.java",
+    364,
+    "isBlocking"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/endpoint/web/AbstractWebFluxEndpointHandlerMapping.java",
+    297,
+    "boundedElastic"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/endpoint/web/AbstractWebFluxEndpointHandlerMapping.java",
+    316,
+    "Mono.error"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有二选一的一层，没有多层叠加，也没有定层序的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-14",
+  "name": "按映射器类型挑描述器（mappings 端点的 HandlerMappingDescriptionProvider）",
+  "what": "应用里映射器种类不同，mappings 端点要把每一种都列成同样的描述。",
+  "fixed": "对 DispatcherServlet / DispatcherHandler 的每个映射器，按固定清单找第一个类型匹配的描述器；MVC 版对可迭代的组合映射器递归；函数式路由用访问者遍历。没有匹配的给空列表。",
+  "slot": "描述器接口是类内部的私有接口，清单写死；外层的 MappingDescriptionProvider 才是对外扩展点（在端点分区）。",
+  "check": "无：认不出的映射器静默不出现在结果里。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/web/mappings/DispatcherServletsMappingDescriptionProvider.java",
+    120,
+    "isInstance"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/actuate/web/mappings/DispatcherServletsMappingDescriptionProvider.java",
+    65,
+    "RequestMappingInfoHandlerMappingDescriptionProvider"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/web/mappings/DispatcherHandlersMappingDescriptionProvider.java",
+    84,
+    "isInstance"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/actuate/web/mappings/DispatcherHandlersMappingDescriptionProvider.java",
+    93,
+    "getMappingClass"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "清单写死在类里，使用者登记不进新的描述器；都不认领时静默给空，不报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-15",
+  "name": "MockMvc 打印结果延后到测试失败时输出（DeferredLinesWriter）",
+  "what": "每个请求都打印太吵，只在用例失败时把这条用例里积累的请求详情打出来。",
+  "fixed": "写出器构造时把自己登记为单例 bean；每个请求结束只把行攒进线程本地缓冲；测试方法结束后监听器取出它，有异常才交给真正的写出器，然后无论如何清空。",
+  "slot": "LinesWriter 有写日志和写标准流两个实现；开关是 printOnlyOnFailure。",
+  "check": "运行时：上下文不是 ConfigurableApplicationContext 时断言失败。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+    98,
+    "DeferredLinesWriter"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+    246,
+    "addAll"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/MockMvcPrintOnlyOnFailureTestExecutionListener.java",
+    31,
+    "writeDeferredResult"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/SpringBootMockMvcBuilderCustomizer.java",
+    220,
+    "write"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "只延后这一种输出，没有让别人登记延后动作的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-16",
+  "name": "webDriver 作用域：用例结束后关掉并重建浏览器驱动（WebDriverScope）",
+  "what": "浏览器驱动按测试上下文缓存会串状态，每条用例后要关掉、下一条重新注入。",
+  "fixed": "上下文定制时注册作用域，把没写作用域的 WebDriver 类 bean 归进来；首次取时创建并缓存；测试方法后监听器调 reset，对 WebDriver 调 quit、清空缓存，并要求重新注入依赖。",
+  "slot": "实现 Spring 的 Scope 接口；哪些 bean 归入由两个类名决定。",
+  "check": "无：作用域的销毁回调登记方法是空的；自己写了作用域的 bean 不归它管。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+    90,
+    "webDriver"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+    52,
+    "getObject"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+    119,
+    "setScope"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverTestExecutionListener.java",
+    32,
+    "reset"
+   ],
+   [
+    "module/spring-boot-webmvc-test/src/main/java/org/springframework/boot/webmvc/test/autoconfigure/WebDriverScope.java",
+    67,
+    "registerDestructionCallback"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "取用时不登记归还动作，归还写死为对 WebDriver 调 quit；没有反序归还和单个失败隔离。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-17",
+  "name": "响应式过滤器的排位约定（OrderedWebFilter 与 REQUEST_WRAPPER_FILTER_MAX_ORDER）",
+  "what": "会包装请求的过滤器必须排得足够靠前，后面的过滤器才能看到改写后的请求。",
+  "fixed": "接口给 WebFilter 加上 Ordered 和一个上限常量；内置的方法覆盖过滤器取常量减固定偏移作缺省次序。",
+  "slot": "实现 OrderedWebFilter 返回次序值；内置过滤器可用 setOrder 改。",
+  "check": "无，仅约定：包装请求的过滤器次序大于上限也没人查。",
+  "anchors": [
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/filter/OrderedWebFilter.java",
+    22,
+    "REQUEST_WRAPPER_FILTER_MAX_ORDER"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/filter/OrderedHiddenHttpMethodFilter.java",
+    22,
+    "DEFAULT_ORDER"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/filter/OrderedHiddenHttpMethodFilter.java",
+    27,
+    "getOrder"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "Boot 只给排位约定，链在 Spring Framework；约定只写在常量和注释里，没有检查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-18",
+  "name": "DispatcherServlet 挂载路径的单一来源（DispatcherServletPath）",
+  "what": "错误页注册、端点 Servlet、安全匹配器都要知道 DispatcherServlet 挂在哪个前缀下，各自拼会不一致。",
+  "fixed": "接口只有 getPath 要实现，前缀、相对路径、Servlet 映射模式由默认方法统一推导；注册 bean 用推导出的模式登记自己，之后禁止改映射。",
+  "slot": "需要路径的代码注入这个接口；默认实现是 DispatcherServletRegistrationBean，测试里用返回配置值的 lambda。",
+  "check": "启动时：配置的路径含通配符在属性 setter 里断言失败；对注册 bean 改映射抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/DispatcherServletPath.java",
+    34,
+    "getRelativePath"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/DispatcherServletRegistrationBean.java",
+    36,
+    "getServletUrlMapping"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/DispatcherServletRegistrationBean.java",
+    46,
+    "UnsupportedOperationException"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/WebMvcProperties.java",
+    230,
+    "isTrue"
+   ],
+   [
+    "module/spring-boot-webmvc/src/main/java/org/springframework/boot/webmvc/autoconfigure/error/ErrorMvcAutoConfiguration.java",
+    265,
+    "getRelativePath"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是一个配置值的共享读取接口和推导方法，不是多家实现按规则选一家，也不是一张生成多处的清单（不是 S30：只有一个值，没有行）。",
+  "also": [],
+  "refine": ""
+ }
+]

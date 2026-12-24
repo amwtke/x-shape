@@ -1,0 +1,455 @@
+[
+ {
+  "id": "Z17-01",
+  "name": "登记器后处理流水线（MeterRegistryPostProcessor：定制 → 过滤 → 挂全局 → 绑定指标）",
+  "what": "每个指标登记器 bean 建好后，不管是哪家的，都按同一顺序补齐配置、过滤器和指标来源。",
+  "fixed": "postProcessMeterRegistry 依次做：交给 MeterRegistryCloser 记账；按 orderedStream 顺序调类型对得上的 MeterRegistryCustomizer；加 MeterFilter（自动组合登记器只加 MaximumAllowableTagsMeterFilter 这一类）；开着 use-global-registry 且不是全局登记器就 Metrics.addRegistry 并记账；isBindable 为真才绑 MeterBinder（自动组合登记器、只有用户组合时的组合登记器、或根本没有组合时的每个登记器）。定制和过滤排在绑定之前，绑定时登记的指标因此已经过这些配置（这条理由是从 Micrometer 的过滤器用法推断的，源码没写）。",
+  "slot": "声明 MeterRegistryCustomizer<具体登记器类型>、MeterFilter、MeterBinder 三类 bean；顺序用 @Order。Boot 的 PropertiesMeterFilter 排在 @Order(0)。",
+  "check": "编译器只管接口签名。定制器的泛型类型与某个登记器对不上时，LambdaSafe 跳过这次调用，不报错。过滤器、绑定器抛错会在创建该登记器 bean（或单例建完回调）时让启动失败。顺序本身写死在方法里。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    88,
+    "postProcessMeterRegistry"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    103,
+    "LambdaSafe.callbacks"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    111,
+    "isAutoConfiguredComposite"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    130,
+    "isCompositeWithOnlyUserDefinedComposites"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryCustomizer.java",
+    29,
+    "customize"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MetricsAutoConfiguration.java",
+    60,
+    "@Order(0)"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的；别人只能在定制、过滤、绑定三个位置里填。没有撤销和统一的失败处理。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-02",
+  "name": "绑定指标延后到全部单例建完（deferBinding / afterSingletonsInstantiated）",
+  "what": "指标绑定器可能依赖还没建好的 bean，登记器一建好就绑会过早拉起它们或形成环。",
+  "fixed": "deferBinding 初始为真：applyBinders 只把登记器记进 deferredBindings（加锁后再查一次标志）；afterSingletonsInstantiated 里把标志置假，对记下的登记器逐个绑定。之后才建出来的登记器当场绑定。",
+  "slot": "声明 MeterBinder bean，什么时候调由框架定；登记器这一侧自动进延后名单。",
+  "check": "无：延后是框架自动做的，使用者没有可写错的登记动作。绑定器抛错在该回调里直接抛出，后面的不再绑。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    81,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    151,
+    "deferredBindings.add"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    156,
+    "bindTo"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "能记下的只有「哪个登记器还没绑」，别的模块登记不了别的延后动作；边界只有启动时这一次。为什么要延后是推断，源码没写理由。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-03",
+  "name": "默认主登记器的挑选：没有导出器用 Simple，一个就用它，多个合成组合登记器",
+  "what": "类路径和开关决定有几个导出器；业务代码注入 MeterRegistry 时总要拿到唯一一个。",
+  "fixed": "各导出器的自动配置都排在 Simple 和组合配置之前。Simple 只在没有任何 MeterRegistry 时建。组合配置里：一个登记器都没有（且有 Clock）就建空的 CompositeMeterRegistry；MultipleNonPrimaryMeterRegistriesCondition 在「既不是没有、也没有唯一可注入的那个」时建 @Primary 的 AutoConfiguredCompositeMeterRegistry 装下全部。后处理器据此决定绑定指标绑在组合上还是各登记器上。",
+  "slot": "类路径上放导出器依赖或自己声明 MeterRegistry bean；要指定主登记器就标 @Primary，组合就不建。",
+  "check": "启动时：条件在装配期求值。用户标了多个 @Primary 时组合仍不建，按类型注入时由 Spring 报不唯一（框架外）。其余情况不会报错。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/CompositeMeterRegistryConfiguration.java",
+    29,
+    "MultipleNonPrimaryMeterRegistriesCondition"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/CompositeMeterRegistryConfiguration.java",
+    34,
+    "compositeMeterRegistry"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/NoOpMeterRegistryConfiguration.java",
+    29,
+    "noOpMeterRegistry"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/simple/SimpleMetricsExportAutoConfiguration.java",
+    34,
+    "@ConditionalOnMissingBean"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    163,
+    "CompositeMeterRegistries"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "不是在多套里只留一套：有多个时全部生效，由组合登记器转发，这里挑的只是谁当主登记器。装配时定下，运行中不换。",
+  "also": [],
+  "refine": "「多个都要时合成一个对外」可作为单实现选择之外的一种写法"
+ },
+ {
+  "id": "Z17-04",
+  "name": "导出器开关：全局缺省加单个覆盖（@ConditionalOnEnabledMetricsExport）",
+  "what": "二十来个导出器要能一次全关、又能单独打开某一个，且每个自动配置不重复写这套判断。",
+  "fixed": "条件先查 management.<产品名>.metrics.export.enabled，配置里有就以它为准；没有再查 management.defaults.metrics.export.enabled，缺省为 true。",
+  "slot": "导出器的自动配置类上标 @ConditionalOnEnabledMetricsExport(\"名字\")；使用者用属性开关。",
+  "check": "名字是自由字符串，无人核对写错。单项开关的值不是布尔时，启动时条件求值做类型转换会抛错。匹配原因记在条件报告里。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/OnMetricsExportEnabledCondition.java",
+    28,
+    "PROPERTY_TEMPLATE"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/OnMetricsExportEnabledCondition.java",
+    38,
+    "getProductOutcome"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/OnMetricsExportEnabledCondition.java",
+    64,
+    "DEFAULT_PROPERTY_NAME"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/prometheus/PrometheusMetricsExportAutoConfiguration.java",
+    51,
+    "@ConditionalOnEnabledMetricsExport"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "例外表是配置属性里「名字→开关」的若干行，只有一个布尔值、只在装配条件这一个点查；没有集中的名单。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-05",
+  "name": "属性到导出器配置的适配（PropertiesConfigAdapter：用户给了用用户的，否则用库的缺省）",
+  "what": "Micrometer 每家导出器有自己的 XxxConfig 接口，Boot 要把配置属性接上去，又不想复制各家的缺省值。",
+  "fixed": "适配器持有属性对象，实现对应 XxxConfig；每个方法写成 obtain(属性取值, XxxConfig.super::方法)：属性非空用属性，否则用接口缺省实现；obtain 要求缺省值也非空，get 允许空。推送类公共项（step、enabled、batchSize）放在 PushRegistryPropertiesConfigAdapter 基类。",
+  "slot": "新接一家：写一个属性类、一个继承适配器基类并实现该家 Config 的类，自动配置里声明成 @ConditionalOnMissingBean 的 Config bean。使用者可整个换掉 Config bean。",
+  "check": "编译器：只拦没有缺省实现的方法。漏覆盖某个有缺省的方法，属性静默不起作用。非空缺省拿到空值时 Assert.state 在调用时抛错。值不合法由 Micrometer 校验抛 ValidationException（框架外），Boot 用 ValidationFailureAnalyzer 列出哪个属性。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/properties/PropertiesConfigAdapter.java",
+    53,
+    "obtain"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/properties/PropertiesConfigAdapter.java",
+    59,
+    "Assert.state"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/properties/PushRegistryPropertiesConfigAdapter.java",
+    36,
+    "PushRegistryConfig.super::step"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/datadog/DatadogPropertiesConfigAdapter.java",
+    33,
+    "DatadogConfig.super::apiKey"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/otlp/OtlpMetricsPropertiesConfigAdapter.java",
+    61,
+    "OtlpConfig.super::url"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "方向反过来：同一个来源（Boot 属性）适配到各家自己的接口，没有一种共同的内部表示；统一下来的只是「取值再回退」的办法。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-06",
+  "name": "属性驱动的指标过滤器（PropertiesMeterFilter：按名字最长前缀配启用、分位、桶、阈值）",
+  "what": "不改代码就能按指标名关掉一批指标、给一批指标配直方图和阈值。",
+  "fixed": "过滤器在固定的三处查表：accept 决定启用与否，map 加公共标签，configure 拼分布统计配置再与原配置合并。查法是按点号逐段缩短名字找最长前缀；启用、直方图、分位、过期、缓冲长度找不到时再退到 all，阈值和上下限只按前缀。阈值文本经 MeterValue 解析：纯数字或时长，对计时器换成纳秒（纯数字按毫秒），对分布摘要只收数值。",
+  "slot": "management.metrics.enable / tags / distribution.* 下加一行「名字前缀: 值」。",
+  "check": "属性类型转换在启动绑定时做。名字前缀对不上任何指标：无。最小、最大值文本解析不了时在指标登记时（configure）抛 NumberFormatException；阈值类型对不上指标类型时静默丢掉。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/PropertiesMeterFilter.java",
+    64,
+    "lookupWithFallbackToAll"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/PropertiesMeterFilter.java",
+    74,
+    "configure"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/PropertiesMeterFilter.java",
+    121,
+    "doLookup"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterValue.java",
+    79,
+    "valueOf"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterValue.java",
+    43,
+    "getValue"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ServiceLevelObjectiveBoundary.java",
+    60,
+    "valueOf"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "行的值大多是数值参数，不只是行为标志；键是名字前缀而非单个对象。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-07",
+  "name": "单个标签的取值个数上限（MaximumAllowableTagsMeterFilter）",
+  "what": "像 URI 这样的标签取值会无限增长，撑爆内存和监控后端。",
+  "fixed": "accept 里只看名字带指定前缀的指标：标签值没见过且已见个数达到上限就 DENY，否则记下放行；第一次拒绝打一条警告。后处理器让它在自动组合登记器上也生效。",
+  "slot": "别的模块给出前缀、标签名、上限、提示语构造一个过滤器 bean（webmvc、webflux、jersey、http-client 在用，都在别的分区）。",
+  "check": "运行时：超限的指标被拒绝登记，只告警一次。上限为负在构造时 Assert 抛错。前缀或标签名写错：无。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/MaximumAllowableTagsMeterFilter.java",
+    85,
+    "accept"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/MaximumAllowableTagsMeterFilter.java",
+    91,
+    "maximumTagValues"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/MaximumAllowableTagsMeterFilter.java",
+    101,
+    "warn"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    112,
+    "MaximumAllowableTagsMeterFilter"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "只有一层额度，只记不还，超限只是丢掉这条指标；没有层级链。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-08",
+  "name": "容器关闭时统一摘下并关闭登记器（MeterRegistryCloser）",
+  "what": "推送型登记器要在应用关停时停掉，全局静态登记器里也不能留着本应用的登记器。",
+  "fixed": "后处理器每处理一个登记器就记进名单，挂到全局的另记一份。收到本容器（不是子容器）的 ContextClosedEvent 时，先从 Metrics 全局登记器摘掉，再对没关的逐个 close。",
+  "slot": "无需填写：所有经过后处理器的登记器自动入账；收尾动作是各登记器自己的 close。",
+  "check": "无：名单自动维护。某个 close 抛错时后面的不再关。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryCloser.java",
+    50,
+    "onApplicationEvent"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryCloser.java",
+    55,
+    "removeRegistry"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryCloser.java",
+    59,
+    "close"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    89,
+    "track"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/MeterRegistryPostProcessor.java",
+    121,
+    "trackAddedToGlobalRegistry"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有下线一半，先摘全局入口再关；不等还在记指标的线程用完。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-09",
+  "name": "Prometheus 推送网关的定时推送与停机收尾（PrometheusPushGatewayManager）",
+  "what": "短命任务等不到抓取，要定时把指标推出去，停机时按需要再推一次或删掉。",
+  "fixed": "构造时就按 push-rate 用单线程守护调度器定时 pushAdd；shutdown 先关自己的调度器、取消定时任务，再按 ShutdownOperation 做最后一次 POST、PUT、DELETE 或什么都不做。推送异常只告警不外抛。shutdown 由 Spring 推断的销毁方法调用（框架外，推断）。",
+  "slot": "配置 pushgateway.shutdown-operation 选收尾动作；或自己声明 PrometheusPushGatewayManager bean，构造参数传 PushGateway。",
+  "check": "启动时：token 与 username 同时给，建 bean 时抛互斥异常。枚举值写错在属性绑定时报错。推送失败只记日志。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/export/prometheus/PrometheusPushGatewayManager.java",
+    61,
+    "scheduleAtFixedRate"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/export/prometheus/PrometheusPushGatewayManager.java",
+    98,
+    "shutdown"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/export/prometheus/PrometheusPushGatewayManager.java",
+    103,
+    "switch"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/prometheus/PrometheusMetricsExportAutoConfiguration.java",
+    106,
+    "prometheusPushGatewayManager"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/export/prometheus/PrometheusMetricsExportAutoConfiguration.java",
+    122,
+    "throwIfMultipleNonNullValuesIn"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "扩展点只有一个四选一的枚举，别人加不了收尾动作；只管停定时和最后一次操作，不是通用的上下线流程。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-10",
+  "name": "证书到期指标随证书包登记和更新而重建（SslMeterBinder）",
+  "what": "证书热更新或运行中新登记证书包后，到期时间指标要跟着换，不能停在旧证书上。",
+  "fixed": "构造时给 SslBundles 挂登记回调（新包出现即处理并再挂更新回调），已有的包逐个挂更新回调；bindTo 记下登记器并为每个包建指标；包变化时对记下的每个登记器重算行，用 MultiGauge.register(rows, true) 整批覆盖。每条链取最早到期的那张证书，值是还剩多少秒。",
+  "slot": "证书包经 SslBundles 登记和更新（另一半在 Z05），指标侧无需再写。",
+  "check": "无。没有到期时间的链直接跳过。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+    65,
+    "addBundleRegisterHandler"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+    70,
+    "addBundleUpdateHandler"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+    83,
+    "bindTo"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+    95,
+    "register"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/ssl/SslMeterBinder.java",
+    113,
+    "min"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "通知回调里当场重建，不是只作废等下次用；派生出的是指标行而不是按键取的缓存。没有注销路径，只靠整批覆盖换掉旧行。",
+  "also": [
+   "X12/S20",
+   "X15/S35"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-11",
+  "name": "JVM 与系统指标命名约定的挑选（旧的整套约定、新的单项约定、OpenTelemetry 开关）",
+  "what": "同一批指标有几套命名办法，要让使用者整套或单项替换，又不能两种写法混用。",
+  "fixed": "内存、线程、类加载、CPU 四处同一写法：取旧的整套约定 bean 和新的单项约定 bean，两者都有就抛错；只有旧的就用旧构造器；否则用 builder，observations.conventions 为 OPEN_TELEMETRY 时先开 OTel 约定，再用非空的单项约定逐个覆盖。",
+  "slot": "声明 XxxMeterConvention bean 替换某一项；或配置 conventions 选整套。",
+  "check": "启动时：建绑定器 bean 时 Assert.state 或直接抛 IllegalStateException。同一单项约定有多个候选时由 Spring 报不唯一（框架外）。",
+  "anchors": [
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/jvm/JvmMetricsAutoConfiguration.java",
+    94,
+    "Assert.state"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/jvm/JvmMetricsAutoConfiguration.java",
+    116,
+    "getConventions"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/jvm/JvmMetricsAutoConfiguration.java",
+    179,
+    "create"
+   ],
+   [
+    "module/spring-boot-micrometer-metrics/src/main/java/org/springframework/boot/micrometer/metrics/autoconfigure/system/SystemMetricsAutoConfiguration.java",
+    69,
+    "hasConvention"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "装配时定下、运行中不换；没有按名字登记的表，同一段逻辑在四处各写一遍。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ }
+]

@@ -1,0 +1,689 @@
+[
+ {
+  "id": "Z07-01",
+  "name": "连接信息工厂登记与查找（ConnectionDetailsFactories）",
+  "what": "连一个外部服务要的地址、账号可能来自 Docker Compose 的服务、Testcontainers 的容器或别的连接信息；按来源对象的类型找出能处理它的工厂，各自产出一种连接信息。",
+  "fixed": "构造时从 spring.factories 加载全部工厂，按泛型记下来源类型和产出类型；查找时取来源类型可赋值的工厂、按 @Order 排序、逐个调用，返回空的跳过；同一种连接信息出现两份就抛错；required 时一个工厂或一个结果都没有也抛错。Compose 侧还会拿得到的连接信息当来源再查一轮做改写。",
+  "slot": "实现 ConnectionDetailsFactory<S,D> 并写进 META-INF/spring.factories；不改框架代码。",
+  "check": "启动期（Compose 就绪事件、Testcontainers 登记 Bean 定义时）：重复结果由 Assert.state 抛 IllegalStateException；required 查不到抛 ConnectionDetailsFactoryNotFoundException / ConnectionDetailsNotFoundException；泛型解析不出的工厂被静默丢弃，加载失败的工厂只记日志。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/service/connection/ConnectionDetailsFactories.java",
+    52,
+    "load"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/service/connection/ConnectionDetailsFactories.java",
+    95,
+    "isAssignableFrom"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/service/connection/ConnectionDetailsFactories.java",
+    80,
+    "state"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/service/connection/DockerComposeServiceConnectionsApplicationListener.java",
+    63,
+    "getConnectionDetails"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-02",
+  "name": "连接工厂基类按连接名认领来源（DockerComposeConnectionDetailsFactory、ContainerConnectionDetailsFactory）",
+  "what": "几十个服务各有一个工厂，它们要判断眼前这个服务或容器是不是自己的。基类统一做认领判断，子类只管取值。",
+  "fixed": "getConnectionDetails 是 final：先查必需的类在不在类路径上，再比对钥匙（Compose 看服务标签或镜像名；容器看连接名、容器类型、@ServiceConnection 限定的连接信息类型），对得上才调子类的取值方法，否则返回空。",
+  "slot": "继承基类，在构造器里给连接名和必需类名，实现 getDockerComposeConnectionDetails 或 getContainerConnectionDetails。",
+  "check": "启动期查工厂时认领，对不上只返回空（容器侧记 trace 日志），全都认领不上再由 Z07-01 在 required 时报错；容器侧遇到 NoClassDefFoundError 也按不认领处理。",
+  "anchors": [
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/service/connection/DockerComposeConnectionDetailsFactory.java",
+    86,
+    "getConnectionDetails"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/service/connection/DockerComposeConnectionDetailsFactory.java",
+    106,
+    "getDockerComposeConnectionDetails"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+    103,
+    "sourceAccepts"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionSource.java",
+    109,
+    "accepts"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/service/connection/ConnectionNamePredicate.java",
+    39,
+    "service-connection"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "钥匙之外还带类型约束和依赖类是否在场"
+ },
+ {
+  "id": "Z07-03",
+  "name": "@ServiceConnection 就地声明、收集并登记连接信息 Bean",
+  "what": "测试或开发时在容器字段、@Bean 方法上标一个注解，应用就改连到这个容器，不用手写地址属性。",
+  "fixed": "扫出所有带注解的容器（主程序按 Container 类型的 Bean，测试按静态字段连同父类、接口、外层类），每个注解做成一个 ContainerConnectionSource（连接名缺省取镜像仓库名，SSL 注解翻成证书包），交给 Z07-01 按 required 查工厂；同类型 Bean 已存在就跳过，否则登记为 Bean。",
+  "slot": "在容器字段或 @Bean 方法上写 @ServiceConnection，需要 SSL 时再加 @Ssl 与 @PemKeyStore 等。",
+  "check": "启动期：测试字段非 static 或不是 Container 由 Assert.state 报错；没有工厂认领时抛异常，未写 name 时提示补上；PEM 与 JKS 注解混用、同种注解多于一个也报错。已有同类型 Bean 只记 debug 日志。",
+  "anchors": [
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ServiceConnectionAutoConfigurationRegistrar.java",
+    55,
+    "getBeanNamesForType"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ServiceConnectionContextCustomizerFactory.java",
+    53,
+    "ServiceConnection"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ConnectionDetailsRegistrar.java",
+    88,
+    "isEmpty"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ConnectionDetailsRegistrar.java",
+    101,
+    "registerBeanDefinition"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ServiceConnection.java",
+    36,
+    "ServiceConnection"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "就地声明、框架收集齐全，但没有分级和按级执行，收集来只做登记 Bean 这一件事。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-04",
+  "name": "@ImportTestcontainers 收集静态容器字段与动态属性方法",
+  "what": "把容器声明写在任意类里，一个注解就把它们变成 Bean，并把 @DynamicPropertySource 方法接进应用的环境。",
+  "fixed": "对每个声明类：遍历 Container 类型字段，校验后登记 Bean 定义；再收集动态属性方法，登记一个 DynamicPropertyRegistrar。执行时用包了一层的 registry，取任何属性值之前先启动本类导入的容器。",
+  "slot": "在声明类里写 static 容器字段和 static 的 @DynamicPropertySource 方法，用 @ImportTestcontainers 指过去。",
+  "check": "启动期登记时 Assert.state：字段非 static 或为 null、方法非 static 或参数不是单个 DynamicPropertyRegistry 都报错。",
+  "anchors": [
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/context/ImportTestcontainersRegistrar.java",
+    57,
+    "registerBeanDefinitions"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/context/ContainerFieldsImporter.java",
+    54,
+    "isStatic"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/context/DynamicPropertySourceMethodsImporter.java",
+    61,
+    "DynamicPropertyRegistry"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/context/DynamicPropertySourceMethodsImporter.java",
+    103,
+    "startContainers"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "清单来自注解点名的类里的字段和方法，没有分级执行。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-05",
+  "name": "容器随 Bean 生命周期整体启动与关闭（TestcontainersLifecycleBeanPostProcessor）",
+  "what": "容器要赶在用它的 Bean 之前起来，应用关闭时再关掉，复用的容器要留着。",
+  "fixed": "配置冻结后先初始化所有容器 Bean；第一个 Startable 初始化完时把全部 Startable 取出一起启动，若其中有正在创建的就退回未启动状态、下一个 Bean 再试；之后出现的单个启动（已在运行的不再启动）。连接信息第一次取容器时也会确保已启动。关闭时只关没有别的销毁方法、且不是复用的容器。",
+  "slot": "把容器声明成 Bean（或任何 Startable），依赖关系用 getDependencies 表达。",
+  "check": "启动期：启动失败异常向外抛；BeanCurrentlyInCreationException 被接住后延后重试，其它 BeanCreationException 照抛。未初始化就取容器由 Assert.state 报错。",
+  "anchors": [
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+    76,
+    "compareAndExchange"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+    98,
+    "UNSTARTED"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+    145,
+    "BeanCurrentlyInCreationException"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleBeanPostProcessor.java",
+    162,
+    "close"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/service/connection/ContainerConnectionDetailsFactory.java",
+    189,
+    "start"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X10/S15",
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-06",
+  "name": "容器启动方式可配：顺序或并行（TestcontainersStartup）",
+  "what": "容器多时串行启动太慢，允许改成按依赖关系并行启动。",
+  "fixed": "读 spring.testcontainers.beans.startup 选出一个枚举值，整批容器交给它启动；并行方式给每个容器套适配器，保证同一容器只对应一个节点，再按依赖做 deepStart 并等全部完成；单个启动前先看是否已在运行。",
+  "slot": "用户只能配 sequential 或 parallel。",
+  "check": "启动期（ApplicationContextInitializer）读属性，认不出的值抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersStartup.java",
+    63,
+    "start"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersStartup.java",
+    52,
+    "deepStart"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersStartup.java",
+    79,
+    "IllegalArgumentException"
+   ],
+   [
+    "core/spring-boot-testcontainers/src/main/java/org/springframework/boot/testcontainers/lifecycle/TestcontainersLifecycleApplicationContextInitializer.java",
+    39,
+    "get"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两套算法写死在枚举里，不能登记第三种；启动时选定，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-07",
+  "name": "Docker Compose 启动期生命周期（DockerComposeLifecycleManager）",
+  "what": "应用启动时顺手把开发用的依赖服务拉起来，等它们可用，退出时停掉自己拉起的那些。",
+  "fixed": "依次：AOT、未启用、在测试里则跳过；定位 compose 文件；没有定义服务就告警返回；取在跑的服务；按管理方式决定是否执行启动命令（默认只要有服务在跑就整个不启动），启动失败时记下 compose 日志再抛；只有本次启动了且允许停时才登记停止动作到关闭钩子；去掉忽略的服务；按需等就绪；向监听者发就绪事件。",
+  "slot": "用属性选启动命令（up 或 start）、停止命令（stop 或 down）、超时、跳过规则；监听 DockerComposeServicesReadyEvent 拿服务列表。",
+  "check": "启动期：找不到 compose 文件由 Assert.state 报错；启动命令失败、就绪超时都让启动失败；没有定义服务只告警。",
+  "anchors": [
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+    97,
+    "shouldSkip"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+    117,
+    "shouldSkip"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+    133,
+    "shutdownHandlers"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+    143,
+    "publishEvent"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/StartCommand.java",
+    26,
+    "UP"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的；默认的跳过规则是有任何服务在跑就整个不启动，不逐个补齐。",
+  "also": [
+   "X05/S09",
+   "X12/S20",
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-08",
+  "name": "等依赖服务就绪：轮询探测加总期限（ServiceReadinessChecks）",
+  "what": "容器进程起来了不等于服务能接请求，应用要等到端口真的可用再继续。",
+  "fixed": "对每个服务的每个 TCP 端口建连接并试读：连不上或立即断开算未就绪，读超时算就绪；有未就绪的就睡 1 秒整批重查，超过总期限（默认 2 分钟）抛 ReadinessTimeoutException，带上每个服务的原因。",
+  "slot": "属性调总期限、连接与读超时、何时等待；服务上打标签可整个跳过检查或只跳过 TCP 检查。",
+  "check": "启动期：超时抛 ReadinessTimeoutException。",
+  "anchors": [
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/ServiceReadinessChecks.java",
+    65,
+    "while"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/ServiceReadinessChecks.java",
+    72,
+    "ReadinessTimeoutException"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/ServiceReadinessChecks.java",
+    86,
+    "check"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/TcpConnectServiceReadinessCheck.java",
+    58,
+    "read"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "由框架在外部轮询，依赖方自己不会说稍后再来；探测办法只有写死的 TCP 一种，不能登记别的；间隔固定。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": "总期限内固定间隔轮询"
+ },
+ {
+  "id": "Z07-09",
+  "name": "Docker 命令对象与唯一执行器（DockerCliCommand、DockerCli）",
+  "what": "对 docker 和 compose 的每种调用要拼参数、起进程、解析输出，不同版本参数还不一样。",
+  "fixed": "每个命令是一个子类，声明走哪个可执行程序、日志级别、返回类型、按版本生成参数；执行器唯一：拼公共前缀（compose 文件、profile、附加参数）、起进程、非零退出抛错、按声明类型解析输出。可执行程序先试 docker compose，再退到 docker-compose。",
+  "slot": "在 sealed 类里加一个子类（框架内部扩展）。",
+  "check": "编译期限定命令集合（sealed）；运行期非零退出抛 ProcessExitException，解析失败抛 DockerOutputParseException，docker 没装或没启动在建执行器时抛专门异常。",
+  "anchors": [
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/core/DockerCli.java",
+    67,
+    "run"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/core/DockerCli.java",
+    71,
+    "run"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/core/DockerCliCommand.java",
+    162,
+    "isLessThan"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/core/DockerCliCommand.java",
+    170,
+    "ComposeUp"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/core/DockerCli.java",
+    166,
+    "docker-compose"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "是框架往外发的命令表，不是对外提供的操作：没有权限和参数规格检查，使用者加不了行。",
+  "also": [
+   "X04/S06",
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-10",
+  "name": "服务标签微调个别容器的处理（org.springframework.boot.* 标签）",
+  "what": "标准流程对所有服务一样，个别服务要忽略、不做就绪检查、冒充另一种镜像名或带 SSL 证书。",
+  "fixed": "流程在固定几处按标签名查：是否忽略、是否跳过就绪检查或 TCP 检查、认领时用哪个名字、组装证书包（PEM 与 JKS 不能同时配）。",
+  "slot": "在 compose 文件的服务上写约定好的标签。",
+  "check": "标签名写错没人拦（当作没配）；PEM 与 JKS 同时配在取证书包时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/DockerComposeLifecycleManager.java",
+    188,
+    "IGNORE_LABEL"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/lifecycle/ServiceReadinessChecks.java",
+    99,
+    "DISABLE_LABEL"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/service/connection/ConnectionNamePredicate.java",
+    39,
+    "labels"
+   ],
+   [
+    "core/spring-boot-docker-compose/src/main/java/org/springframework/boot/docker/compose/service/connection/DockerComposeConnectionDetailsFactory.java",
+    142,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-11",
+  "name": "文件变更监视：安静期合并后单线程触发（FileWatcher）",
+  "what": "证书文件常被分几步写、经软链接切换；要等改动停下来再重新加载，且同一动作只做一次。",
+  "fixed": "登记时把软链接链上的路径和所在目录都注册到 WatchService；唯一守护线程按安静期轮询：有事件就把命中的动作放进集合（自动去重），整个安静期没有事件才逐个执行并清空，单个动作抛错只记日志。关闭时停线程并等它结束。",
+  "slot": "调用 watch(路径集合, Runnable)。",
+  "check": "登记期：路径不是文件或目录抛 IOException 并包成 UncheckedIOException；运行期动作异常只记 error 日志。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+    199,
+    "poll"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+    202,
+    "clear"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+    237,
+    "add"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+    79,
+    "register"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/FileWatcher.java",
+    120,
+    "isSymbolicLink"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S21",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "合并之外再加安静期"
+ },
+ {
+  "id": "Z07-12",
+  "name": "属性声明的证书包登记与文件变更后整包重建（SslPropertiesBundleRegistrar）",
+  "what": "证书到期换新文件后，应用不重启就换上新的证书包。",
+  "fixed": "按属性里的每个名字建包并登记；开了 reload-on-update 就把包里引用的文件交给 Z07-11 监视，变化后用同一个构造函数重新建一整个包，再调 updateBundle 替换；构建过程抛错则不替换。开了 verify-keys 时构建阶段核对私钥与证书链。",
+  "slot": "配置 spring.ssl.bundle.pem / jks；使用方在登记表上挂更新回调。",
+  "check": "启动期：建包或监视失败抛 IllegalStateException（内联 PEM 或非文件资源不可监视，有专门的失败分析）；重载时的异常由监视线程记日志。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslPropertiesBundleRegistrar.java",
+    55,
+    "registerBundle"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslPropertiesBundleRegistrar.java",
+    71,
+    "updateBundle"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/PropertiesSslBundle.java",
+    129,
+    "matchesAny"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/BundleContentProperty.java",
+    51,
+    "BundleContentNotWatchableException"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "新包建好后整个换上，但没有独立的整包验证步骤：密钥库到用时才生成，只有可选的私钥匹配检查在替换前做。",
+  "also": [
+   "X17/S39",
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-13",
+  "name": "证书包登记器收集（SslBundleRegistrar）",
+  "what": "证书包可以来自属性，也可以来自别的模块；建登记表时统一收进来。",
+  "fixed": "建 DefaultSslBundleRegistry 时按顺序调用容器里全部 SslBundleRegistrar，每个往登记表里加自己的包。",
+  "slot": "声明一个 SslBundleRegistrar Bean。",
+  "check": "启动期：重名包由登记表 Assert.state 拒绝（在 DefaultSslBundleRegistry.registerBundle）。用户自己定义了 SslBundles 或 SslBundleRegistry 时这一步不发生。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslAutoConfiguration.java",
+    53,
+    "registerBundles"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslBundleRegistrar.java",
+    26,
+    "registerBundles"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/ssl/SslPropertiesBundleRegistrar.java",
+    45,
+    "registerBundles"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只是按顺序收集登记，没有分级和依赖顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-14",
+  "name": "视图由哪种模板引擎提供：认领链（TemplateAvailabilityProviders）",
+  "what": "给一个视图名，要知道有没有某个模板引擎能渲染它。",
+  "fixed": "从 spring.factories 加载全部提供方，按顺序问，第一个说有的胜出，都没有返回 null。基于路径的基类固定做法：类在场才绑定该引擎属性，按 loaderPath 加前后缀查资源是否存在。",
+  "slot": "实现 TemplateAvailabilityProvider（或继承 PathBasedTemplateAvailabilityProvider）并登记到 spring.factories。",
+  "check": "无：没有提供方认领只返回 null，由调用方处理。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+    82,
+    "loadFactories"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+    148,
+    "isTemplateAvailable"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/PathBasedTemplateAvailabilityProvider.java",
+    55,
+    "exists"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProvider.java",
+    29,
+    "isTemplateAvailable"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-15",
+  "name": "模板可用性查询结果缓存（含查无此项）",
+  "what": "每次出错页或欢迎页判断都扫一遍资源太费，查过的视图名记下来。",
+  "fixed": "缓存可用属性关掉；先查并发表，没有就加锁遍历提供方，查不到也存一个占位对象；超过 1024 条时淘汰旧条目。",
+  "slot": "填充逻辑即认领链，使用者只能加提供方。",
+  "check": "无。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+    133,
+    "resolved"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+    137,
+    "NONE"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/template/TemplateAvailabilityProviders.java",
+    53,
+    "remove"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充函数写死；加锁后不再复查缓存，并发时同一个名字可能查多次；模板文件变了不会作废。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-16",
+  "name": "应用任务执行器按条件与线程模型装配（TaskExecutorConfigurations）",
+  "what": "异步和启动任务要一个默认执行器：用户有自己的 Executor 就让开，开虚拟线程时换一种实现。",
+  "fixed": "条件是没有任何 Executor Bean 或 mode=force；虚拟线程下建 SimpleAsyncTaskExecutor，平台线程下建惰性的 ThreadPoolTaskExecutor，同用一个 Bean 名；用户的 AsyncConfigurer 被包一层兜底到它；没有 bootstrapExecutor 时给它起别名。",
+  "slot": "用属性开虚拟线程或 force；定义自己的 Executor、AsyncConfigurer；用 TaskDecorator 和各种 Customizer 调整。",
+  "check": "启动期按条件决定装不装；getAsyncExecutor 用到时才按名取 Bean。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/TaskExecutorConfigurations.java",
+    81,
+    "VIRTUAL"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/TaskExecutorConfigurations.java",
+    88,
+    "PLATFORM"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/TaskExecutorConfigurations.java",
+    233,
+    "force"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/TaskExecutorConfigurations.java",
+    260,
+    "getApplicationTaskExecutor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两套实现写死在条件注解里，不能登记第三种；启动时定下，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-17",
+  "name": "默认任务调度器按线程模型二选一（DefaultTaskSchedulerConfiguration）",
+  "what": "开了定时任务而用户没给调度器时补一个，虚拟线程下换实现。",
+  "fixed": "有 @Scheduled 处理器且没有 TaskScheduler、ScheduledExecutorService 时导入；按线程模型建 ThreadPoolTaskScheduler 或 SimpleAsyncTaskScheduler，同用一个 Bean 名。",
+  "slot": "定义自己的调度器，或用属性与 Customizer 调整。",
+  "check": "启动期按条件决定。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/TaskSchedulingConfigurations.java",
+    48,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/DefaultTaskSchedulerConfiguration.java",
+    45,
+    "taskScheduler"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/task/DefaultTaskSchedulerConfiguration.java",
+    52,
+    "taskSchedulerVirtualThreads"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两套实现写死在条件注解里；启动时定下，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-18",
+  "name": "数据仓库自动配置基类（AbstractRepositoryConfigurationSourceSupport）",
+  "what": "每种存储都要在没手写 @EnableXxxRepositories 时按自动配置包扫描仓库，做法相同，只有三样不同。",
+  "fixed": "基类实现导入登记：用子类给的注解和配置类拼出配置源，扫描包固定取自动配置包，再交给 RepositoryConfigurationDelegate 用子类给的扩展登记。",
+  "slot": "子类实现 getAnnotation、getConfiguration、getRepositoryConfigurationExtension，可覆盖 getBootstrapMode。",
+  "check": "编译器要求实现三个抽象方法。",
+  "anchors": [
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/data/AbstractRepositoryConfigurationSourceSupport.java",
+    56,
+    "registerRepositoriesIn"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/data/AbstractRepositoryConfigurationSourceSupport.java",
+    80,
+    "getAnnotation"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/data/AbstractRepositoryConfigurationSourceSupport.java",
+    92,
+    "getRepositoryConfigurationExtension"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "接口表只有三项配置值和一个可选项；没有按请求或配置选一家的步骤，哪家生效靠外面的条件。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ }
+]

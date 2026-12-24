@@ -1,0 +1,751 @@
+[
+ {
+  "id": "Z01-01",
+  "name": "启动主流程与失败收尾（SpringApplication.run / handleRunFailure）",
+  "what": "把一次应用启动固定成一串有先后的步骤，任何一步抛错都走同一套收尾。",
+  "fixed": "开关闭钩子→建引导上下文并跑 BootstrapRegistryInitializer→starting→准备环境（默认属性、命令行参数、applicationInfo，environmentPrepared 之后把默认属性和应用信息挪到末尾，再把 spring.main.* 绑回启动对象）→横幅→建上下文→prepareContext（初始化器、contextPrepared、关引导上下文、登记单例、装载来源、contextLoaded）→登记关闭钩子并 refresh→afterRefresh→记启动耗时→started→Runner→ready。出错：定退出码→failed 监听→报告失败→关上下文并从钩子里摘掉。",
+  "slot": "子类覆盖 configureEnvironment、postProcessApplicationContext、applyInitializers、load、refresh、afterRefresh 等受保护方法；使用者用 setter、SpringApplicationBuilder 或 spring.main.* 属性调开关。",
+  "check": "运行时（启动期）：prepareContext 里没有任何来源时 Assert 失败（AOT 模式跳过）；环境里出现 spring.main.environment-prefix 时在 prepareEnvironment 里抛错；AOT 模式找不到生成的初始化器时抛 AotInitializerNotFoundException。步骤顺序本身写死在 run 里，无从填错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    293,
+    "run"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    305,
+    "prepareEnvironment"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    345,
+    "moveToEnd"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    402,
+    "No sources defined"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    793,
+    "handleRunFailure"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    751,
+    "afterRefresh"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的清单；子类只能覆盖其中几步；没有逐步撤销，失败时只有整体关上下文。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-02",
+  "name": "启动阶段监听（SpringApplicationRunListener / EventPublishingRunListener）",
+  "what": "别的模块要在启动的固定阶段知情，而此时容器可能还不存在。",
+  "fixed": "starting、environmentPrepared、contextPrepared、contextLoaded、started、ready、failed 七个点，按列表顺序挨个调监听器，每个阶段包一个 StartupStep。内置实现把阶段转成 SpringApplicationEvent：上下文可用前用自带广播器，contextLoaded 时把应用级监听器交给上下文；started 后发存活状态 CORRECT，ready 后发就绪状态 ACCEPTING_TRAFFIC；failed 时上下文不活跃就改用自带广播器并只记监听器异常。",
+  "slot": "在 META-INF/spring.factories 登记 SpringApplicationRunListener（构造器可收 SpringApplication、String[]），或更常见地登记或 addListeners 一个 ApplicationListener 订阅对应事件。",
+  "check": "运行时：除 failed 外监听器抛错会让启动失败；failed 阶段的异常被吞掉只记日志。回调无返回值，不能否决，只能靠抛异常打断。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationRunListeners.java",
+    113,
+    "doWithListeners"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationRunListener.java",
+    31,
+    "SpringApplicationRunListener"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java",
+    81,
+    "contextLoaded"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java",
+    94,
+    "CORRECT"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationRunListeners.java",
+    89,
+    "callFailedListener"
+   ],
+   [
+    "core/spring-boot/src/main/resources/META-INF/spring.factories",
+    26,
+    "EventPublishingRunListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-03",
+  "name": "启动插手钩子（SpringApplication.withHook / SpringApplicationHook / AbandonedRunException）",
+  "what": "AOT 处理、测试、from(main) 要在不改用户 main 方法的前提下插手一次启动：追加来源、拿到上下文、或在装载完就叫停。",
+  "fixed": "withHook 把钩子放进 ThreadLocal，执行动作后在 finally 里移除；getRunListeners 时取出钩子返回的监听器追加到末尾；抛 AbandonedRunException 时 handleRunFailure 原样返回，不算启动失败。from(...).run 用一次性包装保证钩子只生效一次。",
+  "slot": "实现 SpringApplicationHook.getRunListener 返回一个 SpringApplicationRunListener（可返回 null）；或用 SpringApplication.from(main).with(...).run(args)。",
+  "check": "运行时：from(...) 之后取 getApplicationContext 时没有或不止一个根上下文会 Assert 失败；AOT 处理器没收到 AbandonedRunException 时抛 IllegalStateException。其余无检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    1452,
+    "withHook"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    446,
+    "getRunListener"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    795,
+    "AbandonedRunException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    1680,
+    "compareAndSet"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationAotProcessor.java",
+    106,
+    "AbandonedRunException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "钩子只有一个线程局部槽位，不是多方登记的链；叫停靠抛约定的异常，不是裁决返回值。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-04",
+  "name": "引导期注册表（BootstrapRegistry / DefaultBootstrapContext）",
+  "what": "应用上下文还没建出来时，几个早期步骤要共享造价高的对象，并在上下文就绪时交接出去。",
+  "fixed": "按类型登记供应函数；取用时在同一把锁里先查实例，没有才调供应函数，单例缓存、原型每次新建，返回 null 不缓存；prepareContext 中初始化器和 contextPrepared 之后调 close，广播 BootstrapContextClosedEvent。",
+  "slot": "BootstrapRegistryInitializer（spring.factories 或 addBootstrapRegistryInitializer）里 register / registerIfAbsent 一个 InstanceSupplier，可 withScope；addCloseListener 里把实例转给应用上下文。",
+  "check": "运行时（启动期）：实例已造出后再 register 覆盖会 Assert 失败；get 未登记的类型抛 IllegalStateException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+    109,
+    "getInstance"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/DefaultBootstrapContext.java",
+    51,
+    "already been created"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/BootstrapRegistry.java",
+    89,
+    "InstanceSupplier"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/bootstrap/BootstrapRegistry.java",
+    80,
+    "addCloseListener"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    382,
+    "close"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": "只填一次、到交接点即弃、没有失效问题的启动期惰性注册表。"
+ },
+ {
+  "id": "Z01-05",
+  "name": "启动扩展的收集与按序应用（spring.factories：ApplicationContextInitializer / ApplicationListener / BootstrapRegistryInitializer）",
+  "what": "让各个 jar 不改启动代码就能在启动时插入自己的初始化和监听。",
+  "fixed": "构造 SpringApplication 时从所有 META-INF/spring.factories 收集三类扩展；读取时按注解顺序排序；prepareContext 里逐个调初始化器，先核对它声明的泛型类型能接住当前上下文；AOT 模式下把生成的初始化器挪到最前。",
+  "slot": "在自己 jar 的 spring.factories 写一行类名，或 addInitializers / addListeners / addBootstrapRegistryInitializer 手工追加。",
+  "check": "运行时（启动期）：applyInitializers 里泛型解析不出或上下文类型不符时 Assert 失败。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    269,
+    "BootstrapRegistryInitializer"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    270,
+    "setInitializers"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    609,
+    "Unable to call initializer"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    1470,
+    "sort"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    421,
+    "addAll"
+   ],
+   [
+    "core/spring-boot/src/main/resources/META-INF/spring.factories",
+    33,
+    "ApplicationContextInitializer"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "清单是各 jar 手写的资源文件行，不是部件就地用标记声明；只有排序，没有分级。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-06",
+  "name": "应用可用性状态（AvailabilityChangeEvent / ApplicationAvailabilityBean）",
+  "what": "存活和就绪两种状态由任何部件改，探针和别的部件随时查或订阅。",
+  "fixed": "改状态就是发一个带状态的事件；ApplicationAvailabilityBean 按状态枚举类型记最后一个事件；查不到时调用方给缺省，getLivenessState 缺省 BROKEN、getReadinessState 缺省 REFUSING_TRAFFIC。启动时 started 后置 CORRECT，ready 后置 ACCEPTING_TRAFFIC。",
+  "slot": "任何部件调 AvailabilityChangeEvent.publish；订阅方写 ApplicationListener<AvailabilityChangeEvent<某状态>>；新状态类型实现 AvailabilityState。",
+  "check": "无：状态之间能不能这样改不做任何检查，后写覆盖先写。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/availability/AvailabilityChangeEvent.java",
+    78,
+    "publish"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/availability/ApplicationAvailabilityBean.java",
+    69,
+    "put"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/availability/ApplicationAvailability.java",
+    31,
+    "BROKEN"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/availability/AvailabilityState.java",
+    17,
+    "AvailabilityState"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java",
+    100,
+    "ACCEPTING_TRAFFIC"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-07",
+  "name": "启动失败诊断链（SpringBootExceptionReporter / FailureAnalyzers / FailureAnalyzer / FailureAnalysisReporter）",
+  "what": "把启动异常翻成「出了什么事、怎么改」的说明，各模块只管认自己的异常。",
+  "fixed": "上报器挨个问，第一个返回 true 的接手，都不接手就记通用错误日志；FailureAnalyzers 按顺序问分析器，第一个给出非 null 结果的胜出，单个分析器抛错只记 trace 继续，末尾固定垫一个 FailureAnalyzedException 分析；结果交给所有 FailureAnalysisReporter 输出。AbstractFailureAnalyzer 沿 cause 链按泛型类型找目标异常。",
+  "slot": "继承 AbstractFailureAnalyzer<某异常>（或注入类的 AbstractInjectionFailureAnalyzer）并在 spring.factories 登记，构造器可收 BeanFactory、Environment；输出方式实现 FailureAnalysisReporter。",
+  "check": "运行时：分析器构造失败只记日志跳过；分析出错被忽略；无人认领时退回打印原始异常。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/diagnostics/FailureAnalyzers.java",
+    79,
+    "analyze"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/diagnostics/FailureAnalyzers.java",
+    99,
+    "FailureAnalysisReporter"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/diagnostics/AbstractFailureAnalyzer.java",
+    25,
+    "findCause"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    834,
+    "exceptionReporters"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/diagnostics/FailureAnalyzers.java",
+    99,
+    "reporters"
+   ],
+   [
+    "core/spring-boot/src/main/resources/META-INF/spring.factories",
+    56,
+    "FailureAnalyzer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-08",
+  "name": "退出码裁定（ExitCodeGenerator / ExitCodeExceptionMapper / ExitCodeGenerators）",
+  "what": "多个部件都能对进程退出码发表意见，要得出一个值。",
+  "fixed": "收集生成器并按顺序排序，挨个取值，第一个非 0 的胜出，取值抛异常按 1。启动失败时先问容器里的异常映射器，得 0 再沿 cause 链找自带退出码的异常；非 0 就发 ExitCodeEvent 并记到主线程的异常处理器，处理器最后 System.exit；SpringApplication.exit 走同一套再关上下文。",
+  "slot": "声明 ExitCodeGenerator 或 ExitCodeExceptionMapper bean，或让异常类实现 ExitCodeGenerator。",
+  "check": "无：0 表示不表态，没人表态不报错。启动失败且上下文未激活时映射器不被调用。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/ExitCodeGenerators.java",
+    81,
+    "getExitCode"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    884,
+    "getExitCodeFromException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    906,
+    "ExitCodeGenerator"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/ExitCodeExceptionMapper.java",
+    16,
+    "ExitCodeExceptionMapper"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringBootExceptionHandler.java",
+    64,
+    "exit"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    1391,
+    "ExitCodeGenerators"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "没人认领时直接当 0 处理，不报统一错误；认领与否靠返回值是否为 0，没有单独的「不归我」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-09",
+  "name": "进程级关闭钩子（SpringApplicationShutdownHook / SpringApplicationShutdownHandlers）",
+  "what": "一个 JVM 只挂一个钩子，保证先关完所有应用上下文，再做日志收尾之类的全局清理。",
+  "fixed": "上下文在 refresh 前登记，失败的摘掉；钩子运行时置 inProgress 并拷贝清单，依次关闭活跃上下文（按登记顺序，每个轮询等到不活跃，最多 10 分钟）→已发过关闭事件的上下文→登记的动作按登记的相反顺序执行。动作按对象同一性去重。",
+  "slot": "SpringApplication.getShutdownHandlers().add / remove 一个 Runnable；setRegisterShutdownHook(false) 可让上下文不进钩子。",
+  "check": "运行时：关闭进行中再登记或移除抛 IllegalStateException（Shutdown in progress）。单个动作抛错无隔离。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+    94,
+    "run"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+    103,
+    "reverse"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+    132,
+    "closeAndWait"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+    168,
+    "add"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHook.java",
+    157,
+    "Shutdown in progress"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationShutdownHandlers.java",
+    30,
+    "add"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有全局动作是反序归还，上下文按登记正序关；一个动作抛错后面的不再执行。",
+  "also": [
+   "X10/S15",
+   "X16/S36"
+  ],
+  "refine": "进程级、分组有先后（先容器后全局动作）的归还清单。"
+ },
+ {
+  "id": "Z01-10",
+  "name": "全局延迟初始化与排除裁决（LazyInitializationBeanFactoryPostProcessor / LazyInitializationExcludeFilter）",
+  "what": "一个开关让所有 bean 延迟创建，同时让必须早建的部件能把自己排除。",
+  "fixed": "开启后在 bean 工厂后处理阶段遍历定义：自己写了 lazyInit 的不动；否则问全部过滤器（用户 bean 加上 SmartInitializingSingleton 和基础设施角色两个内置项），任一说排除就保持原样，都不说才置为延迟。",
+  "slot": "声明一个 static 的 LazyInitializationExcludeFilter bean，或用 forBeanTypes(...)。",
+  "check": "无：过滤器写漏了不会报错，表现为该 bean 迟迟不创建；取不到类型的 bean 不问过滤器，直接置延迟。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/LazyInitializationBeanFactoryPostProcessor.java",
+    69,
+    "lazyInit"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/LazyInitializationBeanFactoryPostProcessor.java",
+    91,
+    "isExcluded"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/LazyInitializationBeanFactoryPostProcessor.java",
+    74,
+    "setLazyInit"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/LazyInitializationExcludeFilter.java",
+    36,
+    "LazyInitializationExcludeFilter"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    393,
+    "LazyInitializationBeanFactoryPostProcessor"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-11",
+  "name": "启动后任务（ApplicationRunner / CommandLineRunner）",
+  "what": "应用起来后、宣布就绪前跑一批使用者的任务。",
+  "fixed": "started 之后，上下文在运行才执行：按类型取全部 Runner，按依赖比较器排序（认工厂方法和目标类上的顺序注解），挨个调用；两个接口都实现的两个方法都调；之后才发 ready。",
+  "slot": "声明实现 ApplicationRunner（收解析过的参数）或 CommandLineRunner（收原始参数）的 bean，用 @Order 排序。",
+  "check": "运行时（启动期）：任务抛异常包成 IllegalStateException，整个启动按失败处理，不会置就绪。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    754,
+    "callRunners"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    766,
+    "sorted"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    789,
+    "Failed to execute"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/ApplicationRunner.java",
+    22,
+    "ApplicationRunner"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/CommandLineRunner.java",
+    25,
+    "CommandLineRunner"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-12",
+  "name": "按应用类型挑上下文与环境（ApplicationContextFactory）",
+  "what": "Servlet、响应式、非 Web 应用要各自的上下文类和环境类，由对应模块提供。",
+  "fixed": "缺省工厂按 spring.factories 顺序挨个问各工厂，第一个返回非 null 的胜出；都不认领时用注解配置上下文（AOT 模式用 GenericApplicationContext）；环境按同样方式问，最后退到 ApplicationEnvironment；prepareEnvironment 末尾按推断类型转换环境。",
+  "slot": "模块登记 ApplicationContextFactory，只认自己的 WebApplicationType、其余返回 null；使用者可 setApplicationContextFactory 整个替换。",
+  "check": "运行时（启动期）：创建抛异常包成 IllegalStateException；返回 null 时 createApplicationContext 里 Assert 失败。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/DefaultApplicationContextFactory.java",
+    66,
+    "loadFactories"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/DefaultApplicationContextFactory.java",
+    69,
+    "result"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/DefaultApplicationContextFactory.java",
+    44,
+    "create"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/ApplicationContextFactory.java",
+    68,
+    "create"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    471,
+    "ApplicationEnvironment"
+   ],
+   [
+    "module/spring-boot-web-server/src/main/resources/META-INF/spring.factories",
+    2,
+    "ApplicationContextFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "都不认领时静默退到缺省实现，不报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-13",
+  "name": "Web 应用类型推断（WebApplicationType.Deducer）",
+  "what": "启动最早期根据类路径决定是 Servlet、响应式还是非 Web。",
+  "fixed": "构造 SpringApplication 时按顺序问 spring.factories 里的推断器，第一个非 null 胜出；都不答时，Servlet 指示类齐全就判 SERVLET，否则 NONE。",
+  "slot": "模块实现 Deducer 并登记（webmvc、webflux 各一个）；使用者用 setWebApplicationType 或 spring.main.web-application-type 覆盖。",
+  "check": "无：判错不报错。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/WebApplicationType.java",
+    53,
+    "Deducer"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/WebApplicationType.java",
+    59,
+    "isServletApplication"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/WebApplicationType.java",
+    95,
+    "Deducer"
+   ],
+   [
+    "module/spring-boot-webflux/src/main/java/org/springframework/boot/webflux/WebFluxWebApplicationTypeDeducer.java",
+    24,
+    "WebFluxWebApplicationTypeDeducer"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    267,
+    "deduce"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "都不认领时按内置类路径判断给缺省值，不报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-14",
+  "name": "启动横幅（Banner / SpringApplicationBannerPrinter）",
+  "what": "启动时打印一个可整体替换的横幅。",
+  "fixed": "模式 OFF 不打（没显式设置时，配了控制台结构化日志也默认 OFF）；实现按固定优先级取一个：banner.txt 类资源文本 > 代码里 setBanner 的 > 内置；按模式打到控制台或日志；打过的横幅登记为 springBootBanner 单例。文本横幅做占位符和颜色替换。",
+  "slot": "放一个文本资源（spring.banner.location 改位置）或实现 Banner 交给 setBanner。",
+  "check": "无：文本横幅读取或替换出错只记警告，启动继续。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationBannerPrinter.java",
+    62,
+    "getBanner"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplicationBannerPrinter.java",
+    70,
+    "DEFAULT_BANNER"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/Banner.java",
+    31,
+    "printBanner"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/ResourceBanner.java",
+    64,
+    "resolvePlaceholders"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/ApplicationProperties.java",
+    100,
+    "structuredLoggingEnabled"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+    553,
+    "Mode.LOG"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只在启动时按固定优先级定一次，运行中不换；不是按名登记的多套。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-15",
+  "name": "父子应用层级与级联关闭（SpringApplicationBuilder / ParentContextCloserApplicationListener）",
+  "what": "用一串构建器拼出父子上下文，父先起；父关时子要跟着关。",
+  "fixed": "子 run 时先 run 父并把父作为初始化器设进子上下文；子刷新后发 ParentContextAvailableEvent，关闭监听器据此在父上挂一个弱引用监听；父收到 ContextClosedEvent 时若子仍活跃就关子。子缺省不登记进程关闭钩子。",
+  "slot": "用 parent(...)、child(...)、sibling(...) 声明层级；子类覆盖 createContextCloserListener 换关闭动作。",
+  "check": "运行时：构建器上没有父时 sibling 抛 IllegalStateException；层级摆法本身不检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/builder/SpringApplicationBuilder.java",
+    156,
+    "ParentContextApplicationContextInitializer"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextApplicationContextInitializer.java",
+    66,
+    "publishEvent"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextCloserApplicationListener.java",
+    54,
+    "addApplicationListener"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextCloserApplicationListener.java",
+    83,
+    "close"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/builder/ParentContextCloserApplicationListener.java",
+    64,
+    "createContextCloserListener"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只管下线先后（父关先关子），没有排空和「尝试进入」；上线的「最后一步才露面」不在这条里。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-16",
+  "name": "日志系统随启动阶段分步初始化与清理（LoggingApplicationListener）",
+  "what": "日志要在配置读出来之前先安静下来，读出来之后再正式配置，关闭或启动失败时清理。",
+  "fixed": "starting：选日志系统并 beforeInitialize；environmentPrepared：写系统属性、日志文件、debug/trace 开关→initialize（logging.config）→分组与级别→按需登记关闭动作；prepared：登记单例和一个 SmartLifecycle；关闭或 failed：cleanUp。",
+  "slot": "子类覆盖 initialize、initializeSpringBootLogging、setLogLevels；使用者用 logging.config、logging.level.*、logging.group.* 配；日志系统本身由 LoggingSystemFactory 提供（另一分区）。",
+  "check": "运行时（启动期）：指定的日志配置加载失败时打到 stderr 并抛 IllegalStateException；单个级别设置失败只记错误日志。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    227,
+    "onApplicationStartingEvent"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    282,
+    "initialize"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    341,
+    "IllegalStateException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    373,
+    "getLogLevelConfigurer"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    424,
+    "getShutdownHandlers"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/logging/LoggingApplicationListener.java",
+    466,
+    "cleanupLoggingSystem"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤按事件类型写死在一个监听器里，不是登记的清单；没有逐步撤销，只有整体 cleanUp。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-17",
+  "name": "配置类分组排序合并（Configurations / UserConfigurations）",
+  "what": "用户配置和自动配置混在一起交给测试运行器时，要保证固定的先后。",
+  "fixed": "先按组的顺序值再按类名排序；相邻同类型的组用该类型的 merge 合并（有排序器就重新排）；最后按组顺序摊平成类数组。UserConfigurations 固定排最低优先级。",
+  "slot": "继承 Configurations，实现 merge 并用 Ordered 给出级别、可带排序器和 bean 名生成器（UserConfigurations、AutoConfigurations）。",
+  "check": "编译器：merge 是抽象方法；级别给错无人检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/annotation/Configurations.java",
+    155,
+    "collate"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/annotation/Configurations.java",
+    162,
+    "merge"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/annotation/Configurations.java",
+    112,
+    "merge"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/annotation/UserConfigurations.java",
+    30,
+    "LOWEST_PRECEDENCE"
+   ],
+   [
+    "core/spring-boot-autoconfigure/src/main/java/org/springframework/boot/autoconfigure/AutoConfigurations.java",
+    27,
+    "Configurations"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "清单由调用方直接传入，不靠部件自声明收集，也没有依赖就绪；只解决「几类来源谁先谁后」。",
+  "also": [],
+  "refine": "按来源类别分层、层内各用自己的排序器。"
+ }
+]

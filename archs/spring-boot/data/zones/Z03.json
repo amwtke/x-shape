@@ -1,0 +1,640 @@
+[
+ {
+  "id": "Z03-01",
+  "name": "配置属性来源的统一表示（ConfigurationPropertySource 与 PropertySource 适配）",
+  "what": "环境里各种 PropertySource 的键名写法不一；绑定器只认「规范名 → 值 + 出处」这一种接口。适配结果再反挂回 Environment，让 getProperty 也按同样的规则找。",
+  "fixed": "遍历时把嵌套的子环境压栈展开，跳过占位来源和自己挂上去的那一个（SpringConfigurationPropertySources.fetchNext）；每个 PropertySource 适配一次并软引用缓存，底层对象换了就重建（adapt）；查值时拿 ConfigurationPropertyName 去问，拿回带 Origin 的 ConfigurationProperty；attach 把适配视图放在环境来源的第一个。",
+  "slot": "实现 ConfigurationPropertySource（getConfigurationProperty，可选 containsDescendantOf；能枚举的实现 IterableConfigurationPropertySource），或直接用 MapConfigurationPropertySource，传给 Binder 构造器；带前缀的 PropertySource 实现 PropertySourceInfo。",
+  "check": "编译器（接口方法）；名字不合规范时 ConfigurationPropertyName.of 在调用当时抛 InvalidConfigurationPropertyNameException；containsDescendantOf 答错（明明有却报 ABSENT）没有任何检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringConfigurationPropertySources.java",
+    60,
+    "SpringConfigurationPropertySource.from"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringConfigurationPropertySources.java",
+    98,
+    "fetchNext"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySource.java",
+    35,
+    "getConfigurationProperty"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySources.java",
+    87,
+    "addFirst"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/MapConfigurationPropertySource.java",
+    27,
+    "IterableConfigurationPropertySource"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "S07 里「内部表示是按键拉取的接口（带出处）」可以和「整份翻译成数据」分开。"
+ },
+ {
+  "id": "Z03-02",
+  "name": "规范名与各来源键名的互译（source.PropertyMapper：默认写法与环境变量写法、旧写法兼容）",
+  "what": "同一个属性在系统环境变量里写成大写下划线、在文件里写成短横线；按来源类型换一套翻译，老写法继续认得。",
+  "fixed": "按来源类型选定翻译器数组（系统环境变量先用环境变量翻译器，再用默认的）；查值时挨个翻译器生成候选键，第一个取到值的胜出；可枚举来源另按反向翻译建「规范名 → 原键名」表，祖先判断把各翻译器的判断取或（含去短横线的旧写法）。",
+  "slot": "实现包内接口 PropertyMapper 的两个方法（正向生成候选键、反向解析键名），可选 getAncestorOfCheck；只有框架自带的两个实现，装在哪种来源上写死在 SpringConfigurationPropertySource.from。",
+  "check": "无：候选键取不到值或取值抛异常都当没有（getConfigurationProperty 里吞掉异常）；反向解析失败得到空名并被忽略。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringConfigurationPropertySource.java",
+    78,
+    "mapper"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringConfigurationPropertySource.java",
+    163,
+    "SYSTEM_ENVIRONMENT_MAPPERS"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/PropertyMapper.java",
+    43,
+    "map"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SystemEnvironmentPropertyMapper.java",
+    39,
+    "LEGACY_SYSTEM_ENVIRONMENT"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SystemEnvironmentPropertyMapper.java",
+    88,
+    "isLegacyAncestorOf"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译的只是键名，且接口是包内的、装哪几个翻译器写死，外面加不了新写法。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-03",
+  "name": "配置来源的同接口套层：过滤、别名、前缀",
+  "what": "不改底层来源，只看其中一部分、给旧键名起别名、或整体加一个前缀。",
+  "fixed": "withPrefix / withAliases / filter 返回包着原来源的同接口对象：前缀层改名后往下问、把结果名改回来；过滤层不通过就直接返回 null；别名层先问原名、没有再问别名。可枚举的来源套完仍可枚举。",
+  "slot": "调用这三个默认方法并给出谓词、ConfigurationPropertyNameAliases 或前缀；层序由调用处的串接顺序决定。",
+  "check": "编译器；别名表写错键名在 addAliases 调用时由 ConfigurationPropertyName.of 抛错，别名指向不存在的键没有检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySource.java",
+    56,
+    "filter"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/AliasedConfigurationPropertySource.java",
+    37,
+    "getConfigurationProperty"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/PrefixedConfigurationPropertySource.java",
+    36,
+    "getPrefixedName"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/FilteredConfigurationPropertiesSource.java",
+    37,
+    "filtered"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/IterableConfigurationPropertySource.java",
+    70,
+    "PrefixedIterableConfigurationPropertySource"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertyNameAliases.java",
+    53,
+    "addAll"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-04",
+  "name": "可枚举来源的键名映射缓存与过期（SoftReferenceConfigurationPropertyCache、ConfigurationPropertyCaching）",
+  "what": "每次查值都重新翻译全部键名太慢；缓存翻译结果，但可变来源改了要看得见。",
+  "fixed": "取缓存时：软引用被回收就用工厂重建并刷新；过期（默认没设 TTL 即每次都算过期）就调刷新动作，刷新时键名数组没变就直接返回；不可变来源标记为永不过期。",
+  "slot": "经 ConfigurationPropertyCaching.get(environment) 取控制口，enable / disable / setTimeToLive / clear；来源实现 PropertySourceInfo.isImmutable 声明自己不会变。",
+  "check": "无：声称不可变的来源后来变了没有检查；get(sources, underlyingSource) 找不到缓存时在调用当时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SoftReferenceConfigurationPropertyCache.java",
+    88,
+    "get"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SoftReferenceConfigurationPropertyCache.java",
+    104,
+    "hasExpired"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringIterableConfigurationPropertySource.java",
+    251,
+    "lastUpdated"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SpringIterableConfigurationPropertySource.java",
+    195,
+    "isImmutable"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertyCaching.java",
+    38,
+    "setTimeToLive"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "源头没有版本号，靠期限和逐个比较键名数组发现变化（系统环境变量值在刷新时整份复制）；填充与刷新函数是来源自己写死的，使用者只能调期限。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-05",
+  "name": "绑定期间临时打开缓存、结束还原（ConfigurationPropertyCaching.override）",
+  "what": "一次绑定要反复查同一批来源，期间让缓存不过期，绑完恢复原来的过期设置。",
+  "fixed": "Binder.bind 用 try-with-resources 取 CacheOverride：记下原 ttl 与访问时间、改成不过期（原来没设 ttl 的先清一次）；组合来源逐个取、结束时逐个还原；close 只生效一次。",
+  "slot": "来源实现包内接口 CachingConfigurationPropertySource 交出缓存即被纳入。",
+  "check": "编译器只管 AutoCloseable 的签名；try-with-resources 保证还原，别处不用它直接改 ttl 没有检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    354,
+    "override"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SoftReferenceConfigurationPropertyCache.java",
+    73,
+    "UNLIMITED"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/SoftReferenceConfigurationPropertyCache.java",
+    141,
+    "restore"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/ConfigurationPropertySourcesCaching.java",
+    75,
+    "override"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/CachingConfigurationPropertySource.java",
+    31,
+    "CachingConfigurationPropertySource"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有缓存设置这一种东西借出和归还，清单不是边拿边登记的通用释放表；还原按取得顺序而不是相反顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-06",
+  "name": "绑定过程的套层回调 BindHandler（主流程 Binder.bind、忽略错误、拒绝多余键、记录已绑定、Advisor）",
+  "what": "绑定每个节点时要能改目标、否决、改结果、吞错、检查多余键、记账，而不改绑定器本身。",
+  "fixed": "Binder 对每个节点依次调 onStart（返回 null 即跳过）→ 绑定 → 有结果调 onSuccess → 需要时新建并调 onCreate → onFinish；异常交 onFailure，抛出的统一包成 BindException。实现继承 AbstractBindHandler 往父层委托。配置属性的层序写死：记录 → 忽略顶层无转换器 → 类型上带注解的不取直接值 → 按注解加忽略错误、拒绝多余键（深度 0 时扫全部可枚举来源，系统环境变量和系统属性除外）→ 校验 → 最后按序套上各 Advisor。",
+  "slot": "实现 BindHandler 传给 Binder.bind 或构造器；要插进 @ConfigurationProperties 的绑定就登记 ConfigurationPropertiesBindHandlerAdvisor bean，拿到现有层返回新层。",
+  "check": "编译器；多余键、未能绑定在运行时抛 UnboundConfigurationPropertiesException / BindException（@ConfigurationProperties 在建 bean 时）；Advisor 返回的层不委托给传入的层没有检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    356,
+    "onStart"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    374,
+    "onSuccess"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    399,
+    "onFailure"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/AbstractBindHandler.java",
+    42,
+    "parent"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBinder.java",
+    117,
+    "advisor.apply"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/handler/NoUnboundElementsBindHandler.java",
+    80,
+    "checkNoUnboundElements"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBindHandlerAdvisor.java",
+    28,
+    "apply"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": "S41 里「回调接口按阶段分方法、层靠委托父层」可以和「单方法 proceed 链」分开。"
+ },
+ {
+  "id": "Z03-07",
+  "name": "按目标类型分派聚合绑定器（MapBinder / CollectionBinder / ArrayBinder），含深度与来源约束",
+  "what": "标量、映射、集合、数组的取值方式不同；嵌套元素要递归绑定且不能无限套下去。",
+  "fixed": "findProperty 取直接值；按类型依次判 Map、Collection、数组选聚合绑定器，否则按标量转换或对象绑定；聚合绑定器先 bindAggregate 再与现有值 merge；元素绑定时把来源限定到当前来源、深度加一。列表取第一个给出结果的来源并检查跳号的多余下标，映射合并所有来源；对象类型栈防递归（映射元素放行）。",
+  "slot": "继承包内抽象类 AggregateBinder（bindAggregate、merge、isAllowRecursiveBinding）；种类写死在 getAggregateBinder，外面加不了。",
+  "check": "编译器（抽象方法）；下标不连续在运行时抛 UnboundConfigurationPropertiesException。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    416,
+    "getAggregateBinder"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    492,
+    "isBindingDataObject"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/AggregateBinder.java",
+    48,
+    "bindAggregate"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/IndexedElementsBinder.java",
+    114,
+    "assertNoUnboundChildren"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/MapBinder.java",
+    69,
+    "bindEntries"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙是目标类型，但对照关系是写死的几个 if，实现是包内类，别人登记不了新种类。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-08",
+  "name": "对象绑定方式的认领与判定（DataObjectBinder：构造器或 JavaBean；BindConstructorProvider）",
+  "what": "同一个对象类型可以走构造器（不可变）或无参构造加 setter，要按固定规则判定用哪种。",
+  "fixed": "绑定方式已指定就只试那一种，未指定按构造器、JavaBean 的顺序试，第一个返回非 null 的胜出；构造器挑选：@ConstructorBinding 优先，其次（无 @Autowired 时）唯一的有参构造器或 Kotlin 主构造器；@ConfigurationProperties 类型在注册时判出方式并写进 bean 定义属性；都造不出时再以严格模式收集诊断。",
+  "slot": "在构造器上标 @ConstructorBinding、参数标 @DefaultValue / @Name；或给 Binder 传自己的 BindConstructorProvider。",
+  "check": "运行时：getConstructors 里断言（多个 @ConstructorBinding、无参构造器上标注、与 @Autowired 并存）抛 IllegalStateException，@ConfigurationProperties 类型在注册 bean 定义时即触发；缺 -parameters 编译参数只记 debug 并放弃构造器绑定。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    210,
+    "valueObjectBinder"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    507,
+    "dataObjectBinder"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/DefaultBindConstructorProvider.java",
+    98,
+    "getConstructorBindingAnnotated"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/DefaultBindConstructorProvider.java",
+    161,
+    "result"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/BindConstructorProvider.java",
+    48,
+    "getBindConstructor"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBeanRegistrar.java",
+    91,
+    "deduceBindMethod"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/ValueObjectBinder.java",
+    112,
+    "STRICT"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "DataObjectBinder 是包内接口、清单写死两个；只有挑构造器的提供者可换。都认领不了时返回 null，只有要求必须创建时才报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-09",
+  "name": "类型转换服务链（BindConverter、ConversionServiceDeducer、@ConfigurationPropertiesBinding）",
+  "what": "配置值要转成任意目标类型，内置转换、属性编辑器和用户的转换器要按固定先后使用。",
+  "fixed": "代理清单固定为：属性编辑器适配、应用给的 ConversionService、缺省时补 ApplicationConversionService；挨个问 canConvert，第一个能转并成功的胜出，记住第一次转换失败，全不行抛 ConverterNotFoundException。应用侧来源：有名为 conversionService 的 bean 就只用它，否则收集带 @ConfigurationPropertiesBinding 的转换器 bean 再接工厂的转换服务。",
+  "slot": "声明带 @ConfigurationPropertiesBinding 的 Converter / Formatter bean，或名为 conversionService 的 bean，或给 Binder 传 ConversionService。",
+  "check": "运行时：绑定到该值时抛 ConverterNotFoundException / ConversionFailedException，包成 BindException；顶层找不到转换器被 IgnoreTopLevelConverterNotFoundBindHandler 忽略。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/BindConverter.java",
+    97,
+    "delegates"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/BindConverter.java",
+    99,
+    "canConvert"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/BindConverter.java",
+    112,
+    "ConverterNotFoundException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConversionServiceDeducer.java",
+    72,
+    "ConfigurationPropertiesBinding"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesCharSequenceToObjectConverter.java",
+    91,
+    "convert"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-10",
+  "name": "绑定器内的类型内省结果缓存（JavaBeanBinder.Bean、ValueObject、有无可绑属性）",
+  "what": "同一类型在一次次绑定里反复反射分析太贵，按键记在 Binder 实例上。",
+  "fixed": "从 context.getCache 取分区的表，按（类型、实际类）或（目标、构造器提供者、参数名发现器）查，没有就当场分析并放入；构造器那张表用占位对象记「没有」。",
+  "slot": "没有给别人填的位置。",
+  "check": "无。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/Binder.java",
+    66,
+    "cache"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/JavaBeanBinder.java",
+    287,
+    "cache.get"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/ValueObjectBinder.java",
+    230,
+    "NONE"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/JavaBeanBinder.java",
+    76,
+    "cache.put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "先查后放，不保证同一键只填一次；填充函数写死；缓存随 Binder 实例丢弃，没有失效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-11",
+  "name": "绑定结果的校验层与校验器清单（ValidationBindHandler）",
+  "what": "绑定完要按多种来源的校验器检查，并把错误指回配置项的出处。",
+  "fixed": "清单按序为：名为 configurationPropertiesValidator 的 bean、带 @Validated 且有 Jakarta 校验库时的 JSR-303 校验器、目标自身实现 Validator；各层绑完时对 supports 的校验器全部调用，任一有错即记下第一份异常，回到深度 0 时抛出；错误带上对应属性的 Origin。",
+  "slot": "定义 configurationPropertiesValidator bean、在类上标 @Validated 加约束注解，或让属性类实现 Spring Validator。",
+  "check": "运行时（绑定该 bean 时，单例即启动期）抛 BindValidationException；标了约束但没标 @Validated 不会走 JSR-303，没有提示。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java",
+    130,
+    "validate"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationBindHandler.java",
+    111,
+    "throw"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBinder.java",
+    146,
+    "jsr303Present"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBinder.java",
+    151,
+    "getSelfValidator"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/validation/ValidationErrors.java",
+    73,
+    "OriginTrackedFieldError"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-12",
+  "name": "@ConfigurationProperties 声明式字段表（类即表，通用绑定器装配并校验）",
+  "what": "应用的配置项写成类的字段，类型、默认值、约束都声明在上面，业务拿到的是绑定并校验过的对象。",
+  "fixed": "取出前缀与注解组出绑定目标；JavaBean 型在 bean 初始化前由后处理器就地绑定，构造器型由实例供给器 bindOrCreate；属性名统一成短横线形式；失败统一包成 ConfigurationPropertiesBindException。",
+  "slot": "写带 @ConfigurationProperties 的类（或 @Bean 方法）：字段与初值、@DefaultValue、@Name、@Validated 加约束、ignoreInvalidFields / ignoreUnknownFields。",
+  "check": "运行时，建 bean 时（单例即启动期）：类型转不了、校验不过、没有 setter 而值不同都抛异常中止；多余的键默认忽略（ignoreUnknownFields 缺省 true）。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBindingPostProcessor.java",
+    90,
+    "bind"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConstructorBound.java",
+    33,
+    "bindOrCreate"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBinder.java",
+    85,
+    "bind"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationProperties.java",
+    74,
+    "ignoreUnknownFields"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/bind/ValueObjectBinder.java",
+    123,
+    "DefaultValue"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBindingPostProcessor.java",
+    93,
+    "ConfigurationPropertiesBindException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S30"
+  ],
+  "refine": "S28 里「表写成带注解的类」可以单列。"
+ },
+ {
+  "id": "Z03-13",
+  "name": "配置属性类的登记与包扫描（@EnableConfigurationProperties、@ConfigurationPropertiesScan）",
+  "what": "属性类要变成 bean 并接上绑定后处理器，既能逐个列出也能按包扫描。",
+  "fixed": "导入登记器先注册绑定后处理器和已绑定记录等基础设施，再把每个类型登记成名为「前缀-全类名」的 bean 定义，重名跳过；扫描只收带 @ConfigurationProperties 且不是 @Component 的类，应用排除过滤器。",
+  "slot": "在类上标 @ConfigurationProperties，并列进 @EnableConfigurationProperties 或放在扫描的包里。",
+  "check": "启动时：登记时类上没有注解在 registerBeanDefinition 里断言失败；标了注解但两处都没列、也没扫到，没有提示（构造器绑定类型被当普通 bean 注入失败时由 NotConstructorBoundInjectionFailureAnalyzer 解释）。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/EnableConfigurationPropertiesRegistrar.java",
+    38,
+    "register"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesScanRegistrar.java",
+    90,
+    "AnnotationTypeFilter"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesScanRegistrar.java",
+    107,
+    "isComponent"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBeanRegistrar.java",
+    58,
+    "containsBeanDefinition"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/ConfigurationPropertiesBeanRegistrar.java",
+    65,
+    "prefix"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只收集和登记 bean 定义，没有级别和统一初始化顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-14",
+  "name": "互斥配置项检查（MutuallyExclusiveConfigurationPropertiesException 静态入口）",
+  "what": "几个配置项只能配一个，各模块用同一个入口检查并给出一致的报错。",
+  "fixed": "调用方在回调里按名字放入各项的值，静态方法数出满足条件的项，多于一个就抛异常并列出全部互斥名与已配名。",
+  "slot": "在自己的配置类里调 throwIfMultipleNonNullValuesIn 或 throwIfMultipleMatchingValuesIn，给名字和值。",
+  "check": "运行时，调用到那段代码时抛异常；忘了调用没有检查。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/MutuallyExclusiveConfigurationPropertiesException.java",
+    106,
+    "throwIfMultipleMatchingValuesIn"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/MutuallyExclusiveConfigurationPropertiesException.java",
+    109,
+    "accept"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/source/MutuallyExclusiveConfigurationPropertiesException.java",
+    116,
+    "throw"
+   ],
+   [
+    "module/spring-boot-grpc-server/src/main/java/org/springframework/boot/grpc/server/autoconfigure/NettyAddress.java",
+    41,
+    "throwIfMultipleNonNullValuesIn"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是各调用点手工发起的参数取值检查：不选实现、不是通用引擎解释的字段表、不是调用场合前提。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-15",
+  "name": "链式条件赋值工具（PropertyMapper：from → when → to）",
+  "what": "把属性对象的值搬到第三方对象上时，只在有值且满足条件时调 setter，保留对方的默认值。",
+  "fixed": "from 取供给器，when 累加谓词，to / as / toCall 时取值，为 null 或谓词不过就不调消费者（取值抛 NPE 当 null）；要对 null 也动作须显式 always()；alwaysApplying 给之后每个来源套同一操作。",
+  "slot": "每处写 from 的取值、条件、转换和目标方法；可选 SourceOperator 统一加工。",
+  "check": "编译器（类型）；漏搬某个属性没有检查；链上没有终结调用则什么也不做。",
+  "anchors": [
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/PropertyMapper.java",
+    101,
+    "sourceOperator"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/PropertyMapper.java",
+    280,
+    "test"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/PropertyMapper.java",
+    350,
+    "NullPointerException"
+   ],
+   [
+    "core/spring-boot/src/main/java/org/springframework/boot/context/properties/PropertyMapper.java",
+    73,
+    "alwaysApplying"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "映射写在代码里逐行执行，没有表也没有解释表的引擎、没有选实现或流程钩子；只是一条「空值不覆盖」的赋值约定。",
+  "also": [],
+  "refine": ""
+ }
+]
