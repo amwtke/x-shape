@@ -1,0 +1,499 @@
+{
+ "unit": "V13",
+ "results": [
+  {
+   "id": "Z01-14",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "DaoAuthenticationProvider.java:130-133 与 AbstractUserDetailsReactiveAuthenticationManager.java:127-135 只问一个检查器、命中即抛，归类成立。说明漏了两处静默不查：InitializeUserDetailsBeanManagerConfigurer.java:122 用 getIfUnique 取 bean；HaveIBeenPwnedRestApiPasswordChecker.java:99-101 查询失败返回空列表即放行。",
+   "fix": {
+    "check": "无：默认不设即不检查。Java 配置自动装配用户名口令认证时会取唯一的 CompromisedPasswordChecker bean，servlet 侧同类型 bean 有多个且无主候选时静默不接；手工 new 的认证组件要自己调 setter。接入后由检查结果在运行时否决。自带的 HaveIBeenPwned 实现查询失败时放行：命令式是任何 RestClientException，响应式只限 HTTP 错误状态（WebClientResponseException），连接类错误则让认证出错。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+     126,
+     134
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/password/HaveIBeenPwnedRestApiPasswordChecker.java",
+     57,
+     70
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+     127,
+     135
+    ]
+   }
+  },
+  {
+   "id": "Z02-02",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "AuthorizationManagers.java:66-79 与 :113-126 按序调 authorize、null 跳过、首个放行或拒绝即返回、全弃权给默认裁决；ConditionalAuthorizationManager.java:88-91 二选一，:146-147 缺省 whenFalse 为 permitAll；AllRequiredFactorsAuthorizationManager.java:197-204 合并缺项。层只交结论。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+     108,
+     127
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/ConditionalAuthorizationManager.java",
+     84,
+     92
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authorization/ConditionalAuthorizationManager.java",
+     142,
+     150
+    ]
+   }
+  },
+  {
+   "id": "Z03-19",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "InetAddressMatchers.java:377-392 按序全部通过才放行、reportOnly 时恒真；:183-187 include 任一命中、:216-220 exclude 任一命中即否；IpInetAddressMatcher.java:69 与 InetAddressParser.java:56 做构造断言。另：String 入参为 null 时走接口默认方法返回 false（InetAddressMatcher.java:46），与说明里的 InetAddress 为 null 不是一回事。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+     376,
+     392
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+     254,
+     263
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/util/matcher/InetAddressParser.java",
+     45,
+     58
+    ]
+   }
+  },
+  {
+   "id": "Z04-09",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "AclImpl.java:128-271 七个改动方法首句都调 securityCheck；AclAuthorizationStrategyImpl.java:126 直接调 acl.isGranted 且不捕获，DefaultPermissionGrantingStrategy.java:129 在没有匹配条目时抛 NotFoundException，所以无权者多半收到的不是 AccessDeniedException。",
+   "fix": {
+    "fixed": "AclImpl 的每个改动方法第一步调 securityCheck 并带改动类别；默认实现依次放行：本人是属主（限一般改动和改属主）、属主是自己持有的权限、持有该类别所需权限、在该 ACL 上有 ADMINISTRATION；都不是就抛异常拒绝（见 check，异常类型不止一种）。",
+    "check": "运行时：未认证抛 AccessDeniedException。无权时默认实现最后用 acl.isGranted 查 ADMINISTRATION 且不接异常：匹配到拒绝条目才抛 AccessDeniedException，本 ACL 及继承链里没有匹配条目抛 NotFoundException，SID 未加载抛 UnloadedSidException。新加的改动方法忘了调检查无人发现；JdbcMutableAclService 的 deleteAcl、updateAcl 自身不做这项检查。"
+   },
+   "cite": {
+    "fixed": [
+     "acl/src/main/java/org/springframework/security/acls/domain/AclAuthorizationStrategyImpl.java",
+     102,
+     132
+    ],
+    "slot": [
+     "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+     229,
+     240
+    ],
+    "check": [
+     "acl/src/main/java/org/springframework/security/acls/domain/AclAuthorizationStrategyImpl.java",
+     125,
+     132
+    ]
+   }
+  },
+  {
+   "id": "Z05-04",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "AffirmativeBased.java:63-80、ConsensusBased.java:71-95（平票缺省放行）、UnanimousBased.java:69-90 三种计票与说明一致；AbstractAccessDecisionManager.java:59、:70、:93-119 断言非空、全弃权缺省拒绝、supports 合成。投票者只交结论。",
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/vote/AffirmativeBased.java",
+     60,
+     81
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/access/vote/RoleVoter.java",
+     93,
+     111
+    ],
+    "check": [
+     "access/src/main/java/org/springframework/security/access/vote/AbstractAccessDecisionManager.java",
+     58,
+     74
+    ]
+   }
+  },
+  {
+   "id": "Z05-05",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "AfterInvocationProviderManager.java:74-78 把前一个返回值传给下一个；AbstractSecurityInterceptor.java:309-312 接住拒绝发事件后再抛；AclEntryAfterInvocationCollectionFilteringProvider.java:98-109 用 Filterer 剔除，:122 对非集合非数组抛错。",
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/intercept/AfterInvocationProviderManager.java",
+     72,
+     79
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/acls/afterinvocation/AclEntryAfterInvocationProvider.java",
+     95,
+     114
+    ],
+    "check": [
+     "access/src/main/java/org/springframework/security/access/intercept/AfterInvocationProviderManager.java",
+     85,
+     97
+    ]
+   }
+  },
+  {
+   "id": "Z05-11",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "AndMessageMatcher.java:52-60、OrMessageMatcher.java:52-60 短路组合；AbstractMessageMatcherComposite.java:50-51 构造断言；PathPatternMessageMatcher.java:96-108 先过类型再带变量。And/Or 不覆盖 matcher()，组合后路径变量不会带出来（MessageMatcher.java:64-67）。",
+   "cite": {
+    "fixed": [
+     "messaging/src/main/java/org/springframework/security/messaging/util/matcher/AndMessageMatcher.java",
+     50,
+     61
+    ],
+    "slot": [
+     "messaging/src/main/java/org/springframework/security/messaging/util/matcher/PathPatternMessageMatcher.java",
+     95,
+     109
+    ],
+    "check": [
+     "messaging/src/main/java/org/springframework/security/messaging/util/matcher/AbstractMessageMatcherComposite.java",
+     49,
+     63
+    ]
+   }
+  },
+  {
+   "id": "Z05-12",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "ChannelDecisionManagerImpl.java:69-79 先放过 ANY_CHANNEL 再依次调处理器、响应提交即停；ChannelProcessingFilter.java:102-110 启动时查属性、:136-138 提交后不往下走。",
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/web/access/channel/ChannelDecisionManagerImpl.java",
+     67,
+     80
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/web/access/channel/SecureChannelProcessor.java",
+     61,
+     73
+    ],
+    "check": [
+     "access/src/main/java/org/springframework/security/web/access/channel/ChannelProcessingFilter.java",
+     99,
+     112
+    ]
+   }
+  },
+  {
+   "id": "Z12-07",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "AuthorizationFilter.java:83-101 跳过、authorize、发事件、拒绝抛错、放行的顺序与说明一致，:98 对 null 放行，:141-143 无身份抛错，:72 构造断言。过滤器只向一个裁决者要结论。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+     83,
+     105
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/access/intercept/RequestMatcherDelegatingAuthorizationManager.java",
+     72,
+     85
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+     139,
+     146
+    ]
+   }
+  },
+  {
+   "id": "Z13-08",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "CompositeSessionAuthenticationStrategy.java:76-82 按序调、异常即断。调用方不止一个且拒绝后果不同：AbstractAuthenticationProcessingFilter.java:276/:287 按认证失败，RememberMeAuthenticationFilter.java:141-149 转匿名继续，SessionManagementFilter.java:104-109 清上下文，SpnegoAuthenticationProcessingFilter.java:190 在 try 之外。",
+   "fix": {
+    "fixed": "认证成功处调 onAuthentication（表单类认证过滤器、记住我过滤器、SessionManagementFilter、SPNEGO 过滤器、授权服务器授权端点各自调用；BasicAuthenticationFilter 不调）；组合策略按列表顺序挨个调，抛异常即中断，已做的不撤。",
+    "check": "启动时：组合策略构造时要求列表非空且无 null。顺序对不对不查（无，仅约定）。运行时的 SessionAuthenticationException 由各调用方处理，结果不同：表单类过滤器按认证失败处理；记住我过滤器让记住我凭据失效后以未登录继续；SessionManagementFilter 清上下文并调失败处理器；SPNEGO 过滤器和授权服务器授权端点这一处没有接（后者只接 OAuth2AuthenticationException），异常直接抛出。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/CompositeSessionAuthenticationStrategy.java",
+     72,
+     83
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/RegisterSessionAuthenticationStrategy.java",
+     65,
+     72
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+     101,
+     110
+    ]
+   }
+  },
+  {
+   "id": "Z14-07",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "AndRequestMatcher.java:61-66、:81-88（全中合并变量）、OrRequestMatcher.java:77-83、NegatedRequestMatcher.java:50 与说明一致；:46-47 断言；RequestMatchers.java:38、:50 无参时恒假、恒真。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/util/matcher/AndRequestMatcher.java",
+     79,
+     89
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/util/matcher/NegatedRequestMatcher.java",
+     43,
+     51
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/util/matcher/AndRequestMatcher.java",
+     45,
+     57
+    ]
+   }
+  },
+  {
+   "id": "Z17-03",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationCodeRequestAuthenticationProvider.java:196-217 固定项夹着可换项。但 OAuth2AuthorizationEndpointFilter.java:522-540 的预校验过滤器另持一份校验器，通过后打 validated，Provider 在 :196 跳过；OAuth2AuthorizationEndpointConfigurer.java:319、:346 给两处装同一个，只改 Provider 那份就不生效。并入的 OIDC 注册、登出校验器是同一种单槽位调用。",
+   "fix": {
+    "slot": "各 Provider 的 setAuthenticationValidator（X509 是 setCertificateVerifier）整体换一个 Consumer；想追加就自己拿默认常量 andThen。Java 配置下改授权端点的授权码请求校验要用 authorizationCodeRequestAuthenticationValidator 配置方法（它同时装到预校验过滤器和 Provider）；PAR 端点的 Provider 要另行设置。",
+    "check": "编译器只查 Consumer 的类型，setter 在调用时断言非 null。整体替换后漏掉默认的 redirect_uri、scope 校验（注册：redirect_uri、jwks_uri、scope；证书：整个证书核对）没有任何检查。授权端点有预校验过滤器时只调 Provider 的 setter，对不带 request_uri 的请求不生效（过滤器已打 validated 记号，Provider 跳过），无提示。自定义校验器报错时要自己把不可信的 redirect_uri 置空，仅约定（默认实现在 createException 里做）。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+     196,
+     217
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationValidator.java",
+     200,
+     216
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z21-01",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "DelegatingOAuth2TokenValidator.java:59-66 逐个调用并汇总错误、failOnError 提前返回；:44 只查集合非 null；OAuth2TokenValidatorResult.java:83 空错误即成功，空校验器列表因此直接通过。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+     57,
+     67
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtTypeValidator.java",
+     70,
+     83
+    ],
+    "check": [
+     "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+     43,
+     55
+    ]
+   }
+  },
+  {
+   "id": "Z22-02",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "JwtValidators.java:93-111 只给 createDefaultWithValidators 补指纹、时间戳、typ；:164-172 的 AtJwtBuilder 预置六项，没有 iss、aud，其他校验项要自己加，:228-232 build 查八个名字。JwtTimestampValidator.java:58、:100 缺省不要求 exp。",
+   "fix": {
+    "fixed": "createDefaultWithValidators 按类型查传入列表，缺 X509 指纹、时间戳、typ 校验器就插到前面，交 DelegatingOAuth2TokenValidator 逐个问并汇总错误；这条路上带 cnf.x5t#S256 的令牌取不到客户端证书就拒绝。AtJwtBuilder 按名字预放 typ、exp、sub、iat、jti、client_id，iss 和 aud 要使用者调 issuer()、audience() 补上，build() 核对八个名字都在；名单以外的校验项由使用者用 validators 加。时间类校验缺省容忍 60 秒时钟偏差。",
+    "check": "build() 时（使用者调用时，通常在装配 bean 时）AtJwtBuilder 对缺名字的 Assert.isTrue 抛错，只查名字在不在、不查换上的校验器做了什么。createDefault 系的时间校验缺省放过没有 exp 的令牌。AtJwtBuilder 只管名单里的八项，用到证书绑定之类的要自己加进去。直接 new DelegatingOAuth2TokenValidator 交给解码器则无人补缺省项。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+     93,
+     112
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtTypeValidator.java",
+     70,
+     83
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+     228,
+     235
+    ]
+   }
+  },
+  {
+   "id": "Z22-03",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "DPoPProofJwtDecoderFactory.java:150-165 顺序为自定义项、htm、htu、iat、jkt、ath、重放检测且 failOnError，:182-192 限 RSA/EC 且拒私钥；DPoPAuthenticationProvider.java:74-103 先验访问令牌、任何异常转 invalid_dpop_proof。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+     146,
+     166
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+     112,
+     144
+    ],
+    "check": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/DPoPAuthenticationProvider.java",
+     97,
+     105
+    ]
+   }
+  },
+  {
+   "id": "Z25-01",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "OpenSaml5AuthenticationProvider.java:598-614 状态码、逐个校验器、断言非空、汇总；但这两项固定检查写在 ResponseValidator 类内部，:201-203 的 setResponseValidator 接受任意 Converter；BaseOpenSamlAuthenticationProvider.java:336-339 响应验签失败时先行返回。",
+   "fix": {
+    "check": "编译器约束返回类型；ResponseValidator 构造时清单为空报错（List.of 拒 null）。运行时有错误即认证失败。用构造函数漏掉默认项无人拦；状态码和“有没有断言”两项只在 ResponseValidator 内固定检查，用 setResponseValidator 换成自己写的 Converter 就一起没了，无提示。响应验签失败时不走到这里。"
+   },
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+     596,
+     615
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+     516,
+     531
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+     386,
+     403
+    ]
+   }
+  },
+  {
+   "id": "Z01-17",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ObservationAuthenticationManager.java:51-58 与响应式 :54-65 都是同接口包一层后调 delegate；:42-43 有断言，响应式构造器 :45-46 没有。只有这一层、无定序位置，判部分合适。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/ObservationAuthenticationManager.java",
+     48,
+     59
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/ObservationReactiveAuthenticationManager.java",
+     43,
+     50
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/ObservationAuthenticationManager.java",
+     41,
+     48
+    ]
+   }
+  },
+  {
+   "id": "Z02-11",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "AuthorizationInterceptorsOrder.java:31-55 定序，PostAuthorize(500) 在 PostFilter(600) 外层，返回时先过滤后裁决；AuthorizationManagerBeforeReactiveMethodInterceptor.java:143-165 不发事件；ReactiveAuthenticationUtils.java:42 无身份时用匿名，不抛异常。",
+   "fix": {
+    "fixed": "顺序值集中在一个枚举（PreFilter→PreAuthorize→Secured→JSR250→SecureResult→PostAuthorize→PostFilter，数值小的在外层，所以返回途中先执行 PostFilter、再执行 PostAuthorize）。命令式前置拦截器：裁决→结果非空则发事件→拒绝交处理器，否则 proceed（null 放行）；后置：先 proceed 再裁决。过滤拦截器按元素求值，改入参或返回值。响应式版要求返回 Publisher 或协程，空裁决按拒绝，不发鉴权事件。内层抛出的 AuthorizationDeniedException 由前置/后置拦截器交给拒绝处理器。",
+    "check": "切点不匹配就不拦；命令式取不到身份在裁决要读时抛 AuthenticationCredentialsNotFoundException，响应式则用匿名身份继续裁决；响应式返回类型不对在调用时 Assert 失败。order 冲突无人查。@PreFilter 同步版就地修改传入的集合，要传可修改的集合。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+     248,
+     267
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/method/PostFilterAuthorizationMethodInterceptor.java",
+     129,
+     139
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeReactiveMethodInterceptor.java",
+     114,
+     121
+    ]
+   }
+  },
+  {
+   "id": "Z02-15",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ObservationAuthorizationManager.java:69-89 开观测、包身份供给、调 delegate、拒绝记错、停止；:60-62 透传拒绝处理器，缺省抛异常处理器在 :55；响应式 ObservationReactiveAuthorizationManager.java:72-81 同构，只是空结果在观测里记为拒绝。只有这一层。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+     66,
+     90
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+     57,
+     64
+    ],
+    "check": null
+   }
+  }
+ ]
+}

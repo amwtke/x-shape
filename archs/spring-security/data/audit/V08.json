@@ -1,0 +1,468 @@
+{
+ "unit": "V08",
+ "results": [
+  {
+   "id": "R08+1",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OidcAuthorizationCodeAuthenticationProvider.java:129-172 顺序与说明一致，:188-191 没存 nonce 直接返回；响应式版 :122-211 同样顺序。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+     137,
+     172
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+     113,
+     120
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+     187,
+     198
+    ]
+   }
+  },
+  {
+   "id": "Z01-03",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "命令式 AbstractUserDetailsAuthenticationProvider.java:135-199 与说明一致；响应式 AbstractUserDetailsReactiveAuthenticationManager.java:112-123 没有缓存，后置检查排在升级哈希之后，:178-180 不追加口令因子，也没有前置检查的 setter。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+     141,
+     174
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+     101,
+     123
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+     125,
+     132
+    ]
+   },
+   "fix": {
+    "fixed": "命令式：查缓存→retrieveUser→前置状态检查→additionalAuthenticationChecks（这两步对缓存里的旧数据失败时，重取一次再查）→后置检查→放缓存→createSuccessAuthentication（权限过 authoritiesMapper 并追加 FACTOR_PASSWORD）。响应式（没有缓存）：retrieveUser→前置检查→口令比对→泄露检查→升级哈希→后置检查→造令牌；顺序上后置检查排在改写哈希之后，且不过 authoritiesMapper、不追加口令因子权限。",
+    "slot": "子类实现 retrieveUser、additionalAuthenticationChecks（响应式只有 retrieveUser）。命令式可换 UserCache、前后置 UserDetailsChecker；响应式只能换后置 UserDetailsChecker；PasswordEncoder 在 DaoAuthenticationProvider 和响应式版上换。",
+    "check": "编译器：抽象方法不实现编不过。启动时：命令式 afterPropertiesSet（作为 bean 装配时才会调）查缓存、检查器非空；响应式版没有。运行时：retrieveUser 返回 null 被 Assert.notNull 拦下。响应式版要 FACTOR_PASSWORD 的鉴权规则永远不满足，没人提示。"
+   }
+  },
+  {
+   "id": "Z01-08",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "JdbcDaoImpl.java:185-208 查用户、按开关查权限并去重、addCustomAuthorities、无权限抛错、createUserDetails，顺序一致；:179-181 要求权限与组至少开一个；相关方法均为 protected，JdbcUserDetailsManager 有覆盖。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/core/userdetails/jdbc/JdbcDaoImpl.java",
+     184,
+     208
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/userdetails/jdbc/JdbcDaoImpl.java",
+     214,
+     224
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/core/userdetails/jdbc/JdbcDaoImpl.java",
+     178,
+     191
+    ]
+   }
+  },
+  {
+   "id": "Z01-15",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractJaasAuthenticationProvider.java:167-199 与 :201-217 流程一致，:146-153 断言与默认回调处理器在基类。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/jaas/AbstractJaasAuthenticationProvider.java",
+     167,
+     198
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/jaas/AbstractJaasAuthenticationProvider.java",
+     201,
+     218
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/jaas/AbstractJaasAuthenticationProvider.java",
+     146,
+     154
+    ]
+   }
+  },
+  {
+   "id": "Z02-08",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSecurityExpressionHandler.java:78-84 是 final 的装配步骤。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/access/expression/AbstractSecurityExpressionHandler.java",
+     77,
+     84
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/access/expression/DefaultHttpSecurityExpressionHandler.java",
+     60,
+     75
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/access/expression/ExpressionUtils.java",
+     28,
+     41
+    ]
+   },
+   "fix": {
+    "fixed": "createEvaluationContext(Authentication, T) 为 final：先造根对象，再造 EvaluationContext，挂 BeanResolver，再设根对象。接口另有 Supplier 重载，默认取出身份后走上面这条；方法、HTTP、消息三个默认处理器各自覆盖它、另抄一份步骤以延迟取身份。",
+    "slot": "自己写处理器时子类实现 createSecurityExpressionRoot（必填），可覆盖 createEvaluationContextInternal；整个处理器也可替换。继承默认处理器只覆盖这两个钩子，对走 Supplier 重载的鉴权（如 @PreAuthorize 的命令式路径）不起作用。",
+    "check": "编译器（抽象方法）；表达式里引用不存在的方法或 bean 要到求值时才报 IllegalArgumentException。钩子被 Supplier 路径绕过没有任何提示。",
+    "gap": "步骤写死在一个方法里、子类填两个空，不是登记进来的步骤链；三个默认处理器的延迟取身份重载另抄一份步骤且不经过钩子。"
+   }
+  },
+  {
+   "id": "Z05-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSecurityInterceptor.java:196-251、:278-316 与 :150-176 命令式部分属实（MethodSecurityInterceptor.java:67-75 成对调用）；响应式 PrePostAdviceReactiveMethodInterceptor.java:113-146 差别比说明写的大：匿名兜底，不重认证、不发事件、不换身份、没有公开调用开关。",
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+     203,
+     234
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/access/intercept/aopalliance/MethodSecurityInterceptor.java",
+     66,
+     76
+    ],
+    "check": [
+     "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+     150,
+     166
+    ]
+   },
+   "fix": {
+    "fixed": "beforeInvocation 依次：核对对象类型、取访问属性、属性为空则按公开放行（rejectPublicInvocations 为真时抛错）并发事件、上下文里没有 Authentication 则拒绝、按需重认证、AccessDecisionManager.decide、按开关发成功事件、RunAs 换身份，返回 InterceptorStatusToken；目标执行后先 finallyInvocation 还原，再 afterInvocation 交给 AfterInvocationManager。响应式版 PrePostAdviceReactiveMethodInterceptor 是另写的简化版：要求返回响应式类型，从 Reactor 上下文取身份（没有则当匿名，而不是拒绝），前置建议不过则 AccessDeniedException，执行后对结果做后置建议；没有重认证、事件、RunAs、rejectPublicInvocations 和启动时校验。"
+   }
+  },
+  {
+   "id": "Z06-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractLdapAuthenticationProvider.java:68-86、:102-113 与说明一致；两处之间没有任何账号状态检查（对比 AbstractUserDetailsAuthenticationProvider 的 UserDetailsChecker），LdapAuthenticationProvider.java:172-192 做异常翻译。",
+   "cite": {
+    "fixed": [
+     "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+     72,
+     86
+    ],
+    "slot": [
+     "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+     171,
+     198
+    ],
+    "check": [
+     "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+     68,
+     81
+    ]
+   },
+   "fix": {
+    "check": "编译器：两个抽象方法不实现编不过。运行时：令牌类型不对、用户名或口令为空在每次 authenticate 时拒绝。映射出来的 UserDetails 是否停用、锁定、过期，基类不检查，要靠目录绑定本身拒绝。"
+   }
+  },
+  {
+   "id": "Z06-09",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SpnegoAuthenticationProcessingFilter.java:148-206 顺序一致，但 :190 的会话策略在 try（:170-189）之外，它抛的异常不进 failureHandler。",
+   "cite": {
+    "fixed": [
+     "kerberos/kerberos-web/src/main/java/org/springframework/security/kerberos/web/authentication/SpnegoAuthenticationProcessingFilter.java",
+     170,
+     201
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/SimpleUrlAuthenticationFailureHandler.java",
+     76,
+     96
+    ],
+    "check": [
+     "kerberos/kerberos-web/src/main/java/org/springframework/security/kerberos/web/authentication/SpnegoAuthenticationProcessingFilter.java",
+     205,
+     212
+    ]
+   },
+   "fix": {
+    "fixed": "已认证（非匿名）则跳过；取 Negotiate/Kerberos 头（排除 NTLM）；解码后交 AuthenticationManager；认证抛 AuthenticationException 时清上下文、交 failureHandler（没有则 500）并结束；成功依次做会话策略、建并存上下文、successHandler，按开关决定是否继续过滤链。会话策略抛的异常不走 failureHandler，原样向外抛。"
+   }
+  },
+  {
+   "id": "Z07-06",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractUserDetailsServiceBeanDefinitionParser.java:51-68 步骤属实；:74-83 嵌套时无 id 用 generateBeanName 生成名字，缺省名与 :88-91 的占用检查只用于顶层元素。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/authentication/AbstractUserDetailsServiceBeanDefinitionParser.java",
+     51,
+     69
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/authentication/UserServiceBeanDefinitionParser.java",
+     62,
+     80
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/authentication/AbstractUserDetailsServiceBeanDefinitionParser.java",
+     84,
+     93
+    ]
+   },
+   "fix": {
+    "fixed": "parse：按 getBeanClassName 建定义，调 doParse 填属性，resolveId 定名（嵌在认证提供者里时顺带注入给外层，无 id 则生成一个名字；顶层无 id 才用全局缺省名），登记；有 cache-ref 再登记一个 id 加 .caching 的缓存包装。",
+    "check": "编译器管两个抽象方法；启动时：XML 解析时顶层元素没给 id 且缺省名已被占用抛 BeanDefinitionStoreException。"
+   }
+  },
+  {
+   "id": "Z07-07",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractLdapAuthenticationManagerFactory.java:140-174 步骤与说明一致，:40 构造器包内可见，:181 唯一抽象步骤；AbstractLdapAuthenticator.java:74-77 是那条自检。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/ldap/AbstractLdapAuthenticationManagerFactory.java",
+     145,
+     174
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/ldap/LdapPasswordComparisonAuthenticationManagerFactory.java",
+     65,
+     74
+    ],
+    "check": [
+     "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticator.java",
+     68,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z08-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractConfiguredSecurityBuilder.java:329-342、:368-380、:203-222 与说明一致；另有 AbstractSecurityBuilder.java:36-41 只许 build 一次，:104-114 的 getOrBuild 吞掉构建异常返回 null。并入的 Z09-06 是同一套 init 放、configure 取（PortMapperConfigurer.java:69）。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+     329,
+     342
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/authentication/builders/AuthenticationManagerBuilder.java",
+     224,
+     240
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+     202,
+     222
+    ]
+   },
+   "fix": {
+    "check": "运行时：进入 CONFIGURING 之后再 apply/with，add() 抛 IllegalStateException；第二次 build() 抛 AlreadyBuiltException；getConfigurer 查到同类多个时 Assert.state 抛错。同类覆盖旧实例没有任何提示；getOrBuild() 遇到构建异常只记 debug 并返回 null。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z08-10",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "GlobalMethodSecurityConfiguration.java:349-379 元数据源顺序、:249-266 投票器与 AffirmativeBased、:164-199 单例建完后装依赖都属实；:361 的 Assert 和 GlobalMethodSecuritySelector.java:80-85 是检查。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecurityConfiguration.java",
+     353,
+     380
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecurityConfiguration.java",
+     249,
+     267
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecurityConfiguration.java",
+     357,
+     366
+    ]
+   }
+  },
+  {
+   "id": "Z09-08",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractAuthenticationFilterConfigurer.java:242-246、:278-311 步骤属实，但 :279-286 端口映射是给认证入口、请求缓存是给默认成功处理器，不是注入过滤器；HttpSecurity.java:1853-1858 是无序号抛错。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AbstractAuthenticationFilterConfigurer.java",
+     278,
+     311
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/FormLoginConfigurer.java",
+     232,
+     247
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+     1853,
+     1861
+    ]
+   },
+   "fix": {
+    "fixed": "init：补齐登录页、处理地址、失败地址和登出后地址的缺省 → 需要时放行这些地址 → 登记认证入口；configure：从共享对象取端口映射（给认证入口）、请求缓存（给默认成功处理器），把认证管理器、成败处理器、会话策略、记住我、上下文仓库装进过滤器 → postProcess → addFilter。"
+   }
+  },
+  {
+   "id": "Z10-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationServerConfigurer.java:389-398、:419、:506 与 :531-545 六个固定项、:257-291 成对加入、:561-575 issuer 校验都和说明一致；OidcConfigurer 里同样按表遍历。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+     389,
+     398
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2TokenRevocationEndpointConfigurer.java",
+     178,
+     195
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+     561,
+     576
+    ]
+   }
+  },
+  {
+   "id": "Z11-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ServerHttpSecurity.java:1079-1203 调用次序与说明逐项相符，:1080-1083 防二次构建，:1181-1193 只有配了 authorizeExchange 才加异常翻译和授权过滤器。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     1085,
+     1119
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     1817,
+     1826
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     1079,
+     1086
+    ]
+   }
+  },
+  {
+   "id": "Z11-09",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OidcBackChannelLogoutWebFilter.java:87-108 流程属实。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelLogoutWebFilter.java",
+     87,
+     108
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     4866,
+     4877
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelLogoutTokenValidator.java",
+     96,
+     115
+    ]
+   },
+   "fix": {
+    "fixed": "匹配路径取 logout_token → 不匹配则放行 → 认证管理器按客户端注册解码并校验令牌 → 交给登出处理器；认证类错误回 400 JSON，服务类错误向上抛。但取令牌这一步失败时，写完 400 后过滤链仍会继续往下走。EitherLogoutHandler 按表单里有无内部标记，分到「扇出到各会话」或「结束本会话」。",
+    "check": "运行时：claims 不合规由校验器一次收集全部错误后拒绝（缺 iss 例外，会先空指针，按服务类错误抛出）；缺 jwkSetUri 要到请求时才报。jti 只查非空，没有重放检测。"
+   }
+  },
+  {
+   "id": "Z12-05",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "FilterChainProxy.java:188-210 外壳顺序属实，:215-216 防火墙包装；:218-224 匹配不到任何链时直接放行原请求链，说明里没写。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     188,
+     211
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/firewall/HttpStatusRequestRejectedHandler.java",
+     56,
+     63
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     197,
+     206
+    ]
+   },
+   "fix": {
+    "check": "运行时：非 RequestRejectedException 的异常原样抛出；缺省防火墙是 StrictHttpFirewall，缺省拒绝处理器回错误状态。没有任何链匹配的请求只过防火墙就直接放行，这里不拦。"
+   }
+  }
+ ]
+}

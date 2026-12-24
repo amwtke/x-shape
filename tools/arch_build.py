@@ -475,7 +475,7 @@ def pages(d, x, keep, refs, src, bad):
             kind = '%s 下的新写法，规格卡里还没有' % x if v == 'NEW' else ('' if r['name'].startswith(v) else '属于 %s %s' % (v, card(v)[0]))
             inst = '[%d 处](%s.md#%s)' % (len(g), v, anchor_id(r['name'])) if g else '没有'
         page = '[%s](%s)' % (title(r['page']), r['page']) if r.get('page') else (
-            ('这个框架里没有实例，照 [%s](../../../%s) 写' % ('自己写的例子页' if borrowed(r['fallback']) == 'own' else borrowed(r['fallback']) + ' 的例子页', r['fallback']) if borrowed(r.get('fallback'))
+            ('%s，照 [%s](../../../%s) 写' % ('这里的写法和那边一样' if g else '这个框架里没有实例','自己写的例子页' if borrowed(r['fallback']) == 'own' else borrowed(r['fallback']) + ' 的例子页', r['fallback']) if borrowed(r.get('fallback'))
              else '这个框架里没有可照的例子，照 [规格卡](../../../%s) 写' % r['fallback']) if r.get('fallback') else '—')
         more = [p for p in r.get('more') or [] if os.path.isfile('%s/%s/%s' % (d, k, p))]
         page += ''.join('<br>另见 [%s](%s)' % (title(p), p) for p in more)
@@ -597,7 +597,7 @@ def split(d, keep):
             v = r.get('variant', '')
             n = sum(1 for u in used.values() if u is r)
             page = '[%s](%s)' % (os.path.basename(r['page'])[:-3], os.path.normpath('%s/%s' % (k, r['page']))) if r.get('page') else (
-                '没有，借 [%s 的例子页](../%s)' % (borrowed(r['fallback']), r['fallback'][len('archs/'):]) if borrowed(r.get('fallback')) else '没有，照规格卡')
+                '%s [%s 的例子页](../%s)' % ('写法一样，用' if n else '没有，借', borrowed(r['fallback']), r['fallback'][len('archs/'):]) if borrowed(r.get('fallback')) else '没有，照规格卡')
             o.append('| %s | %s | %s | %s | %s |\n' % ('[%s %s](%s/README.md)' % (x, s['name'], k) if first else '',
                      {'': '不搭框架', 'NEW': '**新写法**'}.get(v, v), esc(r['name']), n or '—', page))
             first = False

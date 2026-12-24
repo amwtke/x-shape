@@ -1,0 +1,177 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z01-09",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CachingUserDetailsService.java:76-82 先查 UserCache、空则调使用者的 UserDetailsService、判空后放回（命中也再放一次）；AbstractUserDetailsAuthenticationProvider.java:140-169 是带「缓存值核对失败就重新装载」的同一套。缓存和装载方都可换。",
+   "gap": "先查后放，同一用户并发未命中会装载多次；不记「查无此人」；缺省 NullUserCache，不设等于不缓存且无提示。认证器里前置检查失败会绕过缓存重取一次（AbstractUserDetailsAuthenticationProvider.java:168），属于「用坏了才重取」。"
+  },
+  {
+   "id": "Z02-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AbstractAuthorizationManagerRegistry.java:50 与 AbstractExpressionAttributeRegistry.java:64 都是 computeIfAbsent；resolve 方法是包内抽象方法。PreAuthorize/PostFilter 等子类无注解时返回 null（PreAuthorizeExpressionAttributeRegistry.java:61），这类结果不入缓存。",
+   "gap": "填充函数只能由框架内子类实现，使用者换不了；表达式属性表返回 null 时不记「没有」（管理器表和 @Secured 有记）。"
+  },
+  {
+   "id": "Z03-02",
+   "verdict": "merge",
+   "into": "Z13-16",
+   "why": "ThreadLocalSecurityContextHolderStrategy.java:62-70 只把传入的 Supplier 套一层非空断言挂上，不记结果；真正「第一次取、之后复用」在 SupplierDeferredSecurityContext.java:65-78。响应式侧只是把 Mono 放进 Reactor Context（ReactiveSecurityContextHolder.java:87），同样不缓存。持有者本身另由 Z03-01 记。"
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "UniqueSecurityAnnotationScanner.java:116-125 按参数或 MethodClassKey computeIfAbsent；SecurityAnnotationScanners.java:68、82 按注解类型缓存扫描器，填充逻辑写死。",
+   "gap": "填充由框架写死，没有别人给的填充函数；查不到（null）不记下，下次重扫；扫描器只按类型缓存，后来传入的 templateDefaults 被静默忽略；无失效。"
+  },
+  {
+   "id": "Z04-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "BasicLookupStrategy.java:286-315 逐个 getFromCache，未命中攒批查库后 putInCache；readAclsById 是 final；SpringCacheBasedAclCache.java:101-108 连父链按两个键存。",
+   "gap": "不单飞，并发未命中各查一次；填充是写死的 SQL，换只能换整个 LookupStrategy 或 AclCache；查不到的不记「没有」。"
+  },
+  {
+   "id": "Z05-08",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "DelegatingMethodSecurityMetadataSource.java:64-85 在锁内查、问登记进来的各 MethodSecurityMetadataSource（使用者可加）、写回，无属性记 NULL_CONFIG_ATTRIBUTE：单次填充、可填的来源、记「没有」三样都有。整类已 @Deprecated。"
+  },
+  {
+   "id": "Z06-06",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CasAuthenticationProvider.java:124-138 仅无状态请求按票据查缓存，没有就 authenticateNow 再放回；缓存接口可换。全仓 cas/src/main 没有任何地方调用 removeTicketFromCache。",
+   "gap": "先查后放不单飞；填充逻辑写死在 provider 里，扩展点只换存储；过期与移除全靠缓存实现。"
+  },
+  {
+   "id": "Z13-16",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "SupplierDeferredSecurityContext.java:65-78 字段为空才调 supplier，null 时建空上下文并记 missingContext；HttpSessionSecurityContextRepository.java:146 给 supplier。",
+   "gap": "只缓存一个值、寿命一次请求、不按键；字段读写无同步；没有失效。线程持有者一侧（setDeferredContext）不记结果，是否只取一次全靠这个对象。"
+  },
+  {
+   "id": "Z14-04",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "RepositoryDeferredCsrfToken.java:62-74 首次取用时 loadToken，没有就 generateToken 加 saveToken，之后直接返回；仓库接口和 loadDeferredToken 默认方法（CsrfTokenRepository.java:72）可换。",
+   "gap": "缓存只活在一次请求里、只有一个值；无同步；没有失效问题。"
+  },
+  {
+   "id": "Z14-15",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "FastHttpDateFormat.java:169-195 先读 parseCache，未命中解析后加锁放入，超 1000 条整表清空（:205）。唯一解析调用者是 SavedRequestAwareWrapper.java:90。",
+   "gap": "先查后放不单飞；读 HashMap 不加锁、异常吞掉；填法写死；缓存键只有日期串，不含传入的 DateFormat，换格式会拿到别的格式解析出的旧值。"
+  },
+  {
+   "id": "Z20-11",
+   "verdict": "merge",
+   "into": "Z19-01",
+   "why": "DefaultOAuth2AuthorizedClientManager.java:148-213 与 AuthorizedClientServiceOAuth2AuthorizedClientManager.java:119-167 是同一流程：取现成的或从存储读、组上下文、交 provider.authorize、成败回调、返回空则沿用原值；差别只是存储按 request/response 还是按主体名，以及后者先查登记再读存储。过期判断在 provider（用时比期限），统一记在 Z19-01（S40）。"
+  },
+  {
+   "id": "Z22-07",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "SupplierJwtDecoder.java:34-41 用 SingletonSupplier 包使用者的 Supplier，抛错包成 JwtDecoderInitializationException 且不记住；SupplierReactiveJwtDecoder.java:44-48 用 Mono.cache，错误缓存时长为零。单次填充、可填函数、失败规则都有。"
+  },
+  {
+   "id": "Z23-06",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "CachingRelyingPartyRegistrationRepository.java:79-82 只有 cache.get(\"registrations\", loader) 一个入口，loader 由使用者给，缺省 ConcurrentMapCache 经 computeIfAbsent 只调一次，加载抛错不入缓存；按上一批 Cache.get(key, valueLoader) 同尺度。单一固定键是整仓库缓存的设计，不算缺。注意：loader 返回 null 时缺省缓存会把 null 记住（Spring 的 allowNullValues），之后每次都在 Assert 处报错。"
+  }
+ ],
+ "added": [
+  {
+   "name": "客户端登记仓库延迟建立 SupplierClientRegistrationRepository",
+   "what": "登记来自远端（发现端点）时，启动阶段不拉取，第一次查询时才建整个仓库。",
+   "fixed": "构造时把使用者的 Supplier 包成 SingletonSupplier；findByRegistrationId 和 iterator 第一次调用时取一次，成功后一直复用；Supplier 抛异常则不记住，下次再取。",
+   "slot": "构造时给 Supplier<仓库>（仓库须同时是 Iterable）。",
+   "check": "编译器：泛型要求仓库可迭代；构造器断言 Supplier 非空；Supplier 返回 null 时到查询处才空指针。",
+   "anchors": [
+    [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+     49,
+     "SingletonSupplier.of"
+    ],
+    [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+     55,
+     "repositorySupplier.get"
+    ],
+    [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+     46,
+     "SupplierClientRegistrationRepository"
+    ]
+   ],
+   "variant": "S38",
+   "fit": "贴合",
+   "gap": ""
+  }
+ ],
+ "searches": [
+  "自写脚本扫 */src/main 的 2611 个 java/kt（排除 buildSrc、itest，跳过 import 和注释行）：computeIfAbsent 44 行 26 文件；compute/merge 39 行 13 文件；putIfAbsent 15 行 4 文件；SingletonSupplier 与 Mono.cache 16 行 16 文件；Cache 类名与方法 403 行 78 文件；弱引用或 LRU 1 文件；Map 字段 216 行 161 文件。computeIfAbsent、putIfAbsent、SingletonSupplier、.cache() 逐行看过。",
+  "账本 none:UTIL/GLUE/BASE/ALG/VALUE 文件按上述式子和惰性字段写法（if (x == null) { x = …、静态 Map、volatile）搜正文：命中的是值对象构建器里的 computeIfAbsent、Map 字段和 DefaultWASUsernameAndGroupsExtractor 的反射方法记忆（打开看过：只记 JNDI 反射句柄，单个工具细节，不立条）。",
+  "打开看正文后未另立条：OidcIdTokenDecoderFactory / ReactiveOidcIdTokenDecoderFactory / DPoPProofJwtDecoderFactory（7.2.1 里没有按客户端缓存解码器的 Map）；RoleHierarchyImpl.java:272（建层级表时的累加，属 Z02-06）；SecurityReactorContextConfiguration.java:241（Z09-09）、DeferringMethodInterceptor（Z08-09）、JwtIssuer*Resolver（Z22-08）、NimbusJwtEncoder.java:214（Z22-14 内按 JWK 缓存签名器）主归属在别处；CsrfWebFilter.java:180、XorServerCsrfTokenRequestAttributeHandler.java:66、WebSessionServerSecurityContextRepository.java:95 是响应式侧对单个值的 Mono.cache()，分别随 Z15-21、Z15-23、Z15-19，对应 Servlet 侧的 Z13-16、Z14-04。",
+  "附带：AclPermissionCacheOptimizer 批量预热 ACL 缓存，走 readAclsById，即 Z04-10 的同一流程（PermissionCacheOptimizer 接口由 R01 处理）。"
+ ],
+ "refinements": [
+  {
+   "variant": "S38",
+   "name": "一个值的惰性装载（使用者给 Supplier，失败不记住）",
+   "rule": "缓存里是否只有一个值、没有键，填法是使用者给的函数，活到对象销毁？",
+   "ids": [
+    "Z22-07",
+    "Z23-06"
+   ]
+  },
+  {
+   "variant": "S38",
+   "name": "请求内用到才取",
+   "rule": "这个值是否寿命只有一次请求、没人用就完全不取？",
+   "ids": [
+    "Z13-16",
+    "Z14-04"
+   ]
+  },
+  {
+   "variant": "S38",
+   "name": "按方法缓存注解解析结果",
+   "rule": "键是否是方法或类、源头是运行中不变的注解，所以只填不清？",
+   "ids": [
+    "Z02-10",
+    "Z03-10",
+    "Z05-08"
+   ]
+  },
+  {
+   "variant": "S38",
+   "name": "按业务键先查可换缓存、没有就装载放回（不单飞）",
+   "rule": "缓存是否是使用者可换的接口、框架只做先查后放？",
+   "ids": [
+    "Z01-09",
+    "Z04-10",
+    "Z06-06"
+   ]
+  }
+ ]
+}

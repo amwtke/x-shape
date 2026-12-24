@@ -1,0 +1,172 @@
+{
+ "unit": "M04",
+ "searches": [
+  {
+   "re": "canRead|canWrite|canConvert|negotiat|isCompatibleWith|getSupported\\w+\\(|fallback|Version\\b",
+   "uncovered": 46,
+   "looked": 20,
+   "note": "多数是 HttpMessageConverter 适配器、Jackson 模块版本号、OpenSAML 版本判断；AclClassIdUtils 有类型转换。太杂，拆开再搜。"
+  },
+  {
+   "re": "fallback|getSupported\\w+\\(|isCompatibleWith|negotiat",
+   "uncovered": 13,
+   "looked": 13,
+   "note": "只是转发给 delegate、按 Accept 或 Content-Type 做匹配、Kerberos 固定填两种认证方式；没有两边求交集。"
+  },
+  {
+   "re": "getSigningAlgorithms|_supported|getPubKeyCredParams",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "发现元数据只声明能力不协商。另用 grep 查到 SAML 出站按对方元数据的 getSigningAlgorithms / 绑定方式走（BaseOpenSamlAuthenticationRequestResolver.java:179-217），记 also_add Z23-02。"
+  },
+  {
+   "re": "retainAll|\\.filter\\(\\w+::contains\\)|contains\\(\\w*[Aa]lgorithm",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "算法族校验、回调地址参数比对；不是能力协商。"
+  },
+  {
+   "re": "ClientAuthenticationMethod\\.[A-Z_]+\\.equals|getWantAuthnRequestsSigned|getSingle\\w+ServiceBinding\\(\\) ==",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "客户端认证方式的分支：发请求侧按登记值选写法，接收侧按方式认领。ClientRegistrations.java:347-360 按对方声明定认证方式，但优先级写死、没有扩展点。"
+  },
+  {
+   "re": "translate\\w*\\(|getDataCode|ErrorConverter",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "AD 子错误码翻成 Spring 异常只有一家、私有 switch。"
+  },
+  {
+   "re": "catch \\((JOSE|Parse|Naming|GSS|Unmarshalling|JAXB)\\w*Exception|instanceof (Naming|JOSE|Parse|GSS)\\w*Exception",
+   "uncovered": 20,
+   "looked": 20,
+   "note": "各处就地把第三方异常包成本模块异常，没有统一的翻译器接口或登记处。"
+  },
+  {
+   "re": "isSuspendingFunction|getAdapter\\(",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "Mono/Flux/Kotlin 协程的适配靠 Spring 的 ReactiveAdapterRegistry，已在各拦截器或参数解析器条目里。"
+  },
+  {
+   "re": "userNameAttribute|getNestedAttribute|nameAttributeKey",
+   "uncovered": 19,
+   "looked": 12,
+   "note": "DefaultOAuth2UserService 有 attributesConverter 把各家用户信息展平，记 also_add Z20-03；其余是字段存取。"
+  },
+  {
+   "re": "instanceof XS\\w+|XSString|getAttributeValues",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "BaseOpenSamlAuthenticationProvider.java:506 把 SAML 属性值类型转成 Java 类型，写死的 instanceof 链。"
+  },
+  {
+   "re": "getDatabaseProductName|getMetaData\\(\\)|[Pp]ostgres|Oracle",
+   "uncovered": 5,
+   "looked": 2,
+   "note": "按列类型适配只有 Z16-07 一处；其余是 AOT 资源登记和列数判断。"
+  },
+  {
+   "re": "tokens\\.length|parts\\.length|cookieTokens\\.length|[Ll]egacy|[Bb]ackwards? compat",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "记住我 cookie 认 3 段和 4 段两种、RSocket 同时认新旧两种认证元数据、口令哈希串自带参数；都是单处分支。"
+  },
+  {
+   "re": "ClassUtils\\.isPresent|isPresent\\(\"",
+   "uncovered": 44,
+   "looked": 26,
+   "note": "逐个看命中处：按类路径决定装哪些模块、解析器或提供方，是装配，没有两边协商；其余是 AOT 资源登记和 Jackson 模块清单。"
+  },
+  {
+   "re": "PrincipalExtractor|RowMapper\\b|ParametersMapper|extends Converter<|implements Converter<",
+   "uncovered": 40,
+   "looked": 40,
+   "note": "证书主体提取、JDBC 行映射、报文转换器都已有归属条目或是别处机制的实现；没有新的翻译机制。"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z23-02",
+   "shape": "X04",
+   "variant": "S06",
+   "why": "对方在元数据里单方声明绑定方式、是否要签名、签名算法（BaseOpenSamlAuthenticationRequestResolver.java:179-217 据此分 POST/REDIRECT 两路并把算法清单交给签名器），没给算法时缺省 RSA-SHA256（RelyingPartyRegistration.java:782）。登出报文同样处理。只有单方声明、框架照着走，没有两边求交集，从这个构形看是部分成立。"
+  },
+  {
+   "id": "Z20-03",
+   "shape": "X04",
+   "variant": "S07",
+   "why": "DefaultOAuth2UserService.java:101-103 先经 attributesConverter 把各提供方不同形状的用户信息响应整理成平铺属性，再统一产出 OAuth2User；缺省原样返回，嵌套结构由使用者填转换器。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistrations.java",
+    347,
+    "getClientAuthenticationMethod"
+   ],
+   "why_not": "按对方声明的认证方式清单挑一种，缺省 client_secret_basic；优先级写死在私有方法里，没有留给别人填的位置（所在的发现流程已记 Z22-15，OUT）。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+    206,
+    "ClientAuthenticationMethod.NONE"
+   ],
+   "why_not": "公开客户端自动加 PKCE，一个 if。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/converter/OidcClientRegistrationRegisteredClientConverter.java",
+    68,
+    "getTokenEndpointAuthenticationMethod"
+   ],
+   "why_not": "动态登记把请求里的取值翻成内部对象并补缺省，是单个转换器里写死的 if 链。"
+  },
+  {
+   "at": [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/ad/ActiveDirectoryLdapAuthenticationProvider.java",
+    261,
+    "raiseExceptionForErrorCode"
+   ],
+   "why_not": "只翻译 AD 一家的子错误码，私有 switch，没有第二个来源也没有翻译器接口。"
+  },
+  {
+   "at": [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    506,
+    "getXmlObjectValue"
+   ],
+   "why_not": "属性值类型归一写成固定的 instanceof 链，来源只有 SAML XML 一种。"
+  },
+  {
+   "at": [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/AclClassIdUtils.java",
+    146,
+    "setConversionService"
+   ],
+   "why_not": "把库里不同类型的对象 id 转成目标类型，是借 ConversionService 做的工具方法。"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/TokenBasedRememberMeServices.java",
+    152,
+    "cookieTokens"
+   ],
+   "why_not": "新旧两种 cookie 段数都认，旧格式按缺省算法处理：是 Z13-06 里的一个分支，够不上单独的版本契约。"
+  },
+  {
+   "at": [
+    "crypto/src/main/java/org/springframework/security/crypto/scrypt/SCryptPasswordEncoder.java",
+    161,
+    "parts"
+   ],
+   "why_not": "哈希串自带参数、据此判断要不要重算，已在 Z04-01 / Z04-02 的流程里。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

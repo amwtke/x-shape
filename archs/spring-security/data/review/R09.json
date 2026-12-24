@@ -1,0 +1,89 @@
+{
+ "shape": "X05",
+ "verdicts": [
+  {
+   "id": "Z05-02",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractSecurityInterceptor.java:234-243 换身份前把原 SecurityContext 存进 InterceptorStatusToken，:278-281 按标志放回；MethodSecurityInterceptor.java:72-73 在 finally 里调用。换下原值、用完放回，按上一批「绑定后还原」判 S09 部分。",
+   "gap": "只有一样东西（当前安全上下文），取和还写死在拦截流程里，没有边拿边登记的归还清单；finally 由各拦截器子类自己写。RunAsImplAuthenticationProvider 只断言设了 key，两端 key 是否一致要到重新认证时才比对（:67），缺省不重认证。"
+  },
+  {
+   "id": "Z05-13",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SecurityContextChannelInterceptor.java:122-133 进入时压栈、换上消息头里的身份，:143-164 弹栈还原；传播版同一写法并在 preSend 写消息头。栈式归还对得上。",
+   "gap": "只装卸一样东西，取还写死在 setup/cleanup 两个方法里。传播版在 postReceive 压栈、在 afterMessageHandled 清理；自己写时，每个会装上身份的回调都要有对应的清理回调。"
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AutowireBeanFactoryObjectPostProcessor.java:74-79 处理对象时顺手记进 disposableBeans，:124-132 容器销毁时逐个 destroy、单个失败只记日志。边拿边登记、统一归还对得上。",
+   "gap": "按登记正序销毁，不是倒序。只有 initializeBean 这一步的异常被包成 RuntimeException（:66-72），之后的 autowireBean 不包；没经过 postProcess 的对象不会被登记，无人查。"
+  },
+  {
+   "id": "Z10-07",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AuthorizationServerContextFilter.java:65-74 在 try 里 setContext 后放行，finally 里 resetContext；OAuth2AuthorizationServerConfigurer.java:513 固定装在 SecurityContextHolderFilter 之后。",
+   "gap": "只有一样东西，设和清写死在一个过滤器里，没有归还清单，也没有扩展点。"
+  },
+  {
+   "id": "Z11-10",
+   "verdict": "keep",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "OidcBackChannelServerLogoutHandler.java:95 先 removeSessionInformation，逐个 POST 内部登出，:102 某个失败就 saveSessionInformation 写回，:110 汇总报 partial_logout。一步做、一步撤对得上；Servlet 版（OidcBackChannelLogoutHandler）是同一流程。",
+   "gap": "每项只有「摘掉、失败放回」一步撤销，不是多步骤梯，已成功的不撤；步骤写死在方法里。删与写回之间进程退出，记录丢失，无人处理。"
+  },
+  {
+   "id": "Z13-15",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SecurityContextHolderFilter.java:77-87 装延迟上下文，finally 里 clearContext；SecurityContextPersistenceFilter.java:116-124 先取结束时的上下文、清空、再存回仓库。FilterChainProxy.java:207-209 是同样的必清写法。",
+   "gap": "只有上下文一样东西，装和清写死在 try/finally 里，没有边拿边登记的清单。"
+  },
+  {
+   "id": "Z18-05",
+   "verdict": "move",
+   "to": "X08/NEW",
+   "why": "按主持人尺度第 7 条（一次性凭据）：OidcClientRegistrationAuthenticationProvider.java:189 claim 占用，占不到走 replayed 并报 invalid_token，:196-203 登记失败 release，:331-338 成功后作废令牌。有登记处、有标记已用、第二次有处置，回答的是「什么状态下还能用」。原判的 S08 只有释放占用一步，已保存的客户端不删。建议名「凭据只认一次：动态注册初始访问令牌（占用、失败归还、成功作废）」。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "src/main 搜 finally {|usingWhen|doFinally：29 个文件，对账本全部看了去向；Delegating*（Z03-04，also 已含 X05/S09）、各拦截器 finallyInvocation（归 Z05-02）、FilterChainProxy（同 Z13-15）已打开看；其余是单个资源的就地关闭、观测起止或过滤器流程，不够机制。",
+  "clearContext()|resetContext()：39 个文件；打开看了 FilterChainProxy、SecurityContextCallableProcessingInterceptor（只是 Spring 异步拦截接口的接入点，preProcess 设、postProcess 清，记 ext）、WithSecurityContextTestExecutionListener；其余是认证失败时清空，不是借还。",
+  "afterTestMethod|afterTestExecution|TestSecurityContextHolder.clear：4 个文件。WithSecurityContextTestExecutionListener 的前置设、后置清已写在 Z21-06 的固定流程里，不另立（见 notes）。",
+  "\\.push(|ThreadLocal<：10 个文件，新的借还写法只有 Z05-13；其余是持有器策略和访问器。",
+  "eraseCredentials|DisposableBean|registerDestructionCallback|AutoCloseable|Closeable：17 个文件，登记销毁的只有 Z08-04。",
+  "loginContext.logout|.logout();|unbind|dispose()：5 个文件；JAAS 的登出归 Z01-15。",
+  "compensat|rollback|roll back|undo（S08）：1 个文件（AfterInvocationManager 注释），无补偿链。",
+  "Registry.release / catch 后放回：claim-release 出现在 6 个授权服务器 Provider（授权码、设备码、刷新令牌、两个客户端注册），都属一次性凭据主题（Z17-01、Z18-05）；LdapUserDetailsManager.changePassword 两条路径打开看过，没有改了再撤。",
+  "账本里记 none:UTIL/GLUE/BASE/ALG 的命中文件（MiniKdc、DefaultWASUsernameAndGroupsExtractor、DelegatingTestExecutionListener、ComparableVersion、SunJaasKerberosClient 等）按命中行判断：单资源关闭或转发，不是机制。"
+ ],
+ "refinements": [
+  {
+   "variant": "S09",
+   "name": "绑定后还原或清除",
+   "rule": "要归还的是不是一个线程上的当前值（换下原值后放回，或出口处清空），而不是一批边拿边登记的外部资源？",
+   "ids": [
+    "Z05-02",
+    "Z05-13",
+    "Z10-07",
+    "Z13-15"
+   ]
+  }
+ ],
+ "notes": [
+  "Z11-10：Servlet 版 Z10-06（OidcBackChannelLogoutHandler，现记 OUT）是同一流程（删登记、逐个登出、失败写回），应并入 Z11-10；差别只在 Servlet 版只捕获 RestClientException。",
+  "Z18-05：OAuth2ClientRegistrationAuthenticationProvider 有同样的 claim/release，并条时应一起写上。",
+  "Z21-06：同一个监听器里还有「测试方法前装上安全上下文、方法后清掉」这半段，可在 also 加 X05/S09（上一批 Z30-05 判 S09 部分）。"
+ ]
+}

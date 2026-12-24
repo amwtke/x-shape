@@ -1,0 +1,574 @@
+{
+ "unit": "V03",
+ "results": [
+  {
+   "id": "Z25-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "OpenSaml5AuthenticationProvider.java:741-748 装默认校验器清单，:827-831 build，:643 交给 OpenSAML 按 Condition 类型分派（:845 是匹配键），框架侧只组装。BaseOpenSamlAuthenticationProvider.java:355-365 确认签名先验、失败即跳过本校验器。",
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+     639,
+     657
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+     838,
+     854
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+     646,
+     656
+    ]
+   }
+  },
+  {
+   "id": "R03+1",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "LogoutFilter.java:106-108 先跑 handler 再调 onLogoutSuccess 后直接 return；:75 断言非空。LogoutWebFilter.java:78-80 同序，但 :73 无主体时用匿名 Authentication 顶上，Servlet 版 :102 传的是可能为 null 的值。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/logout/LogoutFilter.java",
+     99,
+     111
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/logout/HttpStatusReturningLogoutSuccessHandler.java",
+     64,
+     71
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/logout/LogoutFilter.java",
+     72,
+     79
+    ]
+   },
+   "fix": {
+    "fixed": "LogoutFilter 跑完 LogoutHandler 后固定调一次 onLogoutSuccess，不再往下传；响应式 LogoutWebFilter 同样在处理器之后接成功处理器。没登录就访问登出地址时，Servlet 版传给处理器的 authentication 可能为 null，响应式版换成一个匿名 Authentication。"
+   }
+  },
+  {
+   "id": "Z03-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "SecurityContextHolder.java:80-112 按属性选实现，:208-213 整体换；ThreadLocalSecurityContextHolderStrategy.java:59 对 null 断言。但框架过滤器在构造时自取一份引用（LogoutFilter.java:57-58、ConcurrentSessionFilter.java:73-74），换全局策略对它们无效，说明里没写。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/core/context/SecurityContextHolder.java",
+     80,
+     112
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/context/ThreadLocalSecurityContextHolderStrategy.java",
+     57,
+     78
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/core/context/SecurityContextHolder.java",
+     101,
+     110
+    ]
+   },
+   "fix": {
+    "fixed": "类加载时按系统属性 spring.security.strategy 选实现（空则线程局部）；之后静态方法 getContext/setContext/clearContext/createEmptyContext 全部转给当前唯一的那个策略；setStrategyName、setContextHolderStrategy 会重新初始化。框架里的过滤器等组件在构造时各自取一份策略引用（如 LogoutFilter），之后换全局策略不影响已建好的组件，要逐个调它们的 setSecurityContextHolderStrategy。"
+   }
+  },
+  {
+   "id": "Z03-14",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "AbstractUserDetailsAuthenticationProvider.java:226-227 造结果时调 mapAuthorities（CAS、LDAP、记住我、OAuth2 登录各有同样调用点）；实现有 Null、Simple、RoleHierarchy 三个；SimpleAuthorityMapper.java:51 在 afterPropertiesSet 断言大小写互斥。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+     226,
+     233
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/authority/mapping/SimpleAuthorityMapper.java",
+     63,
+     76
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/core/authority/mapping/SimpleAuthorityMapper.java",
+     49,
+     56
+    ]
+   }
+  },
+  {
+   "id": "Z03-15",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "J2ee…DetailsSource.java:80-84 逐个 isUserInRole、:96-97 翻译；可翻角色集合在 :110 装配时取一次。MapBasedAttributes2GrantedAuthoritiesMapper.java:89 的非空断言只在 setter 里；:56 只查非 null 而字段 :48 初值就是空 HashMap。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/j2ee/J2eeBasedPreAuthenticatedWebAuthenticationDetailsSource.java",
+     93,
+     103
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/authority/mapping/SimpleAttributes2GrantedAuthoritiesMapper.java",
+     65,
+     93
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/core/authority/mapping/MapBasedAttributes2GrantedAuthoritiesMapper.java",
+     88,
+     106
+    ]
+   },
+   "fix": {
+    "fixed": "装配时 setMappableRolesRetriever 取一次 getMappableAttributes；每次请求 J2EE 详情构建器按这份名单逐个问容器 isUserInRole，再把命中的角色交给 getGrantedAuthorities 翻译（WebSphere 版直接翻译用户组）。",
+    "check": "MapBased 只有调了 setter 才断言映射表非空、键是字符串、值类型对（IllegalArgumentException）；根本不调 setter 不报错，结果是空权限（afterPropertiesSet 只查非 null）。SimpleAttributes 的大小写开关冲突在 afterPropertiesSet 报；J2EE 构建器没配角色名单在 afterPropertiesSet 报。角色名写错：无。"
+   }
+  },
+  {
+   "id": "Z07-08",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "HttpSecurityBeanDefinitionParser.java:246-285 建子管理器分两支，AuthenticationManagerFactoryBean.java:58-78 是缺省回退。非 ProviderManager 兜底的 ClearCredentialsMethodInvokingFactoryBean 只用在 ref 分支（:253-258）；缺省分支 :268 用普通 MethodInvokingFactoryBean。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/authentication/AuthenticationManagerFactoryBean.java",
+     55,
+     80
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/authentication/AuthenticationManagerBeanDefinitionParser.java",
+     115,
+     140
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/authentication/AuthenticationManagerFactoryBean.java",
+     60,
+     67
+    ]
+   },
+   "fix": {
+    "check": "启动时：工厂建 bean 时既无全局管理器又无唯一 UserDetailsService 就抛异常。旧版 global-method-security 走 AuthenticationManagerDelegator，缺管理器要到第一次认证才报。用 authentication-manager-ref 指的父级不是 ProviderManager 时，凭据擦除开关静默变成 false；走缺省工厂那一支没有这层兜底。"
+   }
+  },
+  {
+   "id": "Z07-09",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "UserDetailsServiceFactoryBean.java:45-62 按 id 取（缓存版先试 id.caching），:102-115 按类型找唯一、零个或多个抛 ApplicationContextException，:122-138 本容器空了才问父容器，:94 包一层。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/http/UserDetailsServiceFactoryBean.java",
+     45,
+     62
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/http/UserDetailsServiceFactoryBean.java",
+     65,
+     95
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/http/UserDetailsServiceFactoryBean.java",
+     102,
+     115
+    ]
+   }
+  },
+  {
+   "id": "Z08-08",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "MethodSecuritySelector.java:61-79 按开关导入、:93-99 按 AdviceMode 分。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecuritySelector.java",
+     53,
+     81
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecurityAdvisorRegistrar.java",
+     51,
+     71
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecuritySelector.java",
+     91,
+     100
+    ]
+   },
+   "fix": {
+    "check": "启动时（配置类解析阶段 selectImports）：不支持的 AdviceMode 抛 IllegalStateException；响应式关掉 useAuthorizationManager 而缺 access 模块时 Assert 抛错。名单里找不到定义的静默跳过。两种织入方式的名单不一样长，换方式之前先对照名单，确认用到的每种注解都在里面，并写一条「没权限必须被拒」的测试。"
+   }
+  },
+  {
+   "id": "Z09-07",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "RequestCacheConfigurer.java:119-131 共享对象→bean→new，:139 getIfUnique；RememberMeConfigurer.java:420-427 缺则 Assert；OAuth2ClientConfigurerUtils.java:82 多个仓库时抛 NoUniqueBeanDefinitionException。并入的 Z10-04 是同一段查找顺序。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RequestCacheConfigurer.java",
+     119,
+     131
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RequestCacheConfigurer.java",
+     87,
+     96
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RememberMeConfigurer.java",
+     420,
+     428
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z10-05",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "OAuth2ResourceServerConfigurer.java:300-308 init 先 validateConfiguration（:340-355 三条 Assert.state），:311-325 装过滤器；ServerHttpSecurity.java:4323-4368 响应式同规则。:503、:514 给了 authenticationManager 就不用 decoder。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+     300,
+     325
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+     398,
+     416
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+     340,
+     355
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z11-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ServerHttpSecurity.java:5188-5198 显式→bean→内置，:1296-1300 getIfUnique，:5314-5323 必需项缺失抛 IllegalStateException，:1112-1146 上下文仓库按全局与登录方式挑，:4115-4119 的 OAuth2ClientSpec 不查 resolver bean。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     5189,
+     5199
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     1291,
+     1301
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     5314,
+     5325
+    ]
+   }
+  },
+  {
+   "id": "Z12-03",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "FilterChainProxy.java:181-184 afterPropertiesSet 调 validate，:398 缺省空实现；WebSecurityFilterChainValidator.java:59-64、:73-89 和 DefaultFilterChainValidator.java:86-116 只查两种情况。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     175,
+     184
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     392,
+     402
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurityFilterChainValidator.java",
+     56,
+     71
+    ]
+   },
+   "fix": {
+    "check": "启动时：在 afterPropertiesSet 里执行；缺省 NullFilterChainValidator 什么都不查。自带的两套只拦两类不可达：匹配任意请求的链后面还有链、相邻两条链匹配器相等，抛 UnreachableFilterChainException。前面的宽路径盖住后面的窄路径（/api/** 在 /api/admin/** 之前）、不相邻的重复匹配器都不查。"
+   }
+  },
+  {
+   "id": "Z12-15",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ExceptionTranslationFilter.java:214-221 在 commence 之前先清空安全上下文并把请求存进 RequestCache，说明里没写；响应式 ExceptionTranslationWebFilter.java:104-111 只调 commence，两步都没有。BasicAuthenticationEntryPoint.java:55 校验 realmName。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+     214,
+     222
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/www/BasicAuthenticationEntryPoint.java",
+     58,
+     68
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/LoginUrlAuthenticationEntryPoint.java",
+     103,
+     110
+    ]
+   },
+   "fix": {
+    "fixed": "ExceptionTranslationFilter 在需要认证时先把安全上下文换成空的、把原请求存进 RequestCache，再调 commence；Basic/Digest 过滤器、失败处理器也会直接调 commence。响应式对应接口是 ServerAuthenticationEntryPoint，ExceptionTranslationWebFilter 只调 commence，不清上下文也不存请求。"
+   }
+  },
+  {
+   "id": "Z12-16",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ExceptionTranslationFilter.java:190-211 匿名和记住我的拒绝走认证入口，只有其余才调 handle；CsrfFilter.java:131 直接调。响应式 ExceptionTranslationWebFilter.java:64-67 用 isAuthenticated 判断，记住我走拒绝处理器。AccessDeniedHandlerImpl.java:56-59 已提交则返回。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+     188,
+     212
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/access/AccessDeniedHandlerImpl.java",
+     54,
+     75
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/access/AccessDeniedHandlerImpl.java",
+     56,
+     64
+    ]
+   },
+   "fix": {
+    "fixed": "ExceptionTranslationFilter 捕到 AccessDeniedException 后，当前是匿名或记住我身份就改走 AuthenticationEntryPoint，其余才调 handle；CSRF 过滤器校验失败时直接调 handle。响应式对应接口是 ServerAccessDeniedHandler，那边记住我身份算已认证，走拒绝处理器而不是认证入口。"
+   }
+  },
+  {
+   "id": "Z12-17",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "AbstractAuthenticationProcessingFilter.java:406、:422-427 与 AuthenticationFilter.java:265-275；失败前 Servlet 版清上下文，AuthenticationWebFilter.java:116-117 只转给失败处理器、不清。AuthenticationEntryPointFailureHandler.java:54-58 默认把 AuthenticationServiceException 原样抛出。目标参数 AbstractAuthenticationTargetUrlRequestHandler.java:111-114 原样返回，站内地址的校验由使用者自己做。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+     393,
+     407
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/SimpleUrlAuthenticationFailureHandler.java",
+     76,
+     97
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/AuthenticationEntryPointFailureHandler.java",
+     48,
+     59
+    ]
+   },
+   "fix": {
+    "fixed": "认证过滤器成功时调 onAuthenticationSuccess（带 chain 的缺省方法先处理再放行）；失败时 Servlet 版先清空安全上下文再调 onAuthenticationFailure，响应式 AuthenticationWebFilter 只把 AuthenticationException 交给失败处理器、不清上下文。转认证入口的失败处理器（两套都是）默认把 AuthenticationServiceException 原样抛出而不走入口。跳转版按 固定缺省→请求参数→Referer（开了才用）→缺省 决定目标，成功后清会话里的上次异常。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z12-21",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DefaultRedirectStrategy.java:74-92（contextRelative 默认 false 时给相对路径拼 contextPath）与 DefaultServerRedirectStrategy.java:44、:59-68（默认 true 时才拼），同名开关含义相反，说明没写。两个 FormPost 版都转义并下发 nonce CSP。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationTargetUrlRequestHandler.java",
+     85,
+     93
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/DefaultRedirectStrategy.java",
+     56,
+     71
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/DefaultRedirectStrategy.java",
+     81,
+     93
+    ]
+   },
+   "fix": {
+    "check": "启动时：部分 setter 断言非空。表单版对参数做 HTML 转义并下发带随机 nonce 的 CSP。两套的 contextRelative 含义相反：Servlet 版默认 false，此时给相对地址拼 contextPath，设 true 反而不拼；响应式版默认 true 才拼，设 false 不拼。照搬另一套的设置无人拦。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z12-25",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "AuthorizationManagerWebInvocationPrivilegeEvaluator.java:60-63 造假请求、转换、授权，:63 结果为 null 也算允许；RequestMatcherDelegating….java:112-121 无匹配即允许、其余要全部通过。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/AuthorizationManagerWebInvocationPrivilegeEvaluator.java",
+     57,
+     64
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/access/PathPatternRequestTransformer.java",
+     36,
+     44
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/access/RequestMatcherDelegatingWebInvocationPrivilegeEvaluator.java",
+     108,
+     122
+    ]
+   },
+   "fix": {
+    "check": "运行时：假请求上不支持的方法抛 UnsupportedOperationException；组合版没匹配到任何评估器时返回允许；授权裁决返回 null（不表态）也算允许。结果只适合决定显不显示链接，不能当作拦截。"
+   }
+  },
+  {
+   "id": "Z13-02",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "X509AuthenticationFilter.java:40 调 extractPrincipal，ServerX509AuthenticationConverter.java:61 用同一接口。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/x509/X509AuthenticationFilter.java",
+     37,
+     46
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/x509/SubjectX500PrincipalExtractor.java",
+     64,
+     73
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/x509/SubjectX500PrincipalExtractor.java",
+     87,
+     96
+    ]
+   },
+   "fix": {
+    "check": "编译器：方法签名。运行时：匹配不到抛 BadCredentialsException；Servlet 版取主体在预认证过滤器的 try 之外，这个异常不走认证失败处理，直接抛出过滤器链（响应式版在转换器里抛，由 AuthenticationWebFilter 交给失败处理器）。正则版分组数不为 1 在提取时才由 Assert.isTrue 报。"
+   }
+  },
+  {
+   "id": "Z13-20",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "FilterChainProxy.java:199-206 从异常链里找出 RequestRejectedException 后调 handle；CompositeRequestRejectedHandler.java:46 断言非空、:53-55 顺序全调；实现另有默认原样抛、状态码、观测打标。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     194,
+     211
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/firewall/HttpStatusRequestRejectedHandler.java",
+     52,
+     62
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/firewall/CompositeRequestRejectedHandler.java",
+     45,
+     56
+    ]
+   }
+  },
+  {
+   "id": "Z13-22",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "XFrameOptionsHeaderWriter.java:93-104 调 getAllowFromValue：DENY 写 DENY，非 null 写 ALLOW-FROM，null 时什么头都不写；:59-61 构造时拒绝无策略的 ALLOW_FROM；AbstractRequestParameterAllowFromStrategy.java:56-59 不过即 DENY。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/header/writers/frameoptions/XFrameOptionsHeaderWriter.java",
+     90,
+     105
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/header/writers/frameoptions/AbstractRequestParameterAllowFromStrategy.java",
+     52,
+     60
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/header/writers/frameoptions/XFrameOptionsHeaderWriter.java",
+     57,
+     64
+    ]
+   },
+   "fix": {
+    "check": "启动时：写头器构造方法拒绝不带策略的 ALLOW_FROM。运行时：请求参数版不满足一律 DENY；自写实现返回 null 时不写任何 X-Frame-Options 头（等于放行嵌入），无人拦。"
+   }
+  },
+  {
+   "id": "Z14-09",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ConcurrentSessionFilter.java:140-147 过期先 doLogout 再交事件给策略后 return；:89 缺省写说明文字，:118 断言非空；SimpleRedirectSessionInformationExpiredStrategy.java:50 校验 URL。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+     138,
+     153
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/session/SimpleRedirectSessionInformationExpiredStrategy.java",
+     48,
+     59
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+     115,
+     126
+    ]
+   }
+  }
+ ]
+}

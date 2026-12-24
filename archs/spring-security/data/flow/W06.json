@@ -1,0 +1,1170 @@
+{
+ "unit": "W06",
+ "results": [
+  {
+   "id": "R05+1",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "一条链就是一个匹配器加一组过滤器。使用者声明的 SecurityWebFilterChain Bean 最终都是这个样子；过滤器列表不许为空。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/MatcherSecurityWebFilterChain.java",
+      40,
+      46
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "Spring 把容器里全部链 Bean 按类型注入进来。required=false：一条都没有也不报错。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+      77,
+      80
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "用收到的链建唯一的 WebFilterChainProxy，再挂装饰器；防火墙和拒绝处理器只在容器里唯一时才换掉默认的。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+      87,
+      97
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "一条链都没声明（空列表也算）时，当场补一条缺省链顶上，不会裸奔。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+      109,
+      120
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "缺省链要求所有请求已认证；登录方式按类路径和仓库 Bean 个数二选一：OAuth2 登录，或 Basic 加表单。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+      127,
+      138
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "请求进来按列表顺序找第一条匹配的链。注意 switchIfEmpty：一条都不匹配就直接放行给后面的处理，不做任何安全检查。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+      70,
+      79
+     ]
+    }
+   ],
+   "outside": "链列表的排序（@Order）由 Spring Framework 的依赖注入完成；过滤器链本身由 Reactor 串起执行。",
+   "missing": [
+    {
+     "ring": "排序或去重",
+     "why": "框架自己不排序也不查重，顺序完全取自 Spring 注入的 List，匹配器重复或任意匹配排在前面都不报错。"
+    }
+   ]
+  },
+  {
+   "id": "Z03-16",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "一个登记器就是实现 registerHints。自带这个实现：对给定的类顺着返回类型递归收集，再逐个登记代理提示。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/aot/hint/AuthorizeReturnObjectHintsRegistrar.java",
+      99,
+      109
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "第一层：框架在 aot.factories 里写明自己的 AOT 处理器，构建期由 Spring 读到并装入。",
+     "cite": [
+      "core/src/main/resources/META-INF/spring/aot.factories",
+      5,
+      6
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "第二层：处理器在生成代码时从容器取全部 SecurityHintsRegistrar Bean，逐个调用。一个都没有就什么也不做，没有提示。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/aot/hint/SecurityHintsAotProcessor.java",
+      41,
+      45
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "登记器内部按代理类型登记：JDK 代理记接口，CGLIB 代理记反射；代理工厂返回 null 时静默跳过。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/aot/hint/AuthorizeReturnObjectHintsRegistrar.java",
+      111,
+      127
+     ]
+    }
+   ],
+   "outside": "读 aot.factories、触发 AOT 处理、生成原生镜像配置都在 Spring Framework 和 GraalVM 里。",
+   "missing": [
+    {
+     "ring": "排序或去重",
+     "why": "forEach 直接遍历全部 Bean，没有排序也没有按类去重；提示只是往同一个集合里累加，先后不影响结果。"
+    }
+   ]
+  },
+  {
+   "id": "Z03-17",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "每个安全模块是一个 SecurityJacksonModule 子类，除了普通 Jackson 模块的事，还必须实现「往校验器里追加允许的类型」。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModule.java",
+      30,
+      42
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "按写死的类名清单装入，可选模块先看类路径上有没有对应依赖。装入顺序就是这段代码的书写顺序。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+      150,
+      177
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "反射建实例。任何异常只记 debug 日志并返回 null，这个模块就悄悄缺席，到反序列化时才暴露。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+      115,
+      126
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "依次让每个模块往同一个校验器构建器里追加类型，最后追加一个匿名模块，用建好的校验器开启默认类型。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+      179,
+      196
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "旧的 jackson2 版没有上面的校验器步骤，白名单靠另调这个方法装上；mapper 已设过默认类型时什么也不装。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+      123,
+      130
+     ]
+    }
+   ],
+   "outside": "模块注册和反序列化时的类型校验由 Jackson 执行。",
+   "missing": [
+    {
+     "ring": "排序或去重",
+     "why": "清单是代码里写死的固定次序，没有排序声明，也没有去重步骤。"
+    }
+   ]
+  },
+  {
+   "id": "Z07-03",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "每个 <http> 自己写匹配范围：request-matcher-ref 或 pattern 二选一（同时写报错），都不写就匹配任意请求。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+      198,
+      215
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "第一个 <http> 负责登记共享的链列表、FilterChainProxy 和校验器；之后的发现代理已存在就直接返回。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+      353,
+      364
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "每个 <http> 把自己建好的链追加到同一个列表末尾，先后即 XML 书写顺序。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+      127,
+      131
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "代理初始化时校验整组链：没有排序动作，只逐链查过滤器，再查通配链位置和重复匹配器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/DefaultFilterChainValidator.java",
+      72,
+      81
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "任意匹配的链后面还有链就启动失败；匹配器重复只和紧邻的前一条比，隔开的重复查不出。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/DefaultFilterChainValidator.java",
+      83,
+      117
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "请求时按列表顺序取第一条匹配链的过滤器，都不匹配返回 null。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      245,
+      257
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "取不到过滤器（没匹配上，或 security=\"none\" 的空链）就直接放行，不做任何安全处理。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      217,
+      225
+     ]
+    }
+   ],
+   "outside": "XML 解析和 Bean 装配由 Spring Framework 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z07-04",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "认证方式的解析器向传进来的三个共享集合登记：哪类请求用哪个入口点、哪个拒绝处理器、哪些请求免 CSRF。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/OAuth2ResourceServerBeanDefinitionParser.java",
+      139,
+      143
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "构造器按固定顺序建各认证过滤器，解析器在这个过程中往共享集合里填；最后才建异常处理过滤器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+      237,
+      253
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "定入口点的优先级：使用者写的 entry-point-ref 最先；登记只有一项就直接用，连匹配器都不看；多项才按匹配器分派。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+      818,
+      830
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "登记表为空才走写死的 if 次序取缺省值；什么都选不出就报解析错误。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+      834,
+      863
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "拒绝处理器同一套路：没登记用 AccessDeniedHandlerImpl，一项直接用，多项按匹配器分派并以它兜底。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+      801,
+      812
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "选出的入口点和拒绝处理器装进 ExceptionTranslationFilter。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+      766,
+      777
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "免 CSRF 清单和拒绝处理器再交给负责建 CSRF 过滤器的那一半。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+      166,
+      169
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-10",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "一种授权类型就是一个 Provider：类型对得上才处理。这个是授权码的实现，需要授权时抛异常引去跳转，否则返回 null。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizationCodeOAuth2AuthorizedClientProvider.java",
+      50,
+      60
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "登记阶段先判断要不要装：已有管理器，或两个仓库 Bean 不是各恰好一个，就静默什么都不做。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+      89,
+      102
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "管理器真正被创建时，从容器里取全部 Provider Bean。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+      120,
+      122
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "唯一一个 Delegating 直接用；否则按固定次序拼：授权码、刷新、客户端凭据、JWT bearer、令牌交换，自定义的排最后。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+      124,
+      148
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "同一内置类型只许一个：遇到第二个就抛异常，启动失败。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+      270,
+      293
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "建管理器、装上 Provider，最后交给使用者的 Consumer 定制，所以定制能覆盖前面的装配。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+      150,
+      160
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "运行时逐个问 Provider，第一个返回非 null 的生效；都不认就返回 null，不报错。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/DelegatingOAuth2AuthorizedClientProvider.java",
+      67,
+      77
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-05",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "扩展点是这个基类：init 和 configure 默认什么都不做，缺省顺序值 100。声明成 Bean 才会被收到。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/GlobalAuthenticationConfigurerAdapter.java",
+      33,
+      45
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "框架自带的几个配置器也只是普通 Bean，和使用者的走同一条路。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+      93,
+      109
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "注入全部配置器后按 @Order 原地排序。没有去重，同类的多个都保留。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+      130,
+      134
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "第一次取认证管理器时才依次 apply 再 build；重入返回代理对象；build 不出东西就去容器里找现成的管理器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+      111,
+      128
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "构建器先对全部配置器调 init；init 里又 apply 进来的新配置器，接着补调 init。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+      368,
+      380
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "自带的一例：configure 时认证方式已配过就退出；UserDetailsService 不是恰好一个也退出，只在多个时记警告。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeUserDetailsBeanManagerConfigurer.java",
+      72,
+      93
+     ]
+    }
+   ],
+   "outside": "Bean 的发现和注入由 Spring Framework 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z08-11",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "发布什么 Bean 由泛型决定：这里要的是 Customizer<ServerHttpSecurity>，类型对不上的 Bean 静默不生效。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ServerHttpSecurityConfiguration.java",
+      180,
+      183
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "这类 Bean 按 @Order 顺序先调用。多个都会执行，不去重，后调的覆盖先调的设置。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ServerHttpSecurityConfiguration.java",
+      186,
+      189
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "再反射找 ServerHttpSecurity 上公开、非静态、只收一个 Customizer 参数的方法。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ServerHttpSecurityConfiguration.java",
+      208,
+      225
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "对找到的每个方法，按它的参数泛型取 Bean，按序一个个喂给该方法。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ServerHttpSecurityConfiguration.java",
+      226,
+      239
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "每次取 ServerHttpSecurity 原型 Bean 都重跑这两步，之后才轮到使用者自己的配置代码。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ServerHttpSecurityConfiguration.java",
+      165,
+      170
+     ]
+    }
+   ],
+   "outside": "按泛型查找和按 @Order 排序由 Spring Framework 完成。Kotlin DSL 在 HttpSecurityDsl.kt、ServerHttpSecurityDsl.kt 里按同样流程处理函数类型的 Bean。",
+   "missing": []
+  },
+  {
+   "id": "Z09-02",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "定制靠泛型认领：这里要的是 Customizer<HttpSecurity> 类型的 Bean，类型写错就静默不生效。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+      179,
+      182
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "次序写死：先开安全缺省（CSRF、异常处理、安全头等），再 CORS、spring.factories、Customizer Bean。后执行的能改前面的。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+      126,
+      143
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "第三方 jar 这条路：读 spring.factories 里登记的 AbstractHttpConfigurer，逐个装上。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+      163,
+      170
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "应用 Bean 第一路：Customizer<HttpSecurity>，按 @Order 顺序调用。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+      185,
+      188
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "应用 Bean 第二路：反射挑出 HttpSecurity 上公开、只收一个 Customizer 参数的方法。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+      204,
+      221
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "按每个方法的参数泛型取 Bean 逐个调用，例如 Customizer<CsrfConfigurer> 就喂给 csrf 方法。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+      222,
+      235
+     ]
+    }
+   ],
+   "outside": "spring.factories 的读取和按泛型找 Bean 由 Spring Framework 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z09-03",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "使用者声明的每条链都实现这个接口：能否匹配请求，以及匹配后走哪些过滤器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/SecurityFilterChain.java",
+      33,
+      39
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "Spring 注入全部 SecurityFilterChain Bean 和 WebSecurityCustomizer Bean，按 @Order 排好。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/WebSecurityConfiguration.java",
+      182,
+      190
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "另一路 WebSecurityConfigurer Bean 由框架自己排序，顺序值重复就抛异常；都没标 @Order 也算重复。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/WebSecurityConfiguration.java",
+      165,
+      176
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "没有链就补缺省链：全部要登录，表单加 Basic。然后交给 WebSecurity，先跑 Customizer 再 build。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/WebSecurityConfiguration.java",
+      115,
+      131
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "build 时先放 ignoring 的空链（排在最前，完全不过安全过滤器，只记警告），再放各条链。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurity.java",
+      316,
+      328
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "装上校验器并立即校验整组链，不通过则启动失败。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurity.java",
+      354,
+      356
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "校验内容：任意匹配的链后面不许再有链，否则抛异常。紧邻两条匹配器相同的检查在同一个校验器里。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurityFilterChainValidator.java",
+      56,
+      71
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "请求时取第一条匹配链；一条都不匹配就直接放行，不做安全检查。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      217,
+      225
+     ]
+    }
+   ],
+   "outside": "链的注入和排序由 Spring Framework 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z09-05",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "登录方式在 init 阶段声明「这类请求归我」。取不到 ExceptionHandlingConfigurer 时直接返回，什么都不登记。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/HttpBasicConfigurer.java",
+      191,
+      200
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "每次登记就是往同一个 builder 里追加一对（匹配器，入口点）。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+      206,
+      213
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "登记先后即优先级：第一个兼作兜底；只登记了一个时直接返回它，匹配器不起作用。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationEntryPoint.java",
+      213,
+      227
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "configure 时使用者显式设的处理器优先。设了 accessDeniedHandler，按缺失权限登记的那一套也一起失效。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+      250,
+      256
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "没显式设置才用登记表；一个都没登记时，未认证回 403，被拒绝用 AccessDeniedHandlerImpl，默认都是拒绝。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+      284,
+      300
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "登出成功处理器同一写法，兜底是跳到 logoutSuccessUrl。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/LogoutConfigurer.java",
+      266,
+      276
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "请求时按登记顺序取第一个匹配的入口点，全不匹配走兜底那个。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationEntryPoint.java",
+      125,
+      137
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z09-10",
+   "steps": [
+    {
+     "ring": "声明（注解、接口或清单文件）",
+     "say": "一种授权类型就是一个 Provider：类型对得上才处理。这个是授权码的实现，需要授权时抛异常引去跳转，否则返回 null。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizationCodeOAuth2AuthorizedClientProvider.java",
+      50,
+      60
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "命令式版：没有现成管理器、两个仓库 Bean 各恰好一个才登记工厂方法，否则静默不装。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+      188,
+      202
+     ]
+    },
+    {
+     "ring": "收集：框架怎么找到它们",
+     "say": "响应式版条件放宽：已授权客户端仓库和 ReactiveOAuth2AuthorizedClientService 有一样恰好一个即可。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ReactiveOAuth2ClientConfiguration.java",
+      149,
+      154
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "唯一一个 Delegating 直接用；否则按固定次序拼：授权码、刷新、客户端凭据、JWT bearer、令牌交换，其余排最后。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+      232,
+      258
+     ]
+    },
+    {
+     "ring": "排序或去重",
+     "say": "同一内置类型只许一个：遇到第二个就抛异常，启动失败。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+      379,
+      403
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "建管理器、装上 Provider，最后交给使用者的 Consumer 定制。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+      260,
+      270
+     ]
+    },
+    {
+     "ring": "逐个调用或装配",
+     "say": "运行时逐个问 Provider，第一个返回非 null 的生效；都不认就返回 null。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/DelegatingOAuth2AuthorizedClientProvider.java",
+      67,
+      77
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-04",
+   "steps": [
+    {
+     "ring": "一行里写了什么",
+     "say": "一行只有权限名和可选的有效时长；权限名不能为空，写错了没人查。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/RequiredFactor.java",
+      222,
+      225
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "build 时清单为空就抛异常；逐条追加的 requireFactor 只拒绝 null。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+      247,
+      250
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "每次裁决对清单每一行都检查，把全部缺项收集起来；错误列表为空才算通过。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+      105,
+      114
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "按权限名直接比对（不展开角色层级）。有时限的只认 FactorGrantedAuthority，且取第一个同名权限的签发时间。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+      123,
+      148
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "anyOf 组合多张清单：任意一张全过就放行，全不过则合并各自的缺项。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+      194,
+      205
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "没登录或未认证当作一个权限都没有，每一项都记 MISSING，结果是拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+      159,
+      167
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-06",
+   "steps": [
+    {
+     "ring": "一行里写了什么",
+     "say": "一行是「高 > 低」，可以连写成链。分隔要求 > 两侧有空白，A>B 这种整行切不开，静默无效。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+      175,
+      198
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "建实例时对每个高角色求出能到达的全部角色；绕回自己就抛异常，启动失败。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+      206,
+      231
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "持有层级的裁决器先把身份的权限展开，再看有没有要求的任一权限；一个都对不上返回 false，即拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthoritiesAuthorizationManager.java",
+      70,
+      85
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "展开时原样保留自己的权限；表里没有这个角色就什么也不多给，没有任何提示。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+      134,
+      169
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-13",
+   "steps": [
+    {
+     "ring": "一行里写了什么",
+     "say": "预置的一行是一个枚举常量：端点、scope、用户名属性和显示名写死，client-id 等留给使用者。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/oauth2/client/CommonOAuth2Provider.java",
+      57,
+      72
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "解析时逐个处理注册元素：发现与预置两条路都拿不到底稿就报解析错误，跳过这一条。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+      114,
+      124
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "最后一层：注册元素自己写了的值覆盖底稿（空串不算），然后 build 出成品。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+      125,
+      142
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "第一条路：<provider> 带 issuer-uri 时先走发现，这时预置枚举完全不参与。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+      173,
+      186
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "第二条路：按 provider-id（缺省用 registrationId）找预置打底，再叠 <provider> 里写的值。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+      188,
+      201
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "精确名找不到再忽略大小写和符号比一次；仍没有就抛异常，被外层吞掉返回 null。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+      223,
+      239
+     ]
+    }
+   ],
+   "outside": "issuer-uri 的发现请求由 ClientRegistrations 发出，属于运行时网络访问。",
+   "missing": []
+  },
+  {
+   "id": "Z20-01",
+   "steps": [
+    {
+     "ring": "一行里写了什么",
+     "say": "成品登记的内容与缺省值：没写认证方式按授权类型和有无密钥推断，clientName 缺省用 registrationId。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistration.java",
+      650,
+      665
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "build 只对授权码和客户端凭据两种类型查必填项，其他类型不查。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistration.java",
+      637,
+      648
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "以授权码类型为例的必填项清单。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistration.java",
+      689,
+      698
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "列表构造器装表时拒绝重复的 registrationId；直接传 Map 的构造器不走这里。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/InMemoryClientRegistrationRepository.java",
+      69,
+      77
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "协议代码只按登记里的值走：拿授权端点、客户端 ID、回调地址和 scope 拼授权请求。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+      172,
+      183
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "路径里没有 id 返回 null；有 id 但仓库里查不到就抛异常。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+      165,
+      171
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "过滤器把这个异常交给失败处理器并结束请求；不是发起授权的请求（null）则照常往下走。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+      182,
+      193
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z23-04",
+   "steps": [
+    {
+     "ring": "一行里写了什么",
+     "say": "一行是一个对接方的全部连接参数：本方实体 ID 和端点、对方元数据、签名与解密证书。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/RelyingPartyRegistration.java",
+      164,
+      175
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "构造时校验必填项和证书用途，用途不对直接抛异常。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/RelyingPartyRegistration.java",
+      146,
+      163
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "内存仓库按 registrationId 装表，拒绝重复。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/InMemoryRelyingPartyRegistrationRepository.java",
+      57,
+      68
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "按 id 查到后，把实体 ID 和地址里的模板占位符按当前请求展开，返回一份副本。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/DefaultRelyingPartyRegistrationResolver.java",
+      106,
+      123
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "收响应时依次试：保存的请求里的 id、路径里的 id、响应 Issuer 对应的对方实体 ID。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/BaseOpenSamlAuthenticationTokenConverter.java",
+      109,
+      116
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "按对方实体 ID 查：没有或多于一条都返回 null，不猜。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/InMemoryRelyingPartyRegistrationRepository.java",
+      84,
+      94
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "转换器拿不到登记返回 null。过滤器默认抛认证异常，只有打开继续过滤链的开关才往下走。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/Saml2WebSsoAuthenticationFilter.java",
+      131,
+      139
+     ]
+    }
+   ],
+   "outside": "SAML 响应的反序列化在 OpenSAML 里。",
+   "missing": []
+  },
+  {
+   "id": "Z02-05",
+   "steps": [
+    {
+     "ring": "例外表长什么样",
+     "say": "内存实现就是一张「用户名 → 权限名单」的并发表，可随时增删；空用户名抛异常。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/MapRequiredAuthoritiesRepository.java",
+      37,
+      48
+     ]
+    },
+    {
+     "ring": "什么时候查表",
+     "say": "只在裁决时查一次，键是 authentication.getName()，区分大小写；没有身份直接当空名单。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/RequiredAuthoritiesAuthorizationManager.java",
+      62,
+      68
+     ]
+    },
+    {
+     "ring": "命中后怎么影响主流程",
+     "say": "名单为空直接放行（未登录也放行）；非空则要求已认证且名单里的权限全部具备。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/RequiredAuthoritiesAuthorizationManager.java",
+      51,
+      60
+     ]
+    }
+   ],
+   "outside": "框架里没有别处装配这个裁决器，使用者要自己把它和别的授权规则组合起来。",
+   "missing": []
+  },
+  {
+   "id": "Z03-18",
+   "steps": [
+    {
+     "ring": "例外表长什么样",
+     "say": "jackson3 的名单由各模块用代码追加，这是核心模块的一份：不在名单里的子类型默认不放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson/CoreJacksonModule.java",
+      73,
+      100
+     ]
+    },
+    {
+     "ring": "例外表长什么样",
+     "say": "jackson2 另有一份写死的内置类名名单。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+      238,
+      254
+     ]
+    },
+    {
+     "ring": "什么时候查表",
+     "say": "jackson3：组装模块时汇总各模块的名单，建成校验器交给默认类型机制，之后每次读到类名由它判。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+      182,
+      195
+     ]
+    },
+    {
+     "ring": "什么时候查表",
+     "say": "jackson2：每次由类名解析类型时查，先看内置名单。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+      284,
+      289
+     ]
+    },
+    {
+     "ring": "命中后怎么影响主流程",
+     "say": "名单外的类只要有 Mixin 或带 Jackson 注解也放行；三样都没有就抛异常，缺省拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+      290,
+      303
+     ]
+    }
+   ],
+   "outside": "jackson3 的实际拦截发生在 Jackson 的 BasicPolymorphicTypeValidator 里。",
+   "missing": []
+  }
+ ]
+}

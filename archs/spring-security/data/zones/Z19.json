@@ -1,0 +1,355 @@
+[
+ {
+  "id": "Z19-01",
+  "name": "取已授权客户端的固定流程（AuthorizedClientServiceOAuth2AuthorizedClientManager 及响应式版）",
+  "what": "访问下游要令牌时，先用存着的，过期了再换新的，换成功就存、被拒就清，业务代码只给客户端编号和主体。",
+  "fixed": "authorize：请求里带了已授权客户端就用它，否则查客户端注册（查不到抛异常）再从存储按（注册号, 主体名）读；组装 OAuth2AuthorizationContext（含 contextAttributesMapper 给的属性）交给 provider.authorize；抛 OAuth2AuthorizationException 时调失败回调后原样抛出；返回非空调成功回调（默认存回存储）；返回空则退回上下文里原有的客户端（可能为 null）。",
+  "slot": "使用者 set 换 provider、contextAttributesMapper、authorizationSuccessHandler、authorizationFailureHandler，构造时给注册仓库和存储。默认 provider 只支持 client_credentials。",
+  "check": "运行时：setter 和构造器用 Assert 拒空；注册号查不到时在 authorize 里抛（阻塞版 Assert.notNull，响应式版 IllegalArgumentException）。读、换、存之间没有锁，同一主体并发时可能各换一次，没人检查。没配对应授权类型的 provider 时静默返回原值或 null。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+    144,
+    "this.authorizedClientProvider.authorize"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+    151,
+    "onAuthorizationSuccess"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+    186,
+    "setAuthorizedClientProvider"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceReactiveOAuth2AuthorizedClientManager.java",
+    164,
+    "authorize"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "新旧凭据是过期时刻（减时钟偏差）而不是版本号；同一键没有单飞，并发可能重复换令牌。",
+  "also": [
+   "X05/P01",
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-02",
+  "name": "授权方式认领链（OAuth2AuthorizedClientProvider、Delegating 组合与 ProviderBuilder）",
+  "what": "客户端注册可能用授权码、client_credentials、刷新令牌、JWT bearer、令牌交换等不同方式拿令牌，每种一份实现，由链挨个问。",
+  "fixed": "DelegatingOAuth2AuthorizedClientProvider 按列表顺序调 authorize，第一个返回非空的胜出，全空返回 null（响应式版 concatMap 后取 next）。各实现先判自己该不该管：授权类型不符、或现有访问令牌未过期（expiresAt 减 clockSkew，默认 60 秒）就返回 null；要管就发令牌请求，失败包成带注册号的 ClientAuthorizationException。ProviderBuilder 按实现类去重、按首次登记顺序拼链。",
+  "slot": "实现 OAuth2AuthorizedClientProvider 的 authorize，经 ProviderBuilder.provider(...) 或直接放进 Delegating；内置项用 authorizationCode()/refreshToken()/clientCredentials() 打开。各实现的 clockSkew、clock、取令牌客户端可换。",
+  "check": "运行时：Delegating 构造时拒空列表；setClockSkew 拒负数。「不归我就返回 null」只写在接口注释里，无人检查。builder 用 computeIfAbsent(getClass)，同一实现类的第二个 provider 被静默丢掉。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/DelegatingOAuth2AuthorizedClientProvider.java",
+    70,
+    "for (OAuth2AuthorizedClientProvider"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/OAuth2AuthorizedClientProvider.java",
+    50,
+    "authorize"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/OAuth2AuthorizedClientProviderBuilder.java",
+    77,
+    "computeIfAbsent"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/ClientCredentialsOAuth2AuthorizedClientProvider.java",
+    102,
+    "isAfter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/DelegatingReactiveOAuth2AuthorizedClientProvider.java",
+    76,
+    "concatMap"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "没人认领时静默返回 null，不报统一错误；认领与处理是同一个方法，靠返回空表示不归我。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-03",
+  "name": "授权失败后按错误码清掉已存客户端（RemoveAuthorizedClientOAuth2AuthorizationFailureHandler 及响应式版）",
+  "what": "授权服务器说令牌或授权已无效时，本地那份要扔掉，下次重新走授权。",
+  "fixed": "onAuthorizationFailure：只有异常是 ClientAuthorizationException 且错误码在集合里（默认 invalid_token、invalid_grant）才调 remover，按异常带的注册号删；其余什么都不做。",
+  "slot": "实现 OAuth2AuthorizedClientRemover 接上自己的存储；构造器可换错误码集合；整个回调可经管理器的 setAuthorizationFailureHandler 换掉（OAuth2AuthorizationFailureHandler 接口）。",
+  "check": "无：构造器只拒空；抛普通 OAuth2AuthorizationException 或错误码不在表里时静默保留旧客户端。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RemoveAuthorizedClientOAuth2AuthorizationFailureHandler.java",
+    115,
+    "removeAuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RemoveAuthorizedClientOAuth2AuthorizationFailureHandler.java",
+    61,
+    "INVALID_GRANT"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RemoveAuthorizedClientOAuth2AuthorizationFailureHandler.java",
+    136,
+    "OAuth2AuthorizedClientRemover"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RemoveAuthorizedClientReactiveOAuth2AuthorizationFailureHandler.java",
+    117,
+    "removeAuthorizedClient"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "不是用之前比版本，而是用坏了（被授权服务器拒绝）才丢掉；重取发生在下一次 authorize。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": "「用坏了才丢」可作为 S40 下的单独写法。"
+ },
+ {
+  "id": "Z19-04",
+  "name": "已授权客户端的存储接口（OAuth2AuthorizedClientService：内存、JDBC、R2DBC）",
+  "what": "令牌存在哪可以换，上层只认按（注册号, 主体名）的读、存、删。",
+  "fixed": "接口三个方法。自带实现读出时用注册仓库里当前的 ClientRegistration 重建对象：内存版查不到注册返回 null，JDBC、R2DBC 版抛 DataRetrievalFailureException。JDBC 版保存先 UPDATE，0 行再 INSERT；R2DBC 版先读再决定更新或插入。",
+  "slot": "实现接口（或响应式接口）交给管理器；JDBC、R2DBC 版可换行映射器和参数映射器。",
+  "check": "编译器要求实现三个方法；运行时 Assert 拒空参数。保存的两步不是原子的，代码不处理两个请求同时首次保存。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/OAuth2AuthorizedClientService.java",
+    51,
+    "loadAuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/JdbcOAuth2AuthorizedClientService.java",
+    170,
+    "updateAuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/InMemoryOAuth2AuthorizedClientService.java",
+    90,
+    "new OAuth2AuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/JdbcOAuth2AuthorizedClientService.java",
+    218,
+    "setAuthorizedClientRowMapper"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/R2dbcReactiveOAuth2AuthorizedClientService.java",
+    168,
+    "return this"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-05",
+  "name": "授权码换令牌与 OAuth2 登录的认证固定流程（AuthorizationCode / Login 的 Provider 与响应式 Manager）",
+  "what": "回调带回授权码后，先验回应、比对 state，再换令牌，登录场景再取用户信息并映射权限。",
+  "fixed": "authenticate：回应是错误就抛；响应 state 与发出的请求 state 不等就抛 invalid_state_parameter；然后调令牌客户端。登录版先看 scope 含 openid 就返回 null（阻塞）或 Mono.empty（响应式）让给 OIDC 那一套，再换令牌、userService 取用户、authoritiesMapper 映射；阻塞版另加一个授权码因子权限，响应式版没有这一步。",
+  "slot": "给令牌客户端、OAuth2UserService、GrantedAuthoritiesMapper；整个对象作为 AuthenticationProvider / ReactiveAuthenticationManager 接进认证链。",
+  "check": "运行时：state 比对在 authenticate 里现场做，失败抛 OAuth2AuthorizationException（登录版转成 OAuth2AuthenticationException）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    85,
+    "getState"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    89,
+    "getTokenResponse"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2LoginAuthenticationProvider.java",
+    127,
+    "this.userService.loadUser"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2LoginAuthenticationProvider.java",
+    148,
+    "setAuthoritiesMapper"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2LoginReactiveAuthenticationManager.java",
+    94,
+    "openid"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 authenticate 一个方法里，不是登记进来的；只能换各步用的协作对象。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-06",
+  "name": "令牌端点请求模板（AbstractRestClient / AbstractWebClientReactive OAuth2AccessTokenResponseClient 与默认参数、请求头转换器）",
+  "what": "各种授权方式调令牌端点的步骤一样，只有参数不同；要能增改参数和请求头又不丢协议必需项。",
+  "fixed": "getTokenResponse：默认先校验客户端认证方式只能是 basic、post、none；parametersConverter 出参数（公共项 grant_type、client_id、client_secret 加各 GrantRequest 的 defaultParameters）→ parametersCustomizer 改 → 带 headersConverter 给的头 POST 到 tokenUri → 空响应或 RestClientException 转成 invalid_token_response（响应式版交给 bodyExtractor）。setParametersConverter 是叠在默认参数上覆盖，add 系列是在现有结果后追加，setHeadersConverter 是整个替换；刷新令牌子类在结果缺 scope 或刷新令牌时用旧值补上。",
+  "slot": "子类只定泛型的 GrantRequest 类型（构造器包内可见）；使用者经 set/add 转换器、setParametersCustomizer、换 RestClient/WebClient 插手，或直接实现 OAuth2AccessTokenResponseClient 接口交给 provider。",
+  "check": "运行时：认证方式不支持时在发请求前抛 IllegalArgumentException；一旦 set/add 过任一转换器，这项校验就关掉（requestEntityConverter 换成 populateRequest），改 parametersCustomizer 不关。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/AbstractRestClientOAuth2AccessTokenResponseClient.java",
+    112,
+    "validateClientAuthenticationMethod"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/AbstractRestClientOAuth2AccessTokenResponseClient.java",
+    130,
+    "this.parametersConverter.convert"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/AbstractRestClientOAuth2AccessTokenResponseClient.java",
+    168,
+    "this.requestEntityConverter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/AbstractRestClientOAuth2AccessTokenResponseClient.java",
+    234,
+    "addParametersConverter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/DefaultOAuth2TokenRequestParametersConverter.java",
+    86,
+    "createDefaultParametersConverter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/OAuth2AccessTokenResponseClient.java",
+    56,
+    "getTokenResponse"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，可插手的是其中几步的转换器，不是登记步骤；没有撤销。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-07",
+  "name": "客户端断言签名与按密钥缓存编码器（NimbusJwtClientAuthenticationParametersConverter）",
+  "what": "private_key_jwt / client_secret_jwt 要现签一个 JWT；编码器按注册缓存，密钥换了要跟着换。",
+  "fixed": "convert：认证方式不是这两种返回 null；jwkResolver 取当前 JWK（取不到抛 invalid_key）→ 定算法（定不了抛 invalid_algorithm）→ 填 iss、sub、aud、jti、60 秒有效期 → 定制回调 → jwsEncoders.compute：缓存里的 JWK 与当前相等就复用，否则重建 → 签名并返回断言参数。",
+  "slot": "给 jwkResolver（密钥来源）和可选的 setJwtClientAssertionCustomizer；经令牌客户端的 addParametersConverter 接入。",
+  "check": "运行时：密钥或算法解析失败在 convert 里抛 OAuth2AuthorizationException。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+    158,
+    "this.jwsEncoders.compute"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+    160,
+    "currentJwsEncoderHolder.getJwk().equals(jwk)"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+    118,
+    "this.jwkResolver.apply"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+    153,
+    "jwtClientAssertionCustomizer"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "填充方式写死为新建 NimbusJwtEncoder，使用者只给密钥来源；比对的是密钥本身而非版本号。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-08",
+  "name": "刷新令牌后重验 ID Token 并换掉登录态（RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler）",
+  "what": "刷新令牌带回新的 ID Token 时，当前登录用户要跟着更新，但不能被换成别人。",
+  "fixed": "onAuthorizationSuccess：令牌含 openid、带 id_token、主体正好是 OAuth2AuthenticationToken 且为 OidcUser、注册号一致，否则直接结束；解码 → 依次校验 issuer、subject、issuedAt、audience、auth_time、nonce → userService 重载用户 → 映射权限 → 存进 ServerSecurityContextRepository。任一校验不过抛异常，不写登录态。",
+  "slot": "set 换 jwtDecoderFactory、userService、authoritiesMapper、securityContextRepository、clockSkew；本身是 ReactiveOAuth2AuthorizationSuccessHandler，类路径有 jose 时由 RefreshTokenReactive provider 默认装上。",
+  "check": "运行时：六项校验在保存前执行，失败抛 OAuth2AuthenticationException；找不到 ServerWebExchange 时静默什么都不做。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler.java",
+    134,
+    "validateIdToken"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler.java",
+    318,
+    "this.serverSecurityContextRepository.save"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler.java",
+    171,
+    "setUserService"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshTokenReactiveOAuth2AuthorizedClientProvider.java",
+    69,
+    "RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤和校验项写死在一个类里，只能换协作对象，不能增删步骤。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-09",
+  "name": "刷新成功事件（OAuth2AuthorizedClientRefreshedEvent）",
+  "what": "刷新令牌成功后让别处（如 OIDC 登录态更新）知情。",
+  "fixed": "RefreshTokenOAuth2AuthorizedClientProvider.authorize 拿到新令牌、组装好新客户端后，若设了 publisher 就发布事件，再返回；发布发生在管理器成功回调保存之前。",
+  "slot": "写 Spring 事件监听器订阅 OAuth2AuthorizedClientRefreshedEvent；publisher 由 ApplicationEventPublisherAware 或 ProviderBuilder 的 eventPublisher 给。",
+  "check": "无：没设 publisher 时静默不发。监听器抛异常会从 authorize 传出（取决于 Spring 广播器配置，此处是推断）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshTokenOAuth2AuthorizedClientProvider.java",
+    108,
+    "publishEvent"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/event/OAuth2AuthorizedClientRefreshedEvent.java",
+    33,
+    "ApplicationEvent"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshTokenOAuth2AuthorizedClientProvider.java",
+    170,
+    "setApplicationEventPublisher"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "本分区只有发布点，订阅与分发由 Spring 事件机制完成；只有通知，没有自己的订阅表。",
+  "also": [],
+  "refine": ""
+ }
+]

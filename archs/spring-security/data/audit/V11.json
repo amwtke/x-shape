@@ -1,0 +1,349 @@
+{
+ "unit": "V11",
+ "results": [
+  {
+   "id": "Z01-16",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "JdbcOneTimeTokenService.java:151-162 先查再删、删到 0 行返回 null，内存版 :56 用 remove，三样齐。说明漏了两处：JdbcOneTimeTokenService.java:127-129 的 setCleanupCron 不停旧调度器；OneTimeTokenReactiveAuthenticationManager.java:64-66 对用户不存在和因子权限的处理与命令式不同。",
+   "fix": {
+    "slot": "实现 OneTimeTokenService（generate、consume）或响应式的 ReactiveOneTimeTokenService；命令式自带内存和 JDBC 两种，响应式只自带内存版（包着命令式内存版）。",
+    "check": "运行时：consume 返回 null 时，命令式认证器抛 InvalidOneTimeTokenException，响应式用 switchIfEmpty 抛同一异常。「只能消费一次」靠实现自己保证，接口处没有检查。响应式认证器与命令式有两处不同：不给结果加一次性令牌的因子权限（FACTOR_OTT）；用户查不到时返回空而不是抛 BadCredentialsException。JDBC 版调 setCleanupCron 不会停掉构造时已排好的 @hourly 清理任务（传 null 也一样），没有检查。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     147,
+     163
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+     54,
+     61
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/ott/OneTimeTokenAuthenticationProvider.java",
+     64,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z13-05",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "PersistentTokenBasedRememberMeServices.java:104-134 按 series 查、token 不符删全部令牌并抛异常、过期拒绝、updateToken 换新；JdbcTokenRepositoryImpl.java:52 的更新语句不带旧 token 条件，取比换不原子，记部分正确。AbstractRememberMeServices.java:145-147 清 cookie 后重抛。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+     104,
+     135
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/InMemoryTokenRepositoryImpl.java",
+     47,
+     62
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+     138,
+     148
+    ]
+   }
+  },
+  {
+   "id": "Z17-01",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "OAuth2TokenSingleUseRegistry.java:104 putIfAbsent 认领、:238-258 满了返回非空；授权码 Provider :195-242、设备码 :206-255、刷新 :201-276、两个客户端注册 Provider 都是认领→签发→异常归还。重放撤销只覆盖并发重放和已作废的授权码/设备码：刷新令牌轮换后顺序重放在 OAuth2RefreshTokenAuthenticationProvider.java:118-122 查不到记录直接拒绝，注册的初始令牌重放也只拒绝（OidcClientRegistrationAuthenticationProvider.java:189-191）。并入的 Z18-05 是同一段认领、登记、归还流程。",
+   "fix": {
+    "check": "运行时：认领失败抛 invalid_grant / invalid_token。默认内存实现只在本进程有效，多实例忘了换没有任何检查。内存实现到 maxSize（默认 10 万）且清理后仍满时，putIfAbsent 返回非空，claim 一律失败（拒绝）；重放记号则被静默丢掉。自定义 Cache 的 putIfAbsent 要原子，仅约定。新授权类型忘了认领没有检查。刷新令牌不论是否配置复用都先认领，复用时两个正常的并发刷新也会被当成重放并作废该令牌。 撤销只对并发重放（以及已作废的授权码、设备码）生效：轮换掉的旧刷新令牌事后再提交，只得 invalid_grant，不撤销新令牌；初始访问令牌重放同样只拒绝。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+     195,
+     234
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+     238,
+     258
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+     206,
+     221
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z17-05",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationCodeRequestAuthenticationProvider.java:142-172 按 state 查、核对客户端、按到期时间删除，:287-290、:330-333 用完删整条；OAuth2AuthorizationConsentAuthenticationProvider.java:115-131 查不到或登录人不符就拒，:252 删 state。查与删之间没有认领。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+     142,
+     172
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2PushedAuthorizationRequestUri.java",
+     48,
+     65
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+     115,
+     131
+    ]
+   }
+  },
+  {
+   "id": "Z20-09",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "OAuth2LoginAuthenticationFilter.java:174-179 remove 取不到即拒，OAuth2AuthorizationCodeGrantFilter.java:193-217 另比 redirect_uri，OidcAuthorizationCodeAuthenticationProvider.java:146-161 比 state 和 nonce 哈希；HttpSessionOAuth2AuthorizationRequestRepository.java:77-81 先读后删。响应式 WebSessionOAuth2ServerAuthorizationRequestRepository.java:86-96 和转换器 :74-75 流程相同。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2LoginAuthenticationFilter.java",
+     174,
+     199
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizationRequestRepository.java",
+     73,
+     82
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+     141,
+     149
+    ]
+   }
+  },
+  {
+   "id": "Z22-04",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "DPoPProofReplayValidator.java:90-140 流程如所述。漏了两件事：内存缓存另有每个公钥 1000 条的上限（:307-319）；缺省工厂在 DPoPProofJwtDecoderFactory.java:139 配内存缓存，而授权服务器的 DPoPProofVerifier.java:43 是 private static final 工厂，没有 setter，换不了共享缓存（资源服务器 DPoPAuthenticationProvider 可换）。",
+   "fix": {
+    "slot": "构造时给一个 Spring Cache。经 DPoPProofJwtDecoderFactory 缺省装配时用内存版 InMemoryCache；要换就用 createDefaultJwtValidatorFactory 传入自建的校验器，再交给 setJwtValidatorFactory。资源服务器的 DPoPAuthenticationProvider 能换工厂；多实例部署时，登记表要换成共享存储。另有 setClockSkew、setClock。",
+    "check": "运行时：返回校验失败。内存缓存总量满（缺省 10 万）或同一公钥指纹在缓存里已有 1000 条时也拒绝。缓存实现的 putIfAbsent 是否原子、过期时间是否不短于时钟窗口，无人检查，仅约定。多节点下各节点内存缓存互不相知，同一证明可在另一节点再用一次，没有检查。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+     103,
+     140
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+     131,
+     144
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+     296,
+     327
+    ]
+   }
+  },
+  {
+   "id": "Z23-03",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "Saml2WebSsoAuthenticationFilter.java:141 认证前 remove，Saml2LogoutResponseFilter.java:123-128 校验前 remove、取不到回 400，BaseOpenSamlAuthenticationProvider.java:239-253 比对 InResponseTo。",
+   "fix": {
+    "check": "运行时：登出响应找不到存下的请求返回 400；认证响应带 InResponseTo 但找不到或对不上记 invalid_in_response_to。认证响应不带 InResponseTo 时直接放行（允许身份提供方主动发起）。CacheSaml2 版 remove 是先 get 后 evict，不是原子的；HttpSession 版认证请求 load 不比对 RelayState。自定义实现是否真删，无人检查。 CacheSaml2 版 save 用发起请求里的 RelayState 参数做键，不是认证请求对象里的 RelayState；缺省 RelayState 是现生成的随机值，两者对不上，用之前要自己对齐（例如让 relayStateResolver 取同一个参数）。"
+   },
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutResponseFilter.java",
+     123,
+     138
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/CacheSaml2AuthenticationRequestRepository.java",
+     62,
+     74
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+     237,
+     255
+    ]
+   }
+  },
+  {
+   "id": "Z24-01",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "WebAuthnRegistrationFilter.java:229-236 load、取不到回 400、save(null)、再验证；WebAuthnAuthenticationFilter.java:112-121 同样先删后认证；Webauthn4JRelyingPartyOperations.java:203、354 的 5 分钟只写进下发选项。WebAuthnConfigurer.java:203 直接 new 请求挑战过滤器。",
+   "cite": {
+    "fixed": [
+     "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/WebAuthnRegistrationFilter.java",
+     223,
+     241
+    ],
+    "slot": [
+     "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/HttpSessionPublicKeyCredentialRequestOptionsRepository.java",
+     43,
+     57
+    ],
+    "check": [
+     "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/WebAuthnAuthenticationFilter.java",
+     112,
+     121
+    ]
+   }
+  },
+  {
+   "id": "Z16-08",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "OAuth2Authorization.java:298-329 三个布尔条件合成 isActive，:488-491 换同类令牌沿用元数据，:504-524 invalidate 只置标记、刷新令牌连带访问令牌和未作废授权码；没有转移图也没有强制检查，记部分。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+     504,
+     524
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceVerificationAuthenticationProvider.java",
+     118,
+     130
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z17-06",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "OAuth2DeviceCodeAuthenticationProvider.java:150-193 按过期、userCode 未作废、deviceCode 已作废判定，:334 兑换后作废；OAuth2DeviceAuthorizationConsentAuthenticationProvider.java:194-199、214-220 改标记，:181-184 只断言两个码存在、不查过期和作废。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+     177,
+     193
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceAuthorizationConsentAuthenticationProvider.java",
+     206,
+     221
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+     150,
+     162
+    ]
+   }
+  },
+  {
+   "id": "Z14-05",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "拿不准：HttpSessionRequestCache.java:99-129 记下请求、匹配后删除并包装回放；是「记一笔到固定点兑现」的边缘情形，Spring 那批的 FlashMap（只传数据）记 OUT，这里回放的是被拦下的请求本身，暂维持 S19 部分。响应式不回放：WebSessionServerRequestCache.java:97-113 只删记录并返回当前请求，并入的 Z15-24 仍是同一套「记地址、认证后跳回、用掉」的骨架。",
+   "fix": {
+    "fixed": "saveRequest 先过匹配器再存；回放时（会话实现先看 continue 参数）取出记录、比对完整 URL、匹配才 removeRequest 并返回包装请求；RequestCacheAwareFilter 用包装请求替换原请求往下走。Cookie 实现只认相对路径。 响应式版只记路径加查询串：认证成功处理器取出地址做重定向，ServerRequestCacheWebFilter 再删记录，不还原请求头、参数和方法；WebSession 版按路径匹配才删，Cookie 版不比对、直接删 Cookie。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/savedrequest/HttpSessionRequestCache.java",
+     112,
+     129
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/savedrequest/CookieRequestCache.java",
+     61,
+     75
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/savedrequest/CookieRequestCache.java",
+     83,
+     91
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z14-08",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "ConcurrentSessionFilter.java:136-153 查登记表，过期则 doLogout、调过期策略并 return，否则 refreshLastRequest 放行；:87、:117、:125 拒绝空登记表。打标记的是别处的请求，兑现在目标会话自己的下一次请求。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+     134,
+     154
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+     222,
+     234
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+     115,
+     126
+    ]
+   }
+  },
+  {
+   "id": "Z14-12",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "OnCommittedResponseWrapper.java:137 抽象方法、:143-197 各提交入口、:265-284 写满即触发且只做一次；SaveContextOnUpdateOrErrorResponseWrapper.java:104-107 是它的子类，并入正确。说明漏了计数口径。",
+   "fix": {
+    "check": "编译器：抽象方法必须实现，sendError 两个重载和单参数的 sendRedirect 是 final。printf/format 写出的内容不计数；字符串按字符数计而不是字节数；Servlet 6.1 新增的 sendRedirect 重载本类没有覆盖。这些路径上钩子可能晚于提交或不触发，没人检查。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+     265,
+     284
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/header/HeaderWriterFilter.java",
+     114,
+     138
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+     143,
+     167
+    ]
+   },
+   "merged_ok": true
+  }
+ ]
+}

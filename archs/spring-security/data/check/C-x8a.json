@@ -1,0 +1,91 @@
+{
+ "pages": [
+  {
+   "page": "x8/NEW-one-time-token.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "骨架注释：短码的哈希掺了记录号，走不了链接那条路",
+     "now": "链接与短码哈希加不同前缀 link: / code:。原来 consumeLink(token=\"记录号:6位码\") 算出的就是短码的哈希，可不限次数穷举",
+     "proof": "原骨架 issue/consumeLink 的 hash 输入"
+    },
+    {
+     "was": "过期段落未提框架边界",
+     "now": "框架用 isAfter，恰好到期仍有效；骨架算过期",
+     "proof": "InMemoryOneTimeTokenService.java:75；JdbcOneTimeTokenService.java:166"
+    }
+   ],
+   "skel": [
+    "JDBC：哈希域分离（最严重）",
+    "内存版短码键由 会话|人|用途 改为 人|用途，会话记在记录里：原来换会话重发旧码仍有效（规则 8），别的会话输错不耗次数",
+    "PasswordReset 查账号、发邮件挪到后台：原来邮箱存在才走发信，耗时和异常能试出账号",
+    "Issued 覆盖 toString，原值不进日志",
+    "issue 事务失败时 rollback",
+    "文字写明唯一索引 unique(secret_hash)、部分唯一 (user_id,purpose) 和读已提交"
+   ],
+   "unsure": [
+    "JDBC 版只按读已提交逐句推过，未连数据库跑",
+    "checkCode 在骨架里没有业务调用方，只用注释写明 sessionId、userId 取自服务端会话"
+   ]
+  },
+  {
+   "page": "x8/NEW-claim-and-replay-revoke.md",
+   "claims": 24,
+   "wrong": [
+    {
+     "was": "业务例子含「兑换码换会员权益」",
+     "now": "删掉；优惠券、兑换码重复点不要用撤销（照抄会把本人权益撤掉）",
+     "proof": "骨架 USED 分支"
+    },
+    {
+     "was": "落库：抢输的两条语句不带 client_id，归还/超时没写",
+     "now": "补全五条语句和事务要求，抢输两条都带 client_id=?",
+     "proof": "与本页规则 2"
+    },
+    {
+     "was": "无论谁先到总有一边看得见对方",
+     "now": "加前提：记号写得进、读得到",
+     "proof": "OAuth2TokenSingleUseRegistry.java:120-134"
+    },
+    {
+     "was": "流程漏了顺序重放的入口；差别一节漏了别的客户端拿码时框架会作废该码",
+     "now": "各补一句",
+     "proof": "OAuth2AuthorizationCodeAuthenticationProvider.java:159-183"
+    }
+   ],
+   "skel": [
+    "Tokens 覆盖 toString",
+    "revoke 契约要求记住 grantId，超时撤销后才落地的发放也作废",
+    "revoke 先记待撤销再调",
+    "sweep 改为在 computeIfPresent 里判断并置 DEAD，原来先查后改会误杀刚办完的"
+   ],
+   "unsure": [
+    "落库版 SQL 只推演未运行"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "重置密码链接只能用一次 → 只认一次，对",
+   "短信验证码错 5 次作废 → 只认一次，对",
+   "优惠券只能用一次、重复点不能发两次 → 原来会被「兑换码换权益」带到认领与追回（错），改后 → 比较旧值再推进",
+   "授权码被用两次要撤掉第一次的 → 认领与追回，对",
+   "刷新令牌被偷要能发现 → 轮换，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "认领后办事.signal、not",
+   "一个状态字段.signal、when",
+   "只认一次.signal（加短信验证码登录）",
+   "say"
+  ]
+ },
+ "ran": [
+  "内存版一次性骨架：32 线程抢同一链接/验证码各 500 轮，均恰好 1 个成功，通过",
+  "验证码：4 错后正确可用、并发 5 错后正确被拒、500 轮，通过（次数没少算）",
+  "过期边界：恰好到期被拒、差 1ns 可用；用途、旧链接、null，通过",
+  "原版对照：old session code voided 失败；邮箱存在且发信失败时抛异常、不存在时正常返回；修改后通过",
+  "认领骨架：32 线程 500 轮只发放一次且最后全部撤销；发放途中重放、顺序重放、归还重试、结果不明、卡在 CLAIMED 后 sweep、sweep 撞上进行中的发放、撤销失败补做、过期边界，通过",
+  "JDBC 版只编译，未运行"
+ ]
+}

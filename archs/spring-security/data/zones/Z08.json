@@ -1,0 +1,661 @@
+[
+ {
+  "id": "Z08-01",
+  "name": "安全构建器的两阶段装配（AbstractConfiguredSecurityBuilder / SecurityConfigurer）",
+  "what": "过滤器链、认证管理器这类对象由许多 Configurer 一起拼出来，要让它们先互相登记完，再各自往构建器里放东西。",
+  "fixed": "doBuild 是 final：beforeInit → 逐个 init（init 期间新 apply 的再补 init，直到没有新的）→ beforeConfigure → 逐个 configure → performBuild，状态依次 UNBUILT→INITIALIZING→CONFIGURING→BUILDING→BUILT。Configurer 之间用 sharedObjects 传对象；默认同一个类再 apply 会顶掉旧的（allowConfigurersOfSameType 时累加）。",
+  "slot": "实现 SecurityConfigurer 的 init/configure（或继承 SecurityConfigurerAdapter），用 apply/with 挂到构建器上；构建器子类实现 performBuild，可覆盖 beforeInit/beforeConfigure。",
+  "check": "运行时：进入 CONFIGURING 之后再 apply/with，add() 抛 IllegalStateException；getConfigurer 查到同类多个时 Assert.state 抛错。同类覆盖旧实例没有任何提示。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+    329,
+    "doBuild"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+    373,
+    "configurersAddedInInitializing"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+    208,
+    "isConfigured"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/SecurityConfigurer.java",
+    41,
+    "init"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/builders/AuthenticationManagerBuilder.java",
+    225,
+    "performBuild"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X14/S31",
+   "X01/S02"
+  ],
+  "refine": "两遍式步骤链：全部步骤先走一遍准备，再走一遍落地，准备阶段还能追加步骤"
+ },
+ {
+  "id": "Z08-02",
+  "name": "构建器只能构建一次（AbstractSecurityBuilder.build / getObject）",
+  "what": "同一个构建器不许被建两次，别处要拿成品也不能在开建之前拿。",
+  "fixed": "build() 是 final：CAS 把 building 置真后调 doBuild 并记下成品，再次调用抛 AlreadyBuiltException；getObject() 在从未开建时抛 IllegalStateException。getOrBuild 未开建才去建。",
+  "slot": "子类实现 doBuild。",
+  "check": "运行时：第二次 build 抛 AlreadyBuiltException，没开建就 getObject 抛异常；开建之后、建完之前调 getObject 不拦，拿到 null。getOrBuild 建失败只记 debug 日志并返回 null。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+    37,
+    "compareAndSet"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+    41,
+    "AlreadyBuiltException"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+    50,
+    "building"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+    60,
+    "doBuild"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+    113,
+    "return null"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "只是方法里一个运行期标志判断，没有注解或类型层面的声明让工具检查；建造中途取对象不拦。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-03",
+  "name": "对象后处理钩子链（ObjectPostProcessor，含组合实现与观测包装）",
+  "what": "配置代码里自己 new 的过滤器、管理器、Provider 要给别人一个改写或整个替换的机会。",
+  "fixed": "构建器把自己的 ObjectPostProcessor 传给每个 with 进来的 Configurer；组合实现按 Ordered 排序，对类型匹配的处理器依次调用，前一个的返回值喂给下一个。各配置类另按泛型类型取一个后处理器包住授权/认证管理器，缺省原样返回。",
+  "slot": "实现 ObjectPostProcessor<T>，经 addObjectPostProcessor 挂到 Configurer，或声明成对应泛型类型的 bean；框架自带的观测配置用它把管理器包成 Observation 版本。接口文件在 config/ObjectPostProcessor.java（别的分区）。",
+  "check": "无：泛型类型对不上就跳过（泛型解析不出时对任何对象都调用）；配置里漏调 postProcess 也没人查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/SecurityConfigurerAdapter.java",
+    106,
+    "postProcess"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/SecurityConfigurerAdapter.java",
+    110,
+    "isAssignableFrom"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/SecurityConfigurerAdapter.java",
+    124,
+    "sort"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+    162,
+    "addObjectPostProcessor"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodObservationConfiguration.java",
+    52,
+    "ObservationAuthorizationManager"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都对不上：回调能改结果（不是 S20），没有放行/拒绝裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序清单，依次接力改写同一个对象。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-04",
+  "name": "自己 new 的对象补走容器生命周期（AutowireBeanFactoryObjectPostProcessor）",
+  "what": "不是 bean 的对象也要拿到 Aware 回调、初始化、自动注入，并在容器关闭时销毁。",
+  "fixed": "postProcess：initializeBean（原生镜像里的 CGLIB 代理改为取唯一 bean）→ autowireBean → 是 DisposableBean 或 SmartInitializingSingleton 的记进两张清单；单例全建完后逐个回调，容器销毁时逐个 destroy，单个失败只记日志。",
+  "slot": "被处理的对象实现 DisposableBean / SmartInitializingSingleton / Aware 等接口即可；这个实现由 ObjectPostProcessorConfiguration 声明成 bean。",
+  "check": "运行时：初始化失败在 postProcess 调用处包成 RuntimeException；原生镜像里找不到唯一 bean 抛 IllegalStateException。对象没经过 postProcess 就不会被登记，没人查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+    61,
+    "postProcess"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+    75,
+    "disposableBeans"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+    116,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+    124,
+    "destroy"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/configuration/ObjectPostProcessorConfiguration.java",
+    45,
+    "AutowireBeanFactoryObjectPostProcessor"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "边拿边登记、离开时统一归还这一半对得上；但按登记的正序销毁，不是倒序。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-05",
+  "name": "全局认证配置器的收集与按序套用（GlobalAuthenticationConfigurerAdapter）",
+  "what": "多个模块都想往全局 AuthenticationManagerBuilder 里加东西，不改总配置类。",
+  "fixed": "注入全部 GlobalAuthenticationConfigurerAdapter bean，按 @Order 排序，第一次取认证管理器时依次 apply 到同一个构建器，再走构建器的 init/configure 两阶段。框架自带三个（急切初始化带注解的 bean、按 UserDetailsService、按 AuthenticationProvider）。",
+  "slot": "声明一个 GlobalAuthenticationConfigurerAdapter 的 bean，覆盖 init 或 configure，用 @Order 定先后（基类默认 100）。",
+  "check": "无：没声明成 bean 就不会被套用，没人提示；套用发生在 getAuthenticationManager 第一次被调用时。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    131,
+    "setGlobalAuthenticationConfigurers"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    132,
+    "sort"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    120,
+    "apply"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/GlobalAuthenticationConfigurerAdapter.java",
+    34,
+    "GlobalAuthenticationConfigurerAdapter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    212,
+    "init"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-06",
+  "name": "缺省认证来源的认领（按唯一的 AuthenticationProvider / UserDetailsService bean）",
+  "what": "用户没手写认证管理器时，从容器里现成的 bean 推出一套用户名密码认证。",
+  "fixed": "两个配置器按顺序 configure：先看 AuthenticationProvider（排在前 100 位），构建器已配置过就跳过，恰有一个就用它；再看 UserDetailsService，恰有一个就配上可选的 PasswordEncoder 等组成 DaoAuthenticationProvider。没有或多于一个都放弃。",
+  "slot": "发布一个（且只一个）AuthenticationProvider 或 UserDetailsService bean。",
+  "check": "无强制：多于一个只打日志（Provider 记 info、UserDetailsService 记 warn）后放弃；两类都有时只 warn 说 UserDetailsService 不会被用。都没认领时 performBuild 返回 null，改取 AuthenticationManager bean。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeAuthenticationProviderBeanManagerConfigurer.java",
+    40,
+    "DEFAULT_ORDER"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeAuthenticationProviderBeanManagerConfigurer.java",
+    63,
+    "isConfigured"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeAuthenticationProviderBeanManagerConfigurer.java",
+    71,
+    "beanNames.length > 1"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeUserDetailsBeanManagerConfigurer.java",
+    72,
+    "isConfigured"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeUserDetailsBeanManagerConfigurer.java",
+    99,
+    "DaoAuthenticationProvider"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/builders/AuthenticationManagerBuilder.java",
+    228,
+    "return null"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "有按固定顺序挨个看、第一个认领者生效；但认领者是框架写死的两个配置器，都不认领时不报统一错误，只返回 null。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-07",
+  "name": "全局认证管理器一次建成与重入占位（AuthenticationConfiguration）",
+  "what": "认证管理器在装配中可能被递归索取，依赖的 PasswordEncoder、AuthenticationManager bean 也可能还没就绪。",
+  "fixed": "getAuthenticationManager：已建成直接返回；取构建器，若正在建造中就返回 AuthenticationManagerDelegator 占位；否则套配置器、build，结果为 null 时给容器里 AuthenticationManager bean 的惰性代理；记下已初始化。占位在首次认证时加锁取 getObject；PasswordEncoder 同样首次用到才按唯一 bean 解析，否则用委托编码器。",
+  "slot": "发布 AuthenticationManager、PasswordEncoder、AuthenticationEventPublisher bean 顶替缺省。",
+  "check": "运行时：AuthenticationManager bean 多个且没有唯一 @Primary 时 getBeanName 里 Assert 抛错（取认证管理器时才查）；PasswordEncoder 不唯一时静默用缺省。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    116,
+    "getAndSet"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    117,
+    "AuthenticationManagerDelegator"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    124,
+    "getAuthenticationManagerBean"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    249,
+    "getObject"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    326,
+    "getIfUnique"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+    175,
+    "isTrue"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "解决的是依赖没好时怎么办，但做法是先给占位、首次使用才取，不是稍后重试或等到齐再启动。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-08",
+  "name": "方法安全的开关装配：按注解属性选配置，代理与 AspectJ 二选一（MethodSecuritySelector）",
+  "what": "@EnableMethodSecurity 一类注解决定装哪些授权拦截器、用哪种织入方式。",
+  "fixed": "选择器按 AdviceMode 导入自动代理加 Advisor 登记器，或 AspectJ 切面登记器；按 prePost/secured/jsr250 开关和类路径导入配置。登记器按固定名单找 xxxMethodInterceptor 定义，有就包成 Advisor（或接到 aspectOf 切面上），各拦截器顺序再加注解的 offset。响应式版流程相同。",
+  "slot": "在 @EnableMethodSecurity / @EnableReactiveMethodSecurity 上设开关、mode、offset。拦截器名单写死在登记器里。",
+  "check": "启动时（配置类解析阶段 selectImports）：不支持的 AdviceMode 抛 IllegalStateException；响应式关掉 useAuthorizationManager 而缺 access 模块时 Assert 抛错。名单里找不到定义的静默跳过。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecuritySelector.java",
+    61,
+    "prePostEnabled"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecuritySelector.java",
+    99,
+    "IllegalStateException"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecurityAdvisorRegistrar.java",
+    42,
+    "registerAsAdvisor"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecurityAspectJAutoProxyRegistrar.java",
+    67,
+    "containsBeanDefinition"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/PrePostMethodSecurityConfiguration.java",
+    209,
+    "offset"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "两套实现启动时由注解定死，运行中不换；不是登记进来的，写死在选择器里。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-09",
+  "name": "方法拦截器的延迟占位（DeferringMethodInterceptor）",
+  "what": "授权拦截器是基础设施 bean，会很早被取走；直接建会连带把用户的依赖 bean 提前初始化。",
+  "fixed": "各配置类用静态 @Bean 只给出静态切点和一个 Supplier；真正的拦截器在首次 invoke 或取 order 时经 SingletonSupplier 取一次，以后直接转发。",
+  "slot": "传入切点和取真拦截器的 Supplier（PrePost、Secured、Jsr250、响应式四个配置类）。",
+  "check": "无，仅约定：切点要和真拦截器一致（靠各配置类另算一份静态切点），没人核对。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/DeferringMethodInterceptor.java",
+    38,
+    "SingletonSupplier"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/DeferringMethodInterceptor.java",
+    44,
+    "invoke"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/PrePostMethodSecurityConfiguration.java",
+    178,
+    "DeferringMethodInterceptor"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/SecuredMethodSecurityConfiguration.java",
+    78,
+    "DeferringMethodInterceptor"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "是占位先上场、首次使用才取，不是依赖没好稍后重试。",
+  "also": [
+   "X17/S38",
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-10",
+  "name": "旧版全局方法安全配置模板（GlobalMethodSecurityConfiguration，已弃用）",
+  "what": "组装 MethodSecurityInterceptor 和它的投票器、元数据源、认证管理器，让子类只改其中几处。",
+  "fixed": "各 @Bean 方法按固定内容组装：元数据源按 自定义→prePost→secured→jsr250 排，决策器为 AffirmativeBased 加各投票器；单例全部建完后再装认证管理器和表达式处理器的依赖。",
+  "slot": "继承本类，覆盖 accessDecisionManager、afterInvocationManager、runAsManager、createExpressionHandler、customMethodSecurityMetadataSource、configure(auth)。",
+  "check": "启动时：methodSecurityMetadataSource 建 bean 时一种注解支持都没开且无自定义源就 Assert 抛错；缺 access 模块在 selectImports 时抛错。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecurityConfiguration.java",
+    164,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecurityConfiguration.java",
+    249,
+    "accessDecisionManager"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecurityConfiguration.java",
+    303,
+    "customMethodSecurityMetadataSource"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecurityConfiguration.java",
+    361,
+    "Assert.state"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/method/configuration/GlobalMethodSecuritySelector.java",
+    56,
+    "skipMethodSecurityConfiguration"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加可覆盖方法，步骤写死在各 @Bean 方法里，不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-11",
+  "name": "Customizer bean 的自动收集套用（ServerHttpSecurity 与 Kotlin DSL）",
+  "what": "不同模块想各自改一点安全配置，发布 bean 就生效，不必改主配置。",
+  "fixed": "建 ServerHttpSecurity（或 HttpSecurityDsl）时：先按序调 Customizer<ServerHttpSecurity>（Kotlin 为 (HttpSecurityDsl)->Unit）bean；再反射它所有单参数的公开定制方法，按参数泛型取 bean，按序调用。两者都在用户自己的配置之前。多因素认证的要求因子构建器也按清单套 Customizer。",
+  "slot": "发布对应泛型类型的 Customizer / Kotlin 函数 bean，@Order 定先后。Servlet 版同样的写法在 HttpSecurityConfiguration（别的分区）。",
+  "check": "无：泛型对不上的 bean 静默不生效。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ServerHttpSecurityConfiguration.java",
+    186,
+    "orderedStream"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ServerHttpSecurityConfiguration.java",
+    239,
+    "doWithMethods"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+    118,
+    "orderedStream"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+    169,
+    "doWithMethods"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/authorization/AuthorizationManagerFactoryConfiguration.java",
+    48,
+    "customize"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-12",
+  "name": "RSocket 载荷拦截器的装配与定序（RSocketSecurity / PayloadInterceptorOrder）",
+  "what": "认证、匿名、授权几个载荷拦截器要按固定先后组成一串。",
+  "fixed": "build：收集手工添加的拦截器和各 Spec 建出的拦截器（匿名默认开，可 disable），Spec 的拦截器带 PayloadInterceptorOrder 的序号，整体排序后交给 PayloadSocketAcceptorInterceptor。",
+  "slot": "调 simpleAuthentication/jwt/authorizePayload 等开启对应 Spec，或 addPayloadInterceptor 加自己的。",
+  "check": "启动时：build 里取 RSocketMessageHandler bean，没有就抛错。自己加的拦截器没给序号或给错位置没人查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/rsocket/RSocketSecurity.java",
+    223,
+    "payloadInterceptors"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/rsocket/RSocketSecurity.java",
+    240,
+    "sort"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/rsocket/RSocketSecurity.java",
+    144,
+    "addPayloadInterceptor"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/rsocket/PayloadInterceptorOrder.java",
+    67,
+    "INTERVAL"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/rsocket/RSocketSecurity.java",
+    317,
+    "anonymousAuthSpec"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "清单是使用者在 DSL 里点名开启的，不是各部件就地声明后自动收集。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-13",
+  "name": "响应式 OAuth2 客户端管理器的缺省装配（ReactiveOAuth2AuthorizedClientManagerRegistrar）",
+  "what": "用户只发布几个仓库和 Provider bean，就要得到一个装好各授权类型的客户端管理器。",
+  "fixed": "登记阶段：已有管理器 bean 或必需仓库不唯一就不管，否则登记工厂方法。建造：唯一且是 Delegating 的 Provider 直接用；否则按 授权码→刷新→客户端凭证→JWT bearer→令牌交换 固定顺序取用户的同类 bean 或缺省（后两种要有 bean 或响应客户端才加），其余 Provider 追加，最后调用户的 Consumer 定制。",
+  "slot": "发布各类 ReactiveOAuth2AuthorizedClientProvider、令牌响应客户端、Consumer<DefaultReactiveOAuth2AuthorizedClientManager> bean。",
+  "check": "启动时（建该 bean 时）：同一已知类型的 Provider 有两个抛 BeanInitializationException；必需仓库缺失时静默不装配。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ReactiveOAuth2ClientConfiguration.java",
+    149,
+    "getBeanNamesForType"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ReactiveOAuth2ClientConfiguration.java",
+    226,
+    "DelegatingReactiveOAuth2AuthorizedClientProvider"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ReactiveOAuth2ClientConfiguration.java",
+    343,
+    "removeIf"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/ReactiveOAuth2ClientConfiguration.java",
+    363,
+    "BeanInitializationException"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "按类型从容器收集 Provider 对得上；已知种类及先后写死在方法里，没有级别声明。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-14",
+  "name": "请求匹配登记表的书写规矩（AbstractRequestMatcherRegistry）",
+  "what": "授权、CSRF 忽略、链匹配等都要用同一套方式写匹配条件，并避免兜底规则之后又写规则。",
+  "fixed": "各种 requestMatchers 重载统一转成 RequestMatcher 列表交给 chainRequestMatchers；anyRequest 置标志后，再写任何匹配都报错；路径模式用唯一的 Builder bean 或现造。",
+  "slot": "子类实现 chainRequestMatchers 决定匹配条件后面接什么动作；求值引擎在别处。",
+  "check": "运行时（声明规则那一刻）：anyRequest 之后再写抛 IllegalStateException；路径不以 / 开头只 warn。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/AbstractRequestMatcherRegistry.java",
+    119,
+    "anyRequestConfigured"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/AbstractRequestMatcherRegistry.java",
+    141,
+    "logger.warn"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/AbstractRequestMatcherRegistry.java",
+    223,
+    "chainRequestMatchers"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "只管一行规则的匹配条件怎么登记和次序约束；按行求值的引擎不在这里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-15",
+  "name": "Kotlin DSL：先暂存设置，再统一翻成 Java Configurer 调用",
+  "what": "给 Kotlin 用户一套嵌套块写法，不另造配置体系。",
+  "fixed": "每个 XxxDsl 用字段或列表暂存设置，internal get() 返回一个 Customizer，把非空项按固定顺序回放到对应 Configurer（disable 放最后）；授权类 DSL 按书写顺序攒规则再回放；@SecurityMarker 挡住内层块隐式调用外层方法。",
+  "slot": "在块里给属性赋值、调 authorize 等；新增 DSL 照同样结构写一个类。",
+  "check": "编译器：DslMarker 限制隐式接收者。漏转发某个字段没人查。",
+  "anchors": [
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+    359,
+    "FormLoginDsl"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/FormLoginDsl.kt",
+    90,
+    "get"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/AuthorizeHttpRequestsDsl.kt",
+    259,
+    "authorizationRules"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/SecurityMarker.kt",
+    26,
+    "SecurityMarker"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是同一批设置的另一种写法：暂存后原样回放，不涉及按钥匙选实现、校验后提交或延后业务动作。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-16",
+  "name": "没给安全配置时的缺省拒绝（WebFlux 缺省链、RSocket 缺省拦截器、WebSocket 缺省授权）",
+  "what": "使用者什么规则都没写时不能放行。",
+  "fixed": "各传输层在缺配置时补一套要求认证的缺省：WebFlux 无链 bean 时 anyExchange 认证；RSocket 无拦截器 bean 时 setup 和请求要认证、其余放行；WebSocket 无 AuthorizationManager bean 时任何消息要认证。",
+  "slot": "发布 SecurityWebFilterChain / PayloadSocketAcceptorInterceptor / AuthorizationManager<Message<?>> bean 整个顶掉缺省。",
+  "check": "装配时生效；一旦自己给了配置，里面漏写规则由各自的引擎处理，这里不查。RSocket 连 RSocketSecurity 都没有时抛 NoSuchBeanDefinitionException。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+    128,
+    "authenticated"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+    111,
+    "isEmpty"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/rsocket/SecuritySocketAcceptorInterceptorConfiguration.java",
+    42,
+    "getIfAvailable"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/rsocket/SecuritySocketAcceptorInterceptorConfiguration.java",
+    55,
+    "authenticated"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/socket/WebSocketMessageBrokerSecurityConfiguration.java",
+    65,
+    "ANY_MESSAGE_AUTHENTICATED"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是安全缺省值这条规矩：没有多套实现的选择流程，也没有填充、校验或生命周期问题，只有「没给就用最严的」。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,1144 @@
+{
+ "unit": "W12",
+ "results": [
+  {
+   "id": "R17+1",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "装配时把 authorizeExchange 攒的规则表 build 成一个裁决者，包进过滤器，放到 AUTHORIZATION 这个固定位置。规则没写完会在这里报错。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1398,
+      1405
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "每个请求取身份（没有则为空流）交给 verify；verify 正常空完成后才走 chain.filter，放行靠的是最后这个 switchIfEmpty。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authorization/AuthorizationWebFilter.java",
+      52,
+      61
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "按登记顺序试匹配器，只问第一个匹配上的那条规则，不做多条合并。没有任何匹配、或裁决者返回空时，结果是拒绝。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authorization/DelegatingReactiveAuthorizationManager.java",
+      58,
+      72
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "verify 只放过 isGranted 的结果；空结果和不放行一样变成 AccessDeniedException，即拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/ReactiveAuthorizationManager.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "外层过滤器接住拒绝：没有身份或身份不算已认证（如匿名）就发起登录，已认证的交给拒绝处理器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+      55,
+      70
+     ]
+    }
+   ],
+   "outside": "响应式链的订阅与信号传递由 Reactor 完成，请求进出由 Spring WebFlux 驱动。",
+   "missing": []
+  },
+  {
+   "id": "Z01-04",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "认证前这个检查位只有一个槽，set 是整体替换，不是追加；认证后的位置另有同样的 setter。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      334,
+      336
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "一次性令牌认证器的默认检查器是空实现，构造时也不要求传；不另行设置就不查任何账号状态。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/OneTimeTokenAuthenticationProvider.java",
+      52,
+      61
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "载入用户后先做认证前检查和口令核对，再做认证后检查。用的是缓存用户时，前一段失败会重新查库再来一次。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      158,
+      171
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "默认认证前检查：锁定、停用、过期依次判断，第一项不过就抛异常，即拒绝；全过则静默返回。换掉它这些就都没了。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      369,
+      388
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "认证前检查抛异常时，默认仍把口令核对跑一遍（忽略其结果），再抛原来的异常；检查通过才正常核对口令。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      182,
+      199
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "账号状态异常直接抛出，后面的认证器和父管理器都不再尝试。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+      189,
+      196
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-14",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "自动装配时用 getIfUnique 取检查器 bean；一个没有或有多个又无主候选时拿到 null，就不设置，也不报错。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeUserDetailsBeanManagerConfigurer.java",
+      98,
+      108
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "命令式在口令已核对通过、造成功结果时才问。没设检查器直接当作未泄露，即放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+      129,
+      134
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "响应式版在口令比对之后串上这一步；没设检查器或判为未泄露都是空完成，流程继续。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+      127,
+      135
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "只有一个检查器，它的结论就是最终结论，没有合并。自带实现查询出错只记 error 日志并返回空名单，结果是放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/password/HaveIBeenPwnedRestApiPasswordChecker.java",
+      91,
+      103
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "泄露口令异常是普通的认证异常，不会立刻中止：记下后继续试后面的认证器和父管理器，都不成功才抛出。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+      205,
+      210
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "登录过滤器最终接住异常，走认证失败处理。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      287,
+      290
+     ]
+    }
+   ],
+   "outside": "泄露口令库是 Have I Been Pwned 的远程服务，比对数据不在框架里。",
+   "missing": []
+  },
+  {
+   "id": "Z02-02",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "组合是用工厂方法按传入顺序拼出来的。anyOf 不指定默认裁决时，全员弃权按拒绝算；allOf 的默认则是放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+      44,
+      47
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "条件裁决必须给 whenTrue；没给 whenFalse 时默认是恒放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/ConditionalAuthorizationManager.java",
+      143,
+      150
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "组合出来的仍是一个裁决者，检查点照常只问它一次。结果为 null 时放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+      96,
+      100
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "anyOf 按顺序问，null 跳过，第一个放行立即返回；有人表态但没人放行则拒绝，全弃权返回默认裁决。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+      65,
+      80
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "allOf 反过来：第一个拒绝立即返回；全弃权返回默认裁决，缺省是放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+      112,
+      127
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "not 把结论取反，但弃权不取反，仍返回 null，在检查点上会被放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+      141,
+      146
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "认证因子的 anyOf 版本：任一组满足即放行，否则把各组缺的项合并起来一起报。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+      196,
+      204
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "检查点抛出的拒绝在这里分流：匿名或记住我身份改为要求重新登录，其余走拒绝处理器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      190,
+      212
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z03-19",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "Builder 按调用顺序把规则追加进清单；matchAll 不接受空参数。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+      136,
+      142
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "build 直接用当前清单造组合匹配器，不检查清单是否为空；一条没加就是全放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+      159,
+      161
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "框架内的用法示例：取远端地址问匹配器。拿不到远端地址按不匹配。你自己 build 的组合要在自己的代码里调。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/util/matcher/IpAddressServerWebExchangeMatcher.java",
+      51,
+      58
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "按添加顺序逐个问，任一不匹配就停并返回 false（拒绝），只记 debug 日志。开了 reportOnly 时照样算，但结果恒为放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+      377,
+      392
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "include 清单：任一命中即通过，全部不命中是不通过。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+      183,
+      188
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "exclude 清单：任一命中即否决，全部不命中就通过，包括地址为 null 的情况。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+      216,
+      221
+     ]
+    }
+   ],
+   "outside": "组合匹配器由使用者自己的代码或其网络客户端调用；地址字符串的解析用 JDK 的 InetAddress。",
+   "missing": [
+    {
+     "ring": "拒绝之后怎么走",
+     "why": "匹配器只返回布尔值，框架里没有调用使用者自建组合的地方，不匹配之后拒绝连接或抛错由调用方决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z04-09",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "授权策略在构造 ACL 时传入，每份 ACL 持有一个，策略和归属者都不许为 null。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+      108,
+      115
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "每个改动方法第一句自己调 securityCheck 并带上改动类别，过了才改字段。新写的改动方法漏掉这句没有别的东西兜底。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+      236,
+      240
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "默认实现依次找放行理由：本人是属主（限一般改动和改属主）、持有属主那个权限、持有该类别要求的权限。命中一个就返回。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/AclAuthorizationStrategyImpl.java",
+      100,
+      122
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "最后看本 ACL 上有没有 ADMINISTRATION 条目；不放行才抛 AccessDeniedException。isGranted 抛出的异常这里不接。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/AclAuthorizationStrategyImpl.java",
+      124,
+      131
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "没有匹配条目时先问父 ACL，到顶仍没有就抛 NotFoundException。所以无权者收到的未必是拒绝访问异常。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionGrantingStrategy.java",
+      123,
+      129
+     ]
+    }
+   ],
+   "outside": "异常向上抛给改 ACL 的业务代码，之后怎么响应由调用处和过滤器链决定。",
+   "missing": []
+  },
+  {
+   "id": "Z05-04",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "投票者清单在构造决策器时传入，要求非空；表决时按这个清单顺序问。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/vote/AbstractAccessDecisionManager.java",
+      58,
+      61
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "拦截器在业务执行前取到身份（必要时重新认证），带着配置属性交给决策器。前面若没有任何配置属性则根本不问，缺省放行。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      220,
+      225
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "一票同意立即放行；没有同意但有反对就拒绝；全部弃权看开关，缺省拒绝。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/vote/AffirmativeBased.java",
+      62,
+      80
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "多数决：同意多放行，反对多拒绝；平票且非零看另一个开关（缺省放行）；全弃权同样缺省拒绝。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/vote/ConsensusBased.java",
+      71,
+      95
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "逐个属性问全部投票者，任何一张反对票立即拒绝；至少一张同意且无反对才放行。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/vote/UnanimousBased.java",
+      69,
+      90
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "全员弃权时走这里：开关缺省关闭，抛 AccessDeniedException。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/vote/AbstractAccessDecisionManager.java",
+      69,
+      74
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "拒绝异常先发授权失败事件，再原样抛出，业务方法不会执行。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      255,
+      268
+     ]
+    }
+   ],
+   "outside": "抛出的 AccessDeniedException 由外层的异常翻译过滤器或调用方处理。",
+   "missing": []
+  },
+  {
+   "id": "Z05-05",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "setProviders 按清单顺序存下提供者，空清单或类型不对当场报错。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AfterInvocationProviderManager.java",
+      85,
+      93
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "方法调用前先过一遍事前授权，执行完把返回值交给事后处理。方法抛异常时不做事后处理。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/aopalliance/MethodSecurityInterceptor.java",
+      66,
+      75
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "配了事后处理管理器才问它，并用它的返回值替换原返回值。事前判为公开调用（无配置属性）的不会走到这里。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      303,
+      308
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "按清单顺序挨个调用，前一个的返回值就是后一个的输入。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AfterInvocationProviderManager.java",
+      74,
+      78
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "过滤型提供者对每个元素查 ACL，无权的记下待删。null 和非指定类型的元素直接保留，即不受检查。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/acls/afterinvocation/AclEntryAfterInvocationCollectionFilteringProvider.java",
+      98,
+      109
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "遍历结束后才一次性从原集合里删掉记下的元素，改的是业务方法返回的那个对象本身。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/acls/afterinvocation/CollectionFilterer.java",
+      58,
+      68
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "任何提供者抛拒绝异常：发授权失败事件后抛出，调用方拿不到返回值。方法本身已经执行过了。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      309,
+      313
+     ]
+    }
+   ],
+   "outside": "拒绝异常由外层异常翻译过滤器或调用方处理。",
+   "missing": []
+  },
+  {
+   "id": "Z05-11",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "组合器构造时收下匹配器清单，空清单和 null 元素直接报错。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/util/matcher/AbstractMessageMatcherComposite.java",
+      49,
+      53
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "消息授权时按规则登记顺序试匹配器，第一个匹配上的规则独自给结论。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/access/intercept/MessageMatcherDelegatingAuthorizationManager.java",
+      63,
+      73
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "与组合：任一不匹配立即返回 false，全匹配才算中。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/util/matcher/AndMessageMatcher.java",
+      51,
+      61
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "或组合：任一匹配立即返回 true，都不中返回 false。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/util/matcher/OrMessageMatcher.java",
+      51,
+      61
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "缺省的 matcher 只包布尔值、变量表为空；与、或组合没覆盖它，组合后拿不到路径变量。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/util/matcher/MessageMatcher.java",
+      64,
+      67
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "没有任何规则匹配时返回 null（弃权），是否放行由调用方决定。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/access/intercept/MessageMatcherDelegatingAuthorizationManager.java",
+      74,
+      75
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "通道拦截器把 null 和不放行一样看待：拒绝发送并抛 AccessDeniedException。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptor.java",
+      70,
+      76
+     ]
+    }
+   ],
+   "outside": "消息通道与拦截器的调用时机由 Spring Messaging 决定。",
+   "missing": []
+  },
+  {
+   "id": "Z05-12",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "处理器清单按传入顺序保存，空清单或类型不对当场报错。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/web/access/channel/ChannelDecisionManagerImpl.java",
+      87,
+      95
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "启动时逐个核对配置属性有没有处理器认得，有不认识的就断言失败。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/web/access/channel/ChannelProcessingFilter.java",
+      108,
+      110
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "每个请求取属性，没有属性就直接放行；决策后若响应已提交（已重定向）就不再往下走。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/web/access/channel/ChannelProcessingFilter.java",
+      130,
+      140
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "含 ANY_CHANNEL 直接放行；否则依次调处理器，谁提交了响应就停。没有处理器动作时默认放行。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/web/access/channel/ChannelDecisionManagerImpl.java",
+      69,
+      79
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "拒绝的形式是重定向：认得关键字且请求不是安全连接时交给入口点。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/web/access/channel/SecureChannelProcessor.java",
+      64,
+      72
+     ]
+    }
+   ],
+   "outside": "请求是否安全由 Servlet 容器的 isSecure 给出。",
+   "missing": []
+  },
+  {
+   "id": "Z12-07",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "装配时把规则表造成一个裁决者，包进 AuthorizationFilter 并配上事件发布器，加进过滤器链。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+      129,
+      133
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "打上已执行标记，用延迟取身份的方式问一次裁决者，并发布结果事件。不读身份的规则不会触发取身份。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+      93,
+      97
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "按登记顺序找第一个匹配的规则，只问它，不合并多条。一条都不匹配时返回拒绝。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/intercept/RequestMatcherDelegatingAuthorizationManager.java",
+      72,
+      89
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "有结果且不放行才抛异常即拒绝；结果为 null 会放行，继续走过滤器链。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+      98,
+      101
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "外层过滤器接住拒绝：匿名或记住我身份转去登录，完全认证的身份走拒绝处理器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      190,
+      212
+     ]
+    }
+   ],
+   "outside": "过滤器链在 Servlet 容器的请求线程里执行。",
+   "missing": []
+  },
+  {
+   "id": "Z13-08",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "开了并发控制时顺序固定为：并发数检查、会话固定保护（或自定义策略）、登记会话；否则只有中间那个。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/SessionManagementConfigurer.java",
+      570,
+      588
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "表单类登录认证成功、写入安全上下文之前调用策略；记住我、会话管理过滤器等也各自调用，SPNEGO 那处不接异常。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      276,
+      281
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "按清单顺序逐个调用，没有返回值；任何一个抛异常就中断，前面已做的不撤销。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/CompositeSessionAuthenticationStrategy.java",
+      76,
+      82
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "并发数检查：未达上限放行；刚好达上限且当前会话已登记也放行；否则按超限处理。查和后面的登记不是原子的。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+      105,
+      125
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "登录过滤器把策略抛的异常当认证失败处理，不会写入已登录状态。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      283,
+      290
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "记住我路径上被拒：让记住我凭据失效，然后照常往下走过滤链（未登录）。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+      141,
+      151
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "会话管理过滤器被拒：清掉安全上下文、调失败处理器，请求到此为止。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+      104,
+      109
+     ]
+    }
+   ],
+   "outside": "会话本身和会话号的分配由 Servlet 容器负责。",
+   "missing": []
+  },
+  {
+   "id": "Z14-07",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "子匹配器清单在构造时定下顺序，空清单和 null 元素直接报错。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/matcher/AndRequestMatcher.java",
+      45,
+      49
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "工厂方法不给参数时不报错：allOf() 恒匹配（anyOf() 则恒不匹配）。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/matcher/RequestMatchers.java",
+      49,
+      51
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "组合出的匹配器用在哪都一样调用；例如选过滤器链时按链的顺序问，第一条匹配的生效。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      247,
+      256
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "与组合：任一不匹配立即返回不匹配；全匹配时把各自的路径变量合并，同名后者覆盖前者。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/matcher/AndRequestMatcher.java",
+      79,
+      89
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "或组合：返回第一个匹配者的结果，后面的不再问。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/matcher/OrRequestMatcher.java",
+      76,
+      84
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "取反只翻转布尔结果。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/matcher/NegatedRequestMatcher.java",
+      49,
+      51
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "匹配器不中本身不是拒绝：没有任何链匹配时，请求不经任何安全过滤器直接放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      217,
+      225
+     ]
+    }
+   ],
+   "outside": "请求由 Servlet 容器交给 FilterChainProxy。",
+   "missing": []
+  },
+  {
+   "id": "Z17-03",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "Java 配置把同一个校验器装到预校验过滤器上，Provider 那边另装一次；只手工改一处，另一处不变。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationEndpointConfigurer.java",
+      316,
+      321
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "预校验过滤器先问：授权类型固定项、可换校验器、PKCE、prompt 依次执行，任何一个抛异常即否决。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+      517,
+      530
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "Provider 里同样的顺序再来一遍；请求已带 validated 记号时整段跳过。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+      196,
+      217
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "默认可换项是 redirect_uri 与 scope 两个常量用 andThen 串起来的，前者抛异常后者就不执行。整体替换后两项都没了。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationValidator.java",
+      101,
+      107
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "预校验抛出的 OAuth2 认证异常交给失败处理器，过滤链不再往下走。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+      544,
+      549
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "授权端点本身对 Provider 抛出的异常做同样处理。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+      219,
+      224
+     ]
+    }
+   ],
+   "outside": "校验器链用的是 JDK 的 Consumer.andThen。",
+   "missing": []
+  },
+  {
+   "id": "Z21-01",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "校验器清单按传入顺序拷贝保存，只查集合本身非 null；空清单也能造出来。",
+     "cite": [
+      "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+      43,
+      46
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "解码器在验签、转换声明之后调用校验器，只看结果里有没有错误。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      195,
+      197
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "按顺序逐个调用并收集错误；默认全部跑完，开了 failOnError 则遇到第一批错误就返回。",
+     "cite": [
+      "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+      59,
+      66
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "错误集合为空就是成功，所以没有任何校验器时直接通过。",
+     "cite": [
+      "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/OAuth2TokenValidatorResult.java",
+      82,
+      84
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "有错误则抛 JwtValidationException，带上全部错误，拒绝令牌。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      198,
+      201
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "认证器把坏令牌异常转成无效 bearer 令牌错误，其他 JWT 异常归为认证服务故障。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtAuthenticationProvider.java",
+      99,
+      110
+     ]
+    }
+   ],
+   "outside": "令牌解析和验签由 Nimbus JOSE 库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z22-02",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "按类型查传入清单，缺证书指纹、时间戳、typ 校验器就逐个插到最前面，最后 typ 排首位；已有同类型实例则不补。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+      96,
+      111
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "at+jwt 的 build 只核对八个名字都在，不看换上去的校验器做什么；缺 iss 或 aud 会在这里报错。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+      228,
+      233
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "装好的组合作为解码器的校验器，每次解码验签后调用。直接 setJwtValidator 换成自己的，不会有人补缺省项。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      195,
+      197
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "逐个调用、汇总错误；这里没开 failOnError，所有项都会跑完。",
+     "cite": [
+      "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+      59,
+      66
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "缺省允许没有 exp，只有带了且超出时钟偏差才算过期；at+jwt 构建器另外要求 exp 必须存在。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtTimestampValidator.java",
+      99,
+      107
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "任何错误都让解码抛异常，令牌被拒绝。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      198,
+      201
+     ]
+    }
+   ],
+   "outside": "令牌解析和验签由 Nimbus JOSE 库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z22-03",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "校验栈按固定顺序装：自定义项、htm、htu、iat、（有访问令牌时）jkt 与 ath、最后重放检测；开了 failOnError。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+      149,
+      165
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "资源服务器装配时造出 DPoP 认证器，使用者给了解码器工厂就换掉默认的。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+      720,
+      725
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "访问令牌先验过，再按本次请求现造解码器验证明；解码中任何异常都统一成 invalid_dpop_proof。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/DPoPAuthenticationProvider.java",
+      95,
+      103
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "解码时先定密钥：只收 RSA 和 EC 算法，公钥必须在头里的 jwk 且不能带私钥，否则拒绝。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+      181,
+      192
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "各项依次跑，failOnError 打开所以第一个错就返回；全部无错才通过。",
+     "cite": [
+      "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+      59,
+      66
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "请求用了 DPoP 令牌但证明头缺失或多于一个，在取凭据时就拒绝。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/DPoPAuthenticationConverter.java",
+      76,
+      81
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "防降级：绑定了 DPoP 的访问令牌若当普通 Bearer 使用，一律拒绝。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+      183,
+      188
+     ]
+    }
+   ],
+   "outside": "JWT 解析和验签由 Nimbus JOSE 库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z25-01",
+   "steps": [
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "withDefaults 把额外校验器追加在三项默认之后；直接用构造函数则整份指定。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      589,
+      594
+     ]
+    },
+    {
+     "ring": "检查者怎么装进来、谁先谁后",
+     "say": "setResponseValidator 整体替换响应校验器，任何 Converter 都收；换成自己写的就连固定的状态码、断言检查一起没了。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      201,
+      204
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "响应验签最先做，失败就直接抛错返回，组合校验器根本不会被调用。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+      334,
+      339
+     ]
+    },
+    {
+     "ring": "主流程在哪个点问",
+     "say": "缺省在处理断言之前调用响应校验器，错误并入总错误表。另有开关可改到断言之后调用。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+      349,
+      351
+     ]
+    },
+    {
+     "ring": "逐个问并合并裁决",
+     "say": "先查状态码，再把每个校验器都跑一遍不短路，再查是否有断言，全部错误合成一个结果。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      600,
+      615
+     ]
+    },
+    {
+     "ring": "拒绝之后怎么走",
+     "say": "错误表为空才算通过；否则抛认证异常，只携带第一个错误，其余只在日志里。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+      386,
+      403
+     ]
+    }
+   ],
+   "outside": "XML 解析、验签和解密由 OpenSAML 完成。",
+   "missing": []
+  }
+ ]
+}

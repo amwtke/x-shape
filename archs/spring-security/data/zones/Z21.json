@@ -1,0 +1,312 @@
+[
+ {
+  "id": "Z21-01",
+  "name": "令牌校验器组合 OAuth2TokenValidator / DelegatingOAuth2TokenValidator",
+  "what": "一个令牌要过多项检查（时间、签发方、类型等），各项单独写，结果合成一个。",
+  "fixed": "validate 按列表顺序逐个调用校验器，把各自返回的错误收进一个集合；默认全部跑完，failOnError 打开时遇到第一批错误就返回；错误集合为空即成功。",
+  "slot": "实现 OAuth2TokenValidator<T>.validate，返回 success() 或 failure(错误)，放进 DelegatingOAuth2TokenValidator 的构造参数。",
+  "check": "编译器管接口签名和令牌类型。构造时只查列表非 null（不查元素）。组合器只汇总错误，是否拒绝令牌由调用方看 hasErrors 决定（调用方在别的分区）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+    60,
+    "tokenValidators"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/OAuth2TokenValidator.java",
+    35,
+    "validate"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/DelegatingOAuth2TokenValidator.java",
+    62,
+    "failOnError"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/OAuth2TokenValidatorResult.java",
+    83,
+    "NO_ERRORS"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-02",
+  "name": "声明（claim）的统一类型读取 ClaimAccessor + ClaimConversionService",
+  "what": "ID 令牌、UserInfo、内省结果里的声明值类型不一（时间可能是秒数、字符串或 Date），读的一方要拿到固定的 Java 类型。",
+  "fixed": "接口默认方法先 hasClaim，再交给共享的 ClaimConversionService（单例，登记了 6 个 ObjectToX 转换器）转成目标类型；getClaimAsBoolean、AsInstant、AsURL、AsMap、AsStringList 转不出来（得到 null）时抛异常。",
+  "slot": "实现 ClaimAccessor.getClaims 返回原始 Map，就得到全部 getClaimAsXxx；IdTokenClaimAccessor、StandardClaimAccessor、内省访问器只在上面加按标准声明名取值的默认方法。",
+  "check": "运行时，读到某个声明时才查：Assert.notNull 抛 IllegalArgumentException；声明不存在或值为 null 返回 null。getClaimAsString 没有这道检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/ClaimAccessor.java",
+    97,
+    "ClaimConversionService"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/ClaimAccessor.java",
+    42,
+    "getClaims"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/converter/ClaimConversionService.java",
+    69,
+    "ObjectToInstantConverter"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/converter/ObjectToInstantConverter.java",
+    53,
+    "Number"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/oidc/IdTokenClaimAccessor.java",
+    81,
+    "getClaimAsInstant"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "没有「每一家一个翻译器、进门时翻译」：原始 Map 原样留着，读某个值时才按目标类型转；新的来源只需提供 Map，不写翻译器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-03",
+  "name": "按声明名登记的类型转换表 ClaimTypeConverter",
+  "what": "在令牌或元数据进门时，把指定名字的声明统一转成约定类型。",
+  "fixed": "复制整份 claims；遍历「声明名→转换器」表，声明存在才调用对应转换器，结果非 null 才覆盖原值，否则保留原值；表外的声明原样带过。",
+  "slot": "使用者给一张 Map<声明名, Converter<Object,?>>（缺省表由 ID 令牌解码工厂、授权服务器的消息转换器等处提供，在别的分区）。",
+  "check": "构造时（装配期）查表非空、没有 null 转换器；声明名写错不报错（查不到就跳过）；转换器返回 null 时静默保留原值。",
+  "anchors": [
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/converter/ClaimTypeConverter.java",
+    56,
+    "claimTypeConverters"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/converter/ClaimTypeConverter.java",
+    44,
+    "ClaimTypeConverter"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/converter/ClaimTypeConverter.java",
+    60,
+    "mappedClaim"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "表里一行只有字段名和转换器：没有是否必填、范围、默认值，不做统一校验，转不出来也不拒绝。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-04",
+  "name": "OAuth2 端点报文与内部对象互转（OAuth2*HttpMessageConverter、响应体提取器）",
+  "what": "授权服务器返回的 JSON（令牌响应、设备授权响应、错误）要变成框架内部对象，非标准的厂商报文要能换一套翻译。",
+  "fixed": "readInternal 先用探测到的 JSON 转换器读成 Map，再交给可替换的 Converter 翻成 OAuth2AccessTokenResponse 等对象，任何异常包成 HttpMessageNotReadableException；写出方向对称。响应式提取器固定做「读 Map→Nimbus 解析→错误报文转异常→翻成同一种对象」。",
+  "slot": "调用 setAccessTokenResponseConverter、setErrorConverter、setDeviceAuthorizationResponseConverter 等换掉翻译器；缺省实现随类提供。响应式提取器没有替换口。",
+  "check": "编译器管转换器的泛型；setter 查非 null；找不到 JSON 库时在构造转换器时报错；报文缺必填字段在运行时抛异常（缺省转换器里检查，自换的翻译器自己负责）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/http/converter/OAuth2AccessTokenResponseHttpMessageConverter.java",
+    80,
+    "accessTokenResponseConverter"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/http/converter/OAuth2AccessTokenResponseHttpMessageConverter.java",
+    111,
+    "setAccessTokenResponseConverter"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/endpoint/DefaultMapOAuth2AccessTokenResponseConverter.java",
+    50,
+    "Missing required parameter"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/web/reactive/function/OAuth2AccessTokenResponseBodyExtractor.java",
+    72,
+    "parse"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/http/converter/OAuth2ErrorHttpMessageConverter.java",
+    82,
+    "errorConverter"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-05",
+  "name": "按类路径挑 JSON 消息转换器 HttpMessageConverters.getJsonMessageConverter",
+  "what": "上面几个端点转换器要在 Jackson 3、Jackson 2、Gson、JSON-B 里用类路径上有的那个。",
+  "fixed": "类加载时用 ClassUtils.isPresent 记下哪些库在；按 Jackson 3→Jackson 2→Gson→JSON-B 的固定顺序返回第一个（Jackson 3 的套一层 GenericHttpMessageConverterAdapter 变成旧接口），都没有返回 null。",
+  "slot": "使用者只能靠加依赖影响结果；每家以 GenericHttpMessageConverter<Object> 的形式返回。",
+  "check": "运行时（构造各端点转换器时）Assert.notNull 报「找不到支持的 JSON 消息转换器」。",
+  "anchors": [
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/http/converter/HttpMessageConverters.java",
+    59,
+    "getJsonMessageConverter"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/http/converter/HttpMessageConverters.java",
+    61,
+    "GenericHttpMessageConverterAdapter"
+   ],
+   [
+    "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/http/converter/OAuth2ErrorHttpMessageConverter.java",
+    64,
+    "Unable to locate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和顺序写死在 if 链里，不能登记、不能按配置指定，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-06",
+  "name": "测试安全上下文注解 @WithSecurityContext + WithSecurityContextFactory + 监听器",
+  "what": "测试方法上写一个注解就带着指定身份运行，使用者可以自定义注解。",
+  "fixed": "监听器先看方法、再看类上的（元）注解 @WithSecurityContext；建出它指名的工厂（优先让容器建，拿不到容器时直接实例化）；按工厂的泛型参数取回使用者的注解；按 setupBefore 立即或推迟到 beforeTestExecution 调 createSecurityContext 并设进持有器；afterTestMethod 清掉。",
+  "slot": "写一个带 @WithSecurityContext(factory=X.class) 的注解和实现 WithSecurityContextFactory<A> 的 X；自带 @WithMockUser、@WithUserDetails、@WithAnonymousUser 三套。监听器经 META-INF/spring.factories 登记。",
+  "check": "编译器限定 factory 必须是 WithSecurityContextFactory 子类；运行时（测试方法执行前）查工厂写了类型参数、找得到对应注解，否则 Assert 失败；工厂抛的运行时异常包成 IllegalStateException。@WithMockUser 的工厂拒绝 ROLE_ 前缀、拒绝同时写 roles 和 authorities。",
+  "anchors": [
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+    139,
+    "createFactory"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextFactory.java",
+    43,
+    "createSecurityContext"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContext.java",
+    65,
+    "factory"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+    111,
+    "setContext"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+    196,
+    "clearContext"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "没有集中登记表：工厂类直接写在注解的元注解上，新增一种靠新注解指名，不是按键查表。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-07",
+  "name": "测试时给过滤器链里的组件套请求级替身（Test*Repository / TestOAuth2AuthorizedClientManager）",
+  "what": "测试要注入身份、CSRF 令牌、授权客户端，又不能影响同一过滤器链上没开测试开关的请求。",
+  "fixed": "从 FilterChainProxy 里反射找到过滤器持有的仓库或管理器；还不是测试包装就包一层写回去（只包一次）；CSRF 和授权客户端两类给本次请求打开启用标记，包装类见到标记就读写请求属性、否则原样转给真实现；安全上下文那个没有标记，请求属性里有测试上下文就优先返回它，保存时照样转给真实现。",
+  "slot": "各请求后处理器照这个样子为自己的接口写一个包装（CsrfTokenRepository、SecurityContextRepository、OAuth2AuthorizedClientRepository/Manager），使用者不填。",
+  "check": "无，仅约定。编译器只管接口齐全；反射用的字段名写错要到运行时才报；找不到过滤器时 WebTestUtils 返回缺省仓库，写回操作静默跳过。",
+  "anchors": [
+   [
+    "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+    522,
+    "TestCsrfTokenRepository"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+    586,
+    "isEnabled"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+    759,
+    "TestSecurityContextRepository"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+    1648,
+    "TestOAuth2AuthorizedClientRepository"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/web/support/WebTestUtils.java",
+    152,
+    "findFilter"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/web/reactive/server/SecurityMockServerConfigurers.java",
+    1163,
+    "TestOAuth2AuthorizedClientRepository"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有测试一层，靠反射改过滤器的私有字段装上，没有层的登记与排序；使用者没有可填的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-08",
+  "name": "测试身份传进 Reactor 上下文 ReactorContextTestExecutionListener",
+  "what": "响应式代码从 Reactor Context 取身份，测试注解设的是线程上的上下文，要接过去。",
+  "fixed": "测试方法前用 Hooks.onLastOperator 装一个全局钩子，给订阅者套一层；套层在 currentContext 里只合并一次身份（下游已有的值优先，没有认证就不放）；方法后按同一个键卸掉。顺序号 11000，排在设置上下文的监听器（10000）之后。",
+  "slot": "无使用者填的位置；内容取自 TestSecurityContextHolder。经 META-INF/spring.factories 登记；类路径没有 Reactor 时换成空监听器。",
+  "check": "无，仅约定（靠 getOrder 保证先后）。",
+  "anchors": [
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+    75,
+    "onLastOperator"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+    81,
+    "resetOnLastOperator"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+    101,
+    "CONTEXT_DEFAULTED_ATTR_NAME"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+    93,
+    "SecuritySubContext"
+   ],
+   [
+    "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+    67,
+    "11000"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "套层只有这一层，由全局钩子写死装上，没有层的登记与排序。",
+  "also": [],
+  "refine": ""
+ }
+]

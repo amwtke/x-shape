@@ -1,0 +1,517 @@
+[
+ {
+  "id": "Z05-01",
+  "name": "安全拦截固定流程（AbstractSecurityInterceptor，旧版访问决策）",
+  "what": "方法调用、HTTP 请求、消息发送三种受保护对象共用一套「调用前鉴权、调用后处理」流程。",
+  "fixed": "beforeInvocation 依次：核对对象类型、取访问属性、属性为空则按公开放行（rejectPublicInvocations 为真时抛错）并发事件、上下文里没有 Authentication 则拒绝、按需重认证、AccessDecisionManager.decide、按开关发成功事件、RunAs 换身份，返回 InterceptorStatusToken；目标执行后先 finallyInvocation 还原，再 afterInvocation 交给 AfterInvocationManager。响应式版 PrePostAdviceReactiveMethodInterceptor 是简化的同一思路：从 Reactor 上下文取身份（缺省匿名）、前置建议不过则 AccessDeniedException、执行后对结果做后置建议。",
+  "slot": "子类给 getSecureObjectClass 和 obtainSecurityMetadataSource，并在自己的接入点（MethodInterceptor、Filter、ChannelInterceptor、AspectJ 回调）调这几步；AccessDecisionManager、RunAsManager、AfterInvocationManager、AuthenticationManager 用 setter 换。",
+  "check": "启动时：afterPropertiesSet（装配 bean 时）断言必填项和各组件 supports(受保护对象类型)；validateConfigAttributes 为真时查有无无人认识的属性，但属性来源返回 null（如注解来源）时只记 warn 跳过。运行时：对象类型不对抛 IllegalArgumentException。属性匹配不到缺省放行。子类忘了调 finallyInvocation 无人查。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    196,
+    "beforeInvocation"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    150,
+    "afterPropertiesSet"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    396,
+    "obtainSecurityMetadataSource"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/aopalliance/MethodSecurityInterceptor.java",
+    67,
+    "beforeInvocation"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 beforeInvocation / afterInvocation 里，子类只给对象类型和属性来源，步骤不是登记进来的；前后两半靠接入点自己成对调用。",
+  "also": [
+   "X12/S22",
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z05-02",
+  "name": "RunAs 临时换身份与归还（RunAsManager）",
+  "what": "一次受保护调用期间临时给当前用户加权限，调用完换回原身份。",
+  "fixed": "鉴权通过后调 buildRunAs；返回非空则把原 SecurityContext 存进 InterceptorStatusToken、建新上下文放入 RunAs 身份；finallyInvocation 看 token 的标志把原上下文放回。RunAsManagerImpl 只为 RUN_AS_ 开头的属性加权限，令牌带密钥哈希，RunAsImplAuthenticationProvider 再认证时比对。",
+  "slot": "实现 RunAsManager（缺省 NullRunAsManager 什么都不换），用 setRunAsManager 接入；RunAsManagerImpl 和认证提供者要配同一个 key。",
+  "check": "启动时：两端的 afterPropertiesSet 只断言各自设了 key；两个 key 是否一致要到该令牌被重新认证时才抛 BadCredentialsException（令牌本身已标记为已认证，缺省不会重认证）。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    234,
+    "buildRunAs"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    280,
+    "setContext"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/RunAsManager.java",
+    78,
+    "buildRunAs"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/RunAsManagerImpl.java",
+    93,
+    "RunAsUserToken"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/RunAsImplAuthenticationProvider.java",
+    67,
+    "getKeyHash"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有一样资源（当前安全上下文），取和还写死在拦截流程里，不是按拿到顺序登记归还动作的清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-03",
+  "name": "访问决策事件（AbstractAuthorizationEvent）",
+  "what": "让审计和日志知道每次访问决策的结果。",
+  "fixed": "拦截流程在四处发事件：公开调用、找不到凭据、拒绝（决策或调用后处理）、成功（开关打开才发）；事件经 ApplicationEventPublisher 广播，自带 LoggerListener 记日志。",
+  "slot": "写 ApplicationListener<AbstractAuthorizationEvent> 或订阅某个子事件。",
+  "check": "无：没注入发布者时静默不发；成功事件缺省关闭。监听者改变不了已作出的决定（异常随后照抛）。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    266,
+    "AuthorizationFailureEvent"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    481,
+    "publishEvent"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/event/LoggerListener.java",
+    42,
+    "onApplicationEvent"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/event/AbstractAuthorizationEvent.java",
+    30,
+    "ApplicationEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-04",
+  "name": "投票式访问决策（AccessDecisionManager + AccessDecisionVoter）",
+  "what": "多条访问规则各自表决，再按选定的计票办法得出放行或拒绝。",
+  "fixed": "决策器按清单顺序调每个投票者，得同意/反对/弃权：AffirmativeBased 一票同意即过；ConsensusBased 多数决，平票缺省放行；UnanimousBased 逐个属性问所有投票者，一票反对即拒。全部弃权缺省拒绝（allowIfAllAbstainDecisions=false）。supports 用「任一认识属性、全部认识对象类型」合成。",
+  "slot": "实现 AccessDecisionVoter（自带角色、角色层级、认证级别、JSR-250、表达式、前置注解、ACL 投票者）并放进决策器构造器；换计票办法就换决策器子类。",
+  "check": "启动时：决策器构造器和 afterPropertiesSet 断言投票者非空；拦截器 afterPropertiesSet 调 supports 查对象类型和（拿得到时）属性。运行时：拒绝抛 AccessDeniedException。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/vote/AffirmativeBased.java",
+    63,
+    "getDecisionVoters"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/vote/UnanimousBased.java",
+    78,
+    "AccessDeniedException"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/AccessDecisionVoter.java",
+    92,
+    "vote"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/vote/AbstractAccessDecisionManager.java",
+    70,
+    "isAllowIfAllAbstainDecisions"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/vote/RoleVoter.java",
+    93,
+    "vote"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "同一组检查者之上，计票办法（一票过、多数、一票否决）本身可换；全体弃权时的缺省值单独一个开关。"
+ },
+ {
+  "id": "Z05-05",
+  "name": "调用后处理链（AfterInvocationProviderManager）",
+  "what": "方法返回之后再做一次授权：拒绝返回结果，或从返回的集合里滤掉无权看的元素。",
+  "fixed": "按清单顺序调每个 AfterInvocationProvider，前一个的返回值作为后一个的入参，任何一个抛 AccessDeniedException 即拒绝；拦截器接住后发失败事件再抛出。ACL 提供者用 Filterer 先记下要删的元素，最后一次性删。",
+  "slot": "实现 AfterInvocationProvider（自带后置注解表达式、ACL 单对象与集合过滤）放进 setProviders。",
+  "check": "启动时：setProviders / afterPropertiesSet 断言非空且类型对；拦截器启动时查 supports(对象类型)。运行时：返回值类型不适用时多数提供者原样放过，集合过滤提供者遇到非集合非数组抛 AuthorizationServiceException。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AfterInvocationProviderManager.java",
+    75,
+    "providers"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/AfterInvocationProvider.java",
+    37,
+    "decide"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/acls/afterinvocation/AclEntryAfterInvocationCollectionFilteringProvider.java",
+    104,
+    "hasPermission"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+    306,
+    "afterInvocationManager"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z05-06",
+  "name": "方法上声明访问要求（@Secured / JSR-250 / @Pre、@Post 与 MethodSecurityMetadataSource）",
+  "what": "在方法或类上用注解（或按方法名登记）写明调用前提，运行时由拦截器核对。",
+  "fixed": "把注解或登记项翻成 ConfigAttribute：回退类来源按「目标类上的具体方法、其声明类、原方法、原声明类」取第一个非空；@Pre/@Post 来源把四个注解解析成前置和后置表达式属性，执行时先过滤实参再判前置表达式，返回后先过滤再判后置表达式。Advisor 用「取得到属性」当切点。",
+  "slot": "在业务方法上打注解；扩展来源时继承 AbstractFallbackMethodSecurityMetadataSource 实现两个 findAttributes，或实现 AnnotationMetadataExtractor / PrePostInvocationAttributeFactory。",
+  "check": "运行时：拦截器或投票拒绝抛 AccessDeniedException；表达式写错在取属性时抛 IllegalArgumentException（走 Advisor 时发生在代理匹配切点那次）。没经代理的调用无人检查。按名登记找不到方法在登记时断言失败。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/method/AbstractFallbackMethodSecurityMetadataSource.java",
+    63,
+    "findAttributes"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/method/AbstractFallbackMethodSecurityMetadataSource.java",
+    97,
+    "findAttributes"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/prepost/PrePostAnnotationSecurityMetadataSource.java",
+    75,
+    "PreFilter"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/expression/method/ExpressionBasedPreInvocationAdvice.java",
+    57,
+    "evaluateAsBoolean"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/expression/method/ExpressionBasedAnnotationAttributeFactory.java",
+    68,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z05-07",
+  "name": "多个属性来源按序认领（DelegatingMethodSecurityMetadataSource）",
+  "what": "同时启用多种声明方式时，决定一个方法听哪一种的。",
+  "fixed": "按构造时给的顺序问每个来源，第一个返回非空属性的胜出，都没有则给空列表。",
+  "slot": "实现 MethodSecurityMetadataSource，放进构造器的列表。",
+  "check": "无：顺序即优先级，多个来源同时命中时静默取第一个；都不认领得空列表，拦截器缺省按公开放行。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+    72,
+    "methodSecurityMetadataSources"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+    75,
+    "break"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/method/MethodSecurityMetadataSource.java",
+    42,
+    "getAttributes"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "都不认领时不报统一错误，而是返回空列表（等于公开）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-08",
+  "name": "访问属性按（方法, 类）缓存（DelegatingMethodSecurityMetadataSource.attributeCache）",
+  "what": "注解扫描和表达式解析很贵，每个方法只做一次。",
+  "fixed": "锁住缓存表，按（方法, 目标类）查；未命中就在锁内问各来源并写回，没有属性也记一个空列表。",
+  "slot": "填充内容来自登记的各 MethodSecurityMetadataSource。",
+  "check": "无：永不清空、无上限；运行中改了来源的内容不会生效。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+    64,
+    "synchronized"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+    80,
+    "NULL_CONFIG_ATTRIBUTE"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+    73,
+    "getAttributes"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-09",
+  "name": "按匹配器顺序查访问属性的规则表（URL / 消息的 SecurityMetadataSource）",
+  "what": "哪些请求或消息需要什么条件，写成「匹配器 → 属性」的有序表。",
+  "fixed": "按插入顺序逐行试匹配器，第一行命中即返回其属性，都不中返回空列表；表达式版在构造时把每行字符串解析成表达式，并记下匹配器以便求值时把路径变量放进表达式上下文。",
+  "slot": "给 LinkedHashMap<RequestMatcher 或 MessageMatcher, 属性/表达式>。",
+  "check": "启动时：表达式版在构造或工厂方法里解析，语法错即抛；URL 版断言每行恰好一个表达式。无：前面的宽规则盖住后面的行没人查；不匹配缺省按公开放行（rejectPublicInvocations=false）。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/web/access/intercept/DefaultFilterInvocationSecurityMetadataSource.java",
+    92,
+    "requestMap"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/messaging/access/intercept/DefaultMessageSecurityMetadataSource.java",
+    61,
+    "matches"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/web/access/expression/ExpressionBasedFilterInvocationSecurityMetadataSource.java",
+    84,
+    "parseExpression"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/messaging/access/expression/ExpressionBasedMessageSecurityMetadataSourceFactory.java",
+    122,
+    "parseExpression"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "表在装配时定死，运行中不能整体替换；行的结果是一份访问属性，由后面的投票者解释。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-10",
+  "name": "消息授权规则表（MessageMatcherDelegatingAuthorizationManager + AuthorizationChannelInterceptor）",
+  "what": "发送消息前按目的地和类型找到对应的授权规则。",
+  "fixed": "Builder 按声明顺序把「匹配器 → AuthorizationManager」加入表；鉴权时第一行匹配的说了算，路径变量装进 MessageAuthorizationContext；都不匹配返回 null，拦截器把 null 与不通过同样拒绝，且先发授权事件再判。",
+  "slot": "builder().simpDestMatchers(...).hasRole(...) / access(自定义 AuthorizationManager)，再把拦截器登记到消息通道。",
+  "check": "启动时：构造器断言表非空、Constraint 断言匹配器非空。运行时：无匹配即 AccessDeniedException（缺省拒绝）；取身份时没有 Authentication 抛 AuthenticationCredentialsNotFoundException。规则顺序遮挡无人查。",
+  "anchors": [
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/access/intercept/MessageMatcherDelegatingAuthorizationManager.java",
+    63,
+    "mappings"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/access/intercept/MessageMatcherDelegatingAuthorizationManager.java",
+    339,
+    "access"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/access/intercept/AuthorizationChannelInterceptor.java",
+    72,
+    "isGranted"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "行的动作是一个检查者对象，装配时建好，运行中不能整体替换。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z05-11",
+  "name": "消息匹配器与与或组合（MessageMatcher / AbstractMessageMatcherComposite）",
+  "what": "把「这条消息算不算」做成可组合的判断单元，供规则表和拦截器用。",
+  "fixed": "And 逐个问、任一不匹配即否；Or 任一匹配即是；matcher() 缺省把布尔结果包成 MatchResult，路径匹配器另带变量并先过消息类型。",
+  "slot": "实现 MessageMatcher.matches（需要变量时覆盖 matcher），按需装进 And/Or 组合。",
+  "check": "启动时（构造时）：组合器断言清单非空且无 null。",
+  "anchors": [
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/util/matcher/AndMessageMatcher.java",
+    52,
+    "getMessageMatchers"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/util/matcher/OrMessageMatcher.java",
+    54,
+    "matches"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/util/matcher/MessageMatcher.java",
+    54,
+    "matches"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/util/matcher/AbstractMessageMatcherComposite.java",
+    50,
+    "notEmpty"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-12",
+  "name": "传输通道要求检查（ChannelProcessingFilter / ChannelDecisionManager / ChannelProcessor）",
+  "what": "某些地址必须走 HTTPS 或 HTTP，不符就重定向。",
+  "fixed": "过滤器按请求取通道属性，有则交决策器：含 ANY_CHANNEL 直接过；否则依次调各 ChannelProcessor，认得关键字且通道不符的用 ChannelEntryPoint 重定向；响应一提交就停，不再往下走过滤链。",
+  "slot": "实现 ChannelProcessor 放进 setChannelProcessors；重定向方式换 ChannelEntryPoint。",
+  "check": "启动时：过滤器 afterPropertiesSet 用决策器 supports 查全部属性，有不认识的断言失败（来源返回 null 则只记 warn）；决策器断言处理器非空。",
+  "anchors": [
+   [
+    "access/src/main/java/org/springframework/security/web/access/channel/ChannelDecisionManagerImpl.java",
+    74,
+    "channelProcessors"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/web/access/channel/ChannelDecisionManagerImpl.java",
+    76,
+    "isCommitted"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/web/access/channel/ChannelProcessor.java",
+    48,
+    "decide"
+   ],
+   [
+    "access/src/main/java/org/springframework/security/web/access/channel/ChannelProcessingFilter.java",
+    109,
+    "isTrue"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-13",
+  "name": "消息处理线程上装卸安全上下文（SecurityContextChannelInterceptor / SecurityContextPropagationChannelInterceptor）",
+  "what": "消息跨线程处理时带着发送者身份，处理完换回原上下文。",
+  "fixed": "进入时把当前上下文压入线程内的栈，从消息头取身份（前者取不到用匿名身份）建新上下文；结束时弹栈还原，原上下文为空则清除，栈空或出错也清除。传播版在 preSend 先把当前身份写进消息头。",
+  "slot": "把拦截器登记到消息通道；可换头名、匿名身份、SecurityContextHolderStrategy。",
+  "check": "无：依赖通道按配对回调拦截器；清理分支里出错一律 clearContext。",
+  "anchors": [
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextChannelInterceptor.java",
+    129,
+    "push"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextChannelInterceptor.java",
+    151,
+    "pop"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextPropagationChannelInterceptor.java",
+    111,
+    "setHeader"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextPropagationChannelInterceptor.java",
+    132,
+    "authenticationHeaderName"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只装卸一样资源，取还写死在 setup/cleanup 两个方法里，不是登记归还动作的清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-14",
+  "name": "WebSocket 连接的 CSRF 校验（握手存令牌、CONNECT 帧核对）",
+  "what": "防止跨站页面借用户会话建立 STOMP 连接。",
+  "fixed": "握手时从请求属性取延迟生成的令牌并放进 WebSocket 会话属性；通道上只对 CONNECT 消息核对原生头里的令牌，缺会话令牌或不符即抛异常。Xor 版先解掩码再恒定时间比较；非 Xor 版用 String.equals。",
+  "slot": "把握手拦截器和某一个通道拦截器登记到端点和入站通道；没有其它可填的位置。",
+  "check": "运行时：MissingCsrfTokenException / InvalidCsrfTokenException。握手时没有 DeferredCsrfToken 则放行，到 CONNECT 才失败。漏登记通道拦截器无人查。",
+  "anchors": [
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/web/socket/server/CsrfTokenHandshakeInterceptor.java",
+    60,
+    "attributes"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/web/csrf/XorCsrfChannelInterceptor.java",
+    62,
+    "equalsConstantTime"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/web/csrf/CsrfChannelInterceptor.java",
+    57,
+    "equals"
+   ],
+   [
+    "messaging/src/main/java/org/springframework/security/messaging/web/csrf/XorCsrfTokenUtils.java",
+    60,
+    "xorCsrf"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是请求来源校验的固定协议：没有登记扩展点，问题也不是选实现、步骤撤销或上下文声明中的任何一个。",
+  "also": [],
+  "refine": ""
+ }
+]

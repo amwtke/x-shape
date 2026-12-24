@@ -1,0 +1,561 @@
+{
+ "unit": "V16",
+ "results": [
+  {
+   "id": "R22+1",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "SupplierClientRegistrationRepository.java:49 用 SingletonSupplier 包住 Supplier，:55、:64 首次查询才取。依赖的 Spring 7.1.1（gradle/libs.versions.toml:19）里 SingletonSupplier.get 取到 null 也置 initialized，之后不再调 Supplier。",
+   "fix": {
+    "check": "编译器：泛型要求仓库可迭代；构造器断言 Supplier 非空。Supplier 抛异常不记住、下次再取；返回 null 则会被记住（Spring 7.1.1 的 SingletonSupplier），之后每次查询都空指针，不会再调 Supplier。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+     46,
+     65
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+     39,
+     50
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+     46,
+     56
+    ]
+   }
+  },
+  {
+   "id": "Z01-09",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CachingUserDetailsService.java:76-82 命中与否都执行 putUserInCache；认证器只在没用缓存时放回（AbstractUserDetailsAuthenticationProvider.java:172）。ProviderManager.java:230-233 默认认证成功后擦掉返回对象里的口令，缓存按引用存时就是缓存里那一个。",
+   "fix": {
+    "fixed": "先按用户名查 UserCache，没有才调用户源装载。认证器只把刚装载的用户放回缓存；缓存来的用户没通过前置检查或口令核对，就重新装载一次再判。CachingUserDetailsService 不一样：命中时也再放一次（按写入计时的过期会被不断续期），也没有「失败后重取」。",
+    "gap": "先查后放，同一用户并发未命中会装载多次；不记「查无此人」；缺省 NullUserCache，不设等于不缓存且无提示。认证器里前置检查失败会绕过缓存重取一次（AbstractUserDetailsAuthenticationProvider.java:168），属于「用坏了才重取」。缓存返回同一个实例：ProviderManager 默认擦口令，经 CachingUserDetailsService 按引用缓存时，下次拿到的口令可能是空的。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+     139,
+     174
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/userdetails/cache/SpringCacheBasedUserCache.java",
+     46,
+     67
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/CachingUserDetailsService.java",
+     75,
+     84
+    ]
+   }
+  },
+  {
+   "id": "Z02-10",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "AbstractExpressionAttributeRegistry.java:64 与 AbstractAuthorizationManagerRegistry.java:50、SecuredAuthorizationManager.java:83 都是 computeIfAbsent；Jsr250AuthorizationManager.java:111 返回 NULL_MANAGER，PreAuthorize 等三个表达式表无注解时返回 null（如 PostFilterExpressionAttributeRegistry.java:44），故不入缓存。填充是包内抽象方法。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/method/AbstractExpressionAttributeRegistry.java",
+     49,
+     65
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeExpressionAttributeRegistry.java",
+     57,
+     66
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "UniqueSecurityAnnotationScanner.java:116、:122 computeIfAbsent，:133 返回 null 不记；SecurityAnnotationScanners.java:68 只按类型缓存。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+     114,
+     128
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/annotation/SecurityAnnotationScanners.java",
+     66,
+     83
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z04-10",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "BasicLookupStrategy.java:270 final 的 readAclsById：:286 查缓存、:302-311 攒批查库后 putInCache，:239 父链递归；:290 断言 SID 已加载；JdbcAclService.java:145 缺失抛 NotFoundException。没有占位，并发未命中各查一次。",
+   "cite": {
+    "fixed": [
+     "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+     281,
+     312
+    ],
+    "slot": [
+     "acl/src/main/java/org/springframework/security/acls/domain/SpringCacheBasedAclCache.java",
+     94,
+     116
+    ],
+    "check": [
+     "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcAclService.java",
+     138,
+     149
+    ]
+   }
+  },
+  {
+   "id": "Z05-08",
+   "verdict": "move",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "DelegatingMethodSecurityMetadataSource.java:64-86 锁内查、填、写回（含空列表），流程和来源列表都在；但除 :57 构造器拒空外没有任何检查，类已 @Deprecated（:47）。三样缺一样，按从严记部分。",
+   "fix": {
+    "gap": "没有规则检查（仅构造器拒空来源列表），check 为「无」；整张 HashMap 一把锁，不同方法的首次解析也互相串行；永不清空、无上限。"
+   },
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+     62,
+     86
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+     56,
+     77
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-06",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CasAuthenticationProvider.java:126-137：命中时跳过 authenticateNow（票据校验和 :149 的账户检查都在里面），随后无论命中与否都 putTicketInCache；SpringCacheBasedTicketCache.java:54 的键只是票据串。",
+   "fix": {
+    "fixed": "CasAuthenticationProvider：只对无状态请求按票据查缓存；没有则 authenticateNow 向 CAS 校验、取用户、检查账户、造令牌，然后放回缓存。命中时直接返回缓存里的令牌，不再校验票据、也不再检查账户状态，并且再放回一次（按写入计时的过期会被不断续期）。",
+    "gap": "先查后放不单飞；填充逻辑写死在 provider 里，扩展点只换存储；过期与移除全靠缓存实现；账户停用后缓存命中仍放行；键只有票据串，不含服务地址。"
+   },
+   "cite": {
+    "fixed": [
+     "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+     122,
+     139
+    ],
+    "slot": [
+     "cas/src/main/java/org/springframework/security/cas/authentication/SpringCacheBasedTicketCache.java",
+     45,
+     68
+    ],
+    "check": [
+     "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+     92,
+     100
+    ]
+   }
+  },
+  {
+   "id": "Z13-16",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "SupplierDeferredSecurityContext.java:66-78 首次调 supplier 后记在字段里，null 时建空上下文；HttpSessionSecurityContextRepository.java:145-147 给 supplier。字段无同步、无检查。并进来的 Z03-02 是持有者一侧，不是这段「取一次记住」。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/context/SupplierDeferredSecurityContext.java",
+     66,
+     79
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+     144,
+     159
+    ],
+    "check": null
+   },
+   "merged_ok": [
+    "Z03-02 不是同一段固定流程：ThreadLocalSecurityContextHolderStrategy.java:64-72 只存一个包了非空断言的 Supplier、每次 get 都重调、不记结果，响应式 ReactiveSecurityContextHolder.java:43-58 只从订阅上下文取 Mono；它是线程/订阅上下文的绑定，应归上下文持有者那一条（Z03-01）。"
+   ]
+  },
+  {
+   "id": "Z14-04",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "RepositoryDeferredCsrfToken.java:64-74 首次 load，缺则 generate+save 并记下 missingToken；CsrfTokenRepository.java:72-74 的 default 方法可覆盖。单请求单值、无同步。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/csrf/RepositoryDeferredCsrfToken.java",
+     58,
+     75
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRepository.java",
+     41,
+     74
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z14-15",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "FastHttpDateFormat.java:172 无锁读、:182-190 加锁写，:206 超 1000 整表清；键是 value（:183），不含传入的 formats。填法写死，只有格式数组可传。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+     169,
+     193
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+     146,
+     159
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z22-07",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "SupplierJwtDecoder.java:34-41 SingletonSupplier 加异常包装；SupplierReactiveJwtDecoder.java:40-44 fromSupplier + cache（错误、空值时长均为零）。null 时两版不同：阻塞版依赖的 SingletonSupplier（Spring 7.1.1）记住 null，响应式版得到空 Mono。",
+   "fix": {
+    "fixed": "第一次 decode 调 supplier，成功后一直复用；抛异常包成 JwtDecoderInitializationException 且不记住，下次再建。响应式版放到 boundedElastic 上建，错误和空值的缓存时长为零。",
+    "check": "运行时：首次解码时报 JwtDecoderInitializationException，配置错误因此推迟到第一个请求。supplier 返回 null 没人拦：阻塞版 null 被记住、此后每次空指针；响应式版 decode 得到空结果、不报错，下次重建。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+     33,
+     50
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierReactiveJwtDecoder.java",
+     38,
+     46
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+     33,
+     54
+    ]
+   }
+  },
+  {
+   "id": "Z23-06",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "贴合",
+   "why": "CachingRelyingPartyRegistrationRepository.java:80-82 cache.get(key, loader) 后断言非空。",
+   "fix": {
+    "check": "运行时：loader 返回 null 时 Assert 报错，但缺省 ConcurrentMapCache 已把这个 null 存下，之后每次查询都失败、不会重新加载；加载抛异常由 Cache 抛出、不缓存。过期与否无人检查，缺省永不过期。"
+   },
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+     69,
+     84
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+     40,
+     46
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+     79,
+     84
+    ]
+   }
+  },
+  {
+   "id": "Z01-10",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "JdbcUserDetailsManager.java:291、:306、:339、:428、:441 写库后 removeUserFromCache。updatePassword（:661）经 updateUser 也会清。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+     418,
+     442
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/userdetails/cache/SpringCacheBasedUserCache.java",
+     53,
+     67
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-08",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "SessionRegistryImpl.java:102-115 处理销毁和换号事件、:138 compute；InMemoryReactiveSessionRegistry.java:35-94 没有事件监听，响应式的删除由装配代码调（ServerHttpSecurity.java:1715）。ConcurrentSessionFilter.java:140 用时查 expired。",
+   "fix": {
+    "fixed": "按会话号和用户两张索引登记。Servlet 的 SessionRegistryImpl 监听会话事件：销毁删、换号删旧登新（响应式登记表自己不听事件，由装配的过滤器调它删）。作废只置 expired 位，该会话下次请求时由 web 的 ConcurrentSessionFilter 查到并登出。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+     134,
+     154
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+     127,
+     146
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+     127,
+     135
+    ]
+   }
+  },
+  {
+   "id": "Z04-11",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "JdbcMutableAclService.java:377-381 更新后递归 evict 子孙再重读，:310 删除后 evict，无任何检查。",
+   "cite": {
+    "fixed": [
+     "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+     360,
+     393
+    ],
+    "slot": [
+     "acl/src/main/java/org/springframework/security/acls/domain/SpringCacheBasedAclCache.java",
+     72,
+     80
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z12-24",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "DigestAuthenticationFilter.java:157-175 用缓存算摘要，比对不上且 cacheWasUsed 才重载覆盖再算一次；:124 afterPropertiesSet 断言 UserDetailsService。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/www/DigestAuthenticationFilter.java",
+     157,
+     183
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/www/DigestAuthenticationFilter.java",
+     266,
+     272
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/www/DigestAuthenticationFilter.java",
+     122,
+     126
+    ]
+   }
+  },
+  {
+   "id": "Z17-07",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "JwtClientAssertionDecoderFactory.java:119-129 compute 内比 KeyInfo；:257-258 只含算法、JWK 地址、密钥摘要，而 :184 的缺省校验器在建时记住了 clientId。",
+   "fix": {
+    "gap": "比的是源配置拼出的指纹而非版本号；指纹字段和填充函数写死；换 jwtValidatorFactory、改同一客户端的 clientId 都不触发重建（缺省校验器仍按旧 clientId 比）；删掉的客户端不清。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+     116,
+     130
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+     182,
+     190
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+     145,
+     156
+    ]
+   }
+  },
+  {
+   "id": "Z17-08",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "X509SelfSignedCertificateVerifier.java:196-209 读锁→写锁→复查→retrieve；retrieve 抛错时 :203 不执行，排在写锁后的线程复查仍过期，会逐个再拉。",
+   "fix": {
+    "fixed": "按客户端 id computeIfAbsent 建持有者；取用时持读锁看是否超过 5 分钟，过期换写锁、再查一次后拉取（连接、读取超时各 15 秒）。拉取成功时其他线程等到同一次结果；拉取失败时排队的线程各自再拉一次，依次串行。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+     194,
+     225
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+     131,
+     140
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+     154,
+     173
+    ]
+   }
+  },
+  {
+   "id": "Z19-01",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "AuthorizedClientServiceOAuth2AuthorizedClientManager.java:128-133 先查注册再读存储、:78-81 缺省只有 client_credentials；并进来的 web/DefaultOAuth2AuthorizedClientManager.java:160-170 先读存储、没有才查注册，:91-95 缺省是 authorization_code、refresh_token、client_credentials，:152 要求有请求。",
+   "fix": {
+    "fixed": "authorize：请求里带了已授权客户端就用它，否则从存储读；要查客户端注册（查不到抛异常）——AuthorizedClientService 版先查注册再读存储，Default（web）版先读存储、没有才查注册。组装 OAuth2AuthorizationContext 交给 provider.authorize；抛 OAuth2AuthorizationException 时调失败回调（默认按错误码删存储）后原样抛出；返回非空调成功回调（默认存回存储）；返回空则退回原有的客户端（可能为 null）。",
+    "slot": "使用者 set 换 provider、contextAttributesMapper、authorizationSuccessHandler、authorizationFailureHandler，构造时给注册仓库和存储。缺省 provider：AuthorizedClientService 版只支持 client_credentials；Default 版支持 authorization_code、refresh_token、client_credentials，且要求能拿到当前请求和响应（响应式版是 ServerWebExchange）。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+     128,
+     164
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+     186,
+     203
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+     119,
+     133
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z19-07",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "NimbusJwtClientAuthenticationParametersConverter.java:118-134 解析密钥和算法、失败抛错；:158-165 compute 里比 getJwk().equals(jwk) 决定复用或新建编码器。编码器建法写死。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+     151,
+     168
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+     102,
+     125
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+     118,
+     134
+    ]
+   }
+  },
+  {
+   "id": "Z20-13",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "OAuth2ClientHttpRequestInterceptor.java:256-269 按响应或异常转给失败处理器后原样返回，:127-128 缺省空实现；ServletOAuth2…ExchangeFilterFunction.java:197、Server 版 :174 单参构造不处理；RemoveAuthorizedClient… 处理器 :113-116 按错误码删。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+     287,
+     321
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RemoveAuthorizedClientOAuth2AuthorizationFailureHandler.java",
+     110,
+     129
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z22-06",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "NimbusJwtDecoder.java:545-551 加锁、invalidate、cache.get 后返回字段 jwkSet；ReactiveRemoteJWKSource.java:91-101 按 kid 决定是否重取。",
+   "fix": {
+    "fixed": "Servlet：加锁，Nimbus 传来的 refreshEvaluator 说要刷新就 invalidate（清的是整个 Cache），再调 cache.get(uri, fetch)；返回本实例的字段 jwkSet。响应式：先在缓存的集合里挑；挑不到且令牌带的 kid 不在集合里，才重取一次；kid 在而不匹配、或没带 kid，返回空不重取。自己写时要限频、同一时刻只让一个去取。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+     541,
+     566
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/ReactiveRemoteJWKSource.java",
+     69,
+     103
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+     553,
+     562
+    ]
+   }
+  }
+ ]
+}

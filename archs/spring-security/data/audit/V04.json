@@ -1,0 +1,485 @@
+{
+ "unit": "V04",
+ "results": [
+  {
+   "id": "Z14-10",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "SessionManagementFilter.java:96-129 只在仓库里没有上下文且当前未认证时才看会话号；CsrfConfigurer.java:337-341 只把 InvalidSessionAccessDeniedHandler 挂在 MissingCsrfTokenException 上，不是整个拒绝访问路径。过滤器持单个字段（:67），自带两个实现，按主持人第 5 条记 S03 部分。",
+   "fix": {
+    "fixed": "SessionManagementFilter 只在安全上下文仓库里没有本请求的上下文、且当前也未认证时检查会话号：号已失效且配了策略就调用它并返回，否则放行。CsrfConfigurer 另把同一策略经 InvalidSessionAccessDeniedHandler 接到 MissingCsrfTokenException 这一种拒绝上。Java DSL 只有在要求隐式认证时（设了无效会话地址或策略等）才装 SessionManagementFilter。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+     117,
+     129
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/session/SimpleRedirectInvalidSessionStrategy.java",
+     52,
+     61
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/session/SimpleRedirectInvalidSessionStrategy.java",
+     43,
+     50
+    ]
+   }
+  },
+  {
+   "id": "Z16-06",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "JdbcOAuth2AuthorizationService.java:255-276 先 findById 再 INSERT 或 UPDATE；JdbcRegisteredClientRepository.java:161-164 更新时去掉前三个参数中的主键、client_id、签发时间，:170 只在插入前查重。",
+   "fix": {
+    "fixed": "SQL 写死为常量；save 固定为：先按主键查，有则 UPDATE，无则 INSERT（查与写两步，无版本号、无条件更新，并发时后写覆盖）。UPDATE 按下标从参数映射器输出里摘出主键挪到末尾；客户端仓库的 UPDATE 还丢掉 client_id 和签发时间两项，插入前另查 client_id、client_secret 是否重复（应用层查重，自带建表脚本没有唯一约束）。查询固定 SELECT 列清单 + 过滤条件，结果交给 RowMapper。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+     255,
+     276
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationConsentService.java",
+     264,
+     277
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+     560,
+     567
+    ]
+   }
+  },
+  {
+   "id": "Z18-08",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "find 到 6 个 HttpMessageConverters.java，另有 OAuth2ProtectedResourceMetadataFilter.java:144-183 内嵌一份，顺序一致；web/authentication 那份在 :83-85 自己抛 IllegalStateException，config 那份返回 null 而 OAuth2ErrorEncoder.java:42 不查（缺库时编码处空指针）。HttpMessageConverterAuthenticationSuccessHandler.java:61 有 setConverter。Spring 那批按类路径挑实现同样记 S03 部分。",
+   "fix": {
+    "fixed": "类加载时探测四个库是否在类路径，按 Jackson 3（经 GenericHttpMessageConverterAdapter 适配）→ Jackson 2 → Gson → JSON-B 的顺序返回第一个。同样的代码共七份（oauth2-core 一份、授权服务器三个包、资源服务器过滤器里内嵌一份、config 一份、web 一份）。都没有时：web 那份方法自己抛 IllegalStateException，其余返回 null，多数调用方用 Assert.notNull 拒绝。",
+    "slot": "使用者靠往类路径里放哪个库来选；没有按名登记的入口。个别使用处可直接换转换器（web 的 HttpMessageConverterAuthenticationSuccessHandler.setConverter）。",
+    "check": "装配时或写响应时：授权服务器和 oauth2-core 的转换器构造器里 Assert 抛错；PAR 过滤器在静态初始化块里抛；资源服务器元数据过滤器到写响应时才断言；web 那份取用时抛；config 那份返回 null、调用处不查，编码时空指针。多个库并存时按固定顺序取，不提示。",
+    "gap": "候选和顺序写死在 if 链里，不能登记、不能按配置指定，类加载时定一次；七份拷贝对缺库的处理不一致。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/HttpMessageConverters.java",
+     57,
+     72
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/HttpMessageConverters.java",
+     45,
+     52
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2PushedAuthorizationRequestEndpointFilter.java",
+     85,
+     92
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z22-10",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DefaultBearerTokenResolver.java:65-89 合并三处来源、多于一个即抛；:107 查询串只认 GET，:117 表单体排除 GET 即可；ServerBearerTokenAuthenticationConverter.java:115、:126 响应式表单体只认 POST。HeaderBearerTokenResolver.java:39-41 原样返回头值。",
+   "fix": {
+    "fixed": "请求头、查询参数、表单体三处各取，多于一个抛 invalid_request，空串抛错；请求头以 bearer 开头却不匹配固定正则抛 invalid_token。查询串与表单两处缺省不读；打开后查询串只在 GET 时读；表单体在 Servlet 版是非 GET 且查询串里没有 access_token 时读，响应式版只在 POST 时读。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/DefaultBearerTokenResolver.java",
+     65,
+     89
+    ],
+    "slot": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/HeaderBearerTokenResolver.java",
+     31,
+     42
+    ],
+    "check": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/DefaultBearerTokenResolver.java",
+     91,
+     104
+    ]
+   }
+  },
+  {
+   "id": "Z01-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "ProviderManager.java:174-211 按序 supports/authenticate、非 null 即停，:189-204 两类异常立即抛，:212-228 问 parent，:247-265 统一报错；:139-143 的 checkState 在构造和 afterPropertiesSet 都调。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+     174,
+     211
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/AnonymousAuthenticationProvider.java",
+     49,
+     59
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+     134,
+     143
+    ]
+   }
+  },
+  {
+   "id": "Z01-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "DelegatingReactiveAuthenticationManager.java:64 用 concatMap/concatMapDelayError 后取 next，:54 只拒空列表；AuthenticationWebFilter.java:123-124 对空结果抛 IllegalStateException，AuthenticationPayloadInterceptor.java:77-78 空结果时链不再往下也不报错。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/DelegatingReactiveAuthenticationManager.java",
+     58,
+     65
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/ott/reactive/OneTimeTokenReactiveAuthenticationManager.java",
+     57,
+     67
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/DelegatingReactiveAuthenticationManager.java",
+     49,
+     56
+    ]
+   }
+  },
+  {
+   "id": "Z02-14",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "AuthorizationAdvisorProxyFactory.java:175-195 已代理原样返回、访问者先认领、否则套 advisor；:466-560 的容器访问者对原集合 clear 再 addAll，是原地改写；无人认领没有任何报错。",
+   "fix": {
+    "fixed": "已是代理就原样返回；否则让访问者链依次认领（类、响应式类型、容器类型，逐元素递归包装），第一个非 null 结果胜；没人认领就给对象本身建代理，挂上排好序的全部 advisor。容器访问者会把原来的 List、Set、Map、Queue 原地清空再装入代理（不可改时多数返回不可改副本），缓存或共享的集合会被改掉。返回值拦截器对标了注解的方法调用它。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/method/AuthorizationAdvisorProxyFactory.java",
+     174,
+     195
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/method/AuthorizationAdvisorProxyFactory.java",
+     577,
+     589
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z05-07",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "DelegatingMethodSecurityMetadataSource.java:72-77 取第一个非空结果，:79-86 连同空结果按（方法, 目标类）缓存在加锁的 HashMap 里；AbstractSecurityInterceptor.java:204-214 空属性缺省放行。",
+   "fix": {
+    "fixed": "按构造时给的顺序问每个来源，第一个返回非空属性的胜出，都没有则给空列表；结果（包括空列表）按（方法, 目标类）缓存，之后不再问。"
+   },
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+     71,
+     86
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/access/annotation/SecuredAnnotationSecurityMetadataSource.java",
+     69,
+     86
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z08-06",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "InitializeAuthenticationProviderBeanManagerConfigurer.java:63-77 与 InitializeUserDetailsBeanManagerConfigurer.java:72-93 先认领者使后者跳过，数量不为一只打日志；AuthenticationConfiguration.java:122-125 建不出才取 AuthenticationManager bean，:159 没有则 null。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/AuthenticationConfiguration.java",
+     119,
+     128
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeAuthenticationProviderBeanManagerConfigurer.java",
+     62,
+     84
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z10-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "OAuth2TokenEndpointConfigurer.java:193-199、:213-218 默认清单、addAll(0)、Consumer 改表、装入 DelegatingAuthenticationConverter；认领循环在 DelegatingAuthenticationConverter.java:51-57，本条只是排队那一半，与 spring 的 Z22-02 同判。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2TokenEndpointConfigurer.java",
+     213,
+     225
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2ClientCredentialsAuthenticationConverter.java",
+     56,
+     63
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationConverter.java",
+     39,
+     47
+    ]
+   }
+  },
+  {
+   "id": "Z12-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "FilterChainProxy.java:247-256 第一个匹配即返回、否则 null，:218-224 原样放行；WebSecurity.java:354 装 WebSecurityFilterChainValidator，HttpSecurityBeanDefinitionParser.java:364 给 XML 装 DefaultFilterChainValidator。",
+   "fix": {
+    "check": "启动时：afterPropertiesSet 调 FilterChainValidator。注解配置用 WebSecurityFilterChainValidator（performBuild 里调），XML 用 DefaultFilterChainValidator，拦任意匹配链排在前面、相邻两条匹配器重复（不相邻的重复查不出）；直接 new 出来的代理缺省是空校验器。一条都不匹配时不报错，原样放行、不做任何安全处理。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     245,
+     257
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/DefaultSecurityFilterChain.java",
+     83,
+     91
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurityFilterChainValidator.java",
+     56,
+     71
+    ]
+   }
+  },
+  {
+   "id": "Z12-09",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingAuthenticationEntryPoint.java:125-137 首个匹配即停否则缺省，:215-221 builder 未给缺省时拿第一项当缺省；DelegatingServerAuthenticationEntryPoint.java:49-52 与 ServerWebExchangeDelegatingServerAccessDeniedHandler.java:42-45 自带 401/403 缺省，ServerWebExchangeDelegatingReactiveAuthenticationManagerResolver.java:75 只断言非 null、允许空表。三个响应式条目是同一段匹配后分派。",
+   "fix": {
+    "check": "启动时（仅 Servlet 版较严）：构造器多数断言表和缺省实现非空（登出成功版缺省可空，全不匹配时什么也不做）；认证管理器版缺省实现直接抛 AuthenticationServiceException。响应式入口和拒绝处理自带缺省（401、403），不要求传；响应式认证管理器版只断言表非 null，空表可通过。DelegatingAuthenticationEntryPoint 的 builder 没给缺省时用第一项当缺省。顺序遮挡无人查。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationEntryPoint.java",
+     122,
+     138
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/HttpStatusEntryPoint.java",
+     43,
+     52
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/access/RequestMatcherDelegatingAccessDeniedHandler.java",
+     54,
+     61
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z13-14",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingSecurityContextRepository.java:72-84、:116-121 前一个非生成即用；:89-91 全部写；:47 只拒空列表。",
+   "fix": {
+    "fixed": "读（loadDeferredContext）：按列表顺序把各家的延迟上下文串起来，前一个不是凭空生成的就用它，否则问下一个，都没有则得到空上下文；写：挨个 saveContext；containsContext 任一为真即真。已弃用的 loadContext 相反：多家都有时取列表里最后一家。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/context/DelegatingSecurityContextRepository.java",
+     70,
+     92
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/context/RequestAttributeSecurityContextRepository.java",
+     89,
+     103
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/context/DelegatingSecurityContextRepository.java",
+     42,
+     49
+    ]
+   }
+  },
+  {
+   "id": "Z15-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "WebFilterChainProxy.java:71-78 filterWhen 后取第一个匹配链，无匹配经 decorate(chain) 直接往下；MatcherSecurityWebFilterChain.java:43-44 断言匹配器和过滤器非空；WebFluxSecurityConfiguration.java:91-96 装配时不设任何链校验器。",
+   "fix": {
+    "check": "链内：MatcherSecurityWebFilterChain 构造器断言匹配器非空、过滤器列表非空（装配时）。链的先后顺序、重复匹配器、有没有兜底链：没有任何校验器（和 Servlet 版不同），漏配路径时请求静默不受保护。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+     70,
+     79
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/MatcherSecurityWebFilterChain.java",
+     49,
+     57
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/MatcherSecurityWebFilterChain.java",
+     40,
+     47
+    ]
+   }
+  },
+  {
+   "id": "Z15-07",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingServerAuthenticationConverter.java:57-60 按序取首个非空、continueOnError 延后错误；Servlet 版 DelegatingAuthenticationConverter.java:51-57 是同一认领循环但没有 continueOnError，并得对。空结果时 AuthenticationWebFilter.java:114 直接放行。",
+   "fix": {
+    "fixed": "组合实现按列表顺序逐个 convert，取第一个非空结果；都返回空时过滤器当作没带凭证放行。某个抛错就停；只有响应式版有 setContinueOnError(true)，打开后错误延后、继续问下一个。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/DelegatingServerAuthenticationConverter.java",
+     55,
+     62
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/ServerX509AuthenticationConverter.java",
+     49,
+     63
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/DelegatingServerAuthenticationConverter.java",
+     46,
+     53
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z16-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingOAuth2TokenGenerator.java:59-65 首个非 null 即停，:52-53 拒空和 null；JwtGenerator.java:88-95、OAuth2RefreshTokenGenerator.java:52-58 各自返回 null；OAuth2ClientCredentialsAuthenticationProvider.java:144-146 对 null 报 server_error。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/DelegatingOAuth2TokenGenerator.java",
+     57,
+     66
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/OAuth2RefreshTokenGenerator.java",
+     50,
+     63
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/DelegatingOAuth2TokenGenerator.java",
+     50,
+     57
+    ]
+   }
+  },
+  {
+   "id": "Z19-02",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "DelegatingOAuth2AuthorizedClientProvider.java:70-76 首个非 null 胜；AuthorizationCodeOAuth2AuthorizedClientProvider.java:53-58 认领后不发请求而是抛 ClientAuthorizationRequiredException；RefreshTokenOAuth2AuthorizedClientProvider.java:85-87 不看授权类型，只看有无刷新令牌和是否过期；ProviderBuilder :77 按类去重。",
+   "fix": {
+    "fixed": "DelegatingOAuth2AuthorizedClientProvider 按列表顺序调 authorize，第一个返回非空的胜出，全空返回 null（响应式版 concatMap 后取 next）。各实现先判自己该不该管，不管就返回 null：client_credentials、JWT bearer、令牌交换看授权类型和现有访问令牌是否过期（expiresAt 减 clockSkew，默认 60 秒）；刷新令牌实现不看授权类型，只看有刷新令牌且访问令牌已过期；授权码实现在还没有已授权客户端时不发请求，直接抛 ClientAuthorizationRequiredException 去走重定向。取令牌失败包成带注册号的 ClientAuthorizationException。ProviderBuilder 按实现类去重、按首次登记顺序拼链。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/DelegatingOAuth2AuthorizedClientProvider.java",
+     67,
+     77
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/ClientCredentialsOAuth2AuthorizedClientProvider.java",
+     64,
+     88
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/DelegatingOAuth2AuthorizedClientProvider.java",
+     62,
+     69
+    ]
+   }
+  },
+  {
+   "id": "Z20-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingOAuth2UserService.java:64-68 惰性流取首个非 null，:56 拒空；调用方 OAuth2LoginAuthenticationProvider.java:129 与 OidcAuthorizationCodeAuthenticationProvider.java:164 对 null 断言。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DelegatingOAuth2UserService.java",
+     60,
+     70
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DefaultOAuth2UserService.java",
+     93,
+     104
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2LoginAuthenticationProvider.java",
+     125,
+     132
+    ]
+   }
+  }
+ ]
+}

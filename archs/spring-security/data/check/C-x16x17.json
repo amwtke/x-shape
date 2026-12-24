@@ -1,0 +1,101 @@
+{
+ "pages": [
+  {
+   "page": "x17/S40-key-rotation-refetch.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "签名或报文为 null 会抛空指针，入口处先校验；编号、伙伴缺失直接拒绝（partnerId 为 null 时 Map.copyOf 的 get 实际抛空指针）",
+     "now": "伙伴、编号、签名、报文缺任何一个都直接拒绝（骨架已补）",
+     "proof": "页面骨架 PaymentCallback.handle"
+    },
+    {
+     "was": "进锁取密钥没有超时会堵住（读起来像框架没设超时）",
+     "now": "补：阻塞版缺省带超时，换 restOperations 要自己带",
+     "proof": "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java:582-589"
+    },
+    {
+     "was": "证书校验器取失败只说异常抛给调用者",
+     "now": "补：排队的线程会各自再取一次",
+     "proof": "oauth2/oauth2-authorization-server/.../X509SelfSignedCertificateVerifier.java:194-210"
+    }
+   ],
+   "skel": [
+    "拒绝原因按规则 8 记内部日志（原来只记取密钥失败）",
+    "partnerId/body/sign 为 null 走拒绝",
+    "为守住 300 行合并了几行"
+   ],
+   "unsure": [
+    "Nimbus 自带缓存的缺省期限与刷新判断不在本仓库，页面未写"
+   ]
+  },
+  {
+   "page": "x17/S39-permission-change-evict.md",
+   "claims": 18,
+   "wrong": [
+    {
+     "was": "漏删缓存就一直是旧的",
+     "now": "旧到缓存自己过期为止",
+     "proof": "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java:615"
+    },
+    {
+     "was": "没写对 equals/hashCode 就查不到，一个会话也踢不掉",
+     "now": "拿新查出的用户对象找不到；每次登录各算一组，踢不全",
+     "proof": "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java:78-80"
+    },
+    {
+     "was": "多比账号版本是因为推送会漏、登录会抢先",
+     "now": "版本取自缓存，缓存没清掉时也是旧的；只兜登录抢先和打标记失败",
+     "proof": "页面骨架 Sessions.require"
+    }
+   ],
+   "skel": [
+    "sessionId 为 null 走拒绝而不是空指针",
+    "Tx 注明自开最外层事务，否则规则 3 落空",
+    "边界情况补：并发给角色加人与撤权限可能漏人"
+   ],
+   "unsure": [
+    "漏人情形取决于隔离级别，已标推断"
+   ]
+  },
+  {
+   "page": "x17/S38-request-lazy.md",
+   "claims": 13,
+   "wrong": [
+    {
+     "was": "取的过程抛异常时什么都没记",
+     "now": "读这一步抛异常时什么都没记",
+     "proof": "web/src/main/java/org/springframework/security/web/csrf/RepositoryDeferredCsrfToken.java:69-74"
+    }
+   ],
+   "skel": [
+    "补 orderForm：原来没有任何地方把令牌交给客户端",
+    "规则 5 落到注释上",
+    "边界情况补：内存表没有过期删除"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "重置密码链接 15 分钟有效且只能用一次 → X16 用到时查过期；只用一次原无去处，已在 go 加 x8",
+   "扫码登录 2 分钟没确认作废 → 到点主动出面；客户端轮询的情形易选错，已改 when/not",
+   "认领 90 秒没动静释放 → 定时巡检，对",
+   "撤审批权限立刻生效 → S39 清缓存，对",
+   "停用账号踢下线 → S39 打标记，对",
+   "对方换签名密钥 → S40 编号本地没有，对",
+   "访问令牌快过期先换新 → 原指到换密钥页（不讲令牌），已单列一行",
+   "拿不存在的密钥编号刷接口 → S40 编号行的限频，对"
+  ],
+  "moved": [
+   "Z19-01：S40 固定期限行 → 新行「下游访问令牌快过期就换新的」"
+  ],
+  "reworded": [
+   "x16 到点主动出面行 when/not",
+   "x16 go 加 x8",
+   "x17 固定期限行 signal/not",
+   "x17 新增下游令牌行",
+   "x17 用坏了才丢行 when"
+  ]
+ }
+}

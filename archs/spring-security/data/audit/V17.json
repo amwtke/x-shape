@@ -1,0 +1,248 @@
+{
+ "unit": "V17",
+ "results": [
+  {
+   "id": "Z01-05",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "DaoAuthenticationProvider.java:104、113-115 查无此人时补一次比对；AbstractUserDetailsAuthenticationProvider.java:186-196 前置检查失败后比对完仍抛原来的 LockedException/DisabledException，报错内容并没有归一；响应式版没有两个开关。最接近 X05/P01 固定模板，但这条讲的是抹平耗时和报错的写法，没有步骤或扩展点可言。",
+   "fix": {
+    "what": "让「用户不存在」和「口令错误」在响应时间和报错内容上难以区分；账号被锁、被停用时只补齐耗时，仍抛各自的异常。",
+    "fixed": "查无此人时拿提交的口令和一个固定口令的哈希比一次再报错（命令式在取人前备好这个哈希，响应式到第一次查无此人时才生成）；前置状态检查失败时也照样比一次口令再抛原异常。命令式默认把 UsernameNotFoundException 换成 BadCredentialsException，受 hideUserNotFoundExceptions 控制，前置失败时的补比对受 alwaysPerformAdditionalChecksOnUser 控制；响应式没有这两个开关，一律如此，取人返回空流也按查无此人处理。",
+    "slot": "没有专门接口；直接继承 AbstractUserDetailsAuthenticationProvider 写 retrieveUser 的人要自己补耗时（DaoAuthenticationProvider 的 retrieveUser 是 final，已经做了）。命令式可调 hideUserNotFoundExceptions、alwaysPerformAdditionalChecksOnUser。"
+   }
+  },
+  {
+   "id": "Z01-13",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "UsernamePasswordAuthenticationToken.java:122 只拦 setAuthenticated(true)；:76-80 的构造直接走 AbstractAuthenticationToken.java:72-75 给字段赋值，Builder 的 authenticated(true)（:224）和 authorities(...)（:238）都能绕过。",
+   "fix": {
+    "name": "setAuthenticated(true) 一律拒绝，可信状态经带权限的构造或 Builder 进入（UsernamePasswordAuthenticationToken）",
+    "fixed": "两参构造得到未认证令牌；带权限的构造（authenticated 工厂）得到已认证令牌；setAuthenticated(true) 一律抛异常。另一条路是 toBuilder()：Builder 沿用原令牌的认证状态，authenticated(true) 或 authorities(...) 会把结果置为已认证，这条路不经过 setAuthenticated。",
+    "slot": "认证器核验通过后用 authenticated(...) 造新令牌返回；子类（JaasAuthenticationToken）沿用同样的构造和 Builder。",
+    "check": "运行时：只拦 setAuthenticated(true)（Assert.isTrue）；Builder 改认证状态没人拦。同样拒绝该调用的还有 CasServiceTicketAuthenticationToken、Saml2AuthenticationToken、WebAuthn 的两个令牌、SimpleAuthentication 等；AbstractAuthenticationToken 本身放行。"
+   }
+  },
+  {
+   "id": "Z03-09",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "UniqueSecurityAnnotationScanner.java:199-223 按最具体方法、原声明方法、类层次查找，:130-146 多于一个抛异常，:116/122 首次扫描时才算并缓存。回答的是多处声明取哪一份，不是调用前提检查本身（X14/S31 记在注解那条上），17 个构形都对不上。"
+  },
+  {
+   "id": "Z03-11",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "ExpressionTemplateSecurityAnnotationScanner.java:122-137 只对来自元注解的字符串属性做 {名字} 替换。",
+   "fix": {
+    "check": "默认 ignoreUnknown=true，拼错的占位符原样留下，不报错。想靠设为 false 让它报错基本做不到：扫描器按注解类型全局缓存，只认第一次创建时的设置（SecurityAnnotationScanners.requireUnique），方法安全的各登记表和几个参数解析器在传入使用者的设置之前已经用缺省值建好了扫描器，后传的设置被静默忽略。"
+   }
+  },
+  {
+   "id": "Z04-03",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "Utf8.java:82、BCrypt.java:783、Argon2PasswordEncoder.java:158 是恒定时间比较；Password4jPasswordEncoder.java:68 交给 Password4j 库的 check；NoOpPasswordEncoder.java:48 用 String.equals。是编码写法上的约定，没有框架持有的流程。",
+   "fix": {
+    "fixed": "自己算哈希的编码器用不提前返回的比较：Utf8.isEqual、MessageDigest.isEqual、BCrypt.equalsNoEarlyReturn、Argon2 自写的异或累加；Password4j 一系有的直接交给库的 Password.check。"
+   }
+  },
+  {
+   "id": "Z05-14",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "WebSocketMessageBrokerSecurityConfiguration.java:100-112 和 :176/:184 由框架自动装上通道拦截器和握手拦截器，XML 在 BeanDefinitionParser:357-384 同样自动装、可用 same-origin-disabled 关掉；使用者能做的是用名为 csrfChannelInterceptor 的 bean 顶替。是一个拦截器实现，不是新机制。",
+   "fix": {
+    "slot": "框架自动装配（@EnableWebSocketSecurity 或 XML 命名空间）：握手拦截器和 XorCsrfChannelInterceptor 都不用手工登记。可填的是用名为 csrfChannelInterceptor 的 bean 顶替通道拦截器；XML 还能用 same-origin-disabled 整个关掉。只有不走这两种装配时才需要自己登记。",
+    "check": "运行时：MissingCsrfTokenException / InvalidCsrfTokenException。握手时没有 DeferredCsrfToken 则放行，到 CONNECT 才失败。顶替进来的通道拦截器是否真的校验没人查。"
+   }
+  },
+  {
+   "id": "Z06-05",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "LdapUserDetailsImpl.java:216-224 做三项断言后交出对象、置空 instance。",
+   "fix": {
+    "fixed": "createTarget 建半成品；各 setter 写入（先断言半成品还在）；createUserDetails 检查用户名和 DN、把权限列表包成只读视图、返回对象并把引用置空。",
+    "check": "运行时：createUserDetails 里的断言拦缺用户名、缺 DN、空 cn；交出后再调 setter 或 createUserDetails 因 instance 为空而失败。addAuthority 是例外：它不查 instance，权限列表又只是只读视图而非副本，交出后再调会改到已交出的对象。"
+   }
+  },
+  {
+   "id": "Z06-07",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "CasAuthenticationProvider.java:108-113 只比 key.hashCode，相同原样放行；RememberMeAuthenticationProvider.java:58、AnonymousAuthenticationProvider.java:54 是同一写法。只认签发密钥、不留记录，按主持人尺度第 3 条留在 OUT。",
+   "fix": {
+    "fixed": "签发时把 key.hashCode 存进令牌；authenticate 见到 CasAuthenticationToken 时比对哈希，不同抛 BadCredentials，相同原样放行，不再联系 CAS。RememberMe 和匿名身份的 provider 对各自的令牌用同一写法。"
+   }
+  },
+  {
+   "id": "Z06-08",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "AbstractLdapAuthenticator.java:99 对用户名 nameEncode，SpringSecurityLdapTemplate.java:166-170 逐个 filterEncode 后 MessageFormat，:273 单条搜索把参数交给 JNDI；两个 LdapEncoder 都是包内 final 类。是转义约定，没有构形对得上。"
+  },
+  {
+   "id": "Z06-10",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "CasGatewayAuthenticationRedirectFilter.java:90-103 保存请求、打标记、重定向；CasGatewayResolverRequestMatcher.java:49-54 记住试过；CasAuthenticationFilter.java:258-271 无票据且有标记时清掉并回原请求。是单个协定的固定做法，可换的匹配器不构成构形。"
+  },
+  {
+   "id": "Z07-11",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "XML 一侧 GrantedAuthorityDefaultsParserUtils.java:56-57 用 ifUnique；Java 装配各配置类自己取：AuthorizeHttpRequestsConfigurer.java:105-106 用 getIfAvailable、PrePostMethodSecurityConfiguration.java:116-118 按类型自动注入，两个同类 bean 会启动失败而不是静默回落。是共享一个可选配置值，对不上构形。",
+   "fix": {
+    "fixed": "默认 ROLE_；各装配点自己去容器取可选的 GrantedAuthorityDefaults，取到就用它的前缀。XML 装配经实现 ApplicationContextAware 的工厂 bean 统一取；Java 配置由各配置类各自取。",
+    "slot": "使用者声明一个 GrantedAuthorityDefaults bean；新部件要自己在装配处取它（XML 侧继承 AbstractGrantedAuthorityDefaultsBeanFactory 实现 getBean）。",
+    "check": "多于一个 bean 时各处表现不一：XML 工厂、ServletApiConfigurer、GlobalMethodSecurityConfiguration 静默用 ROLE_，AuthorizeHttpRequestsConfigurer 和按类型自动注入的方法安全配置启动时报错。新部件漏取没人查（XML 的 global-method-security 缺省 RoleVoter 是直接 new 的）。"
+   }
+  },
+  {
+   "id": "Z07-14",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "CsrfBeanDefinitionParser.java:93-95、HeadersBeanDefinitionParser.java:140-143、HttpConfigurationBuilder.java:467-469 和 :771、AuthenticationConfigBuilder.java:722 都是缺省开启；create-session=stateless 时 :476 不装会话固定防护。是一组缺省值取向，没有构形对得上。"
+  },
+  {
+   "id": "Z08-16",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "WebFluxSecurityConfiguration.java:111-112、128；SecuritySocketAcceptorInterceptorConfiguration.java:41-58；WebSocketMessageBrokerSecurityConfiguration.java:78、121-123。三处各自写死缺省并可整个顶掉，没有统一流程，不是构形。"
+  },
+  {
+   "id": "Z12-23",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "DigestAuthenticationFilter.java:408-413 校验 nonce 签名、:185 比摘要、:198 才看过期。",
+   "fix": {
+    "check": "启动时：入口 afterPropertiesSet 断言 key 和 realm。运行时各项格式、签名不符抛 BadCredentialsException。有效期内同一个 nonce 可以多次使用，要防重放得自己登记用过的值；新系统不要选 Digest。"
+   }
+  },
+  {
+   "id": "Z12-26",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "web/authentication/ui/HtmlTemplates.java:62-104、webauthn 版 :62-103、web/server/ui 版共三份拷贝；传 null 的处理三份不同。",
+   "fix": {
+    "fixed": "withValue 一律 HTML 转义，不转义必须显式用 withRawHtml；render 逐个替换后若还能匹配到 {{占位符}} 就抛异常（值本身带这种写法也会中）。同样的类有三份拷贝（servlet 页面、响应式页面、webauthn 注册页）。",
+    "check": "运行时：render 抛 IllegalStateException。withValue 传 null：servlet 版当作没填（render 时报占位符未填），webauthn 版当场断言失败，响应式版不专门处理。误用 withRawHtml 放外部输入无人查。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z13-06",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "TokenBasedRememberMeServices.java:126-162 段数、到期、取用户、重算、比较；:154 的 valueOf 不在 AbstractRememberMeServices.java:145-160 捕获列表里。"
+  },
+  {
+   "id": "Z13-19",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "StrictHttpFirewall.java:516-524 依次查方法、黑名单、主机、规范化、可打印字符；:663-673 把两张黑名单的可变集合公开返回，使用者能加项。最接近 X03/S23，但黑名单只是字符串集合，没有条件加动作的规则行。",
+   "fix": {
+    "slot": "用 setAllowXxx 开关从黑名单删项；getEncodedUrlBlocklist / getDecodedUrlBlocklist 返回可改的集合，也能自己加项；改允许的方法、主机名和头/参数的 Predicate。"
+   }
+  },
+  {
+   "id": "Z16-09",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "RegisteredClient.java:529-558 依次校验并补缺省，:541-550 只在 clientSettings 为空时强制公开客户端（:561-565 指授权码且只用 none）；两个动态注册转换器固定开启 PKCE 和同意。是单个对象的构造校验，没有现有状态被原子替换，不够 X06/S11。"
+  },
+  {
+   "id": "Z18-07",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "OAuth2EndpointUtils.java:52-78 按 queryString.contains(key) 分流，oidc 包一份相同拷贝；OAuth2AuthorizationCodeAuthenticationConverter.java:74-79 在首个值为空时不查重复。",
+   "fix": {
+    "fixed": "各转换器经 getFormParameters / getQueryParameters 取参（按解码后的参数名是否出现在原始查询串里来分），对要用的参数检查 values.size()==1，否则抛 invalid_request；redirect_uri、token_type_hint 这类可选参数只在第一个值非空时才查个数。区分方式是子串匹配 contains(key)：名字恰好是查询串子串的表单参数会被丢掉；查询串里把参数名做百分号编码则会被当成表单参数。"
+   }
+  },
+  {
+   "id": "Z22-15",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "JwtDecoderProviderConfigurationUtils.java:182-205 三个地址依次试、4xx 才换下一个，:116-120 核对 issuer；ClientRegistrations.java:258-261 走 RFC 8414 时 jwks_uri 可缺。JwtDecoders.fromIssuerLocation 经 build() 当场取。固定回退顺序没有扩展点，不是 X07/S12。并入的 Z20-02 顺序、4xx 规则、issuer 核对相同。",
+   "fix": {
+    "fixed": "依次试 OIDC 追加式、RFC 8414 插入式、OAuth 授权服务器三个 well-known 地址；4xx 试下一个，其它错误立即失败；元数据里的 issuer 必须与给定值相等。解码器一侧还要求有 jwks_uri，算法集由 JWK 集推出（响应式版同样顺序）；客户端登记一侧（ClientRegistrations）是另一份代码，OIDC 追加式要求 jwks_uri，另两种地址缺了也放行。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z23-05",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "BaseOpenSamlAuthenticationTokenConverter.java:109-116 三步回退；BaseOpenSamlLogoutRequestValidatorParametersResolver.java:112-116、155-158 有 id 但查不到时直接抛错；BaseOpenSamlLogoutResponseResolver.java:142-148。线索写死、加不了认领者，不够 X01/S04。"
+  },
+  {
+   "id": "Z23-10",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "JdbcAssertingPartyMetadataRepository.java:271-278 挂过滤器后读出并逐个验类型，:300-305 白名单加 !* 和四个上限并合并全局过滤器，:232-235 可整个换掉。是单处输入限制，对不上构形。"
+  },
+  {
+   "id": "Z23-11",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "internal/Saml2Utils.java:133-139 先查 Base64 再解码再解压，:197-216 上限 1MB；build.gradle 把 internal 复制到各包，调用方用的是各自包里内容相同的拷贝。requireBase64(true) 只在两个响应转换器打开。是写死的输入限制，对不上构形。"
+  },
+  {
+   "id": "Z25-03",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "OpenSaml5AssertingPartyMetadataRepository.java:195-222 给了证书才挂签名过滤器并要求根元素签名，:197-198 非受信地址缺证书即断言失败，初始化异常在 BaseOpenSamlAssertingPartyMetadataRepository.java:137-139 包成 Saml2Exception。是单个构造器的信任前置检查，对不上构形。"
+  }
+ ]
+}

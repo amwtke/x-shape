@@ -1,0 +1,492 @@
+{
+ "unit": "V10",
+ "results": [
+  {
+   "id": "Z19-05",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationCodeAuthenticationProvider.java:78-91 依次判错误回应、比 state、换令牌；OAuth2LoginAuthenticationProvider.java:105-133 先让出 openid 再换令牌、取用户、映射、加授权码因子权限，响应式版 :128-132 只映射。步骤写死在方法里，只能换协作对象。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2LoginAuthenticationProvider.java",
+     100,
+     133
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2LoginAuthenticationProvider.java",
+     90,
+     97
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+     78,
+     88
+    ]
+   }
+  },
+  {
+   "id": "Z19-06",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractRestClientOAuth2AccessTokenResponseClient.java:91-108 把空响应和 RestClientException 包成 invalid_token_response；响应式 AbstractWebClientReactiveOAuth2AccessTokenResponseClient.java:85-86 只交给 bodyExtractor，OAuth2AccessTokenResponseBodyExtractor.java:66-71 只管响应体，连接级异常原样抛出。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/AbstractRestClientOAuth2AccessTokenResponseClient.java",
+     129,
+     145
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/RestClientRefreshTokenTokenResponseClient.java",
+     37,
+     48
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/AbstractRestClientOAuth2AccessTokenResponseClient.java",
+     116,
+     127
+    ]
+   },
+   "fix": {
+    "check": "运行时：认证方式不支持时在发请求前抛 IllegalArgumentException；一旦 set/add 过任一参数或请求头转换器，这项校验就关掉（requestEntityConverter 换成 populateRequest），改 parametersCustomizer 不关。阻塞版把连接失败等 RestClientException 包成 OAuth2AuthorizationException；响应式版只有响应体出错（空、解析失败、错误响应）才是这个异常，连接级异常原样抛出，只按 OAuth2 异常处理会漏掉。"
+   }
+  },
+  {
+   "id": "Z20-05",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OidcUserService.java:102 要求内层返回非空，:105-121 校验 sub；OidcReactiveOAuth2UserService.java:101-105 整条链末尾用 switchIfEmpty 兜底。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcUserService.java",
+     96,
+     125
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcUserRequestUtils.java",
+     64,
+     84
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcUserService.java",
+     107,
+     121
+    ]
+   },
+   "fix": {
+    "fixed": "先用 retrieveUserInfo 判断要不要调 UserInfo 端点（缺省：配了端点且是授权码类型）；要调就交给内层 OAuth2UserService，转换 claim 类型，要求 sub 非空且与 id_token 的 sub 一致；最后把请求、UserInfo、OAuth2User 包成 OidcUserSource 交给 oidcUserConverter。命令式和响应式步骤相同，内层服务返回空时的处理不同：命令式 Assert 报错，响应式由 switchIfEmpty 接着组装。",
+    "check": "运行时：sub 缺失或不一致抛 invalid_user_info_response；setter 只查非 null。响应式版自己写内层服务时，取不到用户信息要发错误信号，不要返回空。"
+   }
+  },
+  {
+   "id": "Z20-06",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "DefaultOAuth2AuthorizationRequestResolver.java:172 先 getBuilder（:192-214 判授权类型、加 nonce 和 PKCE），:174 才展开 redirect_uri，:179-183 再生成 state，:186 调 customizer；原文把 state 写在 nonce 之前。响应式版 :169-185 顺序相同。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+     163,
+     189
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestCustomizers.java",
+     74,
+     93
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+     163,
+     171
+    ]
+   },
+   "fix": {
+    "fixed": "匹配 /oauth2/authorization/{registrationId}→查登记（查不到报错）→只接受授权码类型（别的抛异常）→scope 含 openid 加 nonce（发出去的是哈希）→公共客户端或要求 proof key 时加 PKCE→展开 redirect_uri 模板→填 clientId、授权地址、scope 并生成 state→最后调使用者的 customizer→build。响应式版顺序相同。"
+   }
+  },
+  {
+   "id": "Z22-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "NimbusJwtDecoder.java:139-146 解析、拒 PlainJWT、createJwt、validateJwt；:175-192 区分 BadJwtException 与 JwtException；:694 的 Assert.state 在 processor() 里由 build() 调到。NimbusReactiveJwtDecoder.java:150-172 步骤相同。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+     139,
+     147
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtTimestampValidator.java",
+     97,
+     118
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+     195,
+     203
+    ]
+   }
+  },
+  {
+   "id": "Z22-09",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "BearerTokenAuthenticationFilter.java:165-216 与描述逐步一致：转换、无令牌放行、认证、:183 拒 DPoP 绑定令牌、合并权限、存库放行，:212-215 清上下文交 failureHandler；:262-267 在 setter 调用时抛 IllegalArgumentException。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+     180,
+     211
+    ],
+    "slot": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/BearerTokenAuthenticationEntryPoint.java",
+     68,
+     95
+    ],
+    "check": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+     180,
+     188
+    ]
+   }
+  },
+  {
+   "id": "Z23-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "BaseOpenSamlAuthenticationProvider.java:334-383 顺序与描述一致，:386-403 抛第一个错误，:103/:109 两个验签器是 final，:612-616 OneTimeUse 恒通过。另：:375-381 的首个断言主体检查只在响应校验不后移时做。",
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+     342,
+     371
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+     257,
+     267
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+     386,
+     403
+    ]
+   }
+  },
+  {
+   "id": "Z23-02",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "BaseOpenSamlLogoutResponseResolver.java:169-175 先填 ID 和时间再调钩子，钩子参数只带收到的 LogoutRequest，拿不到要发出的 LogoutResponse（OpenSaml5LogoutResponseResolver.java:112-138 同样）；BaseOpenSamlMetadataResolver.java:99-103 不展开地址模板。",
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/BaseOpenSamlAuthenticationRequestResolver.java",
+     173,
+     212
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/BaseOpenSamlLogoutRequestResolver.java",
+     174,
+     182
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/logout/Saml2LogoutRequest.java",
+     302,
+     309
+    ]
+   },
+   "fix": {
+    "fixed": "认证请求和登出请求：按请求定位登记→展开地址模板→填固定字段→调使用者的 parametersConsumer→缺 ID 就补。登出响应不同：ID、时间、状态、InResponseTo 都在钩子之前填好，RelayState 原样回传对方的。随后按对方要求的绑定分两路：POST 把签名写进 XML 再 Base64；REDIRECT 先压缩编码，再对查询参数另行签名。元数据：建描述符→调 entityDescriptorCustomizer→按开关签名→序列化。",
+    "slot": "认证请求和登出请求用 Consumer 改写要发出的报文对象（公开版本类上叫 setAuthnRequestCustomizer / setParametersConsumer），relayStateResolver 生成 RelayState，可换 Clock；元数据用 entityDescriptorCustomizer。登出响应的 setParametersConsumer 只拿得到请求、登记、认证和收到的 LogoutRequest，拿不到要发出的 LogoutResponse。",
+    "check": "编译器只约束钩子的参数类型。运行时：build() 里 Assert 缺必填字段。认证请求和登出请求的签名在钩子之后，改的内容会被签进去；改坏字段无人检查。认证请求仅当对方要求或本方配置时才签名，登出请求和响应总是签。",
+    "gap": "几个解析器各自把步骤写死在一个方法里，只在中间留一个钩子（登出响应的钩子改不到出站报文）；步骤不是登记进来的，也没有统一的步骤失败处理。"
+   }
+  },
+  {
+   "id": "Z23-08",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "Saml2LogoutRequestFilter.java:123-159 解析、校验、失败回错误响应或 401、成功才 logout 再回响应；:183-202 检查端点和绑定；BaseOpenSamlLogoutRequestValidator.java:63-69 验签不过即返回，:124 无认证时不比用户名。",
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutRequestFilter.java",
+     136,
+     159
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/logout/BaseOpenSamlLogoutRequestValidator.java",
+     56,
+     70
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutRequestFilter.java",
+     181,
+     202
+    ]
+   }
+  },
+  {
+   "id": "Z23-09",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "Saml2LogoutResponseFilter.java:123 校验前就删掉存下的请求；BaseOpenSamlLogoutResponseValidator.java:118-123 无状态视为通过，:127 放行 PARTIAL_LOGOUT，:135-137 没有 InResponseTo 不比对。",
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutResponseFilter.java",
+     123,
+     145
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/logout/BaseOpenSamlLogoutResponseValidator.java",
+     51,
+     65
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutResponseFilter.java",
+     174,
+     182
+    ]
+   },
+   "fix": {
+    "check": "运行时：逐步检查，失败分别返回 400 或 401，不调成功处理器。存下的登出请求在校验之前就删掉了，失败后同一请求不能再认。默认校验器偏宽：响应没带状态或状态是 PARTIAL_LOGOUT 算通过，没带 InResponseTo 就不比对。"
+   }
+  },
+  {
+   "id": "Z11-10",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "OidcBackChannelServerLogoutHandler.java:95-103 摘除后逐个发请求，任何错误都写回；配置版 OidcBackChannelLogoutHandler.java:88-102 同一流程但只 catch RestClientException。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+     95,
+     115
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/session/InMemoryOidcSessionRegistry.java",
+     47,
+     59
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+     100,
+     115
+    ]
+   },
+   "merged_ok": true,
+   "fix": {
+    "slot": "实现 OidcSessionRegistry（Servlet）或 ReactiveOidcSessionRegistry（响应式）；改 logoutUri、会话 Cookie 名。",
+    "check": "运行时：单个失败写回登记表并上报。响应式版任何错误都写回；Servlet 版只接 RestClientException，自己写登出处理时把其他异常也接住再写回。进程在删与写回之间退出则记录丢失，没人处理。"
+   }
+  },
+  {
+   "id": "Z05-02",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AbstractSecurityInterceptor.java:234-249 换上下文并记在 token，:278-284 放回；RunAsImplAuthenticationProvider.java:67 比密钥哈希。",
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+     234,
+     249
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/access/intercept/RunAsManagerImpl.java",
+     77,
+     95
+    ],
+    "check": [
+     "access/src/main/java/org/springframework/security/access/intercept/RunAsImplAuthenticationProvider.java",
+     64,
+     72
+    ]
+   }
+  },
+  {
+   "id": "Z05-13",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SecurityContextChannelInterceptor.java:122-164 压栈换上、弹栈还原或清除；Propagation 版 :111 写消息头、:119-121 在 postReceive 压栈，清理只在 :128，描述与代码一致。",
+   "cite": {
+    "fixed": [
+     "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextChannelInterceptor.java",
+     122,
+     135
+    ],
+    "slot": [
+     "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextChannelInterceptor.java",
+     94,
+     115
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AutowireBeanFactoryObjectPostProcessor.java:66-72 的 catch 包住 initializeBeanIfNeeded 全部，所以 :108 的 IllegalStateException 会再被包成 RuntimeException；:113-117 只在单例建完时回调一次且不捕异常。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+     61,
+     81
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/configuration/ObjectPostProcessorConfiguration.java",
+     40,
+     48
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+     96,
+     109
+    ]
+   },
+   "fix": {
+    "check": "运行时：初始化阶段的异常（含原生镜像里找不到唯一 bean 的 IllegalStateException）在 postProcess 处包成 RuntimeException；之后的 autowireBean 异常原样抛出。对象没经过 postProcess 就不会被登记，没人查。单例建完之后才处理的对象，其 SmartInitializingSingleton 回调不会再被调（按代码推断）。"
+   }
+  },
+  {
+   "id": "Z10-07",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "AuthorizationServerContextFilter.java:65-74 设入、放行、finally 清除，OAuth2AuthorizationServerConfigurer.java:513 装在 SecurityContextHolderFilter 之后；AuthorizationServerContextHolder.java:29-60 是它读写的 ThreadLocal（原 Z16-11 同一流程）。原 check 带清点分区用语且漏了下游断言。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+     62,
+     75
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/context/AuthorizationServerContextHolder.java",
+     38,
+     60
+    ],
+    "check": null
+   },
+   "fix": {
+    "slot": "无直接扩展点；后续代码用 AuthorizationServerContextHolder.getContext() 读（ThreadLocal，set(null) 等于清除）。",
+    "check": "清除由 finally 保证。getContext() 链外或换线程后返回 null，不断言；装进令牌上下文后 OAuth2TokenContext.getAuthorizationServerContext() 才断言非 null。未配置 issuer 时值来自请求 URL（含主机头），这里不校验。"
+   }
+  },
+  {
+   "id": "Z13-15",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SecurityContextHolderFilter.java:74-87 与 SecurityContextPersistenceFilter.java:93-126 与描述一致；并入的 ReactorContextWebFilter.java:46-55 只 contextWrite 惰性装载，没有 finally、标记和回存。并入条目的 SecurityContextServerWebExchange.java:47 不被这个过滤器使用。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+     72,
+     88
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/context/RequestAttributeSecurityContextRepository.java",
+     89,
+     103
+    ],
+    "check": null
+   },
+   "merged_ok": true,
+   "fix": {
+    "fixed": "打“已执行”标记防重入→从仓库取上下文放进 SecurityContextHolder（新版放延迟提供者）→过滤链→finally 清空并去掉标记；旧版在清空后还把结束时的上下文存回仓库。响应式版只把仓库的 load 惰性写进 Reactor Context（已有就不覆盖），随订阅结束失效，没有清理步骤，也不回存。"
+   }
+  },
+  {
+   "id": "Z16-11",
+   "verdict": "drop",
+   "why": "AuthorizationServerContextHolder.java:29-60 只是 ThreadLocal 存取，set 与 finally 清除的固定流程就是 AuthorizationServerContextFilter.java:65-74，即 Z10-07；同一段流程记了两条。持有器和 OAuth2TokenContext.java:81 的断言已补进 Z10-07。"
+  },
+  {
+   "id": "Z17-02",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationCodeAuthenticationProvider.java:309-394 在一个 Builder 上生成再 save 一次，:328-345 刷新令牌 null 放行；刷新流程 OAuth2RefreshTokenAuthenticationProvider.java:349 同设备码一样 null 即报错；设备码流程 :315-336 不生成 ID Token；访问令牌只判 null（:314）。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+     315,
+     345
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/DelegatingOAuth2TokenGenerator.java",
+     58,
+     66
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+     312,
+     323
+    ]
+   },
+   "fix": {
+    "fixed": "用 OAuth2Authorization.from 开一个构造器，向 tokenGenerator 要访问令牌，按条件要刷新令牌，授权码和刷新令牌流程在有 openid 时再要 ID 令牌，任何一个生成失败就抛错；授权码、设备码流程在同一个构造器里作废凭据；最后一次 authorizationService.save。外层捕获异常后释放认领。三个 Provider 同一写法。",
+    "check": "运行时：访问令牌生成器返回 null、刷新或 ID 令牌类型不对抛 server_error，且不落库（只有授权码流程里刷新令牌返回 null 是放行不带刷新令牌，设备码和刷新令牌流程报错）。save 本身是否原子由存储实现决定，没有版本比较。"
+   }
+  },
+  {
+   "id": "Z20-14",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "OidcAuthorizedClientRefreshedEventListener.java:94-145 排除、解码、:233-341 比对、重载、发事件；响应式 RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler.java:123-141 同样比对，但 :318 直接存库、不发事件，:242 sub 用 Objects.equals，拿不到 exchange 时静默跳过。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+     126,
+     146
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcUserRefreshedEventListener.java",
+     49,
+     63
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+     258,
+     278
+    ]
+   },
+   "merged_ok": true,
+   "fix": {
+    "slot": "setUserService、setJwtDecoderFactory、setAuthoritiesMapper、setClockSkew；Servlet 版由订阅 OidcUserRefreshedEvent 的监听器写回安全上下文，响应式版不发事件，直接存进 setServerSecurityContextRepository 给的仓库。",
+    "check": "运行时比对不过抛 OAuth2AuthenticationException，原身份不动。Servlet 版没有事件发布器时整个方法静默返回；响应式版拿不到 ServerWebExchange 时静默跳过。"
+   }
+  }
+ ]
+}

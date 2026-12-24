@@ -1,0 +1,467 @@
+{
+ "unit": "V09",
+ "results": [
+  {
+   "id": "Z12-12",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractAuthenticationProcessingFilter.java:243-291 是主干，457 行以下只换协作对象。另两个过滤器并非同样步骤：AuthenticationFilter.java:220-224 只调 changeSessionId，无会话策略、记住我和事件；BasicAuthenticationFilter.java:222-230 完全不处理会话。",
+   "fix": {
+    "fixed": "匹配请求 → 取出凭据并认证（结果为 null 就结束，设过转换器则继续过滤链）→ 需要时把已有权限并进新身份（多因子，开关默认关）→ 会话策略（缺省什么也不做）→ 新建上下文、设置、保存 → 记住我、发事件、成功处理器；认证异常则清上下文、记住我失败回调、失败处理器。AuthenticationFilter、BasicAuthenticationFilter 各自另写了一份，但步骤少：AuthenticationFilter 不调会话策略（已有会话时只换会话号）、没有记住我和事件；BasicAuthenticationFilter 不做任何会话处理、不发事件，记住我成功回调排在保存上下文之前，成功后继续往下走，同名已认证则跳过。",
+    "check": "启动时：afterPropertiesSet 断言有 AuthenticationManager。运行时：既没设转换器又没覆盖时缺省转换器抛异常（走失败处理）；缺省的 attemptAuthentication 在 AuthenticationManager 返回 null 时抛 ServletException，覆盖了该方法的子类不受这项检查。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+     250,
+     289
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/UsernamePasswordAuthenticationFilter.java",
+     74,
+     88
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+     358,
+     369
+    ]
+   }
+  },
+  {
+   "id": "Z12-22",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "GenerateOneTimeTokenFilter.java:66-76 四步与说法一致，响应式 GenerateOneTimeTokenWebFilter.java:58-63 同一流程，可并。",
+   "fix": {
+    "fixed": "匹配请求 → resolver 解析出请求（null 则放行）→ tokenService.generate → 成功处理器递送。响应式版流程相同；差别是它的缺省解析器只读表单且只判用户名缺失，用户名是空白串时构造请求对象抛 IllegalArgumentException，不会放行。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/ott/GenerateOneTimeTokenFilter.java",
+     64,
+     77
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/ott/DefaultGenerateOneTimeTokenRequestResolver.java",
+     41,
+     48
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/ott/GenerateOneTimeTokenFilter.java",
+     55,
+     62
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractPreAuthenticatedProcessingFilter.java:202 取 principal 在 :209 的 try 之外，缺请求头的异常不走失败处理器，也不受继续开关控制。:271-280 成功路径没有会话策略。",
+   "fix": {
+    "fixed": "匹配器判定要不要认证（缺省匹配器：还没有认证信息，或开了主体变更检查且主体变了，此时默认清上下文并废掉旧会话）→取 principal，为 null 就跳过→取 credentials→建 PreAuthenticatedAuthenticationToken 并附 details→AuthenticationManager.authenticate→可选合并原有权限（MFA）→成功：建上下文、存仓库、发事件、调成功处理器（不做会话固定保护等会话策略）；认证异常：清上下文、记异常、调失败处理器，按开关决定是否重抛。不重抛时过滤链照常往下走。换掉缺省匹配器后，主体变更开关不再起作用。",
+    "check": "编译器：两个抽象方法必须实现。启动时：afterPropertiesSet（bean 初始化时执行）要求设了 AuthenticationManager。运行时：principal 为 null 只记 debug 并放行；请求头/属性缺失默认抛 PreAuthenticatedCredentialsNotFoundException，它发生在取主体阶段、在 try 之外，直接抛出过滤器，不走失败处理器，也不受继续开关控制。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/AbstractPreAuthenticatedProcessingFilter.java",
+     200,
+     239
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/RequestHeaderAuthenticationFilter.java",
+     61,
+     69
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/AbstractPreAuthenticatedProcessingFilter.java",
+     132,
+     141
+    ]
+   }
+  },
+  {
+   "id": "Z13-03",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractRememberMeServices.java:127-162 取 cookie、解码、子类处理、账户检查、建令牌与清 cookie 的顺序一致；:284、:327 是两个抽象方法；:105-116 断言 key 和 UserDetailsService。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+     138,
+     163
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+     102,
+     122
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+     105,
+     116
+    ]
+   }
+  },
+  {
+   "id": "Z13-07",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "RememberMeAuthenticationFilter.java:111-148 顺序与说法一致；但 :118 的 autoLogin 在 :121 的 try 之外，AbstractRememberMeServices.java:145-147 重抛的 CookieTheftException 不会被本过滤器捕获。",
+   "fix": {
+    "check": "启动时：构造方法要求两个必填项非空。运行时：只有 AuthenticationManager 复核等 try 内的 AuthenticationException 被捕获并记 debug；autoLogin 在 try 之外，它抛出的 CookieTheftException 会直接抛出本过滤器。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+     118,
+     151
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+     127,
+     143
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+     89,
+     101
+    ]
+   }
+  },
+  {
+   "id": "Z13-10",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSessionFixationProtectionStrategy.java:75-101 的判断、互斥锁、换会话、比较、发事件与说法一致；:56、:111 构造器与抽象方法都是包内可见；SessionFixationProtectionStrategy.java:119-123 保留 SPRING_SECURITY_ 前缀属性。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/AbstractSessionFixationProtectionStrategy.java",
+     73,
+     103
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/SessionFixationProtectionStrategy.java",
+     84,
+     99
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/AbstractSessionFixationProtectionStrategy.java",
+     82,
+     101
+    ]
+   }
+  },
+  {
+   "id": "Z13-11",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SwitchUserFilter.java:235-251、300-323 加载、检查、塞 SwitchUserGrantedAuthority 与说法一致，:326-333 先取回原身份不叠套；:161-166 启动断言；:208 退回不在 try 内，异常直接抛出。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/switchuser/SwitchUserFilter.java",
+     187,
+     218
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/switchuser/SwitchUserFilter.java",
+     310,
+     317
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/switchuser/SwitchUserFilter.java",
+     160,
+     167
+    ]
+   }
+  },
+  {
+   "id": "Z13-12",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSecurityWebApplicationInitializer.java:105-117 是 final 的 onStartup，顺序与说法一致；:176-178、:196 的断言在容器启动时执行。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/context/AbstractSecurityWebApplicationInitializer.java",
+     105,
+     118
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/context/AbstractSecurityWebApplicationInitializer.java",
+     175,
+     182
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/context/AbstractSecurityWebApplicationInitializer.java",
+     193,
+     201
+    ]
+   }
+  },
+  {
+   "id": "Z14-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CsrfFilter.java:109-134 加载、handle、匹配、恒定时间比较、分缺失与无效两种异常与说法一致；:102-104、:137-139 是 skipRequest；:208 放过四种方法。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+     109,
+     135
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/csrf/HttpSessionCsrfTokenRepository.java",
+     51,
+     76
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+     125,
+     133
+    ]
+   }
+  },
+  {
+   "id": "Z14-11",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SessionManagementFilter.java:91-129 同请求一次、containsContext 跳过、策略被拒清上下文返回、无效会话号分支与说法一致；:71-73 缺省会话固定保护，:77-78 拒绝 null。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+     96,
+     132
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+     71,
+     81
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+     101,
+     110
+    ]
+   }
+  },
+  {
+   "id": "Z15-06",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AuthenticationWebFilter.java:111-137 步骤与说法一致，:123-124 空结果抛 IllegalStateException；:116 只把异常交失败处理器，没有像 Servlet 版那样清上下文。",
+   "fix": {
+    "gap": "步骤写死在 filter/authenticate 里，只能换部件；相对 Z12-12 没有会话策略、记住我、事件和权限合并，认证失败时也不清上下文。缺省的上下文仓库是 NoOp，不跨请求保存。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+     110,
+     129
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/ServerHttpBasicAuthenticationConverter.java",
+     32,
+     41
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+     120,
+     129
+    ]
+   }
+  },
+  {
+   "id": "Z15-21",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CsrfWebFilter.java:122 在 exchange 上已有 CsrfToken 属性时整个跳过校验，说明里没写；:134-138 缺失或不符即拒，:149 放行前交请求处理器，:179 缺失时生成并保存。",
+   "fix": {
+    "fixed": "未标记跳过、匹配器认为需要保护、且 exchange 上还没有 CsrfToken 属性 → 读仓库里的令牌（没有即拒）→ 从请求里解出提交值 → 恒定时间比较（不符即拒）→ 放行前把惰性令牌交给请求处理器（仓库没有就生成并保存）；CsrfException 交拒绝处理器。已有 CsrfToken 属性的请求不校验直接放行。默认 GET/HEAD/TRACE/OPTIONS 之外都要校验。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+     116,
+     139
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/csrf/WebSessionServerCsrfTokenRepository.java",
+     52,
+     62
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+     133,
+     144
+    ]
+   }
+  },
+  {
+   "id": "Z15-25",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SwitchUserWebFilter.java:183-188 取不到当前身份时 switchUser 为空，落到 :160-165 放行过滤链（Servlet 版 SwitchUserFilter.java:306 是断言失败）；:222 缺用户名抛 IllegalArgumentException；:220-228、255-269 没有权限改写钩子。",
+   "fix": {
+    "fixed": "切换请求：取当前身份（取不到就当没匹配，继续过滤链）→ 从查询参数取用户名 → 查目标用户 → 账户状态检查 → 生成带原身份权限项的新令牌（嵌套切换只记最初身份）→ 存上下文 → 成功处理器；切换中的认证异常交失败处理器，没配就原样抛出。退出请求：从权限项取回原身份 → 存上下文 → 成功处理器。",
+    "check": "构造器断言服务和成功处理器或地址非空，URL setter 断言是合法重定向地址（装配时）；运行时：缺用户名参数抛 IllegalArgumentException（不走失败处理器），目标不存在、账户不可用、找不到原身份报认证异常。谁能调切换端点由鉴权规则保证，本类不查。",
+    "gap": "步骤写死在过滤器的几个方法里，只能换部件；相对 Z13-11 不发切换事件、没有 SwitchUserAuthorityChanger。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+     158,
+     191
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+     124,
+     134
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+     220,
+     228
+    ]
+   }
+  },
+  {
+   "id": "Z18-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "逐个读了各 *EndpointFilter 的 doFilterInternal：清上下文的分布与说法一致；但客户端注册两个、UserInfo、登出过滤器另有 catch (Exception)（如 OidcUserInfoEndpointFilter.java:132-140），包成 invalid_request 交失败处理器，说明里漏了。",
+   "fix": {
+    "fixed": "各过滤器的 doFilterInternal：RequestMatcher 不匹配就放行并返回；匹配则依次 authenticationConverter.convert → authenticationManager.authenticate → authenticationSuccessHandler；抛 OAuth2AuthenticationException 交 authenticationFailureHandler，不再往下传链；客户端注册（OAuth2 与 OIDC）、用户信息、登出过滤器还把其它任何异常包成 invalid_request 交给它。个别端点多一步：令牌端点先要求 grant_type 恰好一个、转换结果为 null 报 unsupported_grant_type（156-164）；授权端点和设备验证端点在结果是「待同意」令牌时改走同意页；授权端点成功前先调 sessionAuthenticationStrategy（214）。清理上下文各端点不一：注册、用户信息端点在 finally 里清，令牌、撤销、内省、设备授权端点只在失败时清，授权、设备验证、PAR、登出端点不清。",
+    "check": "运行时：setter 传 null 在调用 setter 时 Assert 拒绝；转换器返回 null 在请求时被 Assert.notNull 拦下（令牌端点改报 unsupported_grant_type；客户端注册、用户信息、登出端点会把这个断言异常当成 invalid_request 回给调用方）；自定义成功处理器收到的令牌类型由它自己强转，类型不对到请求时才抛。漏清上下文、漏用 failureHandler 无人检查。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenEndpointFilter.java",
+     155,
+     180
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2ClientCredentialsAuthenticationConverter.java",
+     56,
+     91
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenEndpointFilter.java",
+     155,
+     164
+    ]
+   }
+  },
+  {
+   "id": "Z18-02",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationEndpointFilter.java:470-553 步骤与说法一致；:438-442 客户端仓库是内层过滤器自己的构造参数（OAuth2AuthorizationEndpointConfigurer.java:314-317 传入），不是沿用外层的。",
+   "fix": {
+    "slot": "setAuthenticationValidator 换掉中间那一个 Consumer；客户端仓库在构造时传入；转换器、details 来源、失败处理器沿用外层授权端点过滤器的。其余三个默认校验写死。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+     518,
+     553
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationValidator.java",
+     109,
+     123
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+     490,
+     507
+    ]
+   }
+  },
+  {
+   "id": "Z18-03",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2ClientAuthenticationFilter.java:135-145 步骤与说法一致；但清上下文在缺省失败处理器里（:201），过滤器 :147-151 只调失败处理器，写入上下文也在缺省成功处理器（:193-195）。",
+   "fix": {
+    "fixed": "匹配 → authenticationConverter.convert（默认按 JWT 断言、Basic 头、表单密钥、公开客户端+PKCE、X509 证书的顺序认领）→ 结果非空时补 details、校验 client_id 只含可打印 ASCII → authenticate → successHandler → 继续过滤链；结果为 null 也直接往下走。认证异常交 failureHandler、不再往下走。缺省成功处理器新建上下文放入认证结果；缺省失败处理器清上下文，invalid_client 回 401、其余 400，响应里只带错误码、不带描述。",
+    "check": "运行时：格式错由转换器抛 OAuth2AuthenticationException；后面端点的转换器用 Assert.notNull 要求上下文里已有客户端主体，过滤器顺序装错到请求时才报。换掉缺省处理器后，是否写入或清理上下文、是否泄露描述都无人检查。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+     129,
+     152
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/ClientSecretPostAuthenticationConverter.java",
+     52,
+     83
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+     227,
+     246
+    ]
+   }
+  },
+  {
+   "id": "Z18-06",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OidcProviderConfigurationEndpointFilter.java:101-129 默认值、customizer.accept、build、写 JSON 顺序一致，:139 多发行者换匹配器；AbstractOAuth2AuthorizationServerMetadata.java:460-468 的校验在 build 时即请求时执行。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/web/OidcProviderConfigurationEndpointFilter.java",
+     101,
+     129
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OidcConfigurer.java",
+     136,
+     148
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/AbstractOAuth2AuthorizationServerMetadata.java",
+     460,
+     468
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,65 @@
+{
+ "pages": [
+  {
+   "page": "own/x13/NEW-rate-limit.md",
+   "claims": 38,
+   "wrong": [
+    {
+     "was": "退次数时未过一个 interval 就整个退一次（两块骨架、规则 4）",
+     "now": "只退 interval 减去已过时间的部分",
+     "proof": "实跑：burst=2，占、59 秒后再占、退第一次，1 秒内放过 3 个"
+    },
+    {
+     "was": "「只会少放，不会多放」在迟到退次数时不成立",
+     "now": "退法改后成立",
+     "proof": "同上"
+    },
+    {
+     "was": "规则 3 要求归一化，LoginService 直接哈希原始账号名",
+     "now": "NFKC、去首尾空白、转小写后限次数和查账号共用",
+     "proof": "页面原骨架 login()"
+    },
+    {
+     "was": "规则 7「缺省拒绝」，骨架没有缺省值",
+     "now": "onFailure 为 null 按 DENY",
+     "proof": "JdbcLimiter 构造器"
+    },
+    {
+     "was": "内存版表满「新来的人全被拒」（实际全局键清掉后插不回，老用户也全拒）",
+     "now": "全局空键不受条数上限",
+     "proof": "MemoryLimiter.take 上限判断"
+    },
+    {
+     "was": "只说账号会被别人试满，没提手机号",
+     "now": "「你要填什么」加明确的三选一",
+     "proof": "实跑：单一来源地址就能用完某号码当天 10 条"
+    }
+   ],
+   "skel": [
+    "内存版和数据库版：退次数按已过时间扣减，时钟回拨不多退",
+    "数据库版：refund 调两次原来退两次，加 AtomicBoolean",
+    "数据库版：Rule 缺参数校验，interval<1ms 时完全不限（实跑 100/100 放过）",
+    "数据库版：全局行原来排最先锁，被别的维度拒掉的请求也堵在上面，超时按存储故障拒所有人；改为空键最后占",
+    "数据库版：refund、purge 显式 setAutoCommit(true)",
+    "LoginService：账号名归一化",
+    "内存版：全局键不受 maxKeys；时钟回拨后 purge 不再停摆",
+    "文字：补事务边界、超长键、热点超时走 ALLOW、maxKeys 怎么估、自然日时区、DELETE 超时"
+   ],
+   "unsure": [
+    "MySQL、PostgreSQL 上未实跑",
+    "「事务感知代理」一句按推断标注",
+    "SmsService 在表满且卡在按天那一维时，会答「到零点再来」，偏严，未改"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [],
+  "moved": [],
+  "reworded": []
+ },
+ "ran": [
+  "tools/arch_skel.py own：4 页通过",
+  "内存版：32 线程×500 轮、回滚、退次数、上限与清理、时钟回拨、随机退次数的窗口上界、SmsService",
+  "数据库版 H2 2.3.232 与 2.4.240：32 线程×200 轮三维乱序、回滚、退次数、清理、全局行被锁、停库三种选择、LoginService"
+ ]
+}

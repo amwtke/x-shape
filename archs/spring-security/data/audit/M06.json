@@ -1,0 +1,173 @@
+{
+ "unit": "M06",
+ "searches": [
+  {
+   "re": "AtomicReference|\\.getAndSet\\(|\\bvolatile\\b",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "惰性初始化、观测状态、JWK 缓存换引用；没有校验后切换整份状态"
+  },
+  {
+   "re": "\\.commit\\(\\)|abort\\(\\)|prepare\\w*\\(|rollback\\w*\\(",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "只有 SecurityContextLoginModule 实现 JDK 两段提交；prepareException 之类是改名词义"
+  },
+  {
+   "re": "\\.clear\\(\\);|\\.putAll\\(",
+   "uncovered": 60,
+   "looked": 60,
+   "note": "逐处看了：值对象建造器和参数拼装的 putAll、setter 先清后填、缓存清空、过滤集合后原地替换；没有校验后整体切换状态的机制"
+  },
+  {
+   "re": "assertUnique|assert\\w*Valid|checkFor\\w*Duplicate|Duplicate|cycle",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "构造期查重、查环、过滤器链装配后校验（Z07-03 记 also_add）"
+  },
+  {
+   "re": "synchronized \\w|synchronized\\s*\\(",
+   "uncovered": 19,
+   "looked": 19,
+   "note": "惰性初始化和缓存小临界区"
+  },
+  {
+   "re": "save\\w*\\(\\w*\\);$|\\.delete\\w*\\(|\\.insert\\w*\\(|modifyAttributes|batchUpdate",
+   "uncovered": 28,
+   "looked": 28,
+   "note": "授权服务器各 Provider 多处 save（授权、同意分两个存储，不是原子整体）；LDAP 与 ACL 先删后建"
+  },
+  {
+   "re": "confirm|cancel\\w*\\(|reserve|claim\\w*\\(|tryAcquire",
+   "uncovered": 18,
+   "looked": 18,
+   "note": "claim 只有认领放回；其余是 cancel 订阅和 claims 字段名"
+  },
+  {
+   "re": "dirty|pending|unfinished|incomplete|recover|reconcil|replay|redo|resume|journal|checkpoint|desired|outbox",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "replay 全是重放攻击防护；pending 是授权决定未配完；没有重启后续做"
+  },
+  {
+   "re": "@PostConstruct|SmartLifecycle|SmartInitializingSingleton|ContextRefreshedEvent|addShutdownHook|ApplicationRunner",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "装配和收单例，没有启动时扫未完成记录"
+  },
+  {
+   "re": "userExists|\\.exists\\w*\\(|importLdif|\\.ldif|initialize\\w*\\(Store|findBy\\w+\\(.*\\)\\s*==\\s*null",
+   "uncovered": 15,
+   "looked": 15,
+   "note": "内嵌 LDAP 导入、用户管理的存在性判断；没有按期望补差的启动流程"
+  },
+  {
+   "re": "schedule\\w*\\(|TimerTask|ScheduledExecutor|TaskScheduler|CronTrigger",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "只有过期令牌清理和带身份的调度器包装，没有定时对账"
+  },
+  {
+   "re": "INSERT INTO|UPDATE \\w+ SET|DELETE FROM",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "JDBC 仓库的增删改，表里没有意图、状态待办列供启动扫描"
+  },
+  {
+   "re": "setSystemProperty|Security\\.setProperty|Security\\.addProvider|System\\.setProperty",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "JaasAuthenticationProvider 查无则补，记 near"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z07-03",
+   "shape": "X06",
+   "variant": "S11",
+   "why": "DefaultFilterChainValidator.java:73-81 对整组过滤器链做整体校验，FilterChainProxy.java:182 在初始化时调用，不过就抛错不投入使用；Java 装配的同一件事 Z09-03 已挂 X06/S11，XML 这条应一致。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/authentication/jaas/SecurityContextLoginModule.java",
+    92,
+    "commit"
+   ],
+   "why_not": "S10：有 commit/abort，但协调者是 JDK 的 LoginContext，本框架只是一个参与方，记 ext"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+    104,
+    "putIfAbsent"
+   ],
+   "why_not": "S34/S10：动手前认领、失败放回，最像先落标记；但标记带过期放缓存里，重启后没人扫描重做，参与方只有一个"
+  },
+  {
+   "at": [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+    101,
+    "saveSessionInformation"
+   ],
+   "why_not": "S33/S34：先摘除、失败再放回；没有持久意图记录，也没有启动时重做，进程在中间没了记录就丢"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/authentication/jaas/JaasAuthenticationProvider.java",
+    205,
+    "setProperty"
+   ],
+   "why_not": "S35：启动时查登录配置是否已登记、没有才补，只管一个全局属性，不比内容、不删多余的，是几行幂等写法"
+  },
+  {
+   "at": [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapUserDetailsManager.java",
+    263,
+    "removeAuthorities"
+   ],
+   "why_not": "S35：改用户时先删光组成员关系再按期望重加，只在调用时跑一次，中途失败没人补"
+  },
+  {
+   "at": [
+    "ldap/src/main/java/org/springframework/security/ldap/server/UnboundIdContainer.java",
+    116,
+    "importLdif"
+   ],
+   "why_not": "S35/S34：内嵌目录每次启动建空库导入 LDIF，没有现状可比，单个实现"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/InMemoryRegisteredClientRepository.java",
+    69,
+    "assertUniqueIdentifiers"
+   ],
+   "why_not": "S11：先在临时表里逐个查重，全过才赋给字段；是构造新对象，不是改已经生效的状态"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+    221,
+    "CycleInRoleHierarchyException"
+   ],
+   "why_not": "S11：建闭包时查环，通不过就构造失败；同样是建新的不可变对象，归 Z02-06"
+  },
+  {
+   "at": [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+    368,
+    "deleteEntries"
+   ],
+   "why_not": "S11：删光条目再重建，原子性交给外部事务，没有副本和整体校验"
+  }
+ ],
+ "empty": {
+  "S10": "搜了 commit/abort/prepare/rollback/confirm/cancel/reserve/claim：要有多个参与方先问、全同意才做、拒绝者之外逐个取消。最像 SecurityContextLoginModule.java:92（JDK LoginContext 协调，本框架只出一个参与方）和 OAuth2TokenSingleUseRegistry.java:104（单方认领放回）。没有。",
+  "S33": "搜了 journal/replay/recover/resume/outbox/@PostConstruct/启动回调/JDBC 写语句：要有持久意图、完成记录、启动时按类型重放。最像 OidcBackChannelLogoutHandler.java:88-101（先摘除、失败放回），没有持久记录和重放。没有。",
+  "S34": "搜了 dirty/pending/unfinished/incomplete/启动回调/定时任务：要有动手前落盘的标记和重启后统一重做。最像 OAuth2TokenSingleUseRegistry.java:104 的认领标记，带过期、默认在内存缓存，无扫描重做。没有。",
+  "S35": "搜了 reconcil/desired/sync/diff/removeAll/exists/启动回调：要有单独保存的期望和可反复跑的比对补差函数。最像 JaasAuthenticationProvider.java:189-206（查无则补一个系统属性）和 LdapUserDetailsManager.java:263-264（删光重加），都不比对补差、不被变化反复触发。没有。"
+ },
+ "out_claim": []
+}

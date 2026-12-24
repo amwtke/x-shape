@@ -1,0 +1,483 @@
+[
+ {
+  "id": "Z04-01",
+  "name": "密码编码器接口与空值守门模板 PasswordEncoder / AbstractValidatingPasswordEncoder",
+  "what": "密码怎样存、怎样验、存着的哈希要不要重算，做成三个方法的接口，各种哈希算法各写一份；空值和空串的处理统一在基类里。",
+  "fixed": "encode、matches、upgradeEncoding 三个方法在基类里是 final：encode 遇 null 返回 null；matches 遇 null 或空串直接返回 false；upgradeEncoding 遇 null 或空串返回 false；过了守门才调子类的 NonNull 方法。",
+  "slot": "继承 AbstractValidatingPasswordEncoder，必须写 encodeNonNullPassword、matchesNonNull；upgradeEncodingNonNull 可不写，默认 false（BCrypt、Argon2、SCrypt 覆盖它按强度参数判断要不要重算）。也可直接实现 PasswordEncoder。AbstractPasswordEncoder 再固定「随机盐→拼接→十六进制、恒定时间比对」，子类只写 encodedNonNullPassword。",
+  "check": "编译器：抽象方法没写不通过，final 方法不能覆盖。直接实现 PasswordEncoder 接口则绕过空值守门，无人检查。",
+  "anchors": [
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/AbstractValidatingPasswordEncoder.java",
+    47,
+    "matches"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/AbstractValidatingPasswordEncoder.java",
+    54,
+    "matchesNonNull"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/PasswordEncoder.java",
+    65,
+    "upgradeEncoding"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/bcrypt/BCryptPasswordEncoder.java",
+    139,
+    "strength"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/AbstractPasswordEncoder.java",
+    53,
+    "encodedNonNullPassword"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "接口基类用 final 方法统一做空值守门，子类只实现非空版本"
+ },
+ {
+  "id": "Z04-02",
+  "name": "按哈希前缀分派的密码编码器 DelegatingPasswordEncoder",
+  "what": "库里同时存着多种算法的旧哈希：按哈希开头的 {id} 找到当年的算法照验，新密码一律用当前算法，旧格式报告「该重算了」。",
+  "fixed": "构造时校验 id 与前后缀；encode 固定写成 {idForEncode}+哈希；matches 先取出 id 查表，查到就剥掉前缀交给它，查不到交给缺省匹配器（默认抛异常）；upgradeEncoding 在 id 不是当前算法时返回 true，否则问当前算法。登录成功后的重写由调用方（DaoAuthenticationProvider，别的分区）做。",
+  "slot": "构造参数 Map<id, PasswordEncoder> 和 idForEncode；setDefaultPasswordEncoderForMatches 设查不到时怎么验。PasswordEncoderFactories 给出框架自带的登记表。",
+  "check": "启动时（构造器里）：idForEncode 不在表中、id 含前后缀字符、后缀为空、前缀含后缀都抛 IllegalArgumentException；运行时：matches 遇到没登记的 id 或没有前缀，由 UnmappedIdPasswordEncoder 抛异常。",
+  "anchors": [
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+    192,
+    "containsKey"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+    243,
+    "idToPasswordEncoder"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+    269,
+    "idForEncode"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+    298,
+    "NO_PASSWORD_ENCODER_MAPPED"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/factory/PasswordEncoderFactories.java",
+    75,
+    "encoders.put"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "钥匙嵌在被处理数据自身（哈希前缀）里，兼做旧格式迁移"
+ },
+ {
+  "id": "Z04-03",
+  "name": "秘密值比对一律用恒定时间比较（Utf8.isEqual / MessageDigest.isEqual）",
+  "what": "比对密码哈希时不能因为第几个字节不同而提前返回，否则能按耗时猜出内容。",
+  "fixed": "各编码器算出哈希后统一走不提前返回的比较：Utf8.isEqual、MessageDigest.isEqual、BCrypt.equalsNoEarlyReturn、Argon2 自写的异或累加。",
+  "slot": "新写的编码器在比对处调这些方法之一。",
+  "check": "无，仅约定。写成 String.equals 照样编译运行；框架里 NoOpPasswordEncoder（已废弃、明文）就用的是 String.equals。",
+  "anchors": [
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/codec/Utf8.java",
+    82,
+    "MessageDigest.isEqual"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/PasswordEncoderUtils.java",
+    40,
+    "Utf8.isEqual"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/bcrypt/BCrypt.java",
+    783,
+    "MessageDigest.isEqual"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/argon2/Argon2PasswordEncoder.java",
+    158,
+    "result"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/password/NoOpPasswordEncoder.java",
+    48,
+    "equals"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是一条「怎么比较秘密值」的安全编码约定，不涉及选实现、步骤、状态、调用场合等任何构形回答的问题；X14 管的是能在什么场合调用，不是函数内部怎么写。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-04",
+  "name": "对称与非对称加密器接口 BytesEncryptor / TextEncryptor",
+  "what": "加解密做成两对方法的接口，AES（JDK 或 BouncyCastle、CBC 或 GCM）和 RSA 各写一份，使用者按接口拿来用。",
+  "fixed": "接口只有 encrypt、decrypt。AesGcm、AesCbc 和 BouncyCastle 两个实现每次取 IV、密文前拼 IV、解密时按长度切回；TextEncryptor 可由 HexEncodingTextEncryptor 套在 BytesEncryptor 外得到。",
+  "slot": "实现接口；或用 AesGcmBytesEncryptor / AesCbcBytesEncryptor 的 builder、Encryptors 工厂方法取现成的，ivGenerator 可换。",
+  "check": "编译器：方法没写全不通过。IV 长度：只有 BouncyCastle 基类在构造时查是否为 16，其余到运行时由 JCE 报错。",
+  "anchors": [
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/encrypt/BytesEncryptor.java",
+    29,
+    "encrypt"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/encrypt/AesGcmBytesEncryptor.java",
+    111,
+    "concatenate"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/encrypt/HexEncodingTextEncryptor.java",
+    39,
+    "this.encryptor.encrypt"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/encrypt/BouncyCastleAesBytesEncryptor.java",
+    44,
+    "getKeyLength"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/encrypt/Encryptors.java",
+    86,
+    "HexEncodingTextEncryptor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有接口和一批实现；框架里没有一段固定流程来调用它（除十六进制包装外），选哪个实现完全由使用者的代码决定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-05",
+  "name": "随机串与密钥生成器接口 BytesKeyGenerator / StringKeyGenerator",
+  "what": "盐、IV、令牌、state 这类随机值统一从一个生成器接口取，生成办法可换。",
+  "fixed": "接口只管「给一个新值」；KeyGenerators 工厂默认给 SecureRandom 实现。调用方在各自流程里（本分区的编码器取盐、加密器取 IV，别的分区发令牌）调 generateKey。",
+  "slot": "实现接口，或用 KeyGenerators、Base64StringKeyGenerator；通过调用方的构造参数或 setter 注入。",
+  "check": "编译器只查签名；换成不随机的实现无人拦（自带的 shared() 每次返回同一串）。",
+  "anchors": [
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/keygen/StringKeyGenerator.java",
+    26,
+    "generateKey"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/keygen/KeyGenerators.java",
+    46,
+    "SecureRandomBytesKeyGenerator"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/keygen/SecureRandomBytesKeyGenerator.java",
+    60,
+    "nextBytes"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/encrypt/AesGcmBytesEncryptor.java",
+    107,
+    "generateKey"
+   ],
+   [
+    "crypto/src/main/java/org/springframework/security/crypto/keygen/SharedKeyGenerator.java",
+    41,
+    "sharedKey"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只是一个注入点：没有登记和选择，也没有统一的固定流程或对实现的检查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-06",
+  "name": "ACL 的主体与对象身份归一（Sid / ObjectIdentity 及提取策略）",
+  "what": "各种领域对象和登录者先翻成统一的 ObjectIdentity 和 Sid 列表，ACL 的存储和判定只认这两种；查不到 ACL 一律当作不许。",
+  "fixed": "hasPermission：对象→ObjectIdentity，Authentication→Sid 列表（用户名加按角色层级展开后的权限），权限参数→Permission，读 ACL 再判定；NotFoundException 时返回 false，对象为 null 返回 false。缓存预热走同样的两步翻译。",
+  "slot": "换 ObjectIdentityRetrievalStrategy、ObjectIdentityGenerator、SidRetrievalStrategy 三个策略；默认实现要求领域对象有 getId()。",
+  "check": "运行时：没有 getId() 抛 IdentityUnavailableException，返回 null 或非 Serializable 断言失败；认不出的权限参数抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "acl/src/main/java/org/springframework/security/acls/AclPermissionEvaluator.java",
+    81,
+    "getObjectIdentity"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/AclPermissionEvaluator.java",
+    94,
+    "getSids"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/AclPermissionEvaluator.java",
+    106,
+    "NotFoundException"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/SidRetrievalStrategyImpl.java",
+    59,
+    "PrincipalSid"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/ObjectIdentityImpl.java",
+    82,
+    "getId"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译器同一时刻只有一个，没有按对象类型登记多个翻译器的位置；新领域类型靠遵守 getId() 约定而不是加翻译器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-07",
+  "name": "ACL 访问控制条目的顺序判定（DefaultPermissionGrantingStrategy）",
+  "what": "每个对象的授权写成一行行（主体、权限位、允许或拒绝）的条目，由一个引擎按顺序求值，没命中就问父对象。",
+  "fixed": "先查请求的主体是否都已加载；按权限、再按主体、再按条目顺序找掩码相等且主体相同的行；允许行立即通过，拒绝行记下第一条并换下一个权限；最后有拒绝返回 false，否则可继承时问父 ACL，仍无则抛 NotFoundException。命中时按条目开关写审计。",
+  "slot": "数据：insertAce / updateAce 增改条目、setParent 设继承；代码：换 PermissionGrantingStrategy，或覆盖 isGranted(ace, p) 改匹配规则；AuditLogger 接审计。",
+  "check": "运行时：主体没加载抛 UnloadedSidException；插入位置越界抛 NotFoundException。条目顺序写错无人检查。",
+  "anchors": [
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionGrantingStrategy.java",
+    83,
+    "ace"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionGrantingStrategy.java",
+    125,
+    "getParentAcl"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionGrantingStrategy.java",
+    129,
+    "NotFoundException"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+    198,
+    "UnloadedSidException"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+    160,
+    "add"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "规则行带继承链：本对象没命中再查父对象"
+ },
+ {
+  "id": "Z04-08",
+  "name": "权限位登记表（DefaultPermissionFactory / BasePermission）",
+  "what": "权限只声明一次（静态常量），按数值和名字两种方式查的表都从它生成，组合掩码自动拼出来。",
+  "fixed": "反射扫描权限类的公有静态字段，字段名当名字、掩码当编号登记进两张表；buildFromMask 查不到整值时按 32 个位逐个拼成 CumulativePermission。",
+  "slot": "继承 BasePermission 加一个静态常量，把类传给构造器；或直接传名字到权限的 Map。",
+  "check": "启动时（构造器里 registerPermission）掩码或名字重复即断言失败；运行时：掩码里有没登记的位或名字不认识时抛异常。反射单个字段出错被静默吞掉。",
+  "anchors": [
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionFactory.java",
+    80,
+    "getFields"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionFactory.java",
+    102,
+    "containsKey"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionFactory.java",
+    128,
+    "permission.set"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/BasePermission.java",
+    33,
+    "READ"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-09",
+  "name": "改 ACL 前先过授权检查（AclAuthorizationStrategy.securityCheck）",
+  "what": "修改一份 ACL 本身也要授权：每个改动方法动手前先问一次策略。",
+  "fixed": "AclImpl 的每个改动方法第一步调 securityCheck 并带改动类别；默认实现依次放行：本人是属主（限一般改动和改属主）、属主是自己持有的权限、持有该类别所需权限、在该 ACL 上有 ADMINISTRATION；都不是就抛 AccessDeniedException。",
+  "slot": "实现 AclAuthorizationStrategy，构造 AclImpl 时传入；默认实现构造时给一个或三个权限。",
+  "check": "运行时：未认证或无权抛 AccessDeniedException。新加的改动方法忘了调检查无人发现；JdbcMutableAclService 的 deleteAcl、updateAcl 自身不做这项检查。",
+  "anchors": [
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+    128,
+    "securityCheck"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+    237,
+    "CHANGE_OWNERSHIP"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/AclAuthorizationStrategy.java",
+    35,
+    "securityCheck"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/AclAuthorizationStrategyImpl.java",
+    130,
+    "AccessDeniedException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "只有一个可替换的检查者，不是登记一串挨个表决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-10",
+  "name": "ACL 批量读取与缓存填充（BasicLookupStrategy / AclCache）",
+  "what": "读一批对象的 ACL 很贵：先查缓存，缺的分批一次查库，连父链一起补齐后放回缓存。",
+  "fixed": "readAclsById（final）逐个查缓存，未命中的攒到 batchSize 一批查库，结果 putInCache；父 ACL 缓存里没有就递归按主键批量查；缓存按对象身份和主键两个键存，父链一并存，取出时重新注入不可序列化的策略字段。",
+  "slot": "换 LookupStrategy 整个取数方式，或换 AclCache 实现；SQL 子句可用 setter 改。",
+  "check": "运行时：缓存里的 ACL 主体不全时断言失败；JdbcAclService 对查不到的对象抛 NotFoundException。",
+  "anchors": [
+   [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+    286,
+    "getFromCache"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+    309,
+    "putInCache"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+    239,
+    "lookupPrimaryKeys"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/LookupStrategy.java",
+    47,
+    "readAclsById"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/SpringCacheBasedAclCache.java",
+    120,
+    "aclAuthorizationStrategy"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "不单飞，并发未命中各查一次；填充是写死的 SQL 查询而非实现者给的填充函数；查不到的不记「没有」。",
+  "also": [],
+  "refine": "带父子依赖链的批量填充"
+ },
+ {
+  "id": "Z04-11",
+  "name": "改 ACL 走统一入口并连子孙一起作废缓存（JdbcMutableAclService）",
+  "what": "子对象缓存里嵌着父 ACL，改父以后子孙的缓存也得作废。",
+  "fixed": "updateAcl：删旧条目、插新条目、更新对象行，然后递归对自己和所有子对象 evictFromCache，再重读返回；deleteAcl 删库后 evict，带 deleteChildren 时逐个递归删。",
+  "slot": "AclCache 实现作废动作；改数据只能走 MutableAclService。",
+  "check": "无：绕过服务直接改库，缓存一直是旧的；作废发生在事务提交之前，没有提交后处理。",
+  "anchors": [
+   [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+    377,
+    "clearCacheIncludingChildren"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+    392,
+    "evictFromCache"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+    310,
+    "evictFromCache"
+   ],
+   [
+    "acl/src/main/java/org/springframework/security/acls/domain/SpringCacheBasedAclCache.java",
+    67,
+    "evict"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "只有 AclCache 这一张缓存，没有别人登记依赖和失效回调的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-12",
+  "name": "AspectJ 织入接到方法安全拦截器（AbstractMethodInterceptorAspect / JoinPointMethodInvocation）",
+  "what": "用 AspectJ 织入时，把切点处的 JoinPoint 翻成 AOP 的 MethodInvocation，让和 Spring AOP 同一套拦截器来做鉴权和过滤。",
+  "fixed": "around 通知：没设拦截器就直接放行；否则包成 JoinPointMethodInvocation 调 invoke，受检异常原样抛出。旧的 AnnotationSecurityAspect 用回调调 AspectJMethodSecurityInterceptor，流程同形。",
+  "slot": "每个注解写一个子切面，只填抽象切点 executionOfAnnotatedMethod，再 setSecurityInterceptor 注入。",
+  "check": "编译器（ajc）：子切面不定义切点不通过。拦截器忘了注入则静默放行、无人报错；只有旧切面在 afterPropertiesSet 里检查（作为 bean 初始化时）。",
+  "anchors": [
+   [
+    "aspects/src/main/java/org/springframework/security/authorization/method/aspectj/AbstractMethodInterceptorAspect.aj",
+    37,
+    "securityInterceptor"
+   ],
+   [
+    "aspects/src/main/java/org/springframework/security/authorization/method/aspectj/AbstractMethodInterceptorAspect.aj",
+    40,
+    "JoinPointMethodInvocation"
+   ],
+   [
+    "aspects/src/main/java/org/springframework/security/authorization/method/aspectj/AbstractMethodInterceptorAspect.aj",
+    32,
+    "executionOfAnnotatedMethod"
+   ],
+   [
+    "aspects/src/main/java/org/springframework/security/authorization/method/aspectj/PreAuthorizeAspect.aj",
+    43,
+    "PreAuthorize"
+   ],
+   [
+    "aspects/src/main/java/org/springframework/security/access/intercept/aspectj/aspect/AnnotationSecurityAspect.aj",
+    88,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只有 AspectJ 这一个翻译器，目标形式是外部的 AOP Alliance 接口。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ }
+]

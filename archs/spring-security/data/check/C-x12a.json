@@ -1,0 +1,45 @@
+{
+ "pages": [
+  {
+   "page": "x12/S20-audit-security-events.md",
+   "claims": 22,
+   "wrong": [
+    {"was": "ProviderManager 自带的缺省发布器什么也不发，要显式换上（未限定场景）", "now": "限定为自己 new ProviderManager 时；配置类装配的缺省是 DefaultAuthenticationEventPublisher", "proof": "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java:156-160"},
+    {"was": "漏：框架自带子类 InternalAuthenticationServiceException 按确切类名查不到，缺省不发事件", "now": "已补", "proof": "core/src/main/java/org/springframework/security/authentication/DefaultAuthenticationEventPublisher.java:85-96,131-133"},
+    {"was": "漏：失败事件带原始请求对象（含密码），授权事件带被访问对象", "now": "已补，并要求监听者不整个序列化落库", "proof": "core/src/main/java/org/springframework/security/authentication/ProviderManager.java:229-234,268-272"},
+    {"was": "监听者抛错则本来成功的登录变成失败（对表单登录的交互式成功事件不成立）", "now": "补一段：该事件在上下文保存之后发，抛错时请求报错但登录状态已存下（推断）", "proof": "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java:398-406"}
+   ],
+   "skel": [
+    "publish 只接 Exception，监听者抛 Error 会让登录失败：改接 Throwable",
+    "登出：删会话抛错时直接返回，记住我和下游令牌都不清；会话已过期或重试时返回已退出但什么也不清。改为传入服务端认出的账号，各步照做",
+    "登出清理步骤抛 Error、或记日志本身抛错会中断后续步骤：改接 Throwable，记日志单独包住",
+    "FailureLog 带账号，供补做；补了使用 LogoutResult 的调用方",
+    "装配处队列类型收成 ArrayBlockingQueue，保证有界；Alarm 标明在登录线程上被调、要马上返回",
+    "action 为 null 时 sensitive.contains(null) 抛 NPE：改为按拒绝处理",
+    "规则 1、8 的文字和边界情况随之改；arch_skel、excerpt_check 通过"
+   ],
+   "unsure": [
+    "监听者抛错穿出认证方法依赖 Spring 广播器默认配置，页面已标推断",
+    "写库消费线程仍未写进骨架（第一块已超 120 行），只在边界情况里说明"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "审批越权要留痕，审计库挂了照常 → S20 记安全事件，对",
+   "退出时记住我和下游令牌都要清 → S20 登出，对",
+   "登录后登记会话、占名额，失败就算没登录 → S20 订阅方失败（原措辞和 S22『任一检查说不』抢，已分开）",
+   "给鉴权组件加打点、调用方不改 → 应到 S41 包住原实现（原 S20『要打点』会抢，已改）",
+   "会话失效时登记表跟着删 → 应到 S41 包住原实现，S20 登出的 not 已指过去",
+   "签令牌前各模块加字段 → NEW 就地加配置，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "S20 记安全事件：signal、not",
+   "S20 登出：not",
+   "S20 订阅方失败：signal、not",
+   "NEW 往同一个对象上加配置：when（借来的页不许覆盖，和改默认值冲突）",
+   "顶层 ask（补各出一份合并）、say（补 S22 投票/验证/占名额、S41 后台身份/出站令牌）"
+  ]
+ }
+}

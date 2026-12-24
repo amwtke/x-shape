@@ -115,7 +115,7 @@ class Arch:
                     bad.append('账本第 %d 行代码不对：%s' % (i, c[1]))
             else:
                 bad += ['账本第 %d 行：没有机制 %s' % (i, x) for x in c[1].split(',')
-                        if x not in ids and x not in {m['id'] for m in self.every()} and not re.fullmatch(r'ext:[A-Z][\w.]+', x)]
+                        if x not in ids and not re.fullmatch(r'ext:[A-Z][\w.]+', x) and x not in {m['id'] for m in self.every()}]
         bad += ['没入账：%s' % f for f in want if f not in got]
         bad += ['不属于本分区：%s' % f for f in got if f not in want]
         used = {x for v in got.values() for x in v.split(',')}
@@ -129,7 +129,7 @@ class Arch:
         return u
 
     def every(self):
-        return [m for z in self.meta['zones'] for m in self.load(z['id'])]
+        return [m for z in self.meta['zones'] if os.path.isfile(self.p('data/zones/%s.json' % z['id'])) for m in self.load(z['id'])]
 
     def pick(self, r):
         u = self.unit(r)
@@ -153,6 +153,8 @@ class Arch:
         main, _ = self.pick(r)
         allids = {m['id'] for m in self.every()}
         mine, bad, seen = {m['id'] for m in main}, [], {}
+        if d.get('shape') != x:
+            bad.append('%s: 顶层 shape 要写 %s' % (r, x))
         for v in d.get('verdicts', []):
             t, k = '%s %s' % (r, v.get('id')), v.get('verdict')
             if v.get('id') not in mine:

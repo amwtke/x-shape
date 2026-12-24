@@ -1,0 +1,115 @@
+{
+ "unit": "M09",
+ "searches": [
+  {
+   "re": "Flux\\.|\\.buffer\\(|\\.window\\(|concatMap|flatMap\\(|Processor<|Subscriber<|chunk|batch",
+   "uncovered": 181,
+   "looked": 0,
+   "note": "起步式，太宽（候选 181 个，大多是响应式的 flatMap 组合），不逐个打开；拆成下面各式分别搜。flatMap\\( 单独那一部分只是单个请求里的串接，没有逐个细看。"
+  },
+  {
+   "re": "\\.buffer\\(|\\.window\\(|bufferTimeout|windowTimeout|groupBy\\(",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "唯一候选是分配 ByteBuf 的 buffer()，不是按窗口分批。"
+  },
+  {
+   "re": "onBackpressure|limitRate|Sinks\\.|publishOn|subscribeOn|parallel\\(",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "subscribeOn/publishOn 只是把一次阻塞调用挪到别的调度器，没有节点图、没有 limitRate 或自设背压。"
+  },
+  {
+   "re": "extends BaseSubscriber|implements (Core)?Subscriber|implements Publisher|Subscription s|\\.request\\(",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "三处是给订阅者塞安全上下文的包装（onNext 原样转发）和请求缓存改写请求，不处理成批数据。"
+  },
+  {
+   "re": "(?i)batch|chunk",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "BasicLookupStrategy 按 batchSize 分批查库（单个方法里的循环），JdbcMutableAclService 一次 batchUpdate，OpenSAML 批量解析器只判是否建了索引；都没有节点和连线。"
+  },
+  {
+   "re": "BlockingQueue|LinkedBlocking|ArrayBlocking|Queue<",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "唯一候选是给队列类型返回值逐个套代理，不是节点间缓冲。"
+  },
+  {
+   "re": "(?i)pipeline|topology|\\bdag\\b|addEdge|addNode",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "0 命中。"
+  },
+  {
+   "re": "DataBuffer|DataBufferUtils|Flux<DataBuffer>",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "RSocket 编解码器和三个页面过滤器，每次一个缓冲区。"
+  },
+  {
+   "re": "Flux\\.(zip|merge|concat|combineLatest|interval|create|generate)|\\.zipWith\\(|\\.mergeWith\\(|\\.concatWith\\(",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只有从请求头、查询串、表单三处取 Bearer 令牌后 merge 再 collectList 检查唯一。"
+  },
+  {
+   "re": "concatMap\\(|flatMapSequential|flatMapMany|flatMapIterable|\\.reduce\\(|collectList\\(",
+   "uncovered": 21,
+   "looked": 21,
+   "note": "多是委托链用 concatMap 顺序试每个实现（已归 S04/S20/S23）、PreFilter/PostFilter 对返回流逐元素过滤；没有节点图。"
+  },
+  {
+   "re": "parallelStream|ForkJoinPool|CompletableFuture|ExecutorService|ThreadPool",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "只有安全上下文透传的执行器包装和一次性令牌的定时清扫线程池。"
+  },
+  {
+   "re": "MessageChannel|SubscribableChannel|MessageHandler\\b",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "通道拦截器在一条消息上做校验，已归步骤链或过滤链。"
+  },
+  {
+   "re": "ItemReader|ItemProcessor|ItemWriter|PageRequest|fetchSize|setFetchSize",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "0 命中。"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadInterceptorRSocket.java",
+    98,
+    "concatMap"
+   ],
+   "why_not": "通道里的后续载荷逐个过拦截器再交给下游，数据确实是一串，但只有一级处理，没有节点图、节点间队列，背压是 Reactor 自带的"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/server/authorization/DelegatingReactiveAuthorizationManager.java",
+    60,
+    "concatMap"
+   ],
+   "why_not": "按顺序试匹配器、命中就停，处理的是一个请求"
+  },
+  {
+   "at": [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+    302,
+    "batchSize"
+   ],
+   "why_not": "攒够一批查一次库，是一个方法里的循环，批次大小之外没有别人填的位置"
+  }
+ ],
+ "empty": {
+  "P03": "按 pipeline/topology/dag/addEdge/addNode、buffer/window/groupBy、背压算子、Subscriber 实现、BlockingQueue、batch/chunk、ItemReader、MessageChannel 搜过。没有。最像的是 rsocket 的 PayloadInterceptorRSocket.java:98（逐个载荷过拦截器），差节点与连线组成的图、节点间的缓冲和成批处理。"
+ },
+ "out_claim": []
+}

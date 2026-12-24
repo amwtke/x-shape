@@ -1,0 +1,603 @@
+[
+ {
+  "id": "Z14-01",
+  "name": "CSRF 校验流程（CsrfFilter）",
+  "what": "改状态的请求必须带上服务端认得的令牌，否则拒绝；令牌怎么存、怎么取、拒绝后怎么回应可换。",
+  "fixed": "取延后加载的令牌并放进请求属性；交给请求处理器 handle；匹配器说不用保护就直接放行；否则读出期望令牌、从请求取实际值、恒定时间比较；不等时按本次是否刚生成令牌分别抛缺失或无效异常，交拒绝处理器，链不再往下走。缺省匹配器只放过 GET、HEAD、TRACE、OPTIONS。",
+  "slot": "构造时给 CsrfTokenRepository；setRequestHandler、setRequireCsrfProtectionMatcher、setAccessDeniedHandler 换件；别的过滤器可调静态的 CsrfFilter.skipRequest 让本请求整段跳过。",
+  "check": "运行时：令牌不符在 doFilterInternal 里交 AccessDeniedHandler。装配时：构造器和各 setter 用 Assert.notNull 拦空值。skipRequest 谁都能调，无检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+    109,
+    "loadDeferredToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+    125,
+    "equalsConstantTime"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+    131,
+    "accessDeniedHandler"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+    182,
+    "setRequestHandler"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+    212,
+    "allowedMethods"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doFilterInternal 一个方法里，只能换各步用到的组件，不能登记或增减步骤；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-02",
+  "name": "CSRF 令牌仓库接口（CsrfTokenRepository）",
+  "what": "期望令牌存在哪里（会话还是 Cookie）可换，过滤器、登录换令牌、登出清令牌都只认这个接口。",
+  "fixed": "框架按 loadToken → 没有则 generateToken 加 saveToken 的顺序调用；saveToken(null) 表示删除；loadDeferredToken 有缺省实现，不用写。",
+  "slot": "实现三个必需方法；内置 HttpSessionCsrfTokenRepository 和 CookieCsrfTokenRepository；经 CsrfFilter 构造器接入。",
+  "check": "编译器：三个方法必须实现。装配时：CsrfFilter、CsrfAuthenticationStrategy、CsrfLogoutHandler 构造器拒绝 null。saveToken(null) 当删除的语义无检查，仅约定。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRepository.java",
+    41,
+    "generateToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRepository.java",
+    72,
+    "loadDeferredToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CookieCsrfTokenRepository.java",
+    90,
+    "saveToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/HttpSessionCsrfTokenRepository.java",
+    52,
+    "token == null"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfLogoutHandler.java",
+    57,
+    "saveToken(null"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-03",
+  "name": "CSRF 令牌的请求侧处理接口（CsrfTokenRequestHandler / CsrfTokenRequestResolver）",
+  "what": "令牌怎样暴露给页面、怎样从请求里读回来可换；缺省实现每个请求用随机数异或掩码，防 BREACH 类猜测。",
+  "fixed": "过滤器先调 handle 把令牌放进请求属性，需要校验时再调 resolveCsrfTokenValue；缺省读法是先请求头后参数。异或实现里 handle 掩码、resolve 解码，解不开或长度不对返回 null（即校验失败）。",
+  "slot": "实现 handle，可选覆盖 resolveCsrfTokenValue；经 CsrfFilter.setRequestHandler 和 CsrfAuthenticationStrategy.setRequestHandler 接入。内置明文和异或两种。",
+  "check": "编译器：handle 必须实现。handle 与 resolve 要成对（暴露的是掩码值就得能解回来），无检查，不成对只会在请求时校验失败。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRequestHandler.java",
+    48,
+    "void handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRequestHandler.java",
+    51,
+    "resolveCsrfTokenValue"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/XorCsrfTokenRequestAttributeHandler.java",
+    64,
+    "deferCsrfTokenUpdate"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/XorCsrfTokenRequestAttributeHandler.java",
+    83,
+    "getTokenValue"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+    121,
+    "resolveCsrfTokenValue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-04",
+  "name": "CSRF 令牌延后加载（DeferredCsrfToken / RepositoryDeferredCsrfToken）",
+  "what": "不用令牌的请求不去读会话、不生成令牌；第一次用到时才读，没有就生成并保存，本请求内复用。",
+  "fixed": "首次 get 或 isGenerated 时 loadToken；读不到就记下缺失、generateToken、saveToken；之后直接返回记下的值。页面侧的 SupplierCsrfToken 和掩码缓存同样到取值时才触发。",
+  "slot": "仓库实现提供 load/generate/save；也可覆盖 loadDeferredToken 换掉整个延后对象。",
+  "check": "无：填充结果为空时仅 requireNonNull 在取值时抛错；延后对象不是线程安全的，仅约定在单请求内用。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/RepositoryDeferredCsrfToken.java",
+    65,
+    "this.csrfToken != null"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/RepositoryDeferredCsrfToken.java",
+    72,
+    "generateToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/DeferredCsrfToken.java",
+    43,
+    "isGenerated"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRepository.java",
+    73,
+    "RepositoryDeferredCsrfToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRequestAttributeHandler.java",
+    65,
+    "SupplierCsrfToken"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缓存只活在一个请求里、只有一个键，先查后放不单飞，也没有失效问题。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-05",
+  "name": "请求缓存：认证前存下请求，通过后回放一次（RequestCache / SavedRequest）",
+  "what": "未登录访问受保护地址时记下原请求，登录后跳回时用记下的头、参数、方法还原，且只用一次。",
+  "fixed": "saveRequest 先过匹配器再存；回放时（会话实现先看 continue 参数）取出记录、比对完整 URL、匹配才 removeRequest 并返回包装请求；RequestCacheAwareFilter 用包装请求替换原请求往下走。Cookie 实现只认相对路径。",
+  "slot": "实现 RequestCache 四个方法（内置会话、Cookie、空实现）；HttpSessionRequestCache 可设匹配器、会话属性名、是否允许建会话；Cookie 实现可给 cookieCustomizer。调用 saveRequest 的一方在异常转换过滤器（别的分区）。",
+  "check": "运行时：URL 对不上返回 null、按原请求处理，只记日志。CookieRequestCache.getRequest 丢弃非相对路径的 Cookie 值（防开放重定向）。装配时 RequestCacheAwareFilter 拒绝空缓存。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/HttpSessionRequestCache.java",
+    73,
+    "new DefaultSavedRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/HttpSessionRequestCache.java",
+    124,
+    "removeRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/RequestCacheAwareFilter.java",
+    61,
+    "getMatchingRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/RequestCache.java",
+    54,
+    "getMatchingRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/CookieRequestCache.java",
+    88,
+    "isRelativePath"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "只能记“请求”这一种事，兑现点固定为 URL 相同的下一个请求，不能登记别的动作；用户不回来就不兑现。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-06",
+  "name": "请求匹配接口（RequestMatcher）",
+  "what": "“这个请求归不归我”在过滤链、CSRF、请求缓存、授权等处统一成一个接口，可带出路径变量。",
+  "fixed": "调用方只调 matches 或 matcher；matcher 缺省按 matches 返回不带变量的结果，能取变量的实现覆盖它。",
+  "slot": "实现 matches（函数式接口，可用 lambda）；内置路径模式、正则、请求头、参数、媒体类型、分派类型、IP、SpEL 等实现。",
+  "check": "编译器：matches 必须实现。PathPatternRequestMatcher.Builder 在构造匹配器时用 Assert 要求模式以 / 开头、basePath 不带星号；覆盖 matcher 时与 matches 一致无检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/util/matcher/RequestMatcher.java",
+    39,
+    "boolean matches"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/matcher/RequestMatcher.java",
+    48,
+    "default MatchResult matcher"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/servlet/util/matcher/PathPatternRequestMatcher.java",
+    143,
+    "matchAndExtract"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/servlet/util/matcher/PathPatternRequestMatcher.java",
+    320,
+    "startsWith"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+    112,
+    "requireCsrfProtectionMatcher"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-07",
+  "name": "匹配器组合（AndRequestMatcher / OrRequestMatcher / Negated / RequestMatchers）",
+  "what": "把多个匹配条件拼成一个，调用方仍只见 RequestMatcher。",
+  "fixed": "And 按列表顺序挨个问，任一不中即停并返回不匹配，全中时合并路径变量；Or 返回第一个匹配者的结果；Negated 取反。",
+  "slot": "构造器或 RequestMatchers.allOf/anyOf/not 传入任意匹配器。",
+  "check": "装配时：And/Or 构造器用 Assert.notEmpty、noNullElements 拦空列表和空元素。RequestMatchers.allOf() 不给参数则恒真、anyOf() 恒假，不报错。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/util/matcher/AndRequestMatcher.java",
+    61,
+    "for (RequestMatcher matcher"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/matcher/AndRequestMatcher.java",
+    86,
+    "putAll"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/matcher/OrRequestMatcher.java",
+    79,
+    "isMatch"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/matcher/AndRequestMatcher.java",
+    46,
+    "notEmpty"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/matcher/RequestMatchers.java",
+    50,
+    "AndRequestMatcher"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-08",
+  "name": "会话被标记过期后在下一次请求兑现（ConcurrentSessionFilter）",
+  "what": "并发会话超限时不能从别的线程直接销毁旧会话，只在登记表里标记过期，旧会话下次来请求时再登出并回应。",
+  "fixed": "有会话且登记表里有记录时：已过期则依次执行登出处理器、调过期策略并返回，不往下走；未过期则 refreshLastRequest 后放行。",
+  "slot": "构造时给 SessionRegistry 和 SessionInformationExpiredStrategy；setLogoutHandlers 换登出动作。打标记的是并发会话控制策略（别的分区）。",
+  "check": "装配时：构造器和 afterPropertiesSet 拒绝空登记表。没注册 HttpSessionEventPublisher 导致登记表不清理、或链里没装本过滤器导致标记无人兑现，这里都不检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    140,
+    "isExpired"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    144,
+    "doLogout"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    146,
+    "onExpiredSessionDetected"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    150,
+    "refreshLastRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    115,
+    "ConcurrentSessionFilter"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "记号由别的请求打、由被标记会话的下一个请求兑现，动作固定为登出加回应；会话不再来就一直不兑现。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-09",
+  "name": "会话过期回应策略（SessionInformationExpiredStrategy）",
+  "what": "旧会话被踢下线后回什么可换。",
+  "fixed": "ConcurrentSessionFilter 先登出，再把会话信息、请求、响应、过滤链装进事件交给策略，然后返回。",
+  "slot": "实现 onExpiredSessionDetected；内置重定向实现和过滤器内部的缺省“直接写一段说明文字”。",
+  "check": "编译器：方法必须实现。装配时构造器拒绝 null；重定向实现构造时校验 URL。策略什么都不写也无人拦。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/session/SessionInformationExpiredStrategy.java",
+    33,
+    "onExpiredSessionDetected"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    146,
+    "SessionInformationExpiredEvent"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    222,
+    "ResponseBodySessionInformationExpiredStrategy"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/SimpleRedirectSessionInformationExpiredStrategy.java",
+    56,
+    "onExpiredSessionDetected"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个必须实现的方法，没有可选方法和缺省行为，谈不上一张表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-10",
+  "name": "无效会话回应策略（InvalidSessionStrategy）",
+  "what": "请求带着已失效的会话号时做什么可换。",
+  "fixed": "SessionManagementFilter 发现会话号无效且配了策略就调用它并返回；InvalidSessionAccessDeniedHandler 把同一策略接到拒绝访问路径上。",
+  "slot": "实现 onInvalidSessionDetected；内置跳固定地址、跳回原地址两种；经 setInvalidSessionStrategy 接入。",
+  "check": "编译器：方法必须实现。SimpleRedirectInvalidSessionStrategy 构造时 Assert URL 以 / 或 http(s) 开头。过滤器没配策略时静默放行。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/session/InvalidSessionStrategy.java",
+    33,
+    "onInvalidSessionDetected"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+    126,
+    "onInvalidSessionDetected"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/InvalidSessionAccessDeniedHandler.java",
+    51,
+    "onInvalidSessionDetected"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/SimpleRedirectInvalidSessionStrategy.java",
+    48,
+    "isValidRedirectUrl"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个必须实现的方法，没有可选方法和缺省行为，谈不上一张表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-11",
+  "name": "请求中途认证的事后补做会话处理（SessionManagementFilter）",
+  "what": "本次请求里才认证上、上下文还没存过时，补做会话固定保护等会话策略并保存上下文。",
+  "fixed": "同一请求只做一次；仓库里已有上下文就跳过；已认证则执行会话认证策略，被拒就清上下文、调失败处理器并返回，否则保存上下文；未认证且会话号无效则调无效会话策略。",
+  "slot": "构造时给 SecurityContextRepository 和 SessionAuthenticationStrategy（缺省会话固定保护）；可设 InvalidSessionStrategy、失败处理器、信任解析器。",
+  "check": "运行时：策略抛 SessionAuthenticationException 时清上下文并走失败处理器。装配时构造器拒绝 null。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+    95,
+    "FILTER_APPLIED"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+    102,
+    "onAuthentication"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+    107,
+    "clearContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+    114,
+    "saveContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/SessionManagementFilter.java",
+    75,
+    "SessionManagementFilter"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doFilter 里，只能换组件，不能登记或增减步骤；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-12",
+  "name": "响应提交前钩子（OnCommittedResponseWrapper）",
+  "what": "有些事（存上下文、写安全响应头）必须赶在响应提交前做，但提交可能从很多入口发生。",
+  "fixed": "拦住 sendError、sendRedirect、flushBuffer、流和写出器的 flush/close，并按已写字节数判断写满 Content-Length 或缓冲区；任一触发先调 onResponseCommitted，做完即关掉开关，只做一次。",
+  "slot": "子类实现 onResponseCommitted（子类在别的分区）；需要时调 disableOnResponseCommitted 取消。",
+  "check": "编译器：抽象方法必须实现，sendError、sendRedirect 是 final 不能绕开。printf/format 写出的内容不计数，无检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+    137,
+    "onResponseCommitted"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+    145,
+    "doOnResponseCommitted"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+    267,
+    "isBodyFullyWritten"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+    282,
+    "disableOnResponseCommitted"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-13",
+  "name": "异常原因链解析表（ThrowableAnalyzer / ThrowableCauseExtractor）",
+  "what": "不同异常类型取“原因”的方法不同，框架要沿原因链找到安全异常。",
+  "fixed": "抽取器按异常类型登记在一张按继承层级排序的表里，子类型排前；每一层取第一个 isInstance 的抽取器，直到没有原因。",
+  "slot": "子类覆盖 initExtractorMap 或调 registerExtractor 登记类型与抽取器。",
+  "check": "装配时：registerExtractor 拒绝 null 抽取器；verifyThrowableHierarchy 在抽取时校验类型。覆盖 initExtractorMap 漏掉 Throwable 兜底项无检查，链会提前断。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+    99,
+    "extractorMap.put"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+    174,
+    "isInstance"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+    65,
+    "isAssignableFrom"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+    124,
+    "registerExtractor"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/util/ThrowableCauseExtractor.java",
+    37,
+    "extractCause"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-14",
+  "name": "Servlet 安全 API 改接框架组件（SecurityContextHolderAwareRequestFilter / HttpServlet3RequestFactory）",
+  "what": "让 getRemoteUser、isUserInRole、login、logout、authenticate 走 Spring Security 的上下文和组件，异步任务带上身份。",
+  "fixed": "过滤器用工厂把请求包一层。login：已登录则报错；认证；建空上下文并设入、保存到仓库；认证失败清上下文。logout 挨个调登出处理器。authenticate/login/logout 对应组件没配时退回容器原实现。AsyncContext.start 的任务包上安全上下文。角色名自动补前缀。",
+  "slot": "setAuthenticationEntryPoint、setAuthenticationManager、setLogoutHandlers、setSecurityContextRepository、setRolePrefix 填组件。",
+  "check": "运行时：重复登录和认证失败抛 ServletException；没配组件只记 debug 并退回容器。工厂在 afterPropertiesSet 里建；之后再调 setAuthenticationEntryPoint、setAuthenticationManager、setLogoutHandlers 不会重建工厂（只有 setRolePrefix、setTrustResolver 会），设了不生效且无提示。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/servletapi/SecurityContextHolderAwareRequestFilter.java",
+    181,
+    "requestFactory.create"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+    236,
+    "isAuthenticated"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+    252,
+    "saveContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+    244,
+    "super.login"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+    337,
+    "DelegatingSecurityContextRunnable"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/servletapi/SecurityContextHolderAwareRequestFilter.java",
+    155,
+    "setAuthenticationManager"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在包装类各方法里，只能换组件；本身主要是接口适配，步骤链只体现在 login。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-15",
+  "name": "HTTP 日期的格式化与解析缓存（FastHttpDateFormat）",
+  "what": "同一个日期串或时间值反复换算时复用结果。",
+  "fixed": "先查缓存，没有就解析或格式化后放入；超过 1000 条整表清空；当前时间串一秒内复用。",
+  "slot": "调用方只能传自己的 DateFormat 数组，填法本身写死。",
+  "check": "无：读缓存不加锁、写加锁，读时异常直接吞掉当未命中。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+    172,
+    "parseCache.get"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+    206,
+    "1000"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/savedrequest/SavedRequestAwareWrapper.java",
+    90,
+    "parseDate"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "先查后放不单飞；填法写死，不是实现者给的填充函数；满了整表清空；源不会变，没有失效。",
+  "also": [],
+  "refine": ""
+ }
+]

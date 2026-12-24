@@ -1,0 +1,690 @@
+[
+ {
+  "id": "Z03-01",
+  "name": "安全上下文的存放策略 SecurityContextHolder / SecurityContextHolderStrategy",
+  "what": "当前身份放在哪（线程局部、可继承线程局部、全局静态、自定义）要能整体换掉，取用处只认一个静态门面。",
+  "fixed": "类加载时按系统属性 spring.security.strategy 选实现（空则线程局部）；之后 getContext/setContext/clearContext/createEmptyContext 全部转给当前唯一的那个策略；setStrategyName、setContextHolderStrategy 会重新初始化。",
+  "slot": "实现 SecurityContextHolderStrategy（getDeferredContext、setDeferredContext 有默认实现）；用系统属性写类名，或调 setContextHolderStrategy 传对象。",
+  "check": "编译器查接口方法。类名写错或没有无参构造：initializeStrategy 里反射失败经 handleReflectionException 抛出，发生在类加载或调 setStrategyName 时。运行中换策略时旧策略里已存的上下文不迁移：无检查。传 null 上下文由内置策略在 setContext 运行时拒绝。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/context/SecurityContextHolder.java",
+    86,
+    "strategyName"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/SecurityContextHolder.java",
+    104,
+    "forName"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/SecurityContextHolder.java",
+    208,
+    "setContextHolderStrategy"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/SecurityContextHolderStrategy.java",
+    30,
+    "SecurityContextHolderStrategy"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "没有按名字登记多套实现的表（三个内置名字写成 if 链，其余当类名反射）；不为运行中切换设计，换的时候没有新旧交接。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-02",
+  "name": "延迟装载的安全上下文 setDeferredContext / getDeferredContext",
+  "what": "读会话里的身份有代价，很多请求用不到：先只挂一个 Supplier，第一次真要用时才取。响应式一套把 Mono<SecurityContext> 挂进 Reactor Context，订阅到才取。",
+  "fixed": "线程局部策略存的是 Supplier：没有时造一个空上下文并存下；setDeferredContext 给传入的 Supplier 套一层非空断言；getContext 就是取 Supplier 再 get。响应式：固定键 SecurityContext.class，getContext 从订阅上下文里取出 Mono。",
+  "slot": "持久化仓库交来 Supplier（web 的 SecurityContextHolderFilter 调 setDeferredContext）；响应式用 withSecurityContext / withAuthentication 写入。",
+  "check": "Supplier 返回 null：第一次 get 时运行时断言报错。记忆化（只读一次）不在策略里，由传入的 Supplier 自己保证：无检查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/context/ThreadLocalSecurityContextHolderStrategy.java",
+    48,
+    "contextHolder"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/ThreadLocalSecurityContextHolderStrategy.java",
+    66,
+    "notNullDeferredContext"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/ReactiveSecurityContextHolder.java",
+    45,
+    "deferContextual"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+    81,
+    "setDeferredContext"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "每线程只有一个槽、没有键；框架不合并并发装载也不记结果，是否只取一次看 Supplier；GlobalSecurityContextHolderStrategy 用接口默认实现，立即取值。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-03",
+  "name": "上下文变更通知 ListeningSecurityContextHolderStrategy / SecurityContextChangedListener",
+  "what": "想在身份被设置、替换、清除时得到通知（打点、审计），又不改使用上下文的代码。",
+  "fixed": "包住另一个策略：set 时把新旧两个 Supplier 装进 PublishOnceSupplier，新上下文第一次被取出且与旧的不是同一对象时才发一次事件；clear 时先清再发 NO_CONTEXT 事件；publish 按给定顺序挨个调监听器。",
+  "slot": "实现 SecurityContextChangedListener，连同被包的策略传给构造器，再用 setContextHolderStrategy 装上；框架自带 ObservationSecurityContextChangedListener。",
+  "check": "监听器集合为空或含 null：构造时断言。监听器抛异常会打断后面的监听器并传给调用方：无隔离。设了但没人取过的上下文不发事件：仅注释/约定。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/context/ListeningSecurityContextHolderStrategy.java",
+    166,
+    "PublishOnceSupplier"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/ListeningSecurityContextHolderStrategy.java",
+    204,
+    "compareAndSet"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/ListeningSecurityContextHolderStrategy.java",
+    179,
+    "securityContextChanged"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/context/SecurityContextChangedListener.java",
+    26,
+    "SecurityContextChangedListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-04",
+  "name": "任务带身份执行 DelegatingSecurityContextRunnable / Callable",
+  "what": "任务换到别的线程执行时带上身份，跑完把那个线程恢复原样，避免身份串到下一个任务。",
+  "fixed": "执行时先记下线程原上下文，装上委托上下文，跑被包的任务；finally 里原来是空就 clearContext，否则放回原上下文。没显式给上下文时用构造时（换了 holder 策略则在那一刻）取到的。",
+  "slot": "被包的 Runnable / Callable；可指定 SecurityContext 和 SecurityContextHolderStrategy。",
+  "check": "参数为 null：构造时断言。忘了包：无检查（任务里拿到空身份或线程残留身份）。一个包装对象只给一次执行用，不要并发执行同一个：无检查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+    93,
+    "originalSecurityContext"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+    101,
+    "clearContext"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+    96,
+    "delegate"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextCallable.java",
+    94,
+    "call"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-05",
+  "name": "执行器与调度器装饰 DelegatingSecurityContext*Executor / *Scheduler",
+  "what": "不改提交任务的代码，让线程池、调度器里跑的每个任务都带上身份。",
+  "fixed": "装饰器实现与被包者相同的接口：凡是接收任务的方法先 wrap 再转给被包者（invokeAll/invokeAny 逐个包），其余生命周期方法原样转发。固定身份未给时，在提交那一刻取当前上下文。",
+  "slot": "使用者把现有的 Executor、ExecutorService、ScheduledExecutorService、TaskExecutor、AsyncTaskExecutor、SchedulingTaskExecutor、TaskScheduler 传进构造器。",
+  "check": "编译器要求实现接口的全部方法，但某个方法忘了 wrap 无检查。被包者为 null：Executor 系和 TaskScheduler 在构造时断言。DelegatingSecurityContextTaskScheduler 不带自定义 holder 策略，只用全局策略：仅约定。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextExecutor.java",
+    65,
+    "wrap"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/concurrent/AbstractDelegatingSecurityContextSupport.java",
+    61,
+    "create"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextExecutorService.java",
+    143,
+    "wrap"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/scheduling/DelegatingSecurityContextTaskScheduler.java",
+    135,
+    "DelegatingSecurityContextRunnable"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-06",
+  "name": "监听器转发器 DelegatingApplicationListener",
+  "what": "过滤链里临时创建的对象不是 bean，收不到容器事件：放一个 bean 做转发，运行时往里加监听者。",
+  "fixed": "收到事件后按登记顺序遍历，事件来源非空且监听者同时支持事件类型和来源类型时才调用。",
+  "slot": "addListener(SmartApplicationListener)；SessionManagementConfigurer 等把会话登记表用适配器挂进来。",
+  "check": "编译器要求 SmartApplicationListener；null 在 addListener 断言。容器里没有转发器 bean 时配置方直接跳过、不报错。监听者异常不隔离：无。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/context/DelegatingApplicationListener.java",
+    43,
+    "listeners"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/context/DelegatingApplicationListener.java",
+    45,
+    "supportsEventType"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/context/DelegatingApplicationListener.java",
+    57,
+    "addListener"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/SessionManagementConfigurer.java",
+    610,
+    "addListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-07",
+  "name": "与容器无关的会话事件 AbstractSessionEvent / SessionDestroyedEvent / SessionIdChangedEvent",
+  "what": "会话的销毁、换号来自不同容器或会话存储，会话登记等下游只认一套事件。",
+  "fixed": "来源方把原生事件翻成抽象事件的子类并发布（web 的 HttpSessionEventPublisher）；下游按抽象类型判断，只用 getId、getSecurityContexts、getOldSessionId、getNewSessionId。",
+  "slot": "继承 SessionDestroyedEvent / SessionIdChangedEvent / SessionCreationEvent 实现抽象方法；web 提供 HttpSession 版。",
+  "check": "编译器查抽象方法。没有注册发布器时事件不会产生，登记表里的记录不会清：无检查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/session/SessionDestroyedEvent.java",
+    48,
+    "getId"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+    104,
+    "SessionDestroyedEvent"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/HttpSessionEventPublisher.java",
+    74,
+    "HttpSessionDestroyedEvent"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/HttpSessionDestroyedEvent.java",
+    37,
+    "HttpSessionDestroyedEvent"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-08",
+  "name": "会话登记与过期标记 SessionRegistry / SessionRegistryImpl（含响应式）",
+  "what": "记下每个用户有哪些会话，让并发控制或管理员能把某个会话作废，而不需要拿到持有它的请求线程。",
+  "fixed": "按会话号和用户两张索引登记；销毁事件删、换号事件删旧登新；作废只置 expired 位，该会话下次请求时由 web 的 ConcurrentSessionFilter 查到并登出。",
+  "slot": "实现 SessionRegistry / ReactiveSessionRegistry；内置实现的两张表可从构造器换成外部 Map。",
+  "check": "编译器查接口方法；空会话号、空用户在调用时断言。没装过滤器时置位无人查：无。SessionRegistryImpl 用 compute 原子维护用户索引，InMemoryReactiveSessionRegistry 删除时先判空再删、不是原子的：无检查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+    138,
+    "compute"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/session/SessionInformation.java",
+    60,
+    "expireNow"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/session/SessionRegistry.java",
+    28,
+    "SessionRegistry"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    140,
+    "isExpired"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/session/InMemoryReactiveSessionRegistry.java",
+    80,
+    "remove"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "校验的是单向的作废位而不是版本号，丢掉后不重取（直接登出）；使用前的比对不在登记表里而在 web 过滤器；登记的是会话本身的索引，不是某份数据的缓存。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-09",
+  "name": "安全注解的查找与唯一性 UniqueSecurityAnnotationScanner",
+  "what": "方法或参数上的安全注解可能写在本方法、父类、接口、类上：固定谁生效，多处冲突时拒绝而不是随便挑一个。",
+  "fixed": "方法：先在最具体方法及其父类、接口里找，再找原声明方法，最后找类层次；参数：先直接标注，再按继承层次。同一层找到多个抛 AnnotationConfigurationException。",
+  "slot": "使用者把注解（或组合注解）标在这些位置；框架代码用 SecurityAnnotationScanners.requireUnique(类型) 取扫描器。",
+  "check": "运行时：某个方法或参数第一次被扫描时，requireUnique 发现多于一个就抛异常；AOT 提示登记器会在构建期扫到一部分。启动时不保证检查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+    140,
+    "AnnotationConfigurationException"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+    204,
+    "findClosestMethodAnnotations"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+    218,
+    "findClosestClassAnnotations"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/SecurityAnnotationScanners.java",
+    48,
+    "requireUnique"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是「声明写在多处时哪一处生效、冲突怎么办」：没有实现者可插的处理者（不是认领链），也不是收集清单（不是自注册）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-10",
+  "name": "注解扫描结果缓存 UniqueSecurityAnnotationScanner / SecurityAnnotationScanners",
+  "what": "按继承层次找注解很贵，每个方法、参数只找一次，每种注解类型只建一个扫描器。",
+  "fixed": "以 MethodClassKey 或 Parameter 为键 computeIfAbsent，未命中时查找并做唯一性检查；扫描器按注解类型缓存在静态表。",
+  "slot": "无填充函数可换；调用方只给注解类型和模板缺省值。",
+  "check": "无。没找到（null）不会记下，下次重查；扫描器只按类型缓存，后来者传的 AnnotationTemplateExpressionDefaults 被静默忽略；无失效与上限。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+    122,
+    "computeIfAbsent"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+    101,
+    "uniqueMethodAnnotationCache"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/SecurityAnnotationScanners.java",
+    68,
+    "computeIfAbsent"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充逻辑由框架写死，不是实现者给的填充函数；不记「没有」；无失效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-11",
+  "name": "带占位符的组合安全注解 ExpressionTemplateSecurityAnnotationScanner / ExpressionTemplateValueProvider",
+  "what": "让使用者用元注解封装常用的安全表达式，实际参数从组合注解的属性填进去。",
+  "fixed": "先按唯一性找到注解；若来自元注解，沿元注解链收集属性并转成字符串，替换目标注解字符串属性里的 {名字}，再合成新注解。",
+  "slot": "自定义组合注解及其属性；枚举等类型实现 ExpressionTemplateValueProvider 给出填入的文本。",
+  "check": "默认 ignoreUnknown=true，拼错的占位符原样留下，不在扫描时报错；设为 false 时扫描到该方法时运行时报错。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/ExpressionTemplateSecurityAnnotationScanner.java",
+    133,
+    "replacePlaceholders"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/ExpressionTemplateSecurityAnnotationScanner.java",
+    180,
+    "getExpressionTemplateValue"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/ExpressionTemplateValueProvider.java",
+    48,
+    "getExpressionTemplateValue"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/annotation/AnnotationTemplateExpressionDefaults.java",
+    30,
+    "ignoreUnknown"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是在声明上做文本模板展开：不是一行一个业务元素的表，也不是从单一清单生成多处产物，17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-12",
+  "name": "认证对象的改造副本 Authentication.toBuilder / Authentication.Builder",
+  "what": "多因素认证要在新结果上并入已有权限：认证对象不可原地改，各类型自己给出能造同类新对象的构建器。",
+  "fixed": "过滤器在需要并入时调 toBuilder()，改 authorities 后 build()（在 web 的各认证过滤器里）；接口默认实现退回 SimpleAuthentication。",
+  "slot": "自定义 Authentication 覆盖 toBuilder 返回自己的 Builder。",
+  "check": "无强制：不覆盖时默认实现只记一条 debug 日志，结果变成 SimpleAuthentication、丢掉原类型；不支持的 credentials 设置在调用时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/Authentication.java",
+    158,
+    "toBuilder"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/SimpleAuthentication.java",
+    103,
+    "logger"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+    261,
+    "toBuilder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-13",
+  "name": "认证后擦除凭据 CredentialsContainer",
+  "what": "认证成功后密码等秘密不该继续留在内存和会话里。",
+  "fixed": "ProviderManager 在认证成功且开关打开时，结果实现了 CredentialsContainer 就调 eraseCredentials；令牌再向下擦 principal、credentials、details。",
+  "slot": "凭据、用户对象实现 CredentialsContainer（User、各 AuthenticationToken、LdapUserDetailsImpl 等）。",
+  "check": "无：没实现就原样保留，不报错。固定流程在认证分区的 ProviderManager，本区只有接口。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/CredentialsContainer.java",
+    34,
+    "eraseCredentials"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    233,
+    "eraseCredentials"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AbstractAuthenticationToken.java",
+    130,
+    "eraseCredentials"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "固定点上只通知结果对象自己，没有登记多个订阅者；是可选能力接口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-14",
+  "name": "权限映射 GrantedAuthoritiesMapper",
+  "what": "用户库里的权限名和应用想用的不一致，认证成功时统一改写。",
+  "fixed": "各认证提供方造结果前把用户权限交给 mapper；缺省 NullAuthoritiesMapper 原样返回。",
+  "slot": "实现 mapAuthorities，用 setAuthoritiesMapper 装到提供方；自带 SimpleAuthorityMapper（加前缀、改大小写、缺省权限），授权分区另有角色层级实现。",
+  "check": "编译器查签名；SimpleAuthorityMapper 同时开大写和小写时 afterPropertiesSet 报错（仅作为 bean 时运行）。返回空集合：无。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/authority/mapping/GrantedAuthoritiesMapper.java",
+    32,
+    "mapAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/authority/mapping/SimpleAuthorityMapper.java",
+    64,
+    "mapAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    227,
+    "mapAuthorities"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "每个提供方各持一个 setter 槽位，没有按名字登记的表，不为运行中切换设计。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-15",
+  "name": "外部角色名转权限 Attributes2GrantedAuthoritiesMapper / MappableAttributesRetriever",
+  "what": "预认证场景里容器给的是角色名字符串：先知道要查哪些角色，再翻成权限。",
+  "fixed": "web 的 J2EE 详情构建器先取 getMappableAttributes 逐个问容器，再把命中的角色交给 getGrantedAuthorities 翻译。",
+  "slot": "换 Attributes2GrantedAuthoritiesMapper（按表或加前缀两种自带实现）和 MappableAttributesRetriever。",
+  "check": "MapBased 的映射表为空在 setter 断言、键非字符串或值类型不对抛 IllegalArgumentException；SimpleAttributes 的大小写开关冲突在 afterPropertiesSet 报；角色名写错：无。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/authority/mapping/Attributes2GrantedAuthoritiesMapper.java",
+    41,
+    "getGrantedAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/authority/mapping/MapBasedAttributes2GrantedAuthoritiesMapper.java",
+    63,
+    "getGrantedAuthorities"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/j2ee/J2eeBasedPreAuthenticatedWebAuthenticationDetailsSource.java",
+    97,
+    "getGrantedAuthorities"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "单个 setter 槽位，没有按名字登记的表，不为运行中切换设计。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-16",
+  "name": "安全提示登记器收集 SecurityHintsRegistrar / SecurityHintsAotProcessor",
+  "what": "原生镜像需要的反射、代理提示依赖应用里的 bean，各模块各写一个登记器，构建期统一执行。",
+  "fixed": "AOT 处理器由 aot.factories 装入，applyTo 时从容器取全部 SecurityHintsRegistrar bean 逐个调 registerHints。",
+  "slot": "声明一个 SecurityHintsRegistrar 类型的 bean；自带按 @PreAuthorize/@PostAuthorize 表达式里引用的 bean、按 @AuthorizeReturnObject 返回类型递归登记代理的实现。",
+  "check": "编译器查签名。漏声明登记器：构建期无提示，原生镜像运行时才失败。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/aot/hint/SecurityHintsAotProcessor.java",
+    43,
+    "SecurityHintsRegistrar"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/aot/hint/SecurityHintsAotProcessor.java",
+    44,
+    "registerHints"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/aot/hint/SecurityHintsRegistrar.java",
+    64,
+    "registerHints"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/aot/hint/AuthorizeReturnObjectHintsRegistrar.java",
+    100,
+    "registerHints"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-17",
+  "name": "序列化模块收集 SecurityJacksonModules / SecurityJacksonModule（含 jackson2）",
+  "what": "各安全模块的类型要各自的序列化配置，使用者一次取齐类路径上有的那些。",
+  "fixed": "按代码里写死的类名清单，依类路径上依赖是否存在反射装入；jackson3 再依次让每个模块 configurePolymorphicTypeValidator，最后追加一个开启默认类型的模块。",
+  "slot": "框架各模块提供 SecurityJacksonModule 子类（配类型校验、挂 Mixin）；使用者调 getModules，可传入自己的校验器构建器。",
+  "check": "编译器查抽象方法。类装不上或构造失败只记 debug 日志并跳过，反序列化时才失败。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+    155,
+    "addToModulesList"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+    123,
+    "logger"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModule.java",
+    40,
+    "configurePolymorphicTypeValidator"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson/CoreJacksonModule.java",
+    105,
+    "setMixIn"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+    155,
+    "addToModulesList"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "清单集中写死在 SecurityJacksonModules 里，新增模块要改清单，不是就地声明。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-18",
+  "name": "反序列化类型白名单 configurePolymorphicTypeValidator / AllowlistTypeIdResolver",
+  "what": "会话、令牌等反序列化时带类名，任意类名会造成漏洞：缺省拒绝，只放行登记过的。",
+  "fixed": "jackson3：各模块往同一个校验器构建器里追加允许的子类型，再以它开启默认类型。jackson2：typeFromId 时依次看内置名单、有没有 Mixin、有没有 Jackson 注解，都没有就抛异常。",
+  "slot": "给自己的类写 Mixin 或 Jackson 注解；jackson3 传入预先加好 allowIfSubType 的构建器。",
+  "check": "运行时：读到未放行类型时抛异常。jackson2 的 enableDefaultTyping 发现 mapper 已设过默认类型就不装白名单，且无任何提示。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+    299,
+    "IllegalArgumentException"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+    290,
+    "findMixInClassFor"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+    126,
+    "typeBuilder"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+    186,
+    "configurePolymorphicTypeValidator"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/jackson/CoreJacksonModule.java",
+    74,
+    "allowIfSubType"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "名单不是少数例外而是放行的全部依据，只有放行一种标志；jackson2 的内置名单写死在类里，另掺了按注解、Mixin 判断的分支。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-19",
+  "name": "地址匹配组合 InetAddressMatcher / InetAddressMatchers.Builder",
+  "what": "限制可访问的 IP（如防服务端请求伪造）：多条规则组合出放行结论。",
+  "fixed": "build 出的组合匹配器按添加顺序逐个问，任一不匹配即拒绝；reportOnly 时照算但总是放行；includeAddresses 为任一命中，excludeAddresses 为任一命中即否。",
+  "slot": "matchAll 传入任意 InetAddressMatcher（lambda 即可），或用内置的内网、外网、CIDR 列表。",
+  "check": "地址串是主机名或掩码过长：构造匹配器时断言。空列表：Builder 方法断言。reportOnly 的拦截只记 debug。自己写时，一条规则都没配、地址解析不出来，都要按拒绝处理。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+    383,
+    "matchers"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+    379,
+    "reportOnly"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatchers.java",
+    136,
+    "matchAll"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/util/matcher/InetAddressMatcher.java",
+    38,
+    "matches"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,776 @@
+{
+ "unit": "W15",
+ "results": [
+  {
+   "id": "R22+1",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按登记号查：先取整个仓库，再让它去找。缓存的是整个仓库，不按登记号分别缓存；iterator 走同一个入口。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+      53,
+      56
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "构造时只把使用者的 Supplier 包进 SingletonSupplier，不调用；第一次 get 才会真正执行它。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+      46,
+      50
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "SingletonSupplier.get 由 Spring Framework 实现：Supplier 正常返回后记下结果（返回 null 也记），抛异常则不记，下次重来。这里是遍历入口，同样经它取。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+      63,
+      65
+     ]
+    }
+   ],
+   "outside": "只取一次、并发时加锁等待、记住结果，都在 Spring Framework 的 SingletonSupplier.get 里（用一把锁做双重检查）。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "本仓库没有并发处理代码；首次并发由 Spring Framework 的 SingletonSupplier 加锁，见框架外说明。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-09",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "认证时先按用户名问缓存。默认缓存是 NullUserCache，永远返回 null，即不缓存且没有任何提示。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      139,
+      141
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中才调 retrieveUser 装载。查无此人直接抛异常，不记「没有」；默认还改报成 Bad credentials。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      142,
+      157
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存来的用户没过前置检查（含口令核对）时，不直接拒绝，而是绕过缓存重新装载一次再判；刚装载的没过就抛异常。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      158,
+      170
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "通过后置检查后，只有本次新装载的用户才写进缓存；任何一步抛异常都不写。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      171,
+      174
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "另一个入口 CachingUserDetailsService 不同：装载返回 null 报错；不管命中与否都再 put 一次，按写入计时的过期会被续期。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/CachingUserDetailsService.java",
+      75,
+      84
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "先查后放，没有锁和占位；同一用户的并发未命中会各装载一次。"
+    }
+   ]
+  },
+  {
+   "id": "Z02-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "授权时用本次调用取属性。没有注解得到 null，这里也返回 null（弃权），不做任何判断。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeAuthorizationManager.java",
+      83,
+      88
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "弃权（result 为 null）时拦截器放行，方法照常执行；只有明确不通过才走拒绝处理。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      257,
+      266
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存键是（方法, 目标类），没命中就在 computeIfAbsent 里解析。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AbstractExpressionAttributeRegistry.java",
+      62,
+      65
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "解析时找注解、编译表达式、定拒绝处理器；没有注解返回 null。解析抛异常会传给调用方，不入缓存。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeExpressionAttributeRegistry.java",
+      57,
+      66
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "管理器表同样靠 ConcurrentHashMap.computeIfAbsent：同一个键并发首次调用只解析一次，其余线程等结果。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AbstractAuthorizationManagerRegistry.java",
+      45,
+      51
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "想把「没有」也缓存下来就得返回非 null 的占位：JSR-250 没匹配到注解时返回 NULL_MANAGER（裁决为 null，即放行）。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/Jsr250AuthorizationManager.java",
+      97,
+      112
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "@Secured 用空集合记「没有」；上面的表达式表返回 null，computeIfAbsent 不记录，下次调用重新扫描。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/SecuredAuthorizationManager.java",
+      86,
+      89
+     ]
+    }
+   ],
+   "outside": "并发时只算一次由 JDK 的 ConcurrentHashMap 保证。",
+   "missing": []
+  },
+  {
+   "id": "Z03-10",
+   "steps": [
+    {
+     "ring": "同时来的怎么办",
+     "say": "先取扫描器：静态表按注解类型只建一次（computeIfAbsent）。键里没有 templateDefaults，已建过就原样返回旧的。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/annotation/SecurityAnnotationScanners.java",
+      66,
+      70
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "扫描时按元素种类选缓存：参数用 Parameter 作键，方法用（方法, 目标类）作键；未命中的并发计算由 computeIfAbsent 合并。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+      113,
+      128
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时按层次找：先目标类上的具体方法及其父类、接口，再原方法，最后才看类上的注解；都没有返回空列表。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+      203,
+      222
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "零个返回 null，computeIfAbsent 不记，下次重扫；超过一个抛 AnnotationConfigurationException，同样不入缓存。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/annotation/UniqueSecurityAnnotationScanner.java",
+      130,
+      146
+     ]
+    }
+   ],
+   "outside": "同一个键只算一次由 JDK 的 ConcurrentHashMap 保证；合并注解的读取由 Spring Framework 的 MergedAnnotations 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z04-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "批量读的每个对象先看本次结果里有没有，再查 AclCache；缓存里的条目没装载所需 SID 时断言失败。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+      281,
+      296
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存没有的攒进一批，攒够 batchSize 或到最后一个才查库。查库前不占位。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+      298,
+      305
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "查库结果里出现父对象时也先查缓存；缓存没有或 SID 不全才记下来，稍后按主键补查。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+      549,
+      558
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "查到的每个 ACL 放进缓存。库里查不到的对象不在结果里，也不记「没有」。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/BasicLookupStrategy.java",
+      306,
+      311
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "放缓存时父链先放，再按对象身份和主键两个键各存一份。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/SpringCacheBasedAclCache.java",
+      99,
+      103
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "对外服务发现有对象不在结果里就抛 NotFoundException，不会当成空权限继续。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcAclService.java",
+      140,
+      148
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有锁和占位，并发未命中各自查一次库，后写的覆盖先写的。"
+    }
+   ]
+  },
+  {
+   "id": "Z05-08",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "拦截器用本次调用取访问属性。取到空集合时默认放行（公开调用）；只有开了 rejectPublicInvocations 才拒绝。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      203,
+      215
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "整张 HashMap 一把锁，查和填都在锁内：同一个键只解析一次，但不同方法的首次解析也互相排队。命中直接返回。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+      63,
+      69
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中在锁内依次问各来源，第一个给出非空属性的生效。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+      71,
+      77
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "没有属性也记一个空列表，以后不再问；来源抛异常则走不到写回，下次重来。没有清除和上限。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/method/DelegatingMethodSecurityMetadataSource.java",
+      79,
+      85
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-06",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "只有无状态请求才按服务票据查缓存；键只有票据串。",
+     "cite": [
+      "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+      122,
+      129
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中才走完整认证；命中则直接用缓存里的令牌，不再校验票据，也不再检查账户状态。",
+     "cite": [
+      "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+      130,
+      133
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "完整认证：向 CAS 服务器校验票据、装载用户、检查账户、造令牌。校验不过转成 BadCredentialsException，即拒绝。",
+     "cite": [
+      "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+      147,
+      157
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "无状态请求不论命中与否都写回一次，按写入计时的过期会被不断续期；认证抛异常则走不到这里。",
+     "cite": [
+      "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+      134,
+      138
+     ]
+    }
+   ],
+   "outside": "票据校验协议在 Apereo CAS 客户端的 TicketValidator 里；过期和淘汰由所接的缓存决定。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "先查后放，没有锁；同一票据并发到达会各自去 CAS 校验。"
+    }
+   ]
+  },
+  {
+   "id": "Z13-16",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "过滤器只把延迟对象交给线程持有者，这时不读会话；请求结束时清掉。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+      79,
+      87
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "读会话的动作包在 Supplier 里交出去，有人 get 才执行；getSession(false) 不会新建会话。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+      145,
+      148
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "get 和 isGenerated 都先走 init：字段里已有就直接返回，否则调一次 supplier。字段没有同步。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SupplierDeferredSecurityContext.java",
+      66,
+      71
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "取到 null 就建一个空上下文记下并标为「生成的」，之后不再读；空上下文没有认证信息。supplier 抛异常则不记。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SupplierDeferredSecurityContext.java",
+      72,
+      78
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "缓存只活在一次请求里，字段读写无同步，按单线程使用设计。"
+    }
+   ]
+  },
+  {
+   "id": "Z14-04",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "过滤器先拿到延后对象；不需要保护的请求直接放行，此时过滤器自己不取令牌。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+      109,
+      119
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "页面侧拿到的也是包装对象，调用 getToken 之类的方法时才真正取值。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/csrf/CsrfTokenRequestAttributeHandler.java",
+      99,
+      105
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "第一次用到时向仓库读；本请求内已有就直接返回。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/csrf/RepositoryDeferredCsrfToken.java",
+      64,
+      69
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "读不到就记下缺失，生成新令牌并立即保存。仓库抛异常直接传给调用方。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/csrf/RepositoryDeferredCsrfToken.java",
+      70,
+      75
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "需要保护的请求令牌不相等就拒绝；isGenerated 决定报「缺令牌」还是「令牌无效」。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+      120,
+      133
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "缓存只有一个值、只活一次请求，没有同步。"
+    }
+   ]
+  },
+  {
+   "id": "Z14-15",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按日期字符串查静态 HashMap，读不加锁，读出异常直接忽略当未命中；键不含传入的格式。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+      170,
+      178
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没命中时：传了自己的格式就在锁外解析、只锁写入；否则解析和写入都在锁内（共享的 DateFormat）。并发未命中不合并。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+      179,
+      192
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "依次试各个格式，解析失败的异常忽略；全部失败返回 null，上层变成 -1。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+      146,
+      159
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "解析失败的 null 不缓存，下次再试；超过 1000 条时整表清空再放。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+      202,
+      210
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-07",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "每次解码都经 SingletonSupplier 取解码器；缓存的只有这一个实例。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+      47,
+      50
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "构造时只包装不创建；第一次 get 才调使用者的 supplier，异常包成 JwtDecoderInitializationException。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+      34,
+      41
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "响应式版差别：放到 boundedElastic 上建；成功永久缓存，错误和空结果缓存时长为零。空结果时 decode 得空，不报错。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierReactiveJwtDecoder.java",
+      40,
+      44
+     ]
+    }
+   ],
+   "outside": "阻塞版「只建一次、失败不记、null 会记住」和并发加锁在 Spring Framework 的 SingletonSupplier 里；响应式版由 Reactor 的 cache 算子实现。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "本仓库没有并发处理代码；阻塞版靠 SingletonSupplier 的锁，响应式版靠 Reactor 的 cache 共享一次订阅。"
+    }
+   ]
+  },
+  {
+   "id": "Z23-06",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按登记号查也要先取整个仓库，缓存键固定是 registrations。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+      59,
+      62
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "缓存没有时由 Cache.get 调 loader 装整个仓库；loader 返回 null 在这里断言失败。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+      79,
+      84
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "默认是不过期的 ConcurrentMapCache，要过期或淘汰得用 setCache 换掉。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+      95,
+      98
+     ]
+    }
+   ],
+   "outside": "同时未命中是否只装一次、装载异常和 null 怎么处理，由 Spring Framework 的 Cache 实现决定；默认的 ConcurrentMapCache 不缓存异常，但会记住 null。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "本类没有并发处理，全交给 Cache.get(key, loader)，见框架外说明。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-10",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "缓存持有者不登记依赖，管理器只持有一个 UserCache。默认是什么都不做的 NullUserCache，要自己换成认证器用的那个。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+      615,
+      618
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "触发点是管理器自己的写方法：改用户时写库、改权限，最后手写一行删缓存。绕过管理器改库不会触发。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+      287,
+      291
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "只删被改用户名这一条，不重建；删用户、改密码、进出组同样如此。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/userdetails/cache/SpringCacheBasedUserCache.java",
+      65,
+      67
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "组一级的改动影响组内所有人。自己写时，要找出组里所有人，逐个清缓存。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+      469,
+      478
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "没有版本号或锁；写库后立刻删，事务提交前并发装载的旧值可以再被放回缓存。"
+    }
+   ]
+  },
+  {
+   "id": "Z03-08",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "登录时按两张索引登记：会话号到会话信息，用户到会话号集合。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+      137,
+      145
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "Servlet 版监听会话事件：销毁就删，换会话号就删旧登新。事件要靠容器监听器发布出来。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+      104,
+      115
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "管理员或并发控制作废只置标记位；超限时挑最久没用的几个置位（也可配置为直接拒绝新登录）。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+      150,
+      161
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "该会话下次请求时过滤器才查到：过期就登出并中止；不在登记表里的会话照常放行。没装这个过滤器则置位无人查。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+      136,
+      153
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "响应式版差别：超限时直接让会话失效并从 WebSessionStore 删掉，不等下次请求检查。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authentication/InvalidateLeastUsedServerMaximumSessionsExceededHandler.java",
+      59,
+      62
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "删除时在 computeIfPresent 里改用户索引，与登记的 compute 对同一用户原子互斥，不会误删刚加的会话号。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+      158,
+      171
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "响应式内存版是先判空再删，不是原子的；自己实现时应在 computeIfPresent 里删并清空项。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/InMemoryReactiveSessionRegistry.java",
+      74,
+      83
+     ]
+    }
+   ],
+   "outside": "会话销毁和换号事件由 Servlet 容器发给 HttpSessionEventPublisher（需注册为监听器），再经 Spring 事件送到登记表。",
+   "missing": []
+  },
+  {
+   "id": "Z04-11",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "子 ACL 缓存里嵌着父对象，放缓存时父链一起放；依赖关系不另外登记，作废时再查库找子对象。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/SpringCacheBasedAclCache.java",
+      99,
+      103
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "只有经 updateAcl（和 deleteAcl）改数据才触发；直接改库缓存一直是旧的。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+      368,
+      374
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "更新时递归查库找出所有子孙，连自己一起逐个清掉。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+      386,
+      392
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "清除时先读缓存拿到主键和对象身份，两个键都删；按这个对象身份读不到就什么也不做。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/domain/SpringCacheBasedAclCache.java",
+      75,
+      79
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "删除路径：删库后只清这一个对象；带 deleteChildren 时子对象在前面逐个递归删除并各自清缓存。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+      304,
+      310
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "清完马上重读，重读会把结果放回缓存，此时事务还没提交；回滚后缓存里留的是未提交的值。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+      377,
+      381
+     ]
+    }
+   ],
+   "outside": "事务提交和回滚由 Spring 的事务管理器控制，这里没有提交后回调。",
+   "missing": []
+  }
+ ]
+}

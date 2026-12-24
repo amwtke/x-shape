@@ -1,0 +1,117 @@
+[
+ {
+  "id": "Z25-01",
+  "name": "响应校验器组合 ResponseValidator（逐个跑、错误汇总）",
+  "what": "响应要过好几项独立检查，使用者要能在默认项后面追加自己的。",
+  "fixed": "先查状态码 → 按清单顺序把每个校验器都跑一遍（不短路）→ 查是否有断言 → 所有错误合成一个结果返回，由流水线决定抛。",
+  "slot": "实现 Converter<ResponseToken, Saml2ResponseValidatorResult>；withDefaults(额外的) 追加在 InResponseTo、目的地、签发方三项之后，构造函数则整份指定；再用 setResponseValidator 装上。",
+  "check": "编译器约束返回类型；构造时清单为空报错（List.of 拒 null）。运行时有错误即认证失败。用构造函数漏掉默认项无人拦；状态码和“有没有断言”两项固定都查。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    608,
+    "this.validators"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    589,
+    "withDefaults"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    580,
+    "validators cannot be empty"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    516,
+    "DestinationValidator"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-02",
+  "name": "断言校验器的组装 AssertionValidator.Builder（条件、主体确认校验器清单加校验参数）",
+  "what": "断言里的各种条件要分别校验，部署方要能增删校验器、调时钟偏差和参数。",
+  "fixed": "默认放入受众、委托、OneTimeUse、代理限制四个条件校验器和 Bearer 主体确认校验器，时钟偏差 5 分钟 → 使用者改清单和参数 → build 出校验器；校验时按登记填受众、接收地址、签发方、InResponseTo、关掉来源地址检查，再套参数回调，交给 OpenSAML 按条件类型分派。",
+  "slot": "conditionValidators / subjectValidators 增删清单，clockSkew、validationContextParameters 调参数；或整个换掉后 setAssertionValidator。",
+  "check": "运行时：结果不是 VALID 就记 invalid_assertion。OneTimeUse 的默认实现恒判通过；XML 签名检查在这里恒通过（流水线已先验过）。build 之后再调 setValidationContextParameters 会顶掉 build 装进去的参数（含时钟偏差），无人提醒。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    744,
+    "OneTimeUse.DEFAULT_ELEMENT_NAME"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    801,
+    "conditionValidators"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    643,
+    "this.assertionValidator.validate"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    845,
+    "getServicedCondition"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+    830,
+    "setValidationContextParameters"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "框架只负责组装清单和参数；按条件类型查表分派的循环在第三方库 OpenSAML 里。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-03",
+  "name": "从地址加载对方元数据时的信任要求（OpenSaml5AssertingPartyMetadataRepository 的 builder）",
+  "what": "远端元数据决定信任哪张证书，不能来路不明就照单全收。",
+  "fixed": "withMetadataLocation 要求给验签证书，withTrustedMetadataLocation 才可不给；build 时建解析器，给了证书就挂签名过滤器并要求根元素带签名 → 缺必需证书则报错 → 初始化解析器。",
+  "slot": "verificationCredentials(…) 放验签证书，resourceLoader(…) 换读取方式；直接用构造函数传 MetadataResolver 则信任策略自负。",
+  "check": "运行时（调 build 时）：非受信地址没给证书，Assert 抛异常；签名不过由解析器初始化失败抛 Saml2Exception。选 withTrustedMetadataLocation 或走公开构造函数时无人检查。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/registration/OpenSaml5AssertingPartyMetadataRepository.java",
+    156,
+    "withMetadataLocation"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/registration/OpenSaml5AssertingPartyMetadataRepository.java",
+    198,
+    "Verification credentials are required"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/registration/OpenSaml5AssertingPartyMetadataRepository.java",
+    214,
+    "setRequireSignedRoot"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/registration/OpenSaml5AssertingPartyMetadataRepository.java",
+    181,
+    "verificationCredentials"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是“默认要求来源可验证，显式声明受信才放行”的安全缺省：没有按序步骤的扩展、没有选实现，也不是状态的原子替换。",
+  "also": [],
+  "refine": ""
+ }
+]

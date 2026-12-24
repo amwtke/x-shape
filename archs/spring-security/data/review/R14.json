@@ -1,0 +1,21 @@
+{
+ "shape": "X10",
+ "verdicts": [],
+ "added": [],
+ "searches": [
+  "范围：全部模块 src/main 的 .java/.kt，过滤掉注释行和 import 行。",
+  "AtomicReference|volatile|CopyOnWriteArray|compareAndSet|getAndSet|StampedLock|ReadWriteLock —— 命中 29 行。整体换引用的只有 ReactiveRemoteJWKSource.java:119-120（打开正文：缓存 miss 后把新 JWKSet 放进 AtomicReference，旧值没有下线步骤）和 X509SelfSignedCertificateVerifier.JwkSetHolder（打开正文 194-225：读写锁下到期重取）。两处都是缓存刷新，已在 Z22-06、Z17-08（X17）。其余是只置一次的标志、观测状态、监听器与会话集合。",
+  "rotate|reload|swap|retire|deactivate|switchTo 方法名 —— 0 命中；kid|keyRotat|Rotat|previous/old/next Key 一类 —— 4 行，无密钥新旧版本切换。多把密钥并存时签名选哪把见 Z22-14（X01/S02），是选择不是发布。",
+  "refresh 方法名 30 行：会话最后访问时间、刷新令牌授权、JAAS Configuration.refresh（JaasAuthenticationProvider.java:179，转调 JDK）。没有框架自己的换版流程。",
+  "SAML 元数据：打开 BaseOpenSamlAssertingPartyMetadataRepository（40-175），定时重取和换内容由 OpenSAML 的 MetadataResolver 做，框架只查询和翻译（Z23-07）。整库缓存 Z23-06 是 X17/S38。",
+  "DisposableBean|destroy()|Lifecycle|stop()|close()：打开 UnboundIdContainer（start/stop 一个内嵌 LDAP，账本 ext:Lifecycle，没有给别人填的停机动作、不等在途连接，只是接入点）、SecurityReactorContextConfiguration.java:107-116（装、卸一个全局 Reactor 钩子，没有版本和排空）。AutowireBeanFactoryObjectPostProcessor 只是代容器转调 destroy。",
+  "停用：setEnabled(false)、expireNow() —— 账号停用是认证时检查（Z01-04），会话作废是打标记、下次请求兑现（Z03-08、Z14-08）。都没有『先摘入口、等用完、再拆』。",
+  "账本 none:UTIL/GLUE/BASE/ALG 125 个文件，正文搜 volatile|synchronized|destroy|close|stop|start|refresh|reload|rotat|replace 等，命中 14 个文件并逐个看过命中处：只有 KeyStoreKeyFactory.java:73-81 是首次使用时加载密钥库（只加载一次，不换版），其余是资源关闭、字符串替换、测试用 KDC。结论：本框架没有 X10。"
+ ],
+ "refinements": [],
+ "notes": [
+  "Z22-06 / Z17-08：缓存里整份替换 JWK 集，旧引用拿在手里的请求照常用完，没有下线步骤，主归属维持 X17。",
+  "Z08-07、Z08-09 的占位代理形似 Spring 批次 Z17-04（先露面后建好），但这里只是首次使用时才建，不涉及换版和停机，不建议改归 X10。",
+  "JdbcOneTimeTokenService.setCleanupCron（127-129）换调度器时不关旧的，是『换引用不下线旧的』反例，写进 R21 新增条目的 gap。"
+ ]
+}

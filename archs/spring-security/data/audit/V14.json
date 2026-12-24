@@ -1,0 +1,543 @@
+{
+ "unit": "V14",
+ "results": [
+  {
+   "id": "Z03-04",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "DelegatingSecurityContextRunnable.java:92-108 同一个 Runnable 接口套一层：装上下文、调 delegate、finally 清掉或放回；:84-85 构造时断言。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+     91,
+     108
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+     139,
+     154
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+     82,
+     89
+    ]
+   }
+  },
+  {
+   "id": "Z03-05",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "DelegatingSecurityContextExecutorService.java:93-146 凡接任务的方法先 wrap 再转发，:68-91 生命周期方法原样转；AbstractDelegatingSecurityContextSupport.java:60-68 固定身份为空时提交那刻取上下文；DelegatingSecurityContextTaskScheduler.java:134-136 确实不带自定义 holder 策略。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextExecutorService.java",
+     122,
+     146
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/concurrent/AbstractDelegatingSecurityContextSupport.java",
+     55,
+     68
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z07-02",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "HttpSecurityBeanDefinitionParser.java:170-175 三批 OrderDecorator 合并排序后查重；:289-306 同位次报 reader error；:320-324 三属性必须恰好一个；:325-344 valueOf 取位次加减 1；SecurityFilters.java:117-119 序号乘 100。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+     170,
+     181
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+     325,
+     345
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+     289,
+     306
+    ]
+   }
+  },
+  {
+   "id": "Z08-12",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "RSocketSecurity.java:223-242 合并手工与 Spec 拦截器后用 AnnotationAwareOrderComparator 排序，没有序号的排到最后（授权之后），原说明没写；:215-217 build 里 getBean(RSocketMessageHandler) 缺了就抛错，这条检查和层序无关。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/rsocket/RSocketSecurity.java",
+     223,
+     242
+    ],
+    "slot": [
+     "rsocket/src/main/java/org/springframework/security/rsocket/authentication/AnonymousPayloadInterceptor.java",
+     74,
+     92
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/rsocket/RSocketSecurity.java",
+     215,
+     222
+    ]
+   },
+   "fix": {
+    "check": "启动时：build 里取 RSocketMessageHandler bean，没有就抛错（和层序无关）。层序没人查：自己加的拦截器没实现 Ordered、也没标 @Order 时排到最后，即授权拦截器之后；序号给错位置同样无提示。要拒绝必须发错误信号，不能返回空。",
+    "gap": "层序靠拦截器自报序号，缺序号或给错位置无人查；逐层调用在 Z11-11。"
+   }
+  },
+  {
+   "id": "Z09-01",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "HttpSecurity.java:1840-1861 查不到位次抛 IllegalArgumentException，:1806 排序。并入的 Z11-02 是同一套路（位次表、按位插入、排序），但 ServerHttpSecurity.java:389-417 用公开枚举、没有按类登记也没有运行时报错，说明里没写。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+     1805,
+     1812
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+     1840,
+     1850
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+     1852,
+     1861
+    ]
+   },
+   "fix": {
+    "fixed": "Servlet：FilterOrderRegistration 构造时按固定次序给内置过滤器类编号（步长 100）；addFilter 按类（含父类）查号，addFilterBefore/After/At 取参照类的号减一、加一或原号，并给新类补登记（已有不覆盖）；performBuild 按号排序后生成过滤器链。响应式：SecurityWebFiltersOrder 枚举序号乘 100；ServerHttpSecurity 的 addFilterAt/Before/After 取枚举号原值、减一、加一，build 时排序，再在最前面固定插一层 ServerWebExchangeReactorContextWebFilter。",
+    "slot": "Servlet：实现 jakarta Filter，经 addFilter、addFilterBefore、addFilterAfter、addFilterAt 交给 HttpSecurity，各 Configurer 走同一组方法。响应式：实现 WebFilter，经 addFilterAt、addFilterBefore、addFilterAfter 交给 ServerHttpSecurity，参照位置是枚举值。",
+    "check": "Servlet：运行时（装配 SecurityFilterChain 期间调用 addFilter* 时），addFilter 遇到没登记号的类、addFilterBefore/After/At 遇到没登记号的参照类都抛 IllegalArgumentException。响应式：参照位置是枚举，只有编译器管，没有运行时检查；addFilterAfter(f, LAST) 和 addFilterBefore(f, FIRST) 会整型溢出排到另一端。两边的 addFilterAt 都是同号并存，不替换原过滤器，没人提示。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z09-09",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "SecurityReactorContextConfiguration.java:101-111 装卸全局钩子，:118-123 只套一层；:93-99 三个取值器写死；:148-150 和 :131 读的是线程变量，而 :241 到第一次 get 才调用，读哪个线程的值取决于谁先取，原说明没写。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+     101,
+     124
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+     93,
+     100
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+     235,
+     251
+    ]
+   },
+   "fix": {
+    "fixed": "bean 初始化时挂全局 Hooks.onLastOperator，销毁时摘掉；每个订阅者若上下文里还没有该属性就套一层 CoreSubscriber 写入；值放在只认三个固定键的 LoadingMap 里，第一次 get 时才在调用 get 的那个线程上读 RequestContextHolder / SecurityContextHolder 并记住。取之前已经换了线程，可能读到空值。"
+   }
+  },
+  {
+   "id": "Z11-08",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ServerHttpSecurity.java:1662-1730 给 exchange/session 套层做登记同步；:1567-1576 只往三种登录的 defaultSuccessHandlers 插；:2148-2151、:2401-2404、:3713-3716 用户一旦设了成功处理器就整个不用这份清单。OIDC 套层 :3848-3906 不刷新访问时间。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     1710,
+     1730
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     1532,
+     1547
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     1579,
+     1588
+    ]
+   },
+   "fix": {
+    "fixed": "开启后插一个过滤器，把交换对象的 getSession 换成套层：取会话时刷新最后访问时间，changeSessionId 后把记录搬到新号，invalidate 后删记录；并把并发控制和登记处理器放到 formLogin、oauth2Login、httpBasic 默认成功清单的最前。OIDC 版的套层只做换号搬记录和失效删记录，不刷新访问时间；登记写在登录成功时，写完再走原成功处理。",
+    "check": "启动时（configure）缺 ReactiveSessionRegistry 或超限处理器抛异常。其余没人拦：给 formLogin、oauth2Login、httpBasic 设了自己的 authenticationSuccessHandler，默认清单整个不用，并发控制和会话登记要自己加回；oneTimeTokenLogin 等其它登录方式不在插入名单里；直接操作 SessionStore 绕开套层。"
+   }
+  },
+  {
+   "id": "Z11-11",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "原说明「不调 next 就到不了处理器」不准：自己写拦截器，要拒绝必须发错误信号。",
+   "cite": {
+    "fixed": [
+     "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadInterceptorRSocket.java",
+     114,
+     124
+    ],
+    "slot": [
+     "rsocket/src/main/java/org/springframework/security/rsocket/authorization/AuthorizationPayloadInterceptor.java",
+     57,
+     66
+    ],
+    "check": [
+     "rsocket/src/main/java/org/springframework/security/rsocket/core/ContextPayloadInterceptorChain.java",
+     51,
+     61
+    ]
+   },
+   "fix": {
+    "check": "运行时：拒绝只认错误信号。自己写拦截器时，不放行就必须返回 Mono.error，不能返回空。清单为空时构造抛 IllegalArgumentException。"
+   }
+  },
+  {
+   "id": "Z12-02",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "FilterChainProxy.java:376-388 按下标取下一个过滤器并传自己；:229-236 走完先 reset 再进原链；每层自己决定调不调（RequestMatcherRedirectFilter.java:63-68），没有任何检查。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     375,
+     388
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/RequestMatcherRedirectFilter.java",
+     59,
+     69
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z12-04",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "FilterChainProxy.java:223、:237 一律经 decorator；ObservationFilterChainDecorator.java:96-104 每个过滤器包一层；装饰器只有一个槽。并入的 Z15-02：WebFilterChainProxy.java:75-77、:165-167 是同一套路。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+     229,
+     237
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/ObservationFilterChainDecorator.java",
+     74,
+     86
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z12-06",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ExceptionTranslationFilter.java:126-147 包住下游、先找认证异常再找拒绝异常、已提交抛 ServletException；:190-210 匿名和记住我走入口；:218-221 清上下文、存请求、调入口；:106、:114 断言入口非空。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+     131,
+     148
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+     214,
+     222
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+     105,
+     115
+    ]
+   }
+  },
+  {
+   "id": "Z14-14",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "HttpServlet3RequestFactory.java:235-253 login 只认证、设上下文、saveContext，没有调 SessionAuthenticationStrategy，原说明没写；SecurityContextHolderAwareRequestFilter.java:137-176 三个 setter 不调 updateFactory，:118、:204 才调。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+     235,
+     253
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/servletapi/SecurityContextHolderAwareRequestFilter.java",
+     207,
+     215
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+     235,
+     246
+    ]
+   },
+   "fix": {
+    "check": "运行时：重复登录和认证失败抛 ServletException；没配组件只记 debug 并退回容器。login() 只认证并保存上下文，不跑会话认证策略：换会话号、并发会话上限在这条路上都不生效，无提示。工厂在 afterPropertiesSet 里建；之后再调 setAuthenticationEntryPoint、setAuthenticationManager、setLogoutHandlers 不会重建工厂（只有 setRolePrefix、setTrustResolver 会），设了不生效且无提示。"
+   }
+  },
+  {
+   "id": "Z15-13",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ExceptionTranslationWebFilter.java:56-69 只接 AccessDeniedException，按有无身份和 isAuthenticated 分到入口或拒绝处理器；和 Servlet 版（不认认证异常、不清上下文、不存请求）流程不同，分开记对。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+     54,
+     70
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+     104,
+     112
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z20-07",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationRequestRedirectFilter.java:182-193 先认本次请求，:194-227 下游抛 ClientAuthorizationRequiredException 才存请求并跳转，:233-235 授权码类型先存；响应式版 server/OAuth2AuthorizationRequestRedirectWebFilter.java:134-140 没有失败处理器。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+     200,
+     220
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+     231,
+     238
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+     182,
+     193
+    ]
+   }
+  },
+  {
+   "id": "Z20-12",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "OAuth2ClientHttpRequestInterceptor.java:249-259、:272-284 流程如述，解析不到 id 静默直发；:127-128 默认失败处理器是空的，401/403 不会删掉缓存的客户端，原说明没写。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+     246,
+     259
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/SecurityContextHolderPrincipalResolver.java",
+     50,
+     59
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+     272,
+     285
+    ]
+   },
+   "fix": {
+    "check": "运行时：没指定 registrationId 时静默不带令牌发出；ServletExchangeFilterFunction 用无参构造时没有 manager，也静默不带。OAuth2ClientHttpRequestInterceptor 默认的失败处理器什么都不做：收到 401/403 不会删掉已存的客户端，要自己 setAuthorizationFailureHandler。"
+   }
+  },
+  {
+   "id": "Z21-07",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "SecurityMockMvcRequestPostProcessors.java:756-761、:522-526 包一层写回；授权客户端的管理器是从 MVC 的 OAuth2AuthorizedClientArgumentResolver 里取的（:1814-1820），不是从 FilterChainProxy 的过滤器里取，原说明有误。",
+   "cite": {
+    "fixed": [
+     "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+     755,
+     768
+    ],
+    "slot": [
+     "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+     584,
+     602
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "反射取出被替换的组件：安全上下文仓库和 CSRF 仓库从 FilterChainProxy 的过滤器里取，OAuth2 授权客户端的管理器/仓库从 MVC 的 OAuth2AuthorizedClientArgumentResolver 里取；还不是测试包装就包一层写回去（只包一次；缺省的授权客户端管理器则直接换掉它里面的仓库）；CSRF 和授权客户端两类给本次请求打开启用标记，包装类见到标记就读写请求属性、否则原样转给真实现；安全上下文那个没有标记，请求属性里有测试上下文就优先返回它，保存时照样转给真实现。"
+   }
+  },
+  {
+   "id": "Z21-08",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ReactorContextTestExecutionListener.java:73-77 在 beforeTestMethod 就把当时的 SecurityContext 对象捕进钩子；WithSecurityContextTestExecutionListener.java:94-99、:107-111 在 TEST_EXECUTION 时到 beforeTestExecution 才 setContext 换新对象，钩子拿着旧的。",
+   "cite": {
+    "fixed": [
+     "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+     72,
+     82
+    ],
+    "slot": [
+     "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+     99,
+     111
+    ],
+    "check": null
+   },
+   "fix": {
+    "check": "无，仅约定（靠 getOrder 保证排在设置上下文的监听器之后）。身份在 beforeTestMethod 那一刻就取定：注解写 setupBefore = TEST_EXECUTION（上下文到 beforeTestExecution 才设）或测试方法里换了上下文对象时，Reactor 这边看不到，不报错。"
+   }
+  },
+  {
+   "id": "R18+1",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "OAuth2TokenSingleUseRegistry.java:243-252 先清过期、到上限再清一次仍满就返回非空；:195 拒非正数；OAuth2RefreshTokenAuthenticationProvider.java:201-203 claim 失败抛 invalid_grant。单层在册上限，和 DPoP 那条的两级不同。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+     237,
+     259
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+     102,
+     115
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2RefreshTokenAuthenticationProvider.java",
+     197,
+     204
+    ]
+   }
+  },
+  {
+   "id": "Z13-09",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConcurrentSessionControlAuthenticationStrategy.java:98-125 取上限、比数、超限处理，:150-161 拒绝或按最后访问时间 expireNow；登记在 RegisterSessionAuthenticationStrategy.java:70，中间无锁。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+     98,
+     125
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/SessionLimit.java",
+     31,
+     47
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+     148,
+     162
+    ]
+   }
+  },
+  {
+   "id": "Z15-26",
+   "verdict": "fix",
+   "shape": "X13",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConcurrentSessionControlServerAuthenticationSuccessHandler.java:69-89 流程如述；「两个处理器的顺序无人保证」不对：ServerHttpSecurity.java:1540-1541 固定先查后登记、concatMap 串行，只缺原子性；:1515 DSL 默认不限，:2148-2151 等处自定义成功处理器时要自己加回。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/ConcurrentSessionControlServerAuthenticationSuccessHandler.java",
+     67,
+     91
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/InvalidateLeastUsedServerMaximumSessionsExceededHandler.java",
+     50,
+     63
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/PreventLoginServerMaximumSessionsExceededHandler.java",
+     30,
+     38
+    ]
+   },
+   "fix": {
+    "slot": "SessionLimit 给上限（处理器自身默认 1；经 ServerHttpSecurity 装配时默认不限，要调 maximumSessions）；超限处理器自带「拒绝本次登录」和「踢掉最久没用的」两种。",
+    "check": "构造器断言非空（装配时）；超限在运行时处理。经 DSL 装配时顺序固定为先检查后登记，但两步不原子，无人保证；给登录方式设了自己的 authenticationSuccessHandler 时，这两步要自己加回去，并写一条「超过上限必须被拦」的测试。"
+   }
+  },
+  {
+   "id": "Z22-05",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "S26",
+   "fit": "部分",
+   "why": "DPoPProofReplayValidator.java:296-304 总量用 size() 查，:307-319 每公钥计数用 compute 原子加，:321-325 撞键退回，:350-355 清过期时减回；:227、:248 拒非正数。两级写死，记部分合适。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+     295,
+     327
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+     132,
+     141
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+     296,
+     305
+    ]
+   }
+  }
+ ]
+}

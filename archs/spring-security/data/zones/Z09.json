@@ -1,0 +1,460 @@
+[
+ {
+  "id": "Z09-01",
+  "name": "过滤器位置登记表与按位插入（FilterOrderRegistration + HttpSecurity.addFilter/Before/After/At）",
+  "what": "安全过滤器链里几十个过滤器谁先谁后，集中在一处定；外来过滤器只用说「放在某个过滤器之前、之后或同一位置」。",
+  "fixed": "FilterOrderRegistration 构造时按固定次序给内置过滤器类编号（步长 100）；addFilter 按类（含父类）查号，addFilterBefore/After/At 取参照类的号减一、加一或原号，并给新类补登记（已有不覆盖）；performBuild 按号排序后生成过滤器链。",
+  "slot": "实现 jakarta Filter，经 addFilter、addFilterBefore、addFilterAfter、addFilterAt 交给 HttpSecurity；各 Configurer 走同一组方法。",
+  "check": "运行时（调用 addFilter* 时，即装配 SecurityFilterChain 期间）：addFilter 遇到没登记号的类、addFilterAtOffsetOf 遇到没登记号的参照类都抛 IllegalArgumentException。addFilterAt 同号并存，不替换原过滤器，没人提示。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/FilterOrderRegistration.java",
+    67,
+    "FilterOrderRegistration"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/FilterOrderRegistration.java",
+    77,
+    "DisableEncodeUrlFilter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/FilterOrderRegistration.java",
+    150,
+    "getOrder"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+    1840,
+    "addFilterAtOffsetOf"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+    1854,
+    "getOrder"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+    1806,
+    "sort"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "本处只定层序和插入点；过滤器逐层调下一层的执行在 FilterChainProxy（别的分区）。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-02",
+  "name": "HttpSecurity 原型 bean 的缺省装配与定制收集（HttpSecurityConfiguration）",
+  "what": "每条过滤器链拿到的 HttpSecurity 预先装好安全缺省，第三方 jar 和应用的 bean 不改框架代码就能往里加定制。",
+  "fixed": "按固定顺序：建对象与共享对象 → 打开 csrf、异常处理、安全头、会话管理等缺省项 → 有 CORS 源才开 cors → spring.factories 里的 AbstractHttpConfigurer → Customizer<HttpSecurity> bean（按 order）→ 反射找 HttpSecurity 上参数为 Customizer 的公开方法，把对应类型的 bean 按 order 逐个喂进去。",
+  "slot": "在 META-INF/spring.factories 登记 AbstractHttpConfigurer，或声明 Customizer<HttpSecurity>、Customizer<某 Configurer> bean。缺省项可在链里用 disable() 关掉。",
+  "check": "启动时（建 HttpSecurity 原型 bean 时执行这些步骤，定制代码抛错即装配失败）；漏登记或泛型类型写错则静默不生效。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+    116,
+    "httpSecurity"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+    127,
+    "csrf"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+    166,
+    "loadFactories"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+    185,
+    "orderedStream"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+    235,
+    "doWithMethods"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-03",
+  "name": "过滤器链清单的收集与装配（WebSecurityConfiguration → WebSecurity.performBuild）",
+  "what": "应用声明若干条 SecurityFilterChain，框架收齐后拼成唯一的 FilterChainProxy；一条都没声明时给出「全部要登录」的缺省链。",
+  "fixed": "收 WebSecurityConfigurer bean 按 @Order 排序、序号重复即报错 → 收 SecurityFilterChain bean，没有就补缺省链（anyRequest 需认证 + 表单登录 + Basic）→ 依次调 WebSecurityCustomizer → performBuild 先放 ignoring 的空链再放各链 → 建 FilterChainProxy、装防火墙与拒绝处理器 → 装校验器并 afterPropertiesSet 校验 → 返回过滤器。同时用各链里的 AuthorizationFilter 推出权限评估器。",
+  "slot": "声明 SecurityFilterChain bean（用 securityMatcher 限定范围）、WebSecurityCustomizer bean，或 WebSecurityConfigurer。",
+  "check": "启动时（springSecurityFilterChain bean 的 build 内）：没有任何链构建器则 Assert 失败；@Order 重复抛 IllegalStateException；afterPropertiesSet 调 WebSecurityFilterChainValidator，任意请求链后面还有链、或相邻两条默认链匹配器相同就抛 UnreachableFilterChainException。ignoring 的请求只记警告。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/WebSecurityConfiguration.java",
+    115,
+    "hasFilterChain"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/WebSecurityConfiguration.java",
+    119,
+    "authenticated"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/WebSecurityConfiguration.java",
+    170,
+    "previousOrder"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurity.java",
+    324,
+    "securityFilterChainBuilder"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurity.java",
+    356,
+    "afterPropertiesSet"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/builders/WebSecurityFilterChainValidator.java",
+    49,
+    "validate"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/WebSecurityCustomizer.java",
+    46,
+    "customize"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-04",
+  "name": "请求授权规则表的登记（AuthorizeHttpRequestsConfigurer 的匹配器→AuthorizationManager 行）",
+  "what": "「哪些请求要什么权限」写成按先后排列的行，代替在代码里写判断。",
+  "fixed": "requestMatchers 先记为未完成，接 access/hasRole 等才成一行；permitAll 类便捷项用 addFirst 插到最前；configure 时检查后生成 RequestMatcherDelegatingAuthorizationManager（按行序第一条匹配生效，都不匹配则拒绝，循环在授权分区），交给 AuthorizationFilter。已弃用的通道安全表是同一写法。",
+  "slot": "每行给一个匹配器和一个 AuthorizationManager（或内置的 hasRole、authenticated 等）。",
+  "check": "启动时（configure 调 createAuthorizationManager）：有匹配器没接动作、或一行都没有就 Assert 失败；permitAll 在没用 authorizeHttpRequests 时 Assert 失败。行的遮盖（宽规则写在前面）没人查。通道安全那张表直接用 requestMap，不查未完成行。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+    129,
+    "createAuthorizationManager"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+    172,
+    "add"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+    184,
+    "unmappedMatchers"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+    407,
+    "access"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/PermitAllSupport.java",
+    55,
+    "addFirst"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/access/intercept/RequestMatcherDelegatingAuthorizationManager.java",
+    89,
+    "DENY"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "行由 Java DSL 拼出，建好后不能在运行中替换；求值引擎不在本分区。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-05",
+  "name": "缺省认证入口与拒绝处理器按匹配器登记、统一收口（ExceptionHandlingConfigurer / LogoutConfigurer 的 default…For）",
+  "what": "表单登录、Basic 等多种登录方式同时开着时，各自声明「哪类请求归我」，未登录、无权限、登出成功时选出对应的那一个。",
+  "fixed": "各 Configurer 在 init 里登记（匹配器，处理器）对；configure 时使用者显式指定的优先，否则用登记表生成按匹配器分派的处理器，一个都没登记就用 403 / AccessDeniedHandlerImpl 等内置缺省。登出成功处理器同一写法。",
+  "slot": "defaultAuthenticationEntryPointFor、defaultAccessDeniedHandlerFor、defaultDeniedHandlerForMissingAuthority、defaultLogoutSuccessHandlerFor。",
+  "check": "无：匹配器互相遮盖、登记次序靠 Configurer 加入次序，没人查；取不到 ExceptionHandlingConfigurer 时直接不登记。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+    211,
+    "addEntryPointFor"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+    268,
+    "createDefaultEntryPoint"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+    297,
+    "Http403ForbiddenEntryPoint"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/LogoutConfigurer.java",
+    272,
+    "DelegatingLogoutSuccessHandler"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/HttpBasicConfigurer.java",
+    197,
+    "defaultAuthenticationEntryPointFor"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AbstractAuthenticationFilterConfigurer.java",
+    259,
+    "defaultAuthenticationEntryPointFor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "认领条件是登记时另附的匹配器，逐个匹配的循环在别的分区的 Delegating 类里；这里只做登记和缺省收口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-06",
+  "name": "Configurer 之间经共享对象与互相登记协作（init 放、configure 取）",
+  "what": "会话、CSRF、记住我、登出等模块要用彼此的部件（仓库、会话策略、登出处理器），又不能直接互相构造。",
+  "fixed": "框架分两阶段：各 Configurer 先全部 init 再全部 configure（阶段本身在构建器基类）。提供方在 init 里 setSharedObject（PortMapper、RequestCache、SecurityContextRepository、会话策略、RememberMeServices、默认登录页过滤器）；使用方在 configure 里 getSharedObject，或 getConfigurer 取对方后追加（CSRF 往登出加处理器、往会话管理加策略）。会话策略清单里依次放并发控制、固定保护、会话登记（没开并发控制时只有固定保护），合成器直接持有这张清单，所以 CSRF 在 configure 阶段才追加的策略仍然生效、排在后面；登出在自带处理器后固定追加清上下文和发事件两个。",
+  "slot": "自定义 Configurer 在 init 里放共享对象，或用 addLogoutHandler、addSessionAuthenticationStrategy 等登记。",
+  "check": "无：取到 null 就跳过或换内置缺省；同一阶段内的先后只取决于 Configurer 加入次序，没有声明依赖。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/PortMapperConfigurer.java",
+    69,
+    "setSharedObject"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AbstractAuthenticationFilterConfigurer.java",
+    279,
+    "getSharedObject"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/SessionManagementConfigurer.java",
+    393,
+    "setSharedObject"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/CsrfConfigurer.java",
+    257,
+    "addLogoutHandler"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/CsrfConfigurer.java",
+    261,
+    "addSessionAuthenticationStrategy"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/SessionManagementConfigurer.java",
+    581,
+    "addAll"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/LogoutConfigurer.java",
+    334,
+    "add"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤间靠按类型取的共享袋传话；步骤是同级模块的两阶段回调，同阶段内顺序靠加入次序，没人检查，也没有失败处理。",
+  "also": [
+   "X02/S14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-07",
+  "name": "部件缺省实现逐级查找（DSL 显式值 → 共享对象 → 唯一 bean → 内置缺省）",
+  "what": "每个部件都要能被 DSL 或容器里的 bean 换掉，不换也能直接用。",
+  "fixed": "各 Configurer 的取值方法按固定优先级找：DSL 设的字段，再看共享对象，再看容器里类型唯一的 bean，最后 new 内置实现或报缺失；有的方法只走其中几级。LazyPasswordEncoder 把查找推迟到第一次用。",
+  "slot": "声明对应类型的 bean，或调 Configurer 的 setter。",
+  "check": "多数无：getIfUnique 在有多个 bean 时静默退到缺省。缺了没缺省的才报：RememberMe 缺 UserDetailsService 在 init 里 Assert，WebAuthn 在 configure 里抛（都在装配期）；CorsConfigurer 找不到任何源抛 NoSuchBeanDefinitionException。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RequestCacheConfigurer.java",
+    119,
+    "getRequestCache"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RequestCacheConfigurer.java",
+    124,
+    "getBeanOrNull"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RememberMeConfigurer.java",
+    422,
+    "getSharedOrBean"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RememberMeConfigurer.java",
+    424,
+    "state"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/HttpSecurityConfiguration.java",
+    317,
+    "createDelegatingPasswordEncoder"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/CorsConfigurer.java",
+    95,
+    "NoSuchBeanDefinitionException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "每个 Configurer 各写一遍查找顺序，没有公共入口，顺序不完全一致；选定后运行中不能换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-08",
+  "name": "登录过滤器配置模板（AbstractAuthenticationFilterConfigurer）",
+  "what": "表单、OAuth2、SAML2 等基于跳转登录页的方式，装配过滤器的步骤相同。",
+  "fixed": "init：补齐登录页、处理地址、失败地址和登出后地址的缺省 → 需要时放行这些地址 → 登记认证入口；configure：从共享对象取端口映射、请求缓存、认证管理器、会话策略、记住我、上下文仓库注入过滤器 → postProcess → addFilter。",
+  "slot": "子类在构造器给出认证过滤器，实现 createLoginProcessingUrlMatcher，可覆盖 init 追加自己的步骤。",
+  "check": "编译器（抽象方法必须实现）；过滤器类没有登记序号时 addFilter 在装配期抛错。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AbstractAuthenticationFilterConfigurer.java",
+    242,
+    "init"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AbstractAuthenticationFilterConfigurer.java",
+    278,
+    "configure"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AbstractAuthenticationFilterConfigurer.java",
+    310,
+    "addFilter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AbstractAuthenticationFilterConfigurer.java",
+    160,
+    "createLoginProcessingUrlMatcher"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/FormLoginConfigurer.java",
+    245,
+    "createLoginProcessingUrlMatcher"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 init/configure 两个方法里，子类只填过滤器和匹配器，不是登记进来的步骤。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-09",
+  "name": "把请求与认证信息传进 Reactor 上下文（SecurityReactorContextSubscriberRegistrar）",
+  "what": "Servlet 应用里用 WebClient 时，响应式链路可能换线程，仍要拿到当前请求、响应和认证。",
+  "fixed": "bean 初始化时挂全局 Hooks.onLastOperator，销毁时摘掉；每个订阅者若上下文里还没有该属性就套一层 CoreSubscriber 写入；值放在只认三个固定键的 LoadingMap 里，第一次取时才求值并记住。",
+  "slot": "无扩展点：三个取值器写死在构造器里，只能换 SecurityContextHolderStrategy。",
+  "check": "运行时：LoadingMap 的 get/put/remove 遇到三个键以外的键抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+    105,
+    "onLastOperator"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+    119,
+    "hasKey"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+    123,
+    "SecurityReactorContextSubscriber"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+    241,
+    "computeIfAbsent"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+    110,
+    "resetOnLastOperator"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "同接口套层只有框架自己这一层，层序和取哪些值都写死，使用者不能加层。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-10",
+  "name": "OAuth2AuthorizedClientManager 自动装配（OAuth2AuthorizedClientManagerRegistrar）",
+  "what": "应用只声明客户端登记库、已授权客户端库和个别授权类型的部件，管理器由框架拼好。",
+  "fixed": "没有现成管理器且两个库各恰有一个时注册工厂方法 bean；取全部 Provider bean，若只有一个 Delegating 就直接用，否则按授权码、刷新、客户端凭据、JWT bearer、令牌交换、其余的顺序拼（前三个缺了用缺省，后两个有 bean 或有令牌客户端才加），注入令牌响应客户端，最后交给 Consumer<DefaultOAuth2AuthorizedClientManager> 定制。",
+  "slot": "声明 OAuth2AuthorizedClientProvider、OAuth2AccessTokenResponseClient<…>、Consumer<DefaultOAuth2AuthorizedClientManager> bean。",
+  "check": "启动时（工厂方法 bean 被创建时）：同一内置类型的 Provider 有两个抛 BeanInitializationException。两个库数量不为 1 时静默不注册。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+    188,
+    "postProcessBeanDefinitionRegistry"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+    228,
+    "authorizedClientProviderBeans"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+    257,
+    "DelegatingOAuth2AuthorizedClientProvider"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+    267,
+    "accept"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/OAuth2ClientConfiguration.java",
+    395,
+    "BeanInitializationException"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

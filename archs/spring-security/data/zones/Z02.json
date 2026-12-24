@@ -1,0 +1,621 @@
+[
+ {
+  "id": "Z02-01",
+  "name": "授权裁决接口 AuthorizationManager / ReactiveAuthorizationManager",
+  "what": "任何“能不能做”的判断（按权限、按认证级别、恒允许/恒拒绝、按表达式）收成同一个接口，调用方只认裁决结果。",
+  "fixed": "必须实现 authorize，返回 AuthorizationResult 或 null（弃权）；默认方法 verify 只在结果非 null 且未放行时抛 AuthorizationDeniedException。响应式版的 verify 相反：空流也按拒绝处理。身份以 Supplier / Mono 传入，实现不取就不读。",
+  "slot": "实现 authorize（权限类、认证级别类、SingleResult 等都是实现），由拦截器、过滤器等调用方持有。",
+  "check": "编译器管方法签名；返回 null 的含义无人检查（同步 verify 放行、响应式 verify 拒绝）。hasRole 传了带 ROLE_ 前缀的角色名在构造管理器时抛 IllegalArgumentException（AuthorityAuthorizationManager.hasRole）。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationManager.java",
+    42,
+    "verify"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationManager.java",
+    57,
+    "authorize"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/ReactiveAuthorizationManager.java",
+    46,
+    "switchIfEmpty"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorityAuthorizationManager.java",
+    144,
+    "authorize"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthenticatedAuthorizationManager.java",
+    116,
+    "authorize"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "必填方法只有一个、默认方法把“弃权”解释成放行或拒绝"
+ },
+ {
+  "id": "Z02-02",
+  "name": "组合裁决 AuthorizationManagers.anyOf / allOf / not 与条件裁决",
+  "what": "多个判断要合成一个结论（任一放行、全部放行、取反、按身份条件分支）。",
+  "fixed": "按传入顺序挨个调 authorize，null 视为弃权跳过；anyOf 遇第一个放行即返回，allOf 遇第一个拒绝即返回；全部弃权时返回事先给的默认裁决（缺省 anyOf 拒绝、allOf 放行）。ConditionalAuthorizationManager 按谓词二选一；AllRequiredFactors 的 anyOf 把各组的缺项合并上报。",
+  "slot": "传入任意 AuthorizationManager；默认裁决可指定；Conditional 用 builder 给 whenTrue（必填）和 whenFalse（缺省恒放行）。",
+  "check": "编译器管类型；Conditional 缺 whenTrue 在 build() 时抛错；全部弃权被 allOf 默认放行，无人提醒。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+    66,
+    "for"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+    118,
+    "isGranted"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationManagers.java",
+    93,
+    "AuthorizationDecision(true)"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/ConditionalAuthorizationManager.java",
+    88,
+    "condition"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+    197,
+    "for"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "全体弃权时的默认结论由组合方给定"
+ },
+ {
+  "id": "Z02-03",
+  "name": "授权管理器工厂 AuthorizationManagerFactory",
+  "what": "hasRole、authenticated 这些常用规则在表达式和请求配置里要用同一套造法，还要能统一换角色前缀、接角色层级、追加多因子要求。",
+  "fixed": "表达式根对象的每个判断都先向工厂要管理器再 authorize；默认工厂造完后注入角色层级或 trustResolver，若配了 additionalAuthorization 就用 allOf 套在前面（permitAll、denyAll 不套）。",
+  "slot": "实现接口（每个方法都有默认实现，只覆盖要改的），或配置 DefaultAuthorizationManagerFactory；AuthorizationManagerFactories.multiFactor() 生成带附加要求的工厂。",
+  "check": "编译器管类型；setter 对 null 抛错。覆盖接口时漏掉某个方法就静默用默认实现（不带层级、前缀和附加要求）。用旧的 setRoleHierarchy 等而工厂不是默认实现时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationManagerFactory.java",
+    53,
+    "hasRole"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/DefaultAuthorizationManagerFactory.java",
+    171,
+    "allOf"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/DefaultAuthorizationManagerFactory.java",
+    152,
+    "createManager"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/expression/SecurityExpressionRoot.java",
+    204,
+    "isGranted"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationManagerFactories.java",
+    137,
+    "setAdditionalAuthorization"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-04",
+  "name": "多因子要求清单 AllRequiredFactorsAuthorizationManager + RequiredFactor",
+  "what": "要求当前身份同时具备若干认证因子，且有的因子有时效；不满足时要说清缺哪个、哪个过期。",
+  "fixed": "对清单逐条查身份里同名权限：没有记 MISSING；有时限的只认 FactorGrantedAuthority，签发时间加时限晚于当前时钟才算有效，否则记 EXPIRED；没有任何错误才放行，错误列表装进 FactorAuthorizationDecision。",
+  "slot": "用 builder 逐条加 RequiredFactor（权限名 + 可选 validDuration）；setClock 换时钟。",
+  "check": "构造和 build() 时要求清单非空；权限名写错没人查，只会永远 MISSING；有时限但权限对象不是 FactorGrantedAuthority 时一律判过期。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+    109,
+    "requiredFactors"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+    139,
+    "isBefore"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+    225,
+    "requireFactor"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/RequiredFactor.java",
+    213,
+    "validDuration"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "行只是要求（权限名 + 时限），没有各行自己的动作，全部满足才放行而非按序求值；实例建好后不能整体替换。",
+  "also": [],
+  "refine": "要求清单：逐行检查并收集所有未满足项"
+ },
+ {
+  "id": "Z02-05",
+  "name": "按用户名追加权限要求 RequiredAuthoritiesRepository",
+  "what": "只有部分用户需要额外因子（如开通了多因子的账号）。",
+  "fixed": "用当前身份的用户名查仓库；查不到（含未认证）直接放行，查到则要求全部具备。",
+  "slot": "实现 RequiredAuthoritiesRepository.findRequiredAuthorities；自带内存实现，可增删某用户的要求。",
+  "check": "编译器管接口；无运行期校验，身份为 null 时返回放行，需要靠与其他规则组合来拦匿名。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/RequiredAuthoritiesAuthorizationManager.java",
+    54,
+    "isEmpty"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/RequiredAuthoritiesAuthorizationManager.java",
+    67,
+    "findRequiredAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/RequiredAuthoritiesRepository.java",
+    39,
+    "findRequiredAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/MapRequiredAuthoritiesRepository.java",
+    33,
+    "implements"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "行的值是要求的权限名单而不是行为标志，只在一个点查；本分区只此一处使用。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-06",
+  "name": "角色层级展开 RoleHierarchy",
+  "what": "“管理员自然有普通用户权限”写一次，所有按权限的判断都认。",
+  "fixed": "建实例时把“高 > 低”的行解析成一步可达表，再算出传递闭包，发现环就抛 CycleInRoleHierarchyException；判权限前先用 getReachableGrantedAuthorities 把身份的权限展开。",
+  "slot": "用字符串或 builder（role().implies()）登记层级行，或自己实现接口；缺省 NullRoleHierarchy 原样返回。",
+  "check": "环在构造实例时（fromHierarchy / build）抛异常；不含 > 的行或写错的角色名静默无效。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+    221,
+    "CycleInRoleHierarchyException"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+    179,
+    "split"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+    298,
+    "implies"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchy.java",
+    43,
+    "getReachableGrantedAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthoritiesAuthorizationManager.java",
+    84,
+    "getReachableGrantedAuthorities"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "行是蕴含关系不是“条件→动作”，求闭包与顺序无关；实例不可变，运行中改行要换实例。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-07",
+  "name": "对象级权限判定 PermissionEvaluator",
+  "what": "“能否对这个对象做这个操作”的判断留给应用或 ACL 实现，表达式里只写 hasPermission。",
+  "fixed": "表达式根对象的 hasPermission 取当前身份转给评估器；两个重载分别收对象本身和 id+类型；没配置时用 DenyAllPermissionEvaluator 一律拒绝并记警告。",
+  "slot": "实现两个 hasPermission，设到表达式处理器上。",
+  "check": "编译器管接口；忘了配置时运行时一律拒绝（失败关闭），仅打 warn 日志。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/access/expression/SecurityExpressionRoot.java",
+    297,
+    "permissionEvaluator"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/expression/AbstractSecurityExpressionHandler.java",
+    57,
+    "DenyAllPermissionEvaluator"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/PermissionEvaluator.java",
+    45,
+    "hasPermission"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/expression/DenyAllPermissionEvaluator.java",
+    48,
+    "false"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-08",
+  "name": "表达式求值上下文模板 SecurityExpressionHandler / AbstractSecurityExpressionHandler",
+  "what": "方法、请求、消息等不同场合的安全表达式要用同一套装配：根对象、变量、bean 引用。",
+  "fixed": "createEvaluationContext 为 final：先造根对象，再造 EvaluationContext，挂 BeanResolver，再设根对象。方法版另有 Supplier 重载走同样步骤并延迟取身份。",
+  "slot": "子类实现 createSecurityExpressionRoot（必填），可覆盖 createEvaluationContextInternal；整个处理器也可替换。",
+  "check": "编译器（抽象方法）；表达式里引用不存在的方法或 bean 要到求值时才报 IllegalArgumentException。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/access/expression/AbstractSecurityExpressionHandler.java",
+    78,
+    "createEvaluationContext"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/expression/AbstractSecurityExpressionHandler.java",
+    81,
+    "setBeanResolver"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/expression/AbstractSecurityExpressionHandler.java",
+    109,
+    "createSecurityExpressionRoot"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/expression/method/DefaultMethodSecurityExpressionHandler.java",
+    104,
+    "createSecurityExpressionRoot"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里、子类填两个空，不是登记进来的步骤链。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-09",
+  "name": "方法鉴权注解表 @PreAuthorize / @PostAuthorize / @PreFilter / @PostFilter / @Secured / JSR-250",
+  "what": "每个方法需要什么权限就地写成声明，由通用的管理器读出来照做。",
+  "fixed": "按目标类和方法扫出唯一注解，解析成表达式或权限集合；求值结果可以是 Boolean、AuthorizationResult 或 AuthorizationManager，其它类型报错；求值中抛出的 AuthorizationDeniedException 原样抛出；没有注解返回 null，即放行。PostAuthorize 先把返回值放进上下文再求值。",
+  "slot": "在类或方法上写注解。",
+  "check": "表达式语法和类型错误在该方法首次调用时解析/求值才抛错；漏标注解静默放行；重复注解由扫描器在首次解析时报错（扫描器在别的分区）。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeExpressionAttributeRegistry.java",
+    63,
+    "parseExpression"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeAuthorizationManager.java",
+    85,
+    "null"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/ExpressionUtils.java",
+    60,
+    "IllegalArgumentException"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/SecuredAuthorizationManager.java",
+    88,
+    "secured"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/Jsr250AuthorizationManager.java",
+    106,
+    "RolesAllowed"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/prepost/PreAuthorize.java",
+    44,
+    "value"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S24",
+  "fit": "部分",
+  "gap": "只管鉴权一个横切面，不是全系统操作总表；行里没有处理函数和参数规格，没写的方法静默放行。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-10",
+  "name": "按（方法, 类）缓存解析结果 AbstractExpressionAttributeRegistry / AbstractAuthorizationManagerRegistry",
+  "what": "注解扫描和表达式解析很贵，每个方法只做一次。",
+  "fixed": "以 MethodClassKey 为键 computeIfAbsent，未命中调子类的 resolve 方法；JSR-250 用 NULL_MANAGER、@Secured 用空集合记“没有”；表达式属性表返回 null 时不入缓存，下次再解析。不清除。",
+  "slot": "框架内子类实现 resolveAttribute / resolveManager。",
+  "check": "编译器（抽象方法）；解析抛错则不缓存，下次调用再抛。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AbstractExpressionAttributeRegistry.java",
+    64,
+    "computeIfAbsent"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AbstractExpressionAttributeRegistry.java",
+    89,
+    "resolveAttribute"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AbstractAuthorizationManagerRegistry.java",
+    50,
+    "computeIfAbsent"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AbstractAuthorizationManagerRegistry.java",
+    36,
+    "NULL_MANAGER"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/SecuredAuthorizationManager.java",
+    83,
+    "computeIfAbsent"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "基类和子类都是包内可见，使用者换不了填充函数；表达式属性表不记“没有”。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-11",
+  "name": "方法鉴权拦截器链 AuthorizationAdvisor + AuthorizationInterceptorsOrder",
+  "what": "鉴权、过滤、返回值保护要在方法调用前后按固定次序插入，业务方法不动。",
+  "fixed": "顺序值集中在一个枚举（PreFilter→PreAuthorize→Secured→JSR250→SecureResult→PostAuthorize→PostFilter）。前置拦截器：裁决→发事件→拒绝交处理器，否则 proceed；后置：先 proceed 再裁决。过滤拦截器按元素求值，改入参或返回值。响应式版要求返回 Publisher 或协程，空裁决按拒绝。内层抛出的 AuthorizationDeniedException 由前置/后置拦截器交给拒绝处理器。",
+  "slot": "实现 AuthorizationAdvisor（切点 + 拦截器 + order），或给现成拦截器换 AuthorizationManager、切点、order。过滤前可接 PermissionCacheOptimizer 批量预载权限。装配在配置模块。",
+  "check": "切点不匹配就不拦；取不到身份在裁决要读时抛 AuthenticationCredentialsNotFoundException；响应式返回类型不对在调用时 Assert 失败。order 冲突无人查。@PreFilter 同步版就地修改传入的集合，要传可修改的集合。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationInterceptorsOrder.java",
+    31,
+    "AuthorizationInterceptorsOrder"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+    252,
+    "authorize"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+    271,
+    "proceed"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerAfterMethodInterceptor.java",
+    124,
+    "proceed"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/PreFilterAuthorizationMethodInterceptor.java",
+    138,
+    "filter"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationAdvisor.java",
+    35,
+    "interface"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/access/expression/method/DefaultMethodSecurityExpressionHandler.java",
+    158,
+    "cachePermissionsFor"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeReactiveMethodInterceptor.java",
+    145,
+    "switchIfEmpty"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-12",
+  "name": "拒绝后处理 MethodAuthorizationDeniedHandler + @HandleAuthorizationDenied",
+  "what": "被拒时不一定抛异常：有的方法要返回掩码值或 null，按方法指定。",
+  "fixed": "拦截器发现拒绝后，管理器若实现了处理器接口就用它（它再按方法属性里指定的处理器类分派），否则用抛异常的缺省处理器；返回值版默认退回调用版。处理器类按类型从容器取唯一 bean，没有容器时反射新建。",
+  "slot": "实现 handleDeniedInvocation（必填），可覆盖 handleDeniedInvocationResult，用 @HandleAuthorizationDenied(handlerClass=…) 挂到方法。",
+  "check": "处理器 bean 缺失或多于一个，在该方法首次解析时抛 IllegalStateException；无容器且没有公开无参构造器，在首次被拒时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+    290,
+    "handleDeniedInvocation"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/MethodAuthorizationDeniedHandler.java",
+    44,
+    "handleDeniedInvocation"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/MethodAuthorizationDeniedHandler.java",
+    58,
+    "default"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeExpressionAttributeRegistry.java",
+    103,
+    "IllegalStateException"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/ReflectiveMethodAuthorizationDeniedHandler.java",
+    58,
+    "newInstance"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/NullReturningMethodAuthorizationDeniedHandler.java",
+    39,
+    "null"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "处理器按方法注解指定类名选取"
+ },
+ {
+  "id": "Z02-13",
+  "name": "授权结果事件 AuthorizationEventPublisher",
+  "what": "审计等模块要知道放行和拒绝，但不能改结论。",
+  "fixed": "拦截器在拿到非 null 裁决后、据此行动前调发布器；Spring 实现先过谓词（缺省只发拒绝），再按结果发 Granted 或 Denied 事件；缺省发布器什么也不做。",
+  "slot": "监听事件；换发布器实现；setShouldPublishResult 改过滤条件。",
+  "check": "编译器；不配发布器就静默不发；管理器直接抛 AuthorizationDeniedException 时不发事件；响应式拦截器里没有发布器。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+    258,
+    "publishAuthorizationEvent"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/SpringAuthorizationEventPublisher.java",
+    68,
+    "shouldPublishResult"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/SpringAuthorizationEventPublisher.java",
+    75,
+    "AuthorizationDeniedEvent"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/AuthorizationEventPublisher.java",
+    51,
+    "publishAuthorizationEvent"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/NoOpAuthorizationEventPublisher.java",
+    33,
+    "class"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-14",
+  "name": "对象套鉴权代理 AuthorizationAdvisorProxyFactory / TargetVisitor 与 @AuthorizeReturnObject",
+  "what": "返回出去的领域对象（含集合、流、Optional、Mono）上的方法也要鉴权。",
+  "fixed": "已是代理就原样返回；否则让访问者链依次认领（类、响应式类型、容器类型，逐元素递归包装），第一个非 null 结果胜；没人认领就给对象本身建代理，挂上排好序的全部 advisor。返回值拦截器对标了注解的方法调用它。",
+  "slot": "setTargetVisitor 插入自己的访问者（用 TargetVisitor.of 串缺省链）；构造时给 advisor 列表。",
+  "check": "编译器；final 类只能按接口代理；不认识的容器静默退到代理容器对象本身，元素不受保护。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationAdvisorProxyFactory.java",
+    182,
+    "visit"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationAdvisorProxyFactory.java",
+    349,
+    "visit"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationAdvisorProxyFactory.java",
+    190,
+    "addAdvisors"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationAdvisorProxyFactory.java",
+    314,
+    "visit"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizeReturnObjectMethodInterceptor.java",
+    77,
+    "proxy"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "无人认领时退到缺省代理，不报错也不记录。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-15",
+  "name": "授权裁决的观测套层 ObservationAuthorizationManager（含响应式）",
+  "what": "给任意授权管理器加指标和链路，不改实现。",
+  "fixed": "开 Observation→包装身份供给以记下身份→调被套管理器→记结果、拒绝记错误→停止；拒绝处理器接口透传给被套者，没有则用抛异常缺省。",
+  "slot": "构造时给 ObservationRegistry 和被套管理器；可换 ObservationConvention。",
+  "check": "编译器；层序和是否套由装配处决定，无人查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+    75,
+    "delegate"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+    73,
+    "createNotStarted"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+    61,
+    "handler"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authorization/ObservationReactiveAuthorizationManager.java",
+    72,
+    "delegate"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有这一层，本分区没有层的登记与排序位置。",
+  "also": [],
+  "refine": ""
+ }
+]

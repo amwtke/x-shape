@@ -1,0 +1,62 @@
+{
+ "pages": [
+  {
+   "page": "x13/NEW-concurrent-session-limit.md",
+   "claims": 30,
+   "wrong": [
+    {
+     "was": "设备标识被复制只会互相接手",
+     "now": "补：拒绝模式下知道口令又拿到别人标识，也能顶掉那台设备",
+     "proof": "页面骨架 login 的 sameDevice 分支；H2 复现"
+    },
+    {
+     "was": "过期行在该账号下次登录时被接手",
+     "now": "要用到这个号时才被接手，有空号时过期行留着",
+     "proof": "页面骨架 login 的 free 循环"
+    }
+   ],
+   "skel": [],
+   "unsure": [
+    "骨架没改。续期写库频率只补了边界说明（节流写法未写进骨架、未测）"
+   ]
+  },
+  {
+   "page": "x17/S39-permission-change-evict.md",
+   "claims": 34,
+   "wrong": [
+    {
+     "was": "角色有上下级时连下级的人一起算 / 改父角色，子角色的用户也失效",
+     "now": "连继承了被改角色权限的角色的人一起算；上级包含下级权限的模型里要往上走",
+     "proof": "页面规则 2、RoleTree；推理"
+    },
+    {
+     "was": "relogin 的改动最多让人白登录一次（回滚也删会话）",
+     "now": "旧会话只在库里登录版本真的变了时才删",
+     "proof": "页面骨架 removeStale"
+    }
+   ],
+   "skel": [
+    "removeUser 改为 removeStale：原来提交之后、删会话之前刚用新口令登录的会话也被删（测试复现），现在只删登录版本旧的",
+    "RoleTree.withDescendants 改为 withHeirs，注释写明方向",
+    "边界补：登录代码骨架没写及其顺序"
+   ],
+   "unsure": [
+    "给角色加人与撤角色权限并发会漏人，仍是推断，未在真库上测"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [],
+  "moved": [],
+  "reworded": []
+ },
+ "ran": [
+  "arch_skel 两页：通过",
+  "excerpt_check 两页：坏块 0",
+  "会话数据库版 + H2 2.4 PostgreSQL 模式（自写 JDBC）：60 轮同设备两登录、两设备抢最后一位、32 并发混合设备，超额 0、同设备只占一个；100 轮 5 并发无 CONTENDED；上限调小；复制设备标识。32 并发下有 CONTENDED，与页面一致",
+  "会话内存版：本次只编译，未另跑",
+  "撤权骨架 + 内存假库：广播丢失、本机撤权、改口令后新登录、装载途中被清、提交后删会话前的新登录（改前失败、改后通过）",
+  "H2 上单独试 FOR UPDATE 两种先后：后来者都等待；只用 EXISTS 的更新在撤权未提交时仍影响 1 行",
+  "未跑：真 PostgreSQL/MySQL、真消息通道、RoleTree"
+ ]
+}

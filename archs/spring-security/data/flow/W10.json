@@ -1,0 +1,1262 @@
+{
+ "unit": "W10",
+ "results": [
+  {
+   "id": "Z01-16",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "匹配 POST /ott/generate 时解析出请求（解析不出就原样放行），生成令牌后交给成功处理器，链接怎么送到用户手里由它决定。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/ott/GenerateOneTimeTokenFilter.java",
+      70,
+      76
+     ]
+    },
+    {
+     "ring": "发出并记下",
+     "say": "记下这一步：随机值、用户名、过期时刻插进表里。过期时刻在发出时就定死，长短来自请求里的 expiresIn。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+      134,
+      138
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "先查再删。删到 0 行说明别人刚取走了，返回 null；靠数据库的删除行数分胜负，自己写时不能省掉这个判断。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+      151,
+      158
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "内存版用一次 remove 完成取走，并发时只有一个线程拿到对象；拿到以后才判过期，过期的也已经删掉了。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+      56,
+      60
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "第二次来、过期、从没发过，consume 都返回 null，这里一律抛 InvalidOneTimeTokenException 拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/OneTimeTokenAuthenticationProvider.java",
+      66,
+      69
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "响应式版同样拒绝：consume 返回空流时换成同一个异常。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/reactive/OneTimeTokenReactiveAuthenticationManager.java",
+      62,
+      66
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "过期判断放在删除成功之后：现在时刻晚于 expiresAt 就返回 null，令牌已经删掉，不会再有第二次机会。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+      159,
+      162
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "内存版没人取的过期令牌，只在签发时顺带清理，而且要积满 100 条才扫。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+      63,
+      72
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-05",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "登录成功且勾了记住我时，生成 series 和 token 存下再发 cookie。存失败只记日志，登录照常成功，只是没有这张 cookie。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      146,
+      156
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "校验通过后 series 不变换一个新 token，先存库再下发新 cookie；旧 token 从此作废。存库失败则拒绝这次自动登录。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      125,
+      135
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "换新的更新语句只按 series 定位，不带旧 token 条件；查、比、换三步之间没有锁。自己写时用带旧值条件的更新。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/JdbcTokenRepositoryImpl.java",
+      80,
+      83
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "按 series 查不到就拒绝。查得到但 token 不对，说明旧值被人再次使用：删掉该用户全部令牌并抛 CookieTheftException。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      104,
+      117
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "基类收尾：盗用异常清掉 cookie 后继续上抛；其余失败只记调试日志、清 cookie、返回 null，请求按未登录往下走。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+      145,
+      162
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "过期按上次换发时间加有效期算，每次成功使用都重新起算；排在 token 比对之后。过期只是拒绝，这里不删记录。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      118,
+      120
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z17-01",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "以授权码为例：授权通过后把授权码挂到一条授权记录上存下，之后换令牌时凭码查回这条记录。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+      320,
+      324
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "取用前先认领：以令牌值的 SHA-256 为键 putIfAbsent，只有原来没有键的那个请求返回 true。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      102,
+      105
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "认领到以后签发并保存；途中抛任何异常就撤掉认领，让同一个授权码还能重试。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      229,
+      236
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "成功时在同一次 save 里把授权码标成作废。认领不主动释放，靠保留期过期；刷新令牌流程则成功后释放认领。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      390,
+      394
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "事后再提交已用过的码：记录里它是作废状态，撤掉当初发出的令牌再拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      175,
+      183
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "并发提交撞上认领：先打重放记号，再重读一次授权，码已作废就撤已发令牌，然后拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      195,
+      210
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "认领赢家保存完再回头看记号：期间有人重放过，就撤掉刚发的令牌（优先撤刷新令牌，连带访问令牌），自己也拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      238,
+      242
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "认领键的保留期：调用方传了将来的时刻就用它，否则 5 分钟。到期后同一键可以重新认领，授权码能否再用看存下的记录。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      137,
+      141
+     ]
+    }
+   ],
+   "outside": "认领用的缓存接口 Cache 来自 Spring Framework；传入分布式缓存时 putIfAbsent 是否原子、过期如何清理由那个实现决定。",
+   "missing": []
+  },
+  {
+   "id": "Z17-05",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "PAR 第一步：校验过的请求连同随机 state 存成一条授权记录，把带 state 的 request_uri 发给客户端。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2PushedAuthorizationRequestAuthenticationProvider.java",
+      117,
+      132
+     ]
+    },
+    {
+     "ring": "发出并记下",
+     "say": "需要用户同意时，另生成一个 state 存进授权记录，同意页提交时凭它续接。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+      272,
+      281
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "request_uri 有效 300 秒。到期时刻直接拼在 state 里一起存，改了这段数字就查不到记录。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2PushedAuthorizationRequestUri.java",
+      48,
+      57
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "凭 request_uri 回来时才检查过期：过期就删掉记录并拒绝。没人回来的记录在这里无人清理；同意用的 state 没有过期检查。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+      162,
+      172
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "PAR 记录用完即整条删除。删除在授权码保存之后，查到与删除之间没有认领，并发提交在这里挡不住。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+      330,
+      336
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "同意通过后把 state 属性从记录里摘掉，和授权码一起保存；之后凭旧 state 查不到。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+      249,
+      254
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "用过（记录已删）或伪造的 request_uri 查不到记录，直接拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+      142,
+      147
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "同意提交凭 state 查不到就拒绝；查到了还要求当前登录人与发起人一致，否则同样拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+      115,
+      131
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z20-09",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "跳去授权服务器之前，授权码流程先把这次请求（含 state）存起来，再重定向。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+      233,
+      237
+     ]
+    },
+    {
+     "ring": "发出并记下",
+     "say": "默认存进 HTTP 会话，只有一个属性位置：同一会话里后发起的请求会覆盖先前那个。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizationRequestRepository.java",
+      68,
+      70
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "取走：state 参数对得上才读出来，读到就从会话删掉。先读后删两步，不是原子的。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizationRequestRepository.java",
+      77,
+      81
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "登录回调：取走返回 null（用过、伪造或 state 不符）就抛 authorization_request_not_found，拒绝。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2LoginAuthenticationFilter.java",
+      174,
+      179
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "授权码 Grant 过滤器：查不到暂存请求时判为不匹配，请求不处理、原样放行给链上下一个。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationCodeGrantFilter.java",
+      193,
+      197
+     ]
+    }
+   ],
+   "outside": "会话的存放和超时由 Servlet 容器管理。",
+   "missing": [
+    {
+     "ring": "过期怎么算",
+     "why": "暂存的授权请求不带到期时间，仓库取用时也不比时间，只随 HTTP 会话一起失效。"
+    }
+   ]
+  },
+  {
+   "id": "Z22-04",
+   "steps": [
+    {
+     "ring": "过期怎么算",
+     "say": "先卡时间：iat 必须落在现在前后各一个时钟偏差（缺省 30 秒）之内，超出就拒绝，不进缓存。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      103,
+      109
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "缓存条目的到期时刻是 iat 加偏差，之后这份证明本来就过不了时间检查；写入时顺带清掉过期条目。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      346,
+      363
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "首次见到就登记：先按公钥指纹扣配额（缺省 1000 条），超了按拒绝返回；再 putIfAbsent，撞上已有键就退回配额。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      305,
+      327
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "以 jti 的 SHA-256 为键写缓存；已经有了或缓存写不进去都返回校验失败。只拒绝这一次，不追回以前放行的请求。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      132,
+      141
+     ]
+    }
+   ],
+   "outside": "JWT 解析和验签由 Nimbus 完成；换用的分布式缓存由它自己负责原子性和过期。",
+   "missing": [
+    {
+     "ring": "发出并记下",
+     "why": "证明由客户端自己生成签名，框架不发放；服务端第一次记下它就是下面的登记那一步。"
+    }
+   ]
+  },
+  {
+   "id": "Z23-03",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "发认证请求前先存下它，再带着 SAMLRequest 和 RelayState 重定向（POST 绑定同样先存）。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/Saml2WebSsoAuthenticationRequestFilter.java",
+      114,
+      125
+     ]
+    },
+    {
+     "ring": "发出并记下",
+     "say": "Cache 版以发起请求里的 RelayState 参数为键，不是认证请求对象里的那个；两者要自己对齐，否则回来取不到。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/CacheSaml2AuthenticationRequestRepository.java",
+      57,
+      59
+     ]
+    },
+    {
+     "ring": "发出并记下",
+     "say": "发登出请求同样先存后发。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2RelyingPartyInitiatedLogoutSuccessHandler.java",
+      90,
+      96
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "登录回应：先把存下的请求删掉，再做认证。认证失败这条记录也已经没了。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/Saml2WebSsoAuthenticationFilter.java",
+      141,
+      142
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "Cache 版取走是先 get 再 evict，两步之间并发请求可能都读到。自己写时用缓存提供的原子取删。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/CacheSaml2AuthenticationRequestRepository.java",
+      67,
+      73
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "登出回应：取走并删除存下的请求；取不到（用过、没发过、RelayState 不符）回 400 拒绝。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutResponseFilter.java",
+      123,
+      128
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "登录回应带 InResponseTo 而取不到或对不上，记错误拒绝；不带 InResponseTo 则直接算通过（身份提供方主动发起）。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+      239,
+      253
+     ]
+    }
+   ],
+   "outside": "XML 解析和验签在 OpenSAML；会话存放和超时在 Servlet 容器，缓存淘汰在所选的 Cache 实现。",
+   "missing": [
+    {
+     "ring": "过期怎么算",
+     "why": "存下的请求没有到期时间，这几个仓库和过滤器取用时都不比时间，靠会话超时或缓存淘汰。"
+    }
+   ]
+  },
+  {
+   "id": "Z24-01",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "第一次请求：生成含随机挑战的选项，先存仓库再写给浏览器。",
+     "cite": [
+      "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/PublicKeyCredentialRequestOptionsFilter.java",
+      100,
+      105
+     ]
+    },
+    {
+     "ring": "发出并记下",
+     "say": "默认仓库存进 HTTP 会话的一个属性；传 null 就是删除。同一会话再要一次选项会覆盖上一份。",
+     "cite": [
+      "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/HttpSessionPublicKeyCredentialRequestOptionsRepository.java",
+      43,
+      48
+     ]
+    },
+    {
+     "ring": "取走或标记已用",
+     "say": "第二次请求：读出选项，读不到就抛 BadCredentialsException；读到立刻删掉再去验证，所以验证失败也已用掉。",
+     "cite": [
+      "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/WebAuthnAuthenticationFilter.java",
+      112,
+      121
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "再来一次时会话没有或属性已删，读出 null，上一步的过滤器据此拒绝。",
+     "cite": [
+      "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/HttpSessionPublicKeyCredentialRequestOptionsRepository.java",
+      51,
+      57
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "注册那一侧同样：读不到回 400，读到先删再验证。读和删是两步，并发请求可能都读到。",
+     "cite": [
+      "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/WebAuthnRegistrationFilter.java",
+      229,
+      234
+     ]
+    },
+    {
+     "ring": "过期怎么算",
+     "say": "5 分钟只写进下发给浏览器的选项；服务端的过滤器和会话仓库不按它判过期，实际靠会话超时。",
+     "cite": [
+      "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+      350,
+      357
+     ]
+    }
+   ],
+   "outside": "挑战与签名的比对在 webauthn4j；会话超时在 Servlet 容器。",
+   "missing": []
+  },
+  {
+   "id": "Z16-08",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "状态不是枚举，是三个判断：被作废、已过期、还没到 nbf；三个都否才算 isActive。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+      298,
+      329
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "invalidate 只置标记不删除；作废刷新令牌时连带访问令牌和尚未作废的授权码。授权里没有这种令牌时静默什么都不做。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+      504,
+      524
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "元数据的改动都经这里：换同类新令牌会沿用旧元数据（含作废标记）。传入的 consumer 可以任意改标记，这里不校验方向。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+      485,
+      496
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "模型本身不拦，靠使用方自己问 isActive；例如换令牌时刷新令牌不活跃就拒绝。自己写处理代码时漏问，没有人拦。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2RefreshTokenAuthenticationProvider.java",
+      142,
+      155
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z17-06",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "发起时一条记录挂两个码，都未作废即「待确认」；后面的状态全靠这两个码的作废标记和过期时间组合出来。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceAuthorizationRequestAuthenticationProvider.java",
+      171,
+      179
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "用户输入用户码且无需同意时：作废 userCode，轮询端即视为已同意。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceVerificationAuthenticationProvider.java",
+      195,
+      203
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "一项权限都没给就是拒绝：两个码一起作废。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceAuthorizationConsentAuthenticationProvider.java",
+      194,
+      203
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "同意：只作废 userCode，deviceCode 保持可用。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceAuthorizationConsentAuthenticationProvider.java",
+      214,
+      220
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "设备端换令牌成功：作废 deviceCode，和令牌一次保存。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+      334,
+      338
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "过期在轮询时发现：顺手作废 deviceCode 并报 expired_token。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+      150,
+      162
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "轮询顺序固定：userCode 还没作废报 authorization_pending（继续等）；之后 deviceCode 已作废报 access_denied（拒绝）。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+      177,
+      193
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "用户码查到但不活跃（用过、过期）就拒绝；是过期而未标记的顺手补上作废标记。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceVerificationAuthenticationProvider.java",
+      120,
+      130
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "唯一的转移入口",
+     "why": "没有统一的转移方法：四个 Provider 各自调 Builder.invalidate 再 save，条件写在各自的代码里。"
+    }
+   ]
+  },
+  {
+   "id": "Z14-05",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "需要认证时，异常转换过滤器先清空安全上下文、把当前请求记下来，再让入口点发起认证。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      218,
+      221
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "会话实现：先过匹配器，再要求允许建会话或已有会话，两关都过才存；否则静默不存，只记 trace 日志。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/HttpSessionRequestCache.java",
+      61,
+      81
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "认证成功后取记下的地址做重定向，这一步不删记录。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/SavedRequestAwareAuthenticationSuccessHandler.java",
+      87,
+      90
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "之后每个请求都经过这里问一次；匹配上就换成包装请求往下走，否则用原请求。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/RequestCacheAwareFilter.java",
+      61,
+      63
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "取出记录、比完整 URL，匹配才从会话删掉并返回带原方法、头、参数的包装请求。不匹配则保留记录。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/HttpSessionRequestCache.java",
+      112,
+      128
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "默认要求地址带 continue 参数才去查会话；没带直接返回 null，按原请求处理。用户一直不回来，记录随会话失效。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/savedrequest/HttpSessionRequestCache.java",
+      101,
+      111
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "响应式版只按路径和查询串匹配删记录，返回的仍是当前请求，不还原头、参数和方法。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/savedrequest/WebSessionServerRequestCache.java",
+      105,
+      113
+     ]
+    }
+   ],
+   "outside": "会话的存放与超时由 Servlet 容器（响应式版由 Spring Framework 的 WebSession）管理。",
+   "missing": []
+  },
+  {
+   "id": "Z14-08",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "另一次登录超出上限时，按最后请求时间挑最久没动的会话打过期标记；前面配置成超限抛异常时走不到这里。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+      156,
+      161
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "记下的只是登记表对象里的一个布尔值，不碰那个会话本身。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/SessionInformation.java",
+      60,
+      62
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "边界是被标记会话自己的下一次请求：过期则登出、回应并返回不放行；没有会话或登记表里没记录则照常放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+      134,
+      154
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "兑现动作一：依次执行登出处理器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+      171,
+      175
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "兑现动作二：默认过期策略直接写一段提示文字并提交响应，可换成别的策略。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+      226,
+      232
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "会话没再来就一直不兑现，记录靠会话销毁事件清掉。事件要注册 HttpSessionEventPublisher 才会发。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+      103,
+      116
+     ]
+    }
+   ],
+   "outside": "会话销毁事件由 Servlet 容器产生、经 Spring 事件机制传给登记表。",
+   "missing": []
+  },
+  {
+   "id": "Z14-12",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "进过滤器时用包装响应顶替原响应，「提交前要写头」这件事就挂在包装对象上。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/header/HeaderWriterFilter.java",
+      88,
+      89
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "触发点一：sendError 先执行钩子再交给原响应；重定向、flush、close 同理。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+      143,
+      148
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "触发点二：累计写出长度达到 Content-Length 或缓冲区大小时提前触发，因为这时容器可能自动提交。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+      265,
+      273
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "各触发点都走这里：开关没关才调子类钩子，调完关掉，只做一次。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+      279,
+      284
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "钩子最终写安全响应头；原子布尔再保证一次，被 disableOnResponseCommitted 关掉时直接跳过。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/header/HeaderWriterFilter.java",
+      131,
+      138
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "整条链都没触发提交就在 finally 里补写；下游抛异常也会写。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/header/HeaderWriterFilter.java",
+      90,
+      95
+     ]
+    }
+   ],
+   "outside": "真正的提交、缓冲区大小由 Servlet 容器决定。",
+   "missing": []
+  },
+  {
+   "id": "Z11-10",
+   "steps": [
+    {
+     "ring": "步骤表",
+     "say": "待结束清单来自登记表：匹配的记录一边摘除一边收进集合。没匹配到就是空清单，后面什么都不做。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/session/InMemoryOidcSessionRegistry.java",
+      79,
+      86
+     ]
+    },
+    {
+     "ring": "向前走",
+     "say": "对清单里每个会话，带上它的会话 Cookie 向本应用内部登出地址 POST 一次。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+      118,
+      135
+     ]
+    },
+    {
+     "ring": "失败后倒着撤",
+     "say": "响应式版逐个串行；任何错误都把那一条写回登记表并记下，最后有失败整体回 400。已成功的不撤。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+      95,
+      115
+     ]
+    },
+    {
+     "ring": "失败后倒着撤",
+     "say": "Servlet 版只接 RestClientException；自己写这一步时，任何异常都要接住、写回这一条，再接着处理下一条。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+      92,
+      103
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z05-02",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "自带实现只认 RUN_AS_ 开头的属性：在原权限上追加角色，造一个带 key 的临时令牌；没有这类属性返回 null。缺省的 NullRunAsManager 一律返回 null。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/RunAsManagerImpl.java",
+      80,
+      94
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "鉴权通过后拿临时身份：非空才换上下文，原上下文记进返回的 token；之后被保护的调用就在临时身份下执行。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      234,
+      249
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "归还写在 finally 里，方法抛异常也执行；每个拦截器子类都要自己这样写。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/aopalliance/MethodSecurityInterceptor.java",
+      67,
+      74
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "finally 调的归还方法：看 token 上的标志，换过身份才把原上下文放回。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      278,
+      286
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z05-13",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "发送或处理前：当前上下文压进线程内的栈，从消息头取身份建新上下文；取不到用匿名身份。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextChannelInterceptor.java",
+      123,
+      134
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "传播版多一步：发送前先把当前身份写进消息头（没有就写匿名），接收端才取得到。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextPropagationChannelInterceptor.java",
+      106,
+      112
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "接收端在 postReceive 或 beforeHandle 装上身份，之后的处理代码在这个身份下运行。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextPropagationChannelInterceptor.java",
+      120,
+      123
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "靠通道成对回调归还。传播版在 afterMessageHandled 归还。自己写时，每个会装上身份的回调都要配一个归还的回调。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextChannelInterceptor.java",
+      101,
+      115
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "异常时走同一个清理：弹栈还原；原上下文为空、栈为空或还原出错都直接清除。",
+     "cite": [
+      "messaging/src/main/java/org/springframework/security/messaging/context/SecurityContextChannelInterceptor.java",
+      144,
+      164
+     ]
+    }
+   ],
+   "outside": "回调的配对由 Spring Messaging 的通道保证。",
+   "missing": []
+  },
+  {
+   "id": "Z08-04",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "初始化、注入之后，是可销毁或要回调单例完成的对象才记进清单。只有初始化这步的异常被包装。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+      66,
+      79
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "对象交还给调用方使用；全部单例建完后，再对记下的对象逐个回调一次。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+      113,
+      118
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "容器关闭时按登记正序逐个 destroy（不是倒序），单个失败只记错误日志，继续下一个。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+      120,
+      130
+     ]
+    }
+   ],
+   "outside": "何时回调、何时销毁由 Spring Framework 的 BeanFactory 决定。",
+   "missing": [
+    {
+     "ring": "出错时释放",
+     "why": "处理中途抛异常时这里没有就地销毁，那个对象不会进清单；已登记的只能等容器调 destroy。"
+    }
+   ]
+  },
+  {
+   "id": "Z10-07",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "推出 issuer（配了用配置值，否则从请求 URL 推），建出本次请求的上下文对象。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+      66,
+      68
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "放进 ThreadLocal 后走链，过滤器和端点在这段时间里用 AuthorizationServerContextHolder.getContext() 读。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+      69,
+      70
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "清除就是 ThreadLocal.remove；换线程读到 null。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/context/AuthorizationServerContextHolder.java",
+      58,
+      60
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "正常返回和抛异常都经这个 finally。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+      72,
+      74
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-15",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "防重入：打过标记的请求直接放行。否则打标记，向仓库要一个延迟加载的上下文。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+      74,
+      79
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "响应式版只把惰性的 load 写进 Reactor Context（已有就不覆盖），随订阅结束失效，没有清理步骤。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/context/ReactorContextWebFilter.java",
+      47,
+      54
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "把延迟提供者放进 SecurityContextHolder，走后续过滤器；第一次读取时才真正加载。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+      81,
+      82
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "旧版过滤器在 finally 里先清空，再把链结束时的上下文存回仓库；新版只清不存。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SecurityContextPersistenceFilter.java",
+      119,
+      126
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "新版的清理在 finally，正常返回和抛异常都清空并去掉标记，避免线程复用时串身份。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+      84,
+      87
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z17-02",
+   "steps": [
+    {
+     "ring": "取副本或暂存",
+     "say": "从现有授权开一个构造器作暂存，向生成器要访问令牌；返回 null 立即抛错，什么都没落库。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      309,
+      318
+     ]
+    },
+    {
+     "ring": "取副本或暂存",
+     "say": "需要刷新令牌时同样挂到构造器上。这里返回 null 是放行（不发刷新令牌），类型不对才抛错。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      331,
+      345
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "全部生成完，作废授权码、build、一次 save。save 不比较版本，原子性看存储实现。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      390,
+      394
+     ]
+    },
+    {
+     "ring": "放弃",
+     "say": "任一步抛异常：构造器直接丢弃，撤掉授权码的认领让它能重试，异常继续上抛。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      232,
+      236
+     ]
+    },
+    {
+     "ring": "放弃",
+     "say": "已经提交之后发现并发重放，只能补偿：撤掉刚发的令牌并拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+      238,
+      242
+     ]
+    }
+   ],
+   "outside": "save 的事务性由 OAuth2AuthorizationService 的实现（如 JDBC）决定。",
+   "missing": [
+    {
+     "ring": "整体校验",
+     "why": "没有对新状态整体的校验步骤，只在生成每个令牌后逐个检查返回值。"
+    }
+   ]
+  },
+  {
+   "id": "Z20-14",
+   "steps": [
+    {
+     "ring": "放弃",
+     "say": "认证类型、主体类型、客户端登记任一不符就直接返回（更前面还排除无 openid、无 id_token、无事件发布器），原身份不动。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+      110,
+      129
+     ]
+    },
+    {
+     "ring": "取副本或暂存",
+     "say": "把响应里的新 id_token 解码验签，得到的只是局部变量。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+      220,
+      231
+     ]
+    },
+    {
+     "ring": "整体校验",
+     "say": "和当前身份逐项比：iss、sub、iat、aud、auth_time、nonce。任一项不过抛异常，原身份不动。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+      239,
+      255
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "全过才重新加载用户，组一个新的认证对象。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+      134,
+      142
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "发 OidcUserRefreshedEvent，本类到此为止，写回由监听器做。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+      143,
+      145
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "先设当前上下文，再存进仓库；两步不是原子的，拿不到请求对象时只改线程里的上下文。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcUserRefreshedEventListener.java",
+      51,
+      62
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "响应式版同样先校验再加载用户，然后直接存进安全上下文仓库，不发事件。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler.java",
+      126,
+      141
+     ]
+    }
+   ],
+   "outside": "id_token 的解码验签由 Nimbus 完成。",
+   "missing": []
+  }
+ ]
+}

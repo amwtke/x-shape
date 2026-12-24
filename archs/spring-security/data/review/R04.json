@@ -1,0 +1,213 @@
+{
+ "shape": "X01",
+ "verdicts": [
+  {
+   "id": "Z01-01",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "ProviderManager.java:175 先问 supports，返回非空即停，再问 parent（:215），全无人认领抛 ProviderNotFoundException（:248、:265）；AuthenticationProvider 是使用者实现并放进列表的 SPI。"
+  },
+  {
+   "id": "Z01-02",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "DelegatingReactiveAuthenticationManager.java:64 concatMap(+DelayError).next()：按序取第一个结果；与 ProviderManager 相比没有 supports、parent、擦凭据和事件，流程有实质差别，单列。",
+   "gap": "全部返回空时本类只给空 Mono，没有统一错误：Web 过滤器会报 IllegalStateException（AuthenticationWebFilter.java:123），RSocket 的 AuthenticationPayloadInterceptor.java:77 则不再往下走也不报错。"
+  },
+  {
+   "id": "Z02-14",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "AuthorizationAdvisorProxyFactory.java:182 访问者链第一个非空结果胜出，无人认领在 :186 起给对象本身建代理；TargetVisitor.of 让使用者插入候选。",
+   "gap": "无人认领退到缺省代理，不认识的容器只代理容器本身，元素不受保护，不报错也不记录。"
+  },
+  {
+   "id": "Z05-07",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "DelegatingMethodSecurityMetadataSource.java:72-81 按列表顺序取第一个非空属性（:75 break），候选是 MethodSecurityMetadataSource 实现。",
+   "gap": "都不认领返回空列表，AbstractSecurityInterceptor.java:205-213 缺省当公开调用放行（只有 rejectPublicInvocations 打开才拒绝），漏声明静默不受保护。"
+  },
+  {
+   "id": "Z08-06",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "AuthenticationConfiguration.java:119 按 @Order 依次应用配置器，前者配上后 auth.isConfigured() 使后者跳过（InitializeAuthenticationProviderBeanManagerConfigurer.java:63）。",
+   "gap": "认领靠「容器里恰有一个 bean」的框架内置配置器；都不认领时 performBuild 返回 null，改取 AuthenticationManager bean，也没有则 lazyBean 返回 null（AuthenticationConfiguration.java:124、:159），无统一错误。"
+  },
+  {
+   "id": "Z09-05",
+   "verdict": "move",
+   "to": "X02/S32",
+   "why": "ExceptionHandlingConfigurer.java:295-299 这段是各登录 Configurer 往共享登记表写（匹配器, 处理器），configure 时收口成组合实现；逐个认领的循环在 Z12-09。与 XML 侧同一件事的 Z07-04（X02/S32）同判。"
+  },
+  {
+   "id": "Z10-02",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "OAuth2TokenEndpointConfigurer.java:195-218：默认清单、自定义项插到下标 0、Consumer 改整表，再包成 DelegatingAuthenticationConverter/登记提供者；是认领链的排队一半，按上一批 Z22-02 的判法留 S04。",
+   "gap": "只负责排队，挨个认领的循环在 DelegatingAuthenticationConverter 与 ProviderManager；排在前面的自定义项抢走默认项的请求没有检查。"
+  },
+  {
+   "id": "Z11-05",
+   "verdict": "move",
+   "to": "X02/S32",
+   "why": "ServerHttpSecurity.java:1222-1231：各 Spec 向 defaultEntryPoints 登记候选，build 时收口（多个时最后登记者兜底），本身不逐个认领；与 Z09-05、Z07-04 同判。"
+  },
+  {
+   "id": "Z12-01",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "FilterChainProxy.java:252 按列表顺序第一个 matches 的链胜出；afterPropertiesSet 调 FilterChainValidator（:182）。SecurityFilterChain 由使用者提供。",
+   "gap": "无链匹配时 getFilters 返回 null（:256），请求原样放行、只记 trace（:220）：漏配即不受保护（fail-open），没有统一拒绝。"
+  },
+  {
+   "id": "Z12-09",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingAuthenticationEntryPoint.java:128-137：按序 matches，第一个匹配者处理，否则走缺省实现；认证管理器版缺省抛 AuthenticationServiceException（RequestMatcherDelegatingAuthenticationManagerResolver.java:49）。响应式三条同流程并入。"
+  },
+  {
+   "id": "Z12-14",
+   "verdict": "merge",
+   "into": "Z15-07",
+   "why": "DelegatingAuthenticationConverter 与响应式版步骤相同（按序取第一个非空，全空当作没带凭据）；响应式版多一个 continueOnError 出错开关，Z15-07 信息更全。"
+  },
+  {
+   "id": "Z13-14",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingSecurityContextRepository.java:118 读时取第一个 !isGenerated 的上下文，构造时给候选顺序；都没有时给生成的空上下文，即匿名请求，仍要过授权，是安全的明确缺省（写操作挨个全做，不影响读链）。"
+  },
+  {
+   "id": "Z15-01",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "WebFilterChainProxy.java:72-74 filterWhen(matches).next()，空则直接放行。与 Z12-01 分开：响应式一侧没有链顺序校验（WebFluxSecurityConfiguration.java:91 直接 new，无 validator）。",
+   "gap": "无链匹配时静默放行（fail-open），且链的先后顺序和兜底链无人检查。"
+  },
+  {
+   "id": "Z15-07",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingServerAuthenticationConverter.java:60 concatMap 取第一个非空；空结果由 AuthenticationWebFilter.java:114 统一放行给后续过滤器（匿名，仍过授权）。Servlet 版（Z12-14）并入，它的全空返回 null 同样由过滤器统一处理。"
+  },
+  {
+   "id": "Z15-14",
+   "verdict": "move",
+   "to": "X03/S23",
+   "why": "DelegatingReactiveAuthorizationManager.java:71、:85 是「匹配器→授权管理器」有序规则表、无匹配即拒绝，使用者逐行填表；Servlet 对应的 Z12-08 记 X03/S23，同机制同判（Servlet 版另有 anyRequest 次序断言，RequestMatcherDelegatingAuthorizationManager.java:120-161）。"
+  },
+  {
+   "id": "Z15-15",
+   "verdict": "merge",
+   "into": "Z12-09",
+   "why": "ServerWebExchangeDelegatingReactiveAuthenticationManagerResolver.java:88 第一个匹配否则缺省（缺省抛 AuthenticationServiceException，:51），与 Servlet 版步骤和规则相同。"
+  },
+  {
+   "id": "Z15-16",
+   "verdict": "merge",
+   "into": "Z12-09",
+   "why": "DelegatingServerAuthenticationEntryPoint.java:66 filterWhen.next() 加缺省入口（:50 回 401），与 Servlet 入口分派步骤相同。"
+  },
+  {
+   "id": "Z15-17",
+   "verdict": "merge",
+   "into": "Z12-09",
+   "why": "ServerWebExchangeDelegatingServerAccessDeniedHandler.java:73 第一个匹配否则缺省 403，与 RequestMatcherDelegatingAccessDeniedHandler 步骤相同。"
+  },
+  {
+   "id": "Z16-01",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingOAuth2TokenGenerator.java:61-65 第一个非 null 胜出；返回 null 由各授权 Provider 统一抛 server_error（如 OAuth2ClientCredentialsAuthenticationProvider.java:146），生成器接口可由使用者实现。"
+  },
+  {
+   "id": "Z19-02",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "DelegatingOAuth2AuthorizedClientProvider.java:72-76 第一个非空胜出，各实现用返回 null 表示不归我；使用者经 builder.provider() 加候选。",
+   "gap": "全部返回 null 时 DefaultOAuth2AuthorizedClientManager.java:200 静默沿用旧客户端或返回 null，授权类型没启用与令牌未过期分不开；builder 按类去重（OAuth2AuthorizedClientProviderBuilder.java:77）静默丢弃。"
+  },
+  {
+   "id": "Z20-02",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "ClientRegistrations.java:195、:280 是写死的三个元数据地址逐个试（4xx 换下一个），没有任何让使用者加候选的位置；同样流程的 Z22-15 记 OUT，两条应一致。"
+  },
+  {
+   "id": "Z20-04",
+   "verdict": "keep",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "DelegatingOAuth2UserService.java:66-68 第一个非 null 胜出；两个调用方都断言非空（OAuth2LoginAuthenticationProvider.java:129、OidcAuthorizationCodeAuthenticationProvider.java:164），无人认领由引擎一侧统一报错。"
+  },
+  {
+   "id": "Z23-05",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "BaseOpenSamlAuthenticationTokenConverter.java:109-114 只是三个私有方法的固定回退，使用者能换仓库和匹配器，但加不了认领者；不满足认领链的扩展点。"
+  }
+ ],
+ "added": [],
+ "refinements": [
+  {
+   "variant": "S04",
+   "name": "直接试：空值表示不认领",
+   "rule": "候选是否只有一个处理方法，返回 null/空 Mono 就换下一个（没有单独的 supports 判定）？",
+   "ids": [
+    "Z01-02",
+    "Z16-01",
+    "Z19-02",
+    "Z20-04",
+    "Z15-07"
+   ]
+  },
+  {
+   "variant": "S04",
+   "name": "匹配器配对分派",
+   "rule": "认领条件是否不写在实现里，而是登记时另配一个 RequestMatcher，按序第一个匹配的生效？",
+   "ids": [
+    "Z12-09",
+    "Z12-01",
+    "Z15-01"
+   ]
+  },
+  {
+   "variant": "S04",
+   "name": "无人认领时放行或给缺省",
+   "rule": "全部不认领时，引擎是放行/返回空/用缺省（而不是拒绝或报错）？放行的话漏配会静默失去保护。",
+   "ids": [
+    "Z12-01",
+    "Z15-01",
+    "Z05-07",
+    "Z02-14",
+    "Z13-14"
+   ]
+  }
+ ],
+ "searches": [
+  "脚本扫全部 src/main 的 .java/.kt 2655 个文件（去块注释）：循环内「非空即 return / .supports」24、concatMap|filterWhen…next() 8、findFirst() 3、class Delegating|Composite|Chain* 46、boolean supports|canHandle|can*() 98、orElse(null)|filter(nonNull) 7，合计 167 个文件，对照账本和锚点逐名过了一遍；未锚定的主要是账本记为 ext:（某接口的实现，已随接口立条）、access 模块投票器（Z05-04 X12/S22）、DelegatingSecurityContext*（Z03 X12/S41）、AuthenticationPrincipalArgumentResolver（读注解，不是认领链）。",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 125 个文件按 supports|Delegat|Composite|concatMap|filterWhen|findFirst|非空即 return|遍历 delegates 类字段 搜正文，命中 6 个：AbstractOAuth2Token、FieldUtils、RsaKeyHelper（普通判空），DelegatingTestExecutionListener、MessageMatcherAuthorizationManagerConfiguration、DelegatingEvaluationContext（单一委托包装/装配），按类名和命中串判定都不是认领链（未逐个通读）。",
+  "另看正文：BindAuthenticator.java:75-92（先按 DN 模式绑定、再走搜索的固定两步，候选不可加，接口已在 Z06-02 S01，不补）；JwtDecoderProviderConfigurationUtils（三地址试探，已有 Z22-15）。",
+  "补充 0 条。"
+ ],
+ "notes": [
+  "Z22-15（OUT）与 Z20-02 是同一种流程（三个元数据地址逐个试、4xx 换下一个、核对 issuer），代码各写一份；本单元把 Z20-02 移到 OUT 以求一致。若主持人认为写死候选也算认领链，两条应一起记 S04 部分。",
+  "Z15-14 移到 X03/S23 后与 Z12-08 同机制，可由 X03 单元决定是否合并。",
+  "Z09-05、Z11-05 移到 X02/S32 后是 Servlet/WebFlux 同一件事（差别：兜底取第一个/最后一个登记者），主持人可再合并。"
+ ]
+}

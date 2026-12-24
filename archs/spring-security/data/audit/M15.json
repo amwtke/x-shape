@@ -1,0 +1,125 @@
+{
+ "unit": "M15",
+ "searches": [
+  {
+   "re": "(?i)heartbeat|keepalive|keep-alive|watchdog|\\blease\\b|\\bping\\b",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "0 命中：没有心跳、租约、看门狗。"
+  },
+  {
+   "re": "@Scheduled|TaskScheduler|ScheduledExecutor|ScheduledFuture|scheduleAtFixedRate|scheduleWithFixedDelay|\\bTimer\\b|TimerTask|CronTrigger|\\.schedule\\(",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "一次性令牌清扫的 CronTrigger（已记 R21+1）和两个透传安全上下文的调度器包装。"
+  },
+  {
+   "re": "Flux\\.interval|Mono\\.delay|Thread\\.sleep|\\.delayElement|\\.timeout\\(|\\.orTimeout|\\.block\\(Duration",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "MiniKdc 测试工具 sleep；WebAuthn 选项里的 timeout(5 分钟) 只写进发给浏览器的参数。"
+  },
+  {
+   "re": "(?i)set\\w*Timeout\\w*\\(|\\bDuration \\w*[Tt]imeout",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "出站 HTTP 的连接与读超时写死或给缺省值，是参数；WebAuthn 选项的超时字段及其 Jackson 混入。"
+  },
+  {
+   "re": "(?i)deadline",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "0 命中。"
+  },
+  {
+   "re": "(?i)\\bidle|lastAccess|lastRequest|refreshLastRequest|LastUsed|lastSeen|lastActivity",
+   "uncovered": 20,
+   "looked": 20,
+   "note": "会话最后访问时间只用来在并发超限时挑最久没动的，没有人按它判过期；remember-me、WebAuthn 的最后使用时间只是记录或续写。"
+  },
+  {
+   "re": "(?i)removeExpired|cleanupExpired|cleanExpired|\\bevict|\\bpurge|cleanup\\(|cleanUp\\(",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "缓存 evict 是写后失效；两个一次性凭据登记表在写入时顺带清过期条目，清的是记录，不是盯一个会报到的对方，同一段已在 X08/NEW、X13/S26 下。"
+  },
+  {
+   "re": "(?i)timeToLive|\\bttl\\b|maxAge|setMaxInactiveInterval|getMaxInactiveInterval|expireNow",
+   "uncovered": 29,
+   "looked": 29,
+   "note": "有效期都是写进令牌、cookie、响应头的数值；expireNow 由并发控制主动置位，不是计时到期。"
+  },
+  {
+   "re": "isExpired\\(|hasExpired|getExpiresAt\\(\\)\\.isBefore|isBefore\\(\\w*[Nn]ow|\\.isAfter\\(\\w*[Ee]xpir",
+   "uncovered": 23,
+   "looked": 23,
+   "note": "全是用到时比一下是否过期（令牌、授权、会话标记），没有框架计时。"
+  },
+  {
+   "re": "CompletableFuture|\\.get\\(\\w+, ?TimeUnit|await\\(\\w+, ?TimeUnit|AsyncContext|AsyncListener|onTimeout|DeferredResult",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "只有 AsyncContext 的安全上下文包装。"
+  },
+  {
+   "re": "updateToken\\(|tokenValiditySeconds|getTokenValiditySeconds",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "remember-me 持久令牌：用到时比有效期、换新值续写，属用时校验。"
+  },
+  {
+   "re": "(?i)\\brenew|while ?\\(true\\)|for ?\\( ?; ?; ?\\)",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "没有续约循环；命中是 Kerberos 配置项名。"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+    150,
+    "refreshLastRequest"
+   ],
+   "why_not": "每次请求续写最后访问时间，但没有检查者按期限扫；过期标记（:140）只由并发控制置位，会话空闲过期归 Servlet 容器"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+    118,
+    "getTokenValiditySeconds"
+   ],
+   "why_not": "用到时才比有效期，通过后换值续写（:128）；没有周期检查和过期处置"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+    278,
+    "cleanup"
+   ],
+   "why_not": "写入时顺带清过期记录：没有定时器，处置写死为删除，没有别人填的位置"
+  },
+  {
+   "at": [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+    203,
+    "timeout"
+   ],
+   "why_not": "只是发给浏览器的建议超时，框架自己不计时"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+    190,
+    "schedule"
+   ],
+   "why_not": "框架周期扫过期行，但令牌不续约、处置写死为删行；同一段已由 R21+1 记在 X16/S36"
+  }
+ ],
+ "empty": {
+  "S37": "按 heartbeat/lease/watchdog/ping、定时调度、idle/lastAccess/lastRequest、清理与过期、renew 与常驻循环搜过。没有。最像的是 ConcurrentSessionFilter.java:150 加 SessionRegistry 的最后访问时间（有续写，差周期检查和按期限处置），其次是 JdbcOneTimeTokenService.java:190 的定时清扫（有周期检查，差对方续约和业务处置）。"
+ },
+ "out_claim": []
+}

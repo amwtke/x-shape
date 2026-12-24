@@ -1,0 +1,66 @@
+{
+ "shape": "X08",
+ "verdicts": [
+  {
+   "id": "Z17-06",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "OAuth2DeviceCodeAuthenticationProvider.java:145-192 按过期、userCode 未作废（authorization_pending）、deviceCode 已作废（access_denied）的顺序判；OAuth2DeviceVerificationAuthenticationProvider.java:119-126、198 与 OAuth2DeviceAuthorizationConsentAuthenticationProvider.java 的同意、拒绝分支分别作废一个或两个码。待确认、同意、拒绝、过期、兑换多个状态且有分支，是状态流转；兑换那一步的并发认领归 Z17-01。",
+   "gap": "手写流转：没有声明出来的状态和转移图，状态藏在 deviceCode、userCode 两个作废标记和过期时间的组合里，合法性由各 Provider 自己判断；没有扩展点。同意提交这一步按 state 找记录，不查两个码是否过期或已作废。"
+  }
+ ],
+ "added": [],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "凭据只认一次：原子认领或原子删除",
+   "rule": "判定「第一次」和记下「已用」是不是同一个原子操作（remove、按删除行数、putIfAbsent）？是就归这种。",
+   "ids": [
+    "Z01-16",
+    "Z17-01",
+    "Z22-04"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "凭据只认一次：先取后删，不防并发",
+   "rule": "先读出来核对，再另一步删除或改写，两步之间没有认领或条件更新？是就归这种。",
+   "ids": [
+    "Z17-05",
+    "Z20-09",
+    "Z23-03",
+    "Z24-01",
+    "Z13-05"
+   ]
+  }
+ ],
+ "notes": [
+  "Z17-06：也用到认领登记表（DeviceCode 206-250），但本条讲的是两个码的多状态流转，记 X08/P02，不并进凭据主题。同一个设备码顺序第二次提交在 190 行只得 access_denied，不撤已发令牌；只有并发路径撤（206-220、250）。",
+  "Z01-16（一次性令牌）：算，X08/NEW「凭据只认一次：一次性登录令牌」，单独一条。原子性：内存版一次 remove（InMemoryOneTimeTokenService.java:56）；JDBC 版先查后删，以删到 0 行判定被别人用掉（JdbcOneTimeTokenService.java:151-158），都是原子的。过期：取走之后才判（内存 57，JDBC 159），过期的也已删掉。第二次：consume 返回 null → InvalidOneTimeTokenException（OneTimeTokenAuthenticationProvider.java:66-68；响应式 OneTimeTokenReactiveAuthenticationManager.java:62-63），不追回。响应式服务只是转调同步内存版（InMemoryReactiveOneTimeTokenService.java:48），并在本条里。",
+  "Z17-01（认领登记表：授权码、设备码、刷新令牌、初始访问令牌）：算，X08/NEW「凭据只认一次：原子认领，撞上就追回」，作主条。原子性：putIfAbsent（OAuth2TokenSingleUseRegistry.java:104，内存版用 merge 256）；自定义 Cache 是否原子只靠约定。过期：claim 一律传 null，保留 5 分钟；长期防线是授权记录上的 invalidated/isActive（OAuth2Authorization.java:327-329）。第二次：授权码顺序重放在 175-183 撤已发令牌；并发重放在 195-209 记 replayed 并撤，胜者 238-242 复查后也撤；抛异常则 release（234）。设备码并发同上（206-250）。刷新令牌不同：认领只是互斥（201-204），成功后释放（276）；轮换时旧值顺序重放在 117-118 查不到记录，只报 invalid_grant，不撤整族；复用打开时本来就可多次用，并发重放才作废（262-271）。",
+  "Z18-05（动态注册初始访问令牌）：算，建议并进 Z17-01（同一个登记表、同样的 claim/release），现在的 X05/S08 只说了归还这一步。原子性：claim（OidcClientRegistrationAuthenticationProvider.java:189）。过期：claim 前查 isActive（165 起）。第二次：invalid_token，记了 replayed（190）但没有任何地方读，不追回；成功后靠作废标记长期挡（334-337）。纯 OAuth2 版 OAuth2ClientRegistrationAuthenticationProvider.java:150-181、306-313 是同一段，Z18-05 的位置里没引，并的时候补上。",
+  "Z17-05（state、request_uri）：算，X08/NEW「凭据只认一次：服务端续接钥匙（同意页 state、PAR request_uri）」，单独一条（不用认领登记表，取和删各走各的）。原子性：没有，findByToken 之后才 save 去掉 state 或 remove 整条（OAuth2AuthorizationCodeRequestAuthenticationProvider.java:142、289、332；OAuth2AuthorizationConsentAuthenticationProvider.java:220、252），并发提交能发出两份。过期：request_uri 300 秒，使用时查（162-166，时间戳是查询键的一部分，改了就查不到）；同意页 state 不查过期。第二次：查不到 → invalid_request，不追回。设备同意页的 state 同样处理（OAuth2DeviceAuthorizationConsentAuthenticationProvider 里 attrs.remove(STATE)）。",
+  "Z20-09（客户端回调核销 state、nonce）：算，X08/NEW「凭据只认一次：客户端回调认领授权请求」，单独一条，servlet 与响应式合一。原子性：没有，先 load 再 removeAttribute（HttpSessionOAuth2AuthorizationRequestRepository.java:74-82；WebSessionOAuth2ServerAuthorizationRequestRepository.java:80-99 是 get 后 remove）。过期：没有，随会话。第二次：登录过滤器 authorization_request_not_found（OAuth2LoginAuthenticationFilter.java:174-179），响应式同码（ServerOAuth2AuthorizationCodeAuthenticationTokenConverter.java:74-75），授权码 Grant 过滤器因匹配不上直接放行（OAuth2AuthorizationCodeGrantFilter.java:193-196）。nonce 没有单独登记，存在授权请求里比哈希（OidcAuthorizationCodeAuthenticationProvider 的 validateNonce），并在本条。Z20-08 仓库接口仍是 X01/S01。",
+  "Z23-03（SAML 认证请求、登出请求暂存）：算，X08/NEW「凭据只认一次：SAML 请求与回应配对」，单独一条。原子性：没有（HttpSessionSaml2AuthenticationRequestRepository.java:64-72 先取后删；CacheSaml2AuthenticationRequestRepository.java:63-77 先 get 后 evict；HttpSessionLogoutRequestRepository.java:83-90 同）。过期：没有。删除时机：认证之前（Saml2WebSsoAuthenticationFilter.java:141）、登出响应校验之前（Saml2LogoutResponseFilter.java:123）。第二次：认证响应带 InResponseTo 而无存档 → invalid_in_response_to（BaseOpenSamlAuthenticationProvider.java:241-245）；不带 InResponseTo 直接放行（239-240），等于不挡；登出响应返回 400（Saml2LogoutResponseFilter.java:124-127）。另：断言本身不去重，OneTimeUse 条件被判为有效，注释让应用自己查（BaseOpenSamlAuthenticationProvider.java:606-617）。",
+  "Z24-01（WebAuthn 挑战值）：算，X08/NEW「凭据只认一次：WebAuthn 挑战值」，单独一条。原子性：没有，load 后 save(null)（WebAuthnRegistrationFilter.java:229-234、WebAuthnAuthenticationFilter.java:115-120）。过期：options 带 5 分钟 timeout（Webauthn4JRelyingPartyOperations.java:203、354），过滤器和会话仓库都不按它判。第二次：注册回 400，登录抛 BadCredentialsException；验证失败也已删。与 Z20-09、Z23-03 只是做法相似、代码各自一套，不合并。",
+  "Z13-05（记住我 series+token 轮换）：算，X08/NEW「凭据只认一次：记住我令牌轮换，旧值再现即吊销」，单独一条。原子性：没有，取、比、updateToken 三步分开（PersistentTokenBasedRememberMeServices.java:103-128），JDBC 更新不带旧值条件（JdbcTokenRepositoryImpl.java:52、82），内存版只是单个方法 synchronized。过期：在比对之后查（117）。第二次：旧 token 配对得上的 series → removeUserTokens 删该用户全部令牌并抛 CookieTheftException（110-115）。Z13-04 仓库接口仍是 X01/S01。",
+  "Z22-04（DPoP 证明 jti）：算，X08/NEW「凭据只认一次：见过的证明编号登记」，单独一条（首次出现即登记，不是发出后取走；也不复用 Z17-01 的登记表）。原子性：cache.putIfAbsent（DPoPProofReplayValidator.java:136），自定义 Cache 原子性靠约定。过期：先查 iat 在时钟偏差窗口内（103-109），登记保留到 iat+偏差，盖住整个窗口。第二次：校验失败（invalid_dpop_proof），不追回。Z22-05 容量上限仍是 X13，Z22-03 校验栈仍是 X12/S22。",
+  "Z13-06（无状态签名记住我 cookie）：不算。只重算签名、查到期时刻，没有任何用过与否的记录，有效期内可无限次用；留 OUT。",
+  "Z12-23（Digest nonce）：不算。nonce 是自带到期时间和签名的无状态值，只查过期（DigestAuthenticationFilter.java:198、425），不记 nc，也不记用没用过；留 OUT。",
+  "Z05-14（WebSocket CSRF）：不算。握手时把令牌放进 WebSocket 会话属性（CsrfTokenHandshakeInterceptor.java:49-68），每条 CONNECT 只比对不消费（XorCsrfChannelInterceptor.java:53-66）；Z14-01、Z15-21 的 CSRF 令牌同理可重复用，登录登出时更换。",
+  "Z16-08（令牌作废标记与级联）：不算单独的凭据条目。它是 Z17-01、Z17-06 记「已用/已撤」的存储和级联撤销，不含取走和二次使用处置；留 OUT。",
+  "Z06-06（CAS 无状态票据缓存）：不算，方向相反：缓存结果就是为了同一张票据反复用（CasAuthenticationProvider.java:126-137）。服务票据只能用一次由 CAS 服务器保证，本框架里没有。",
+  "Z06-10（CAS 网关试探标记）：不算。会话里的「试过一次」是防重定向循环的开关，不是发给对方的凭据，第二次只是不再跳转。",
+  "Z14-05、Z15-24（请求缓存回放）：不算。取回后删掉，但存的是请求不是凭据，第二次只是按原请求处理，没有拒绝。",
+  "Z12-22、Z15-12（一次性令牌签发端点）：不算，只发不核销，核销在 Z01-16。Z15-04（CSP 随机数）只生成不核销，也不算。",
+  "没有机制、无条目可记的地方（写 report 时可当缺口）：JWT 客户端断言不查 jti 重放（JwtClientAssertionDecoderFactory.java 全文无 jti）；OIDC 后端登出令牌只要求 jti 非空、不去重（config/web/server/OidcBackChannelLogoutTokenValidator.java:103）；SAML 断言不去重（见 Z23-03）。",
+  "横向结论：算的有 Z01-16、Z17-01（Z18-05 并入）、Z17-05、Z20-09、Z23-03、Z24-01、Z13-05、Z22-04，共 8 条，都记 X08/NEW；原子的只有 Z01-16、Z17-01、Z22-04。只有 Z17-01（授权码、设备码、并发刷新）和 Z13-05 在第二次使用时追回已发的东西。"
+ ],
+ "searches": [
+  "在全部 */src/main 的 *.java 里搜 \\b(consume|consumed|used|invalidate|invalidated|replay|jti|nonce|challenge|removeAuthorizationRequest|removeAuthorization|SingleUse|OneTime|singleUse|putIfAbsent)\\b 和 .remove(（去掉注释和 import 行）：354 行命中。看过文件分布后，打开正文约 30 处：ott 三个服务、认领登记表及全部调用方、授权码、刷新、设备三个兑换 Provider、同意与 PAR、两个动态注册 Provider、DPoP 重放校验、客户端授权请求仓库与回调过滤器、SAML 三个仓库与过滤器和 InResponseTo/OneTimeUse、WebAuthn 两个过滤器、记住我、Digest、请求缓存、WebSocket CSRF、CAS。其余是 Map 清理、会话管理、LDAP 属性、配置解析，与凭据只认一次无关。没有发现没人记的机制。",
+  "搜 SingleUseRegistry 调用、.invalidate(、isInvalidated()、isActive()、authorizationService.remove(：逐条对到 Z17-01、Z17-05、Z17-06、Z18-05、Z16-08；撤销端点和内省只查或只置作废标记，不是单次使用。",
+  "另搜 kerberos、cas、ldap 里的 replay|nonce：只有 KerberosMultiTier.java:100 关掉 GSS 重放检测的一行调用和 CAS 网关续原请求的注释，不是本框架的状态流转。",
+  "多状态流转（P02）另看了账本里与 X08 有关的候选：授权记录作废标记（Z16-08）、设备流（Z17-06）、会话过期位（Z03-08，单向一位，主归属 X17）；没有发现其他三态以上的手写流转需要补。"
+ ]
+}

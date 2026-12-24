@@ -1,0 +1,120 @@
+{
+ "shape": "X01",
+ "verdicts": [
+  {
+   "id": "Z04-02",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "DelegatingPasswordEncoder.java:192-206 构造时校验 id 与前后缀，:242-248 按哈希里的 {id} 查表、查不到交缺省匹配器，:298 未登记即抛。流程、登记表（构造参数 Map）、规则三样齐。"
+  },
+  {
+   "id": "Z07-01",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "SecurityNamespaceHandler.java:100-117 按元素本地名查 parsers 表，查不到 fatal；但表只在 :167-201 本类的 loadParsers 里写死，外面没有登记口。",
+   "gap": "键表写死在本类，别的模块加不了元素；Spring 的 NamespaceHandlerSupport 可由子类登记，这里不能。"
+  },
+  {
+   "id": "Z12-10",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "DelegatingAuthenticationFailureHandler.java:68-77 与 DelegatingAccessDeniedHandler.java:65-73 按登记次序取第一个 isAssignableFrom 的项，否则缺省；表由使用者经构造器交入并断言非空。宽类型在前盖住窄类型无人查。"
+  },
+  {
+   "id": "Z12-11",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "DelegatingMissingAuthorityAccessDeniedHandler.java:106-121 按缺失权限名查入口表，首个命中存请求、放因子错误、调 commence，全不中走缺省 403；Builder.addEntryPointFor(:216) 登记。权限名写错只落缺省。"
+  },
+  {
+   "id": "Z14-13",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "ThrowableAnalyzer.java:64-72 用类层次比较器排序，:171-179 取第一个 isInstance 的抽取器；initExtractorMap/registerExtractor(:96,:123) 可由子类扩（仓库里两个 DefaultThrowableAnalyzer 子类）。verifyThrowableHierarchy 只有内置的 INVOCATIONTARGET 抽取器自己调(:54)，不强制别的抽取器。"
+  },
+  {
+   "id": "Z21-06",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "WithSecurityContextTestExecutionListener.java:138-155 从元注解的 factory 直接建工厂、按泛型参数找使用者注解、按 setupBefore 兑现，:196 清理。与 Spring 的 @BeanOverride 同尺。",
+   "gap": "没有按键查的集中登记表：处理者类由注解声明直接指名。"
+  },
+  {
+   "id": "Z22-08",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "JwtIssuerAuthenticationManagerResolver.java:150-156 读 iss 后问解析函数，null 即拒；:209-215 缺省实现先过信任判定再按 issuer 现造并缓存；响应式版用 Mono.cache 不缓存失败。",
+   "gap": "键到实现的对应是一个函数（缺省按需现造），没有登记表，重复登记无从检查。"
+  },
+  {
+   "id": "Z22-14",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "NimbusJwtEncoder.java:190-208 按 JWS 头造匹配器向 JWKSource 查，0 把抛错，多把交 jwkSelector，缺省直接抛错(:114-120)。与 Spring Z02-19（登记值是数据仍记 S02 部分）同尺。",
+   "gap": "登记的是密钥数据不是实现代码；匹配由 Nimbus 的 JWKSelector 做，框架只造匹配条件和处理多把的情况。"
+  },
+  {
+   "id": "Z23-04",
+   "verdict": "move",
+   "to": "X03/NEW",
+   "why": "InMemoryRelyingPartyRegistrationRepository.java:58-66 一行一个对接方的参数数据、重复 id 拒绝，DefaultRelyingPartyRegistrationResolver.java:105-110 查到后走同一套协议代码。各家只是参数不同，按构形速查用表；与 Z20-01 ClientRegistrationRepository（X03/NEW）同一种情况，应同判。"
+  },
+  {
+   "id": "Z25-02",
+   "verdict": "keep",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "OpenSaml5AuthenticationProvider.java 的 AssertionValidator.Builder 预装条件与主体确认校验器清单、使用者增删、build 组装，:673 setValidationContextParameters 整体替换 paramsConsumer（会顶掉 build 装的时钟偏差）；按条件类型分派在 OpenSAML。",
+   "gap": "框架只组装清单和参数，按键分派的循环在第三方库。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "grep 'Map<(String|Class|…类型),…(Handler|Provider|Converter|EntryPoint|Factory|Resolver|Decoder|Encoder|Manager|Parser|Strategy|Validator…)>' 全部 src/main(含 opensaml5Main)：55 行，逐个文件对照账本；余下是缓存(Jwt*DecoderFactory, AbstractAuthorizationManagerRegistry)、configurer 按类登记(Z08-01)、claim 转换表(X03/S28)、JwtValidators(Z22-02)，没有漏掉的 S02",
+  "grep 'isAssignableFrom(|supportsType(' 非 supports() 方法：按类型分派的只有 DelegatingAccessDeniedHandler/FailureHandler、ThrowableAnalyzer(已立条)与 SecurityConfigurerAdapter 的 CompositeObjectPostProcessor(Z08-03，钩子不是选一家)",
+  "find *Delegating*.java 全部 src/main 约 50 个文件名：按 RequestMatcher/交换匹配或逐个问的是 S04/X03，不是按键查表；按键查的已在本单元",
+  "账本 none:UTIL/GLUE/BASE/ALG 125 个文件正文搜 'Map<|containsKey|switch (|register'：命中 20 个（PortMapperImpl 是端口映射数据、ChannelAttributeFactory/PasswordEncoderParser 是单次解析、JoseHeader 是取值对象等），看命中行判断，无一是带扩展点的键到实现分派",
+  "对照 zones 里名称含 Repository/登记表/按…查的条目约 50 条：存储接口类记 S01，不重复"
+ ],
+ "refinements": [
+  {
+   "variant": "S02",
+   "name": "数据自带键，精确查表",
+   "rule": "键是不是从被处理的数据里直接取出（哈希前缀、元素名、缺失权限名），精确查到唯一一家、查不到走缺省或报错？",
+   "ids": [
+    "Z04-02",
+    "Z07-01",
+    "Z12-11"
+   ]
+  },
+  {
+   "variant": "S02",
+   "name": "异常类型当键，按类层次匹配",
+   "rule": "键是不是异常类型、一个异常能匹配多行，靠登记次序或层次排序取第一行？",
+   "ids": [
+    "Z12-10",
+    "Z14-13"
+   ]
+  },
+  {
+   "variant": "S02",
+   "name": "没有集中表，由声明或函数指名",
+   "rule": "处理者是查集中登记表得到，还是由注解自己指名、或由一个函数按键现造？",
+   "ids": [
+    "Z21-06",
+    "Z22-08"
+   ]
+  }
+ ],
+ "notes": [
+  "Z23-04 移到 X03/NEW，与 R06 的 Z20-01 同名同类（SAML 与 OAuth2 各有代码，不合并）。"
+ ]
+}

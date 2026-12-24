@@ -1,0 +1,179 @@
+{
+ "unit": "M07",
+ "searches": [
+  {
+   "re": "[Rr]etr(y|ie[sd]\\b)|[Bb]ack[Oo]ff|[Rr]ecover|[Rr]econnect",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "全框架没有退避或重试组件：命中的是 RetryWithHttp(s) 入口点（重定向让浏览器换协议再来）和两处 LDAP reconnect（换身份绑定，只做一次）。"
+  },
+  {
+   "re": "\\battempts?\\b|maxAttempts|[Rr]econnect|retryWhen|\\.retry\\(",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "没有 attempts 计数、retryWhen 或 .retry(。"
+  },
+  {
+   "re": "RetryTemplate|RetryPolicy|BackOff|maxRetries|failureCount|failedAttempts|[Ll]ockout",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "零命中：既不用 Spring 的重试件，也没有失败次数阈值。"
+  },
+  {
+   "re": "while \\(true\\)|for \\(;;\\)|\\bdo \\{|while \\(!?\\w+\\.compareAndSet",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "零命中：没有任何无限环、do-while 或 CAS 重做环。"
+  },
+  {
+   "re": "while \\(",
+   "uncovered": 33,
+   "looked": 33,
+   "note": "逐个看命中行：解析、遍历、GSS 握手；没有一个是失败后重做（KerberosMultiTier 见 near）。"
+  },
+  {
+   "re": "compareAndSet|getAndUpdate|updateAndGet|accumulateAndGet|\\.replace\\(\\w+, *\\w+, *\\w+\\)",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "全是单次置位或清理权认领，没有失败后回头重算。"
+  },
+  {
+   "re": "OptimisticLock|DuplicateKeyException|DataIntegrityViolation|ConcurrentModification|[Vv]ersion\\w*\\s*(==|!=)|and version\\s*=|WHERE[^\\\"]*version",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "没有版本列、条件版本更新或乐观锁异常的捕获。"
+  },
+  {
+   "re": "createOrRetrieve\\w*|\\bupsert\\b|int updated\\s*=|rows\\s*==\\s*0|== 0\\)\\s*\\{?\\s*(this\\.)?insert",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "先改后插或先查后插，撞车时没有重做（见 near）。"
+  },
+  {
+   "re": "findById\\([^)]*\\);\\s*$|existing\\w* != null\\)|== null\\)\\s*\\{\\s*(this\\.)?insert\\w+\\(|insert[A-Z]\\w+\\(",
+   "uncovered": 24,
+   "looked": 24,
+   "note": "JDBC 存储的 save 都是一次性分支，没有冲突后重读重算。"
+  },
+  {
+   "re": "cacheWasUsed|forceRefresh|forceUpdate|removeUserFromCache|reload\\w*\\(",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "找到两处「缓存值失败就回源再试一次」：认证模板和 Digest 过滤器（also_add）。"
+  },
+  {
+   "re": "preCheck|performPreCheck|getUserFromCache",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "同上两处的调用链；CachingUserDetailsService 只装载不重试。"
+  },
+  {
+   "re": "[Ff]all ?[Bb]ack",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "命中多是「回退」式查找和路径匹配缺省，不是失败后重试。"
+  },
+  {
+   "re": "onErrorResume\\(|onErrorReturn\\(",
+   "uncovered": 19,
+   "looked": 19,
+   "note": "都是把异常翻译成失败处理或空结果，没有重订阅原操作。"
+  },
+  {
+   "re": "switchIfEmpty\\(\\s*(Mono\\.)?defer|\\.repeat\\w*\\(",
+   "uncovered": 16,
+   "looked": 16,
+   "note": "空结果兜底和缺省值；JWK 换钥重取已记在 Z22-06。"
+  },
+  {
+   "re": "removeAuthorizedClient|invalid_grant|INVALID_GRANT|ClientAuthorizationRequiredException",
+   "uncovered": 35,
+   "looked": 35,
+   "note": "失败只删缓存令牌并抛给调用方，不重发请求（Z19-03、Z20-13）。"
+  },
+  {
+   "re": "HttpStatus\\.UNAUTHORIZED|SC_UNAUTHORIZED|getStatusCode\\(\\)\\s*(==|\\.value\\(\\)\\s*==)",
+   "uncovered": 28,
+   "looked": 28,
+   "note": "全是回 401 或按 401 识别令牌失效，没有「收到 401 带凭据重发」的客户端逻辑。"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z01-09",
+   "shape": "X07",
+   "variant": "S12",
+   "why": "AbstractUserDetailsAuthenticationProvider.java:158-170：用缓存用户做前置检查或口令核对失败时，固定改走更贵的一级（retrieveUser 回源）再判一次，回源仍失败才抛。部分：只有两级、写死在模板里，没有次数和时限配置。"
+  },
+  {
+   "id": "Z12-24",
+   "shape": "X07",
+   "variant": "S12",
+   "why": "DigestAuthenticationFilter.java:171-176：摘要对不上且用的是缓存值时回源装载、覆盖缓存、重算一次，:185 仍不对才失败。部分：两级写死在过滤器里。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoderProviderConfigurationUtils.java",
+    184,
+    "for"
+   ],
+   "why_not": "按固定顺序试几个元数据地址，4xx 换下一个：是同等代价的候选认领，不是升级手段，也不重做同一次。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+    34,
+    "SingletonSupplier"
+   ],
+   "why_not": "装载失败不缓存、下次调用再建：框架不持循环、不定次数和间隔，已记 Z22-07。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    183,
+    "RemoveAuthorizedClientOAuth2AuthorizationFailureHandler"
+   ],
+   "why_not": "被资源服务器拒绝后只删掉缓存令牌，本次请求不重发，升级到重新授权靠下一次请求。"
+  },
+  {
+   "at": [
+    "acl/src/main/java/org/springframework/security/acls/jdbc/JdbcMutableAclService.java",
+    164,
+    "createOrRetrieveSidPrimaryKey"
+   ],
+   "why_not": "先查后插主键，并发撞唯一约束就失败；没有版本凭据也没有重做环（差 S13 的两样）。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/JdbcOAuth2AuthorizedClientService.java",
+    171,
+    "rows"
+   ],
+   "why_not": "更新 0 行就插入，插入撞车不回头重试。"
+  },
+  {
+   "at": [
+    "kerberos/kerberos-core/src/main/java/org/springframework/security/kerberos/authentication/KerberosMultiTier.java",
+    107,
+    "established"
+   ],
+   "why_not": "是 GSS 握手环不是重试。"
+  },
+  {
+   "at": [
+    "access/src/main/java/org/springframework/security/web/access/channel/RetryWithHttpsEntryPoint.java",
+    37,
+    "RetryWithHttpsEntryPoint"
+   ],
+   "why_not": "名字带 Retry，实际是发重定向让浏览器改用 HTTPS。"
+  }
+ ],
+ "empty": {
+  "S13": "搜了 compareAndSet 一族、版本列与条件更新、乐观锁和唯一约束异常、while/for/do 环、RetryTemplate，均无「冲突后整段重读重算」。最像的是 JdbcMutableAclService.java:164 和 JdbcOAuth2AuthorizedClientService.java:171 的先查（改）后插，差版本凭据和重做环；SupplierJwtDecoder.java:34 只是失败不缓存。结论：没有。",
+  "S12": "没有登记成表、带目标检查和终局动作的阶梯。最像的是两处两级写死的「缓存失败改回源」：AbstractUserDetailsAuthenticationProvider.java:168 与 DigestAuthenticationFilter.java:173，差次数时限配置和可插入的级；因代码已记在 X17 下，按部分记入 also_add（Z01-09、Z12-24），不另立新条。"
+ },
+ "out_claim": []
+}

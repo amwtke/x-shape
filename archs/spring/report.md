@@ -144,6 +144,8 @@
 | [X08 状态机](x8/README.md) | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
 |  | P02 | 一个状态字段，比较旧值再推进 | 5 | [P02-cas-advance](x8/P02-cas-advance.md) |
 |  | P02 | 每个状态只写它允许的动作 | 7 | [P02-state-methods](x8/P02-state-methods.md) |
+|  | **新写法** | 发出去的凭据只认一次 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/NEW-one-time-token.md) |
+|  | **新写法** | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/NEW-callback-inbox.md) |
 | [X09 数据流图](x9/README.md) | P03 | P03 流式数据流图 | — | 没有，借 [pipeliner 的例子页](../pipeliner/x9/P03-batch-graph.md) |
 | [X10 发布与下线](x10/README.md) | S15 | 建好了才露面，建失败整体撤掉 | 5 | [S15-build-then-publish](x10/S15-build-then-publish.md) |
 |  | S15 | 停的时候先不收新的，等在途做完再释放 | 4 | [S15-executor-lifecycle](x10/S15-executor-lifecycle.md) |
@@ -173,7 +175,8 @@
 |  | **新写法** | 让各模块往同一个对象上加配置（回调不返回值） | 14 | [NEW-mutate-in-place](x12/NEW-mutate-in-place.md) |
 |  | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 3 | [NEW-relay-rewrite](x12/NEW-relay-rewrite.md) |
 |  | **新写法** | 各家各出一份，框架收齐再合并使用 | 3 | [NEW-collect-contributions](x12/NEW-collect-contributions.md) |
-| [X13 限额与流控](x13/README.md) | **新写法** | 限同时在跑几个：短调用等一小会儿或当场拒 | 2 | [NEW-concurrency-throttle](x13/NEW-concurrency-throttle.md) |
+| [X13 限额与流控](x13/README.md) | **新写法** | 一段时间内最多几次 | — | 没有，借 [own 的例子页](../own/x13/NEW-rate-limit.md) |
+|  | **新写法** | 限同时在跑几个：短调用等一小会儿或当场拒 | 2 | [NEW-concurrency-throttle](x13/NEW-concurrency-throttle.md) |
 |  | **新写法** | 限同时在跑几个：长任务受理后排队，稍后来取 | — | [NEW-concurrency-throttle](x13/NEW-concurrency-throttle.md) |
 |  | **新写法** | 下游要多少给多少，不要就停收 | 2 | [NEW-demand-backpressure](x13/NEW-demand-backpressure.md) |
 |  | **新写法** | 满了丢最旧的，或断开对方 | 2 | [NEW-drop-or-disconnect](x13/NEW-drop-or-disconnect.md) |

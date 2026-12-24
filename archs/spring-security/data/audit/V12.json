@@ -1,0 +1,478 @@
+{
+ "unit": "V12",
+ "results": [
+  {
+   "id": "Z08-03",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "SecurityConfigurerAdapter.java:106-114 按序把返回值接力传下去，AbstractConfiguredSecurityBuilder.java:162 在 with() 里传入构建器的处理器。说明补一句：PrePostMethodSecurityConfiguration.java:99-104 等用 getIfUnique(identity)，同类型的定制只能有一个。",
+   "fix": {
+    "check": "编译器：postProcess 的签名 <O extends T> O 要求交回传入对象的同一类型（匿名类用裸类型可绕过，自带观测实现就是）。运行时：泛型类型对不上就静默跳过（泛型解析不出时对任何对象都调用）。各配置类按泛型类型取 bean 用 getIfUnique(identity)：同类型有两个以上且无 @Primary 时静默原样返回；类路径有 ObservationRegistry 时框架自己已声明了鉴权管理器的后处理 bean，使用者再声明同类型的，两个都不生效（按源码推断）。配置里漏调 postProcess 没人查。"
+   },
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/SecurityConfigurerAdapter.java",
+     100,
+     128
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodObservationConfiguration.java",
+     43,
+     56
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z10-03",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "OAuth2ConfigurerUtils.java:172-175 默认定制器先、使用者后；MetadataEndpointConfigurer.java:98-111 同样 andThen；AuthorizationEndpointConfigurer.java:358-367 使用者校验器替换默认、框架追加项接在后面，OAuth2AuthorizationServerConfigurer.java:365-376 追加项抛 invalid_scope；PAR 侧 :257-260 与说明一致。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationEndpointConfigurer.java",
+     358,
+     369
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2ConfigurerUtils.java",
+     163,
+     176
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+     365,
+     378
+    ]
+   }
+  },
+  {
+   "id": "Z13-21",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "HeaderWriterFilter.java:64-102、131-138 与说明一致。合并进来的响应式侧不同：HttpHeaderWriterWebFilter.java:43 只在 beforeCommit 写，没有先写开关和非空断言；CompositeServerHttpHeadersWriter.java:48 默认就用 concatMapDelayError；StaticServerHttpHeadersWriter.java:46-54 任一头已存在则整批不写。",
+   "fix": {
+    "fixed": "Servlet：过滤器按列表顺序调每个 writeHeaders，一个抛异常后面的不再写；默认在响应提交时或过滤链返回后写，AtomicBoolean 保证只写一次，include 前强制先写；也可设为先写。CompositeHeaderWriter 一个失败仍跑完其余再抛。响应式：HttpHeaderWriterWebFilter 只在 beforeCommit 时调一个写入器，默认是 CompositeServerHttpHeadersWriter，按序跑完、错误延后抛。自带写入器多数“已有同名头就不覆盖”（响应式 StaticServerHttpHeadersWriter 是任一头已存在就整批不写）。",
+    "check": "启动时：仅 Servlet 的 HeaderWriterFilter 构造时要求列表非空，响应式不查。运行时：CSP 带 {nonce} 而请求里没有 nonce，写头时报错（Servlet 用 Assert.state，响应式返回 Mono.error）。不覆盖已有头仅约定。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/header/HeaderWriterFilter.java",
+     86,
+     102
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/header/writers/StaticHeadersWriter.java",
+     59,
+     68
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/header/writers/ContentSecurityPolicyHeaderWriter.java",
+     161,
+     176
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z16-02",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "JwtGenerator.java:119-165 先填标准声明，:170-201 有定制器才装上下文调 customize，:203-206 之后 build 并编码；OAuth2AccessTokenGenerator.java:99-126 同序。槽位只有一个（setJwtCustomizer :218）。OAuth2ConfigurerUtils.java:213 的 getIfUnique 与说明一致。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/JwtGenerator.java",
+     170,
+     206
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/DefaultOAuth2TokenCustomizers.java",
+     66,
+     91
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/JwtEncodingContext.java",
+     97,
+     104
+    ]
+   }
+  },
+  {
+   "id": "Z17-04",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationConsentAuthenticationProvider.java:153-156 校验 scope、:193-207 调改写器、:212-225 权限空则删同意并 access_denied、:229-230 有变化才存；设备流程 OAuth2DeviceAuthorizationConsentAuthenticationProvider.java:163-220 同构。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+     193,
+     226
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+     413,
+     429
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+     212,
+     226
+    ]
+   }
+  },
+  {
+   "id": "R16+1",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AbstractAuthenticationProcessingFilter.java:398-406、预认证过滤器、RememberMeAuthenticationFilter、CasAuthenticationFilter 四处都是先存上下文、发布器非空才发事件、再交成功处理器或继续链；全仓库只有这四处 new 该事件。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+     393,
+     407
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/event/LoggerListener.java",
+     43,
+     58
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z01-11",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ProviderManager.java:239-241 父管理器成功过就不重复发，:269-272 失败时发；DefaultAuthenticationEventPublisher.java:131-133 按异常类名精确查表、否则缺省构造器，:207-213 缺构造器抛异常。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/DefaultAuthenticationEventPublisher.java",
+     106,
+     134
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/event/LoggerListener.java",
+     43,
+     58
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/DefaultAuthenticationEventPublisher.java",
+     205,
+     215
+    ]
+   }
+  },
+  {
+   "id": "Z02-13",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "只有两个方法拦截器判非 null 才调（BeforeMethodInterceptor.java:257-258、After 同构）；AuthorizationFilter.java:96-97 和 AuthorizationChannelInterceptor.java:70-71 不判 null 直接调，靠 SpringAuthorizationEventPublisher.java:65-67 自己返回。自写发布器的人要知道会收到 null。",
+   "fix": {
+    "fixed": "拿到裁决后、据此行动前调发布器。方法拦截器只在裁决非 null 时调；Web 的 AuthorizationFilter 和消息的 AuthorizationChannelInterceptor 不判 null 直接调，自写发布器要能接 null。Spring 实现遇 null 返回，再过谓词（缺省只发拒绝），按结果发 Granted 或 Denied 事件；缺省发布器什么也不做。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+     248,
+     267
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/SpringAuthorizationEventPublisher.java",
+     62,
+     76
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-03",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ListeningSecurityContextHolderStrategy.java:165-167 包 PublishOnceSupplier，:202-210 首次取出且对象不同才发，:131-134 先清再发，:177-181 按序调用无隔离，:102-105 构造断言。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/core/context/ListeningSecurityContextHolderStrategy.java",
+     177,
+     211
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/core/context/ObservationSecurityContextChangedListener.java",
+     59,
+     72
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/core/context/ListeningSecurityContextHolderStrategy.java",
+     100,
+     108
+    ]
+   }
+  },
+  {
+   "id": "Z03-06",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "DelegatingApplicationListener.java:43-49 按序遍历、来源非空且两种类型都支持才调，:57-60 断言非空；SessionManagementConfigurer.java:604-611 取不到 bean 直接返回。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/context/DelegatingApplicationListener.java",
+     38,
+     50
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/SessionManagementConfigurer.java",
+     604,
+     611
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/context/DelegatingApplicationListener.java",
+     39,
+     60
+    ]
+   }
+  },
+  {
+   "id": "Z03-13",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ProviderManager.java:230-233 按接口认出后调一次，AbstractAuthenticationToken.java:122-131 级联。全仓库调 eraseCredentials 的认证流程只有 ProviderManager；响应式 AbstractUserDetailsReactiveAuthenticationManager 生成的令牌还带着口令哈希当 credentials，不擦。",
+   "fix": {
+    "check": "无：没实现就原样保留，不报错。只有 ProviderManager 做这一步，响应式认证管理器不擦（口令认证的结果令牌仍带着口令哈希）。固定流程在认证分区的 ProviderManager，本区只有接口。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+     229,
+     236
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/AbstractAuthenticationToken.java",
+     121,
+     132
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AbstractSecurityInterceptor.java:213、230、266（及调用后 310）、356 四类发布点与说明一致，:229 成功事件受开关控制，:481-484 无发布器静默。",
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+     211,
+     231
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/access/event/LoggerListener.java",
+     43,
+     56
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z11-06",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ServerHttpSecurity.java:2492-2497 预放 12 个写出器，:3102 单个 logoutHandler 先清空，:1913 追加 CSRF 处理器，:1569-1575 并发会话处理器只进缺省清单。",
+   "fix": {
+    "check": "无。logoutHandler(单个) 先清空清单，清安全上下文的缺省处理器随之丢失。给了 authenticationSuccessHandler 后（单个或用 Consumer 往清单里加都算），缺省清单整份不用：要保留的缺省处理器（并发会话控制、HTTP Basic 的“继续过滤链”）得自己加回去；Consumer 拿到的清单起初是空的。"
+   },
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     3161,
+     3173
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+     3100,
+     3110
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z12-18",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "CompositeAccessDeniedHandler.java:45-47 按序挨个 handle，无断言；CsrfConfigurer.java:247-250 框架自己用它拼观测处理器和响应处理器。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/CompositeAccessDeniedHandler.java",
+     42,
+     49
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/access/ObservationMarkingAccessDeniedHandler.java",
+     37,
+     45
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z12-19",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "LogoutFilter.java:101-108、CompositeLogoutHandler.java:43、55-57 与说明一致。响应式 LogoutWebFilter.java:73 在没有身份时传匿名令牌，Servlet 侧 :102 传 null，写处理器的人需要知道。",
+   "fix": {
+    "fixed": "匹配登出请求 → 取当前身份 → 按登记顺序调每个 LogoutHandler → 调 LogoutSuccessHandler，不再往下传；某个处理器抛异常则后面的不执行。没有身份时 Servlet 版传 null，响应式版传一个匿名令牌。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/logout/LogoutFilter.java",
+     99,
+     111
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/logout/LogoutSuccessEventPublishingLogoutHandler.java",
+     38,
+     48
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/logout/CompositeLogoutHandler.java",
+     42,
+     50
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z15-08",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "AuthenticationWebFilter.java:135-137 先存上下文再调处理器；DelegatingServerAuthenticationSuccessHandler.java:57-59 concatMap，:41、51 断言非空；WebFilterChainServerAuthenticationSuccessHandler.java:36 继续主链。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/DelegatingServerAuthenticationSuccessHandler.java",
+     50,
+     60
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/WebFilterChainServerAuthenticationSuccessHandler.java",
+     31,
+     38
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/authentication/DelegatingServerAuthenticationSuccessHandler.java",
+     40,
+     53
+    ]
+   }
+  },
+  {
+   "id": "Z19-09",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "RefreshTokenOAuth2AuthorizedClientProvider.java:105-111 发布器非空才发、之后返回。同目录 RefreshTokenReactiveOAuth2AuthorizedClientProvider 里没有任何发布代码，说明没写。",
+   "fix": {
+    "check": "无：没设 publisher 时静默不发；响应式的刷新提供者根本不发这个事件。监听器抛异常会从 authorize 传出（取决于 Spring 广播器配置，此处是推断）。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshTokenOAuth2AuthorizedClientProvider.java",
+     99,
+     112
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+     92,
+     128
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "R17+1",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "AuthorizationWebFilter.java:53-60 取身份、verify、空完成后 chain.filter；ReactiveAuthorizationManager.java:44-47 空和不放行都抛 AccessDeniedException；说明的三处差别属实。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/authorization/AuthorizationWebFilter.java",
+     52,
+     61
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/authorization/DelegatingReactiveAuthorizationManager.java",
+     57,
+     72
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authorization/ReactiveAuthorizationManager.java",
+     42,
+     49
+    ]
+   }
+  },
+  {
+   "id": "Z01-04",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "AbstractUserDetailsAuthenticationProvider.java:184、171 前后两点，OneTimeTokenAuthenticationProvider.java:52-53、72 默认空实现。漏了两件要紧事：默认实现在 :366 起，set 一换就连锁定停用过期一起换掉；预认证、CAS、记住我、切换用户各有自己的检查位，缺省 AccountStatusUserDetailsChecker。每处单槽且给否决，仍按 S22 部分。",
+   "fix": {
+    "fixed": "口令认证（命令式和响应式）在核对口令前调 preAuthenticationChecks、通过后调 postAuthenticationChecks；一次性令牌认证在载入用户后调 userDetailsChecker；预认证、CAS、记住我、切换用户也各在载入用户后调一个，缺省是 AccountStatusUserDetailsChecker。检查器抛 AuthenticationException 即拒绝。",
+    "check": "运行时：检查器抛异常否决。set 换掉默认检查器就连锁定、停用、过期检查一起换掉，框架不补查。一次性令牌两个认证器的默认检查器是空实现，不设就不查账号状态。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+     182,
+     199
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/AccountStatusUserDetailsChecker.java",
+     42,
+     65
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+     366,
+     390
+    ]
+   }
+  }
+ ]
+}

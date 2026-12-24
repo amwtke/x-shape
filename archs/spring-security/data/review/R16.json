@@ -1,0 +1,164 @@
+{
+ "shape": "X12",
+ "verdicts": [
+  {
+   "id": "Z01-11",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ProviderManager.java:240 发成功、:271 发失败（父管理器处理过的不重发，:239、:262），DefaultAuthenticationEventPublisher.java:119 经 ApplicationEventPublisher 广播，发布方不认识订阅者。补充：类默认是 NullEventPublisher，但 Java 配置会装 DefaultAuthenticationEventPublisher（AuthenticationConfiguration.java:150、HttpSecurityConfiguration.java:160）；缺构造器的检查发生在构造和调设置方法时（:197-214）。"
+  },
+  {
+   "id": "Z02-13",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "固定点在裁决后、行动前（AuthorizationManagerBeforeMethodInterceptor.java:257-260、AuthorizationFilter.java:97、AuthorizationManagerAfterMethodInterceptor.java:188、AuthorizationChannelInterceptor.java:71），返回值无从改结论；管理器直接抛 AuthorizationDeniedException 时确实不发（Before 拦截器 :253-255）。清点 check 要改：“不配发布器就静默不发”只对拦截器类本身成立，HttpSecurity 和 WebSocket 的 Java 配置缺省就装 SpringAuthorizationEventPublisher（AuthorizeHttpRequestsConfigurer.java:73-79、WebSocketMessageBrokerSecurityConfiguration.java:109），缺省只发拒绝。"
+  },
+  {
+   "id": "Z03-03",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ListeningSecurityContextHolderStrategy.java:177-181 按顺序调全部监听器、无 try；set 走 PublishOnceSupplier（:166、:201-209）只发一次，clearContext（:127-131）发 NO_CONTEXT。空集合和 null 在构造器断言（:100-104）。套着被包策略只是接入方式，做的事是通知。"
+  },
+  {
+   "id": "Z03-06",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "DelegatingApplicationListener.java:39-48 按登记顺序、按事件和来源类型过滤后挨个调，:57-60 登记；容器里没有它时配置方直接返回（SessionManagementConfigurer.java:604-608）。与上一批“转发器广播给多个监听者”（R16+1、Z18-09 贴合）同判。"
+  },
+  {
+   "id": "Z03-13",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "gap": "被调的是认证结果对象自身（按接口认出），不是另行登记的订阅者；只能调一个。",
+   "why": "ProviderManager.java:229-234 在固定点调 eraseCredentials，AbstractAuthenticationToken.java:125-132 再向下传；被调的是结果对象自己，没有登记的订阅者。与上一批“只告诉对象它自己的事”（Spring Z02-13、Z04-07 部分）同判。"
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AbstractSecurityInterceptor.java:213、:230、:266、:310 及 :356 在固定点发事件，:481-485 没有发布者就静默；成功事件缺省关（:147、:229）；拒绝事件发完照样抛（:266-267）。与 Z02-13 是新旧两套各自的代码，不合并。"
+  },
+  {
+   "id": "Z11-06",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "gap": "只是装配期的缺省清单与增删换；挨个调用在组合类里（Z15-03、Z15-08、Z15-09），清单本身没有通知点。响应头写出器那一份按调用语义属 X12/NEW。",
+   "why": "ServerHttpSecurity.java:2493 预放 12 个写出器、:2566 合成组合；:3088 预放清上下文处理器、:3102 单个设置会清空、:3166-3172 合成；:2148-2151 使用者清单非空就整份替换缺省（:1567-1576 塞进的并发控制要自己加回）。这里只是装配期的清单，调用在组合类里。"
+  },
+  {
+   "id": "Z12-18",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "gap": "被调的处理器不是纯订阅者：每个都能写响应，没有规则说谁来写；清单只在构造时给定，没有登记。",
+   "why": "CompositeAccessDeniedHandler.java:45-47 把同一次拒绝按构造顺序交给每个处理器；框架自身唯一用法是在真正的处理器前插观测打点（CsrfConfigurer.java:249-250）。"
+  },
+  {
+   "id": "Z12-19",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "LogoutFilter.java:101-108 匹配→取身份→handler.logout→onLogoutSuccess 后返回不往下传；CompositeLogoutHandler.java:55-57 按顺序挨个调、无 try；Java 配置总在末尾追加清上下文和发事件两个（LogoutConfigurer.java:334-335）。响应式版步骤和规则相同（LogoutWebFilter.java:63-87、DelegatingServerLogoutHandler.java:52-55），差别只是无身份时用匿名令牌、结束后清响应式上下文。"
+  },
+  {
+   "id": "Z15-08",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "gap": "处理器能靠抛错让登录失败并中断后续处理器，此时上下文已保存，框架不撤回，要处理器自己废会话；链里还混着继续主流程的处理器（WebFilterChainServerAuthenticationSuccessHandler）。",
+   "why": "DelegatingServerAuthenticationSuccessHandler.java:56-60 用 concatMap 串行调；AuthenticationWebFilter.java:136-137 先存上下文再调处理器，并发控制靠超限处理器先废会话再抛错（PreventLoginServerMaximumSessionsExceededHandler.java:34-36）来否决，事后事件被当成可否决用。"
+  },
+  {
+   "id": "Z15-09",
+   "verdict": "merge",
+   "into": "Z12-19",
+   "why": "LogoutWebFilter.java:63-87 与 LogoutFilter.java:101-108 是同一段流程（匹配 POST 登出→取身份→处理器按序→成功处理器），DelegatingServerLogoutHandler 抛错中断的规则也一样；按主持人尺度第 2 条合并。响应式的两点差别（匿名令牌、清 Reactor 上下文）记在 Z12-19。"
+  },
+  {
+   "id": "Z19-09",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "RefreshTokenOAuth2AuthorizedClientProvider.java:105-109 在换到新令牌后、返回前发事件，框架自带的订阅者是另一个类（OidcAuthorizedClientRefreshedEventListener.java:70-71）。清点者因“订阅分发靠 Spring”降为部分，但 Z01-11、Z02-13、Z05-03 同样如此，按同一尺度和上一批事件发布类（Z20-05、Z20-06 贴合）升为贴合。响应式刷新提供者不发此事件。"
+  }
+ ],
+ "added": [
+  {
+   "name": "交互式登录成功事件 InteractiveAuthenticationSuccessEvent（各登录过滤器直接发布）",
+   "what": "审计等模块要区分“人刚登录进来”和每次请求的认证，而登录过滤器不认识它们。",
+   "fixed": "过滤器认证成功、安全上下文写好并保存后，若有发布器就发 InteractiveAuthenticationSuccessEvent（带认证结果和发出它的过滤器类），然后才交给成功处理器或继续过滤链。表单类、预认证、记住我、CAS 代理票据几条路径各写一遍同一段。",
+   "slot": "写 ApplicationListener 订阅该事件；新写登录过滤器时照样在这个点发。",
+   "check": "无：没有发布器就静默不发；新过滤器漏发没人查。不经 ProviderManager 的发布器，与认证成败事件是两条路。",
+   "anchors": [
+    [
+     "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+     404,
+     "InteractiveAuthenticationSuccessEvent"
+    ],
+    [
+     "web/src/main/java/org/springframework/security/web/authentication/preauth/AbstractPreAuthenticatedProcessingFilter.java",
+     276,
+     "InteractiveAuthenticationSuccessEvent"
+    ],
+    [
+     "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+     134,
+     "InteractiveAuthenticationSuccessEvent"
+    ],
+    [
+     "cas/src/main/java/org/springframework/security/cas/web/CasAuthenticationFilter.java",
+     242,
+     "InteractiveAuthenticationSuccessEvent"
+    ],
+    [
+     "core/src/main/java/org/springframework/security/authentication/event/InteractiveAuthenticationSuccessEvent.java",
+     37,
+     "InteractiveAuthenticationSuccessEvent"
+    ]
+   ],
+   "variant": "S20",
+   "fit": "贴合",
+   "gap": ""
+  }
+ ],
+ "searches": [
+  "grep src/main `publishEvent\\(`：约 30 处命中，全部看过。认证成败与 JAAS→Z01-11/Z01-15；授权→Z02-13、Z05-03；HttpSessionEventPublisher→Z03-07；登出成功→Z12-19；切换用户→Z13-11；会话固定→会话认证策略内的一步；刷新→Z19-09/Z20-14；InteractiveAuthenticationSuccessEvent 四个过滤器直接发、无条目→added。",
+  "grep `(class|interface) *Listener`、`implements ...ApplicationListener|HttpSessionListener`、`@EventListener`（0 处）：约 15 个类，SecurityContextChangedListener→Z03-03，DelegatingApplicationListener→Z03-06，SessionRegistryImpl/OidcClientSessionEventListener/OidcUserRefreshedEventListener/两个 LoggerListener 都是订阅方，测试执行监听器→Z21（Spring 测试框架的链，本框架只是挂进去）。",
+  "grep `(add|register)*(Listener|Callback|Hook|Observer)`、`List<*Listener|Callback*>`：只有 DelegatingApplicationListener 与 ListeningSecurityContextHolderStrategy 两处自有清单，其余是 Servlet/JS。",
+  "grep `for (X handler|listener|callback|customizer : `、`class (Composite|Delegating)*`、`concatMap((delegate`：看了十几处。Composite/Delegating 中按匹配器分派的不算通知链；CompositeSessionAuthenticationStrategy 归 S22（Z13-08）；JaasAuthenticationCallbackHandler 逐个处理（AbstractJaasAuthenticationProvider.java:388-391）已写在 Z01-15 模板里；WebSecurityCustomizer、Customizer<HttpSecurity> 是装配回调（Z09，X02）。",
+  "grep `Customizer<`/`orderedStream().forEach`：配置期定制，不归本构形。`onSuccessfulAuthentication` 类覆盖点是子类改自己，不是登记的订阅者。响应式源码里没有 publishEvent（登录、授权、刷新事件均无响应式版）。",
+  "账本 none:* 文件按上述方法名在全部 src/main 正文搜过（上面的搜索覆盖全库），没有另外命中的通知点。"
+ ],
+ "refinements": [
+  {
+   "variant": "S20",
+   "name": "发应用事件交给容器广播",
+   "rule": "框架在固定点只调一次 publishEvent（或事件发布器接口），挨个通知由 Spring 做，订阅者拿不到否决权？",
+   "ids": [
+    "Z01-11",
+    "Z02-13",
+    "Z05-03",
+    "Z19-09"
+   ]
+  },
+  {
+   "variant": "S20",
+   "name": "框架自己持有清单按序遍历",
+   "rule": "框架代码里有一个 for / concatMap 挨个调登记的回调，一个抛错后面的就收不到、异常回到主流程？",
+   "ids": [
+    "Z03-03",
+    "Z03-06",
+    "Z12-18",
+    "Z12-19",
+    "Z15-08"
+   ]
+  }
+ ]
+}

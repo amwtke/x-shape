@@ -1,0 +1,659 @@
+[
+ {
+  "id": "Z20-01",
+  "name": "客户端登记表（ClientRegistration + ClientRegistrationRepository）",
+  "what": "每个外部身份提供方的接入参数写成一条登记，过滤器和认证器按 registrationId 取出来照着走协议；加一个提供方只加一条登记。",
+  "fixed": "协议代码只通过 findByRegistrationId 取登记，再按登记里的授权类型、认证方式、各端点走；Builder.build() 按授权类型校验必填项并补缺省值（认证方式、clientName）。",
+  "slot": "用 ClientRegistration.Builder 写一条登记放进仓库；仓库可换（内存、延迟 Supplier、自写实现）。",
+  "check": "build() 里 Assert 按授权类型查必填项和 scope 字符（建对象时）；InMemory 仓库构造时拒绝重复 registrationId；查不到的 id 要到请求来时才报；SupplierClientRegistrationRepository 把建表推迟到第一次使用。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistration.java",
+    637,
+    "build"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistration.java",
+    645,
+    "validateAuthorizationGrantTypes"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistrationRepository.java",
+    42,
+    "findByRegistrationId"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/InMemoryClientRegistrationRepository.java",
+    72,
+    "Assert.state"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+    168,
+    "findByRegistrationId"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/SupplierClientRegistrationRepository.java",
+    49,
+    "SingletonSupplier"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有五个变体的行分别是操作、字段、规则、例外、单一事实源；这里一行是一个对接方的连接参数和协议选项，引擎按行里的值选分支。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-02",
+  "name": "按签发者地址发现登记参数（ClientRegistrations）",
+  "what": "只给一个 issuer 地址，自动从提供方的元数据生成登记构建器；不同提供方元数据放在不同的约定路径上。",
+  "fixed": "getBuilder 按固定顺序试 OIDC、RFC 8414 形式的 OIDC、OAuth 授权服务器三个地址：第一个成功即返回；4xx 记下错误接着试下一个；其它错误立即结束、不再试下一个；全部失败报一条带各次错误的异常。取到后校验元数据里的 issuer 必须等于请求的 issuer。",
+  "slot": "使用者只填 issuer，再在返回的 Builder 上补 clientId 等；候选路径写死，不能登记新的。",
+  "check": "运行时（调用时，通常在装配登记的地方）：issuer 不一致抛 IllegalStateException；都取不到抛 IllegalArgumentException；连接和读取超时各 30 秒。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistrations.java",
+    195,
+    "getBuilder"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistrations.java",
+    275,
+    "suppliers"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistrations.java",
+    280,
+    "is4xxClientError"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistrations.java",
+    320,
+    "metadataIssuer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "候选者是写死的三个元数据地址，没有给外部登记新候选的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-03",
+  "name": "用户信息加载接口（OAuth2UserService / ReactiveOAuth2UserService）",
+  "what": "拿到访问令牌后怎样换成本地的用户对象，各提供方做法不同，用一个接口接进来。",
+  "fixed": "认证器换到令牌后把登记、令牌、附加参数包成 OAuth2UserRequest，调一次 loadUser，再做权限映射。默认实现：查必填配置→拼请求→调用户信息端点→把传输和内容类型错误统一成 invalid_user_info_response→转换属性→按 scope 生成权限。",
+  "slot": "实现 loadUser 整个换掉，或在默认实现上换 requestEntityConverter、attributesConverter、RestOperations/WebClient。",
+  "check": "编译器查接口签名；缺 userInfo 地址或用户名属性名要到第一次登录调 loadUser 时抛 OAuth2AuthenticationException。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/OAuth2UserService.java",
+    51,
+    "loadUser"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+    162,
+    "loadUser"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DefaultOAuth2UserService.java",
+    93,
+    "loadUser"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DefaultOAuth2UserService.java",
+    77,
+    "requestEntityConverter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DefaultReactiveOAuth2UserService.java",
+    88,
+    "loadUser"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-04",
+  "name": "用户服务组合（DelegatingOAuth2UserService）",
+  "what": "有多个用户服务、事先不知道该由谁处理这次请求时，按顺序挨个问。",
+  "fixed": "按构造时给的列表顺序依次调 loadUser，返回第一个非 null 的结果，后面的不再调；都返回 null 就返回 null。",
+  "slot": "每个 OAuth2UserService 不归自己处理时返回 null。",
+  "check": "构造时 Assert.notEmpty；没人认领时本类只返回 null，由调用方的非空断言在运行时发现。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DelegatingOAuth2UserService.java",
+    64,
+    "userServices"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DelegatingOAuth2UserService.java",
+    66,
+    "nonNull"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DelegatingOAuth2UserService.java",
+    68,
+    "orElse"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+    164,
+    "oidcUser cannot be null"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "都不认领时没有统一错误，只返回 null。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-05",
+  "name": "OIDC 用户装配流程（OidcUserService / OidcReactiveOAuth2UserService）",
+  "what": "用 id_token 加可选的 UserInfo 响应拼出 OidcUser，并防止两者说的不是同一个人。",
+  "fixed": "先用 retrieveUserInfo 判断要不要调 UserInfo 端点；要调就交给内层 OAuth2UserService，转换 claim 类型，要求 sub 与 id_token 的 sub 一致；最后把三样东西包成 OidcUserSource 交给 oidcUserConverter。命令式和响应式流程相同。",
+  "slot": "setRetrieveUserInfo、setOauth2UserService、setClaimTypeConverterFactory、setOidcUserConverter 四个位置。",
+  "check": "运行时：sub 缺失或不一致抛 invalid_user_info_response；setter 只查非 null。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcUserService.java",
+    100,
+    "retrieveUserInfo"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcUserService.java",
+    118,
+    "getSubject"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcUserService.java",
+    124,
+    "oidcUserConverter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcUserService.java",
+    185,
+    "setOidcUserConverter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcReactiveOAuth2UserService.java",
+    102,
+    "retrieveUserInfo"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/userinfo/OidcReactiveOAuth2UserService.java",
+    114,
+    "getSubject"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 loadUser 里，不是登记进来的；使用者只能换其中几步的实现。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-06",
+  "name": "授权请求组装与安全缺省（OAuth2AuthorizationRequestResolver + Customizer）",
+  "what": "从一次浏览器请求生成发给授权服务器的授权请求，默认带上防伪造、防重放的参数。",
+  "fixed": "匹配 /oauth2/authorization/{registrationId}→查登记（查不到报错）→只接受授权码类型→生成 state→scope 含 openid 加 nonce（发出去的是哈希）→公共客户端或要求 proof key 时加 PKCE→展开 redirect_uri 模板→最后调使用者的 customizer→build。",
+  "slot": "换整个 Resolver 实现，或 setAuthorizationRequestCustomizer 改 Builder；withPkce() 是现成的一个，已加过 PKCE 就跳过。",
+  "check": "运行时：未知 registrationId 抛 InvalidClientRegistrationIdException（响应式抛 400）；非授权码类型抛 IllegalArgumentException；customizer 把 state 或 PKCE 改掉没有人拦。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+    183,
+    "DEFAULT_STATE_GENERATOR"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+    204,
+    "applyNonce"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+    208,
+    "DEFAULT_PKCE_APPLIER"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizationRequestResolver.java",
+    186,
+    "authorizationRequestCustomizer"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestCustomizers.java",
+    75,
+    "isPkceAlreadyApplied"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/server/DefaultServerOAuth2AuthorizationRequestResolver.java",
+    183,
+    "authorizationRequestCustomizer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，可插的只有末尾的 customizer 和整体替换 Resolver。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-07",
+  "name": "异常驱动的授权跳转过滤器（OAuth2AuthorizationRequestRedirectFilter / WebFilter）",
+  "what": "下游代码发现缺少某个客户端的授权时只抛 ClientAuthorizationRequiredException，由外层过滤器接住、记下原请求、跳去授权，回来再继续。",
+  "fixed": "先让 resolver 认本次请求，认到就（授权码类型先存授权请求）重定向；否则调下游链，捕到 ClientAuthorizationRequiredException 时按其 registrationId 解析、requestCache 存原请求、重定向；其它异常原样抛。",
+  "slot": "下游抛该异常即可接入；resolver、仓库、requestCache、重定向策略、失败处理器可换。",
+  "check": "运行时：解析或跳转出错时 Servlet 版交给 authenticationFailureHandler（缺省回 500）；响应式版没有失败处理器，异常往外传。过滤器没装或排错顺序，本类不检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+    195,
+    "doFilter"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+    204,
+    "getFirstThrowableOfType"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+    212,
+    "saveRequest"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+    234,
+    "saveAuthorizationRequest"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/server/OAuth2AuthorizationRequestRedirectWebFilter.java",
+    136,
+    "ClientAuthorizationRequiredException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "这里只是过滤器链里的一层；链的接口和层的先后顺序在别处定。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-08",
+  "name": "授权请求暂存仓库（AuthorizationRequestRepository / ServerAuthorizationRequestRepository）",
+  "what": "跳去授权服务器到回调回来之间，授权请求要跨请求保存，放哪里由使用者定。",
+  "fixed": "跳转前过滤器调 save；回调时过滤器先 load 判断是否匹配，再 remove 取出。缺省实现放在 Session 里，一个会话只有一个槽位。",
+  "slot": "实现 load/save/remove 三个方法，经 setAuthorizationRequestRepository 换掉（如放 Cookie）。",
+  "check": "编译器查接口；“remove 取出即作废、按 state 匹配”只是实现约定，框架不检查自定义实现。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/AuthorizationRequestRepository.java",
+    58,
+    "saveAuthorizationRequest"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+    234,
+    "saveAuthorizationRequest"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2LoginAuthenticationFilter.java",
+    175,
+    "removeAuthorizationRequest"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizationRequestRepository.java",
+    70,
+    "setAttribute"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/server/WebSessionOAuth2ServerAuthorizationRequestRepository.java",
+    65,
+    "saveAuthorizationRequest"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-09",
+  "name": "授权回调的一次性核销（state、redirect_uri、nonce 对照暂存的授权请求）",
+  "what": "防止伪造或重放授权回调：回调必须对上本会话发出的那一次请求，且只能用一次。",
+  "fixed": "认定回调参数（code/error 加 state）→按 state 取暂存请求，授权码 Grant 过滤器另比对 redirect_uri 的各部分→remove 取走（取不到即拒绝）→取出其中的 registrationId→交认证器，认证器再比 state、nonce 哈希。",
+  "slot": "没有专门的扩展点：暂存位置见授权请求仓库，认证由 AuthenticationManager 完成。",
+  "check": "运行时：取不到暂存请求抛 authorization_request_not_found；state 或 nonce 不符抛 invalid_state_parameter / invalid_nonce；Grant 过滤器对不匹配的请求直接放行给下游。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationCodeGrantFilter.java",
+    209,
+    "retainAll"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationCodeGrantFilter.java",
+    224,
+    "removeAuthorizationRequest"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizationRequestRepository.java",
+    55,
+    "getState"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2LoginAuthenticationFilter.java",
+    176,
+    "authorizationRequest == null"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+    146,
+    "getState"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+    194,
+    "nonceHash"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "一次性消费的跨请求凭据校验：不是注册回调（S18 要框架恰好回调一次），不是持久意图的恢复，也没有留给使用者填的处置；17 个构形都不回答“这次回来的是不是我发出的那一次”。",
+  "also": [],
+  "refine": "可考虑新增“一次性凭据往返核销”。"
+ },
+ {
+  "id": "Z20-10",
+  "name": "已授权客户端仓库（OAuth2AuthorizedClientRepository / ServerOAuth2AuthorizedClientRepository）",
+  "what": "换来的访问令牌按（客户端登记，用户）存取；存哪里由使用者定，登录用户和匿名用户存法不同。",
+  "fixed": "过滤器和管理器只调 load/save/remove。缺省的 AuthenticatedPrincipal 实现按是否已认证分流：已认证交给 AuthorizedClientService，匿名放 Session。",
+  "slot": "实现三个方法整个换掉，或给分流实现换 anonymousAuthorizedClientRepository。",
+  "check": "编译器查接口；存错用户、并发覆盖没有人检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizedClientRepository.java",
+    69,
+    "saveAuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/AuthenticatedPrincipalOAuth2AuthorizedClientRepository.java",
+    80,
+    "isPrincipalAuthenticated"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationCodeGrantFilter.java",
+    266,
+    "saveAuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizedClientRepository.java",
+    63,
+    "put"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/server/AuthenticatedPrincipalServerOAuth2AuthorizedClientRepository.java",
+    92,
+    "isPrincipalAuthenticated"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-11",
+  "name": "取用已授权客户端（DefaultOAuth2AuthorizedClientManager / Reactive 版）",
+  "what": "使用者只说“我要用某客户端的令牌”，没有就去换、过期就刷新，结果存起来。",
+  "fixed": "取现成的或从仓库加载，都没有就查登记→组 OAuth2AuthorizationContext（含 contextAttributesMapper 的属性）→交 provider.authorize→成功走 successHandler 存仓库；抛 OAuth2AuthorizationException 走 failureHandler 后原样抛；provider 返回 null 时沿用原有的客户端。",
+  "slot": "setAuthorizedClientProvider、setContextAttributesMapper、setAuthorizationSuccessHandler、setAuthorizationFailureHandler。",
+  "check": "运行时：查不到登记或没有 request/response（响应式是 exchange）时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizedClientManager.java",
+    160,
+    "loadAuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizedClientManager.java",
+    184,
+    "authorize"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizedClientManager.java",
+    192,
+    "onAuthorizationSuccess"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizedClientManager.java",
+    243,
+    "setAuthorizedClientProvider"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultReactiveOAuth2AuthorizedClientManager.java",
+    164,
+    "loadAuthorizedClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultReactiveOAuth2AuthorizedClientManager.java",
+    215,
+    "onErrorResume"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "同一个（客户端，用户）没有合并并发填充，两个请求可能同时去换或刷新令牌；填充逻辑和过期判断在 provider 里。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-12",
+  "name": "出站请求挂访问令牌（OAuth2ClientHttpRequestInterceptor / ExchangeFilterFunction）",
+  "what": "调用方照常发 HTTP 请求，客户端的套层负责确定用哪个登记、哪个用户，取令牌并加 Bearer 头。",
+  "fixed": "解析 principal（拿不到用匿名）→解析 registrationId（解析不到就不加令牌直接发）→authorizedClientManager 取客户端→setBearerAuth→执行→检查结果。响应式过滤器按“请求属性、缺省值、当前认证（需开启）”的顺序定 registrationId；Servlet 版把阻塞的取令牌放到 boundedElastic。",
+  "slot": "ClientRegistrationIdResolver、PrincipalResolver 两个单方法接口各有现成实现；请求属性 clientRegistrationId(...) 或 @ClientRegistrationId 标注。",
+  "check": "运行时：没指定 registrationId 时静默不带令牌发出；ServletExchangeFilterFunction 用无参构造时没有 manager，也静默不带。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    254,
+    "authorizeClient"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    256,
+    "execute"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    273,
+    "clientRegistrationIdResolver"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    363,
+    "ClientRegistrationIdResolver"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/reactive/function/client/ServerOAuth2AuthorizedClientExchangeFilterFunction.java",
+    410,
+    "defaultClientRegistrationId"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/reactive/function/client/ServletOAuth2AuthorizedClientExchangeFilterFunction.java",
+    505,
+    "Mono.empty"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-13",
+  "name": "被资源服务器拒绝后作废令牌（AuthorizationFailureForwarder / handleAuthorizationFailure）",
+  "what": "缓存的令牌可能已被吊销，只有用的时候被对方拒绝才知道；把这个信号转给失败处理器，让它删掉缓存，下次重新取。",
+  "fixed": "看响应：先解析 WWW-Authenticate 的 bearer error，没有再按 401→invalid_token、403→insufficient_scope 映射→包成 ClientAuthorizationException→调 failureHandler；响应异常和授权异常同样处理；原响应或异常照常返回给调用方，不重发。",
+  "slot": "换 authorizationFailureHandler；现成的 RemoveAuthorizedClient 处理器按错误码集合决定删不删。",
+  "check": "无：RestClient 拦截器缺省处理器是空实现，不配就永远不作废；单参构造的 ExchangeFilterFunction 也不处理。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    257,
+    "handleAuthorizationFailure"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    355,
+    "onAuthorizationFailure"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    127,
+    "authorizationFailureHandler"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    183,
+    "RemoveAuthorizedClientOAuth2AuthorizationFailureHandler"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/reactive/function/client/ServletOAuth2AuthorizedClientExchangeFilterFunction.java",
+    672,
+    "resolveErrorIfPossible"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/reactive/function/client/ServerOAuth2AuthorizedClientExchangeFilterFunction.java",
+    679,
+    "onAuthorizationFailure"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体靠改的一方通知或版本号比对；这里源头在对方系统，靠使用时被拒绝的错误码作废。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": "X17 下可加“用时被拒即作废”。"
+ },
+ {
+  "id": "Z20-14",
+  "name": "刷新令牌后更新登录身份（OidcAuthorizedClientRefreshedEventListener）",
+  "what": "刷新拿到新的 id_token 时同步更新当前登录用户，但必须确认还是同一个人、同一次登录。",
+  "fixed": "收到刷新事件→依次排除无 openid、无 id_token、认证类型不符、登记不符→解码新 id_token→比对 iss、sub、iat（带时钟偏差）、aud、auth_time、nonce→全过才重新加载用户、组新认证对象并发 OidcUserRefreshedEvent；任一项不过抛异常，原身份不动。",
+  "slot": "setUserService、setJwtDecoderFactory、setAuthoritiesMapper、setClockSkew；订阅 OidcUserRefreshedEvent 的监听器负责写回安全上下文。",
+  "check": "运行时抛 OAuth2AuthenticationException；没有注入事件发布器时整个方法静默返回。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+    132,
+    "createOidcToken"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+    133,
+    "validateIdToken"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+    145,
+    "publishEvent"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizedClientRefreshedEventListener.java",
+    175,
+    "setUserService"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcUserRefreshedEventListener.java",
+    53,
+    "setContext"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "比对项写死在类里，不能增减；生效动作靠另一个事件监听器完成。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-15",
+  "name": "OIDC 会话登记表（OidcSessionRegistry / ReactiveOidcSessionRegistry）",
+  "what": "记下本地会话和提供方身份的对应，提供方发来登出令牌时找到并结束这些会话。",
+  "fixed": "登录时 save，会话销毁或换号时按本地会话 id 移除或改号；收到登出令牌时按 sid（没有则按 sub）加 issuer、audience 批量取走，逐个登出，失败的那个存回去。调用流程在 config 模块。",
+  "slot": "实现三个方法换成分布式存储；缺省是内存版，响应式版包一层内存版。",
+  "check": "编译器查接口；缺省内存实现多实例部署时各记各的，框架不提示。",
+  "anchors": [
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/session/OidcSessionRegistry.java",
+    59,
+    "removeSessionInformation"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/session/InMemoryOidcSessionRegistry.java",
+    67,
+    "providerSessionId"
+   ],
+   [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/session/InMemoryOidcSessionRegistry.java",
+    80,
+    "removeIf"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+    88,
+    "removeSessionInformation"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+    101,
+    "saveSessionInformation"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OAuth2LoginConfigurer.java",
+    895,
+    "saveSessionInformation"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

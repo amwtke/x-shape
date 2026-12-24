@@ -1,0 +1,359 @@
+[
+ {
+  "id": "Z18-01",
+  "name": "授权服务器端点过滤器固定流程（OAuth2TokenEndpointFilter 等各 *EndpointFilter）",
+  "what": "授权服务器的每个协议端点都要做同一串事：认出自己的请求、把 HTTP 请求变成认证令牌、交认证管理器、按成败写响应。各端点照同一个结构写，三处可换。",
+  "fixed": "各过滤器的 doFilterInternal：RequestMatcher 不匹配就放行并返回；匹配则依次 authenticationConverter.convert → authenticationManager.authenticate → authenticationSuccessHandler；抛 OAuth2AuthenticationException 交 authenticationFailureHandler，不再往下传链。个别端点多一步：令牌端点先要求 grant_type 恰好一个、转换结果为 null 报 unsupported_grant_type（156-164）；授权端点和设备验证端点在结果是「待同意」令牌时改走同意页；授权端点成功前先调 sessionAuthenticationStrategy（214）。清理上下文各端点不一：注册、用户信息端点在 finally 里清，令牌、撤销、内省、设备授权端点只在失败时清，授权、设备验证、PAR、登出端点不清。",
+  "slot": "setAuthenticationConverter / setAuthenticationSuccessHandler / setAuthenticationFailureHandler 各换一个对象；部分端点还有 setAuthenticationDetailsSource、setConsentPage。默认转换器可以是 DelegatingAuthenticationConverter 串起的多个（按授权类型认领）。",
+  "check": "运行时：setter 传 null 在调用 setter 时 Assert 拒绝；转换器返回 null 在请求时被 Assert.notNull 拦下（令牌端点改报 unsupported_grant_type）；自定义成功处理器收到的令牌类型由它自己强转，类型不对到请求时才抛。漏清上下文、漏用 failureHandler 无人检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenEndpointFilter.java",
+    161,
+    "authenticationConverter"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenEndpointFilter.java",
+    170,
+    "authenticate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenEndpointFilter.java",
+    171,
+    "authenticationSuccessHandler"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenEndpointFilter.java",
+    178,
+    "authenticationFailureHandler"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenEndpointFilter.java",
+    202,
+    "setAuthenticationConverter"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/web/OidcUserInfoEndpointFilter.java",
+    143,
+    "clearContext"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在每个过滤器的 doFilterInternal 里，各写一遍，没有公共基类也没有登记的步骤清单；可换的只是其中三步的对象。没有撤销。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": "「同一骨架在多个类里照抄、只靠约定保持一致」可与模板基类分开"
+ },
+ {
+  "id": "Z18-02",
+  "name": "授权请求登录前预校验（OAuth2AuthorizationCodeRequestPreValidationFilter）",
+  "what": "授权请求要先让用户登录才能处理，坏请求不该先逼人登录：在登录之前先把请求校验一遍，通过的结果挂在请求上交给后面的授权端点过滤器直接用。",
+  "fixed": "匹配授权端点且转换结果是授权码请求（带 request_uri 的直接放行）→ 按 client_id 查客户端，查不到直接报错且不带回调地址 → 依次跑授权类型校验、可换的 authenticationValidator、PKCE 校验、prompt 校验 → 生成「已校验」令牌放进请求属性 → 继续过滤链 → finally 删掉属性。后面的授权端点过滤器先取这个属性，有就不再转换。失败走授权端点的 failureHandler；failureHandler 只有在令牌带回调地址时才重定向给客户端，否则回 400。",
+  "slot": "setAuthenticationValidator 换掉中间那一个 Consumer；转换器、仓库、失败处理器沿用外层授权端点过滤器的。其余三个默认校验写死。",
+  "check": "运行时：校验器抛 OAuth2AuthorizationCodeRequestAuthenticationException 即拒绝；setter 传 null 时 Assert 拒绝。过滤器有没有排在登录过滤器前面由装配方决定，本文件不检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+    518,
+    "DEFAULT_AUTHORIZATION_GRANT_TYPE_VALIDATOR"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+    522,
+    "authenticationValidator"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+    539,
+    "setAttribute"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+    552,
+    "removeAttribute"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+    460,
+    "setAuthenticationValidator"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationEndpointFilter.java",
+    194,
+    "getAttribute"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，只留一个可换的校验器；步骤间靠请求属性传话；没有撤销。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": "跨过滤器的「先校验、后使用」交接"
+ },
+ {
+  "id": "Z18-03",
+  "name": "客户端认证过滤器（OAuth2ClientAuthenticationFilter）",
+  "what": "令牌、撤销、内省等端点要先认出调用方是哪个客户端：在端点过滤器之前统一认证，结果放进安全上下文给后面用。",
+  "fixed": "匹配 → authenticationConverter.convert（默认按 JWT 断言、Basic 头、表单密钥、公开客户端+PKCE、X509 证书的顺序认领）→ 结果非空时补 details、校验 client_id 只含可打印 ASCII → authenticate → successHandler（默认新建上下文并放入认证结果）→ 继续过滤链；结果为 null 也直接往下走。失败时清上下文，invalid_client 回 401、其余 400，响应里只带错误码、不带描述。",
+  "slot": "构造时给 RequestMatcher 和 AuthenticationManager；setAuthenticationConverter / SuccessHandler / FailureHandler 替换。新增一种客户端认证方式＝多写一个 AuthenticationConverter（不认得返回 null，认得但格式错就抛异常）加一个认证提供者。",
+  "check": "运行时：格式错由转换器抛 OAuth2AuthenticationException；后面端点的转换器用 Assert.notNull 要求上下文里已有客户端主体，过滤器顺序装错到请求时才报。自定义失败处理器是否泄露描述无人检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+    135,
+    "authenticationConverter"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+    140,
+    "validateClientIdentifier"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+    141,
+    "authenticate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+    201,
+    "clearContext"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+    223,
+    "OAuth2Error"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+    162,
+    "setAuthenticationConverter"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doFilterInternal 里，可换的是转换器和两个处理器；没有撤销。",
+  "also": [
+   "X01/S04",
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-04",
+  "name": "可整个替换的协议请求校验器（OidcClientRegistrationAuthenticationValidator、OidcLogoutAuthenticationValidator）",
+  "what": "动态注册、登出请求里的重定向地址、jwks_uri、scope 等要按安全规则检查，部署方有时需要放宽或加严。",
+  "fixed": "认证提供者在固定位置建一个上下文对象，调 authenticationValidator.accept(context)；校验不过就抛 OAuth2AuthenticationException。注册的默认校验器是回调地址、登出回调地址、jwks_uri、scope 四个静态 Consumer 用 andThen 串起来（禁片段、禁无协议、禁 javascript/data/vbscript、jwks_uri 必须 https、不许带 scope）；登出默认只核对 post_logout_redirect_uri 在登记清单里。",
+  "slot": "setAuthenticationValidator 传一个 Consumer<…Context> 整个换掉默认值；公开的 DEFAULT_* / SIMPLE_* 静态字段供重新拼装，SIMPLE_ 版是放宽版。",
+  "check": "运行时：默认校验器抛异常拒绝。换了自定义校验器却没拼回默认项，原有检查就没了，无人检查；setter 传 null 时 Assert 拒绝。上下文的 build() 在请求时用 Assert 查必填项。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationProvider.java",
+    173,
+    "authenticationValidator"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationProvider.java",
+    279,
+    "setAuthenticationValidator"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationValidator.java",
+    135,
+    "DEFAULT_REDIRECT_URI_VALIDATOR"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationValidator.java",
+    206,
+    "createException"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcLogoutAuthenticationProvider.java",
+    140,
+    "authenticationValidator"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcLogoutAuthenticationValidator.java",
+    53,
+    "DEFAULT_POST_LOGOUT_REDIRECT_URI_VALIDATOR"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "固定检查点和一票否决有；但只有一个槽位，setter 是整个替换，不是登记多个检查者由框架挨个调，多项组合靠使用者自己 andThen。",
+  "also": [],
+  "refine": "「默认检查可整段换掉（容易丢默认项）」对「只能追加检查」"
+ },
+ {
+  "id": "Z18-05",
+  "name": "动态注册的初始访问令牌一次性消费（占用 → 登记 → 失败归还 → 成功作废）",
+  "what": "注册用的初始访问令牌只能用一次，并发请求或重放不能登记出第二个客户端；登记失败时又不能把令牌白白烧掉。",
+  "fixed": "OidcClientRegistrationAuthenticationProvider.authenticate：令牌有效且 scope 恰好是 client.create → 校验 → tokenSingleUseRegistry.claim（占不到就记 replayed 并报 invalid_token）→ registerClient（保存客户端、签发并保存注册访问令牌、把初始令牌及刷新令牌标记作废）→ 任何 Exception 时 release 归还占用后原样抛出。",
+  "slot": "setTokenSingleUseRegistry 换登记表（其 Cache 可换成多实例共享的实现，登记表类在别的分区）。",
+  "check": "运行时：重复使用在 claim 处被拒。默认登记表在内存里、每个提供者实例各建一个，多实例部署不换实现就挡不住跨节点重放，无人检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationProvider.java",
+    189,
+    "claim"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationProvider.java",
+    196,
+    "registerClient"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationProvider.java",
+    201,
+    "release"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationProvider.java",
+    334,
+    "invalidate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/authentication/OidcClientRegistrationAuthenticationProvider.java",
+    294,
+    "setTokenSingleUseRegistry"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S08",
+  "fit": "部分",
+  "gap": "只有「占用」这一步配了撤销，手写在 try/catch 里，不是步骤梯；客户端已保存后签发注册令牌失败时只归还占用，已保存的客户端不删。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": "一次性凭据的占用—归还"
+ },
+ {
+  "id": "Z18-06",
+  "name": "发现元数据端点：默认值 → 定制器改写 → build() 校验后输出（OIDC Provider Configuration 与授权服务器元数据）",
+  "what": "对外公布端点地址和支持能力，默认值按服务器设置自动填，部署方要能增删而不用重写端点。",
+  "fixed": "匹配 GET（允许多发行者时改用带通配的路径）→ 按当前 AuthorizationServerContext 的 issuer 和设置填 Builder 默认值 → customizer.accept(builder) → build() 做必填项和 URL 校验 → 消息转换器写 JSON。",
+  "slot": "setProviderConfigurationCustomizer / setAuthorizationServerMetadataCustomizer 传一个 Consumer<Builder>。",
+  "check": "运行时：定制器删掉必填项或填了非法 URL，在请求到达时 build() 里的 validate() 抛 IllegalArgumentException，启动时不查。公布的能力和实际装配是否一致无人检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/web/OidcProviderConfigurationEndpointFilter.java",
+    125,
+    "providerConfigurationCustomizer"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/web/OidcProviderConfigurationEndpointFilter.java",
+    128,
+    "build"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/OidcProviderConfiguration.java",
+    162,
+    "validate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2AuthorizationServerMetadataEndpointFilter.java",
+    120,
+    "authorizationServerMetadataCustomizer"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/web/OidcProviderConfigurationEndpointFilter.java",
+    81,
+    "setProviderConfigurationCustomizer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定几步写在一个方法里，只有一个定制钩子；不是登记的步骤清单，无撤销。",
+  "also": [],
+  "refine": "「默认值加定制器加最终校验」"
+ },
+ {
+  "id": "Z18-07",
+  "name": "端点请求参数的取法规矩：同名参数只许出现一次，查询串与表单体分开取（OAuth2EndpointUtils 与各 AuthenticationConverter）",
+  "what": "防参数污染：重复参数、把表单参数混进查询串都可能让前后两处读到不同的值。",
+  "fixed": "各转换器经 getFormParameters / getQueryParameters 取参（按参数名是否出现在原始查询串里来分），对用到的参数逐个检查 values.size()==1，否则抛 invalid_request。注意区分方式是对查询串做子串匹配 contains(key)，名字恰好是查询串子串的表单参数会被丢掉。",
+  "slot": "新写转换器的人照着调这两个方法并自己逐个检查个数。",
+  "check": "运行时：现有转换器各自手写检查；新转换器漏掉无人检查（仅约定）。两个方法是包内可见，包外的自定义转换器用不到。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2EndpointUtils.java",
+    58,
+    "contains"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2EndpointUtils.java",
+    67,
+    "getQueryParameters"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2AuthorizationCodeAuthenticationConverter.java",
+    65,
+    "codeParams"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2TokenRevocationAuthenticationConverter.java",
+    58,
+    "tokenParams"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/web/authentication/OAuth2EndpointUtils.java",
+    45,
+    "contains"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "外部输入的安全取法约定：没有声明式参数表（不是 X03/S28，每个参数手写 if），也不是钩子或上下文契约；17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-08",
+  "name": "按类路径依次探测选 JSON 消息转换器（HttpMessageConverters.getJsonMessageConverter）",
+  "what": "授权服务器读写 JSON 不绑定某一个 JSON 库。",
+  "fixed": "类加载时探测四个库是否在类路径，按 Jackson 3（经 GenericHttpMessageConverterAdapter 适配）→ Jackson 2 → Gson → JSON-B 的顺序返回第一个，都没有返回 null，调用方用 Assert.notNull 拒绝。oidc/http/converter 和 web 两个包各有一份相同代码。",
+  "slot": "使用者靠往类路径里放哪个库来选；没有编程的登记入口。",
+  "check": "装配时：没有任何库时，消息转换器构造器里的 Assert 抛错；PAR 过滤器在静态初始化块里抛（类初始化时）。多个库并存时按固定顺序取，不提示。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/HttpMessageConverters.java",
+    58,
+    "getJsonMessageConverter"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/HttpMessageConverters.java",
+    59,
+    "jacksonPresent"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2PushedAuthorizationRequestEndpointFilter.java",
+    89,
+    "notNull"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/http/converter/OidcUserInfoHttpMessageConverter.java",
+    64,
+    "notNull"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/oidc/http/converter/HttpMessageConverters.java",
+    59,
+    "getJsonMessageConverter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "多家实现、同一时刻只用一家；但选择写死在 if 链里，靠类路径决定，不能登记新的一家，运行中不能换。",
+  "also": [],
+  "refine": ""
+ }
+]

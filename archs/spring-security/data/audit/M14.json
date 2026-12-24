@@ -1,0 +1,192 @@
+{
+ "unit": "M14",
+ "searches": [
+  {
+   "re": "ThreadLocal|Assert\\.state|isSynchronizationActive|@Transactional|MANDATORY|checkThread|Holder\\b|ContextSnapshot",
+   "uncovered": 227,
+   "looked": 0,
+   "note": "起步式太宽（多数是 SecurityContextHolder 取用），拆开搜。"
+  },
+  {
+   "re": "Assert\\.state\\(",
+   "uncovered": 46,
+   "looked": 46,
+   "note": "多数查配置是否齐全或参数取值；调用时机类的有：匹配器登记器 anyRequest 之后不许再加（记 also_add Z12-08）、ACL 写入要求事务（记 also_add Z04-11）、响应式方法鉴权要求返回 Publisher。"
+  },
+  {
+   "re": "throw new IllegalStateException\\(",
+   "uncovered": 62,
+   "looked": 62,
+   "note": "多数是包装受检异常、缺必填属性；没有新的调用场合声明。"
+  },
+  {
+   "re": "ThreadLocal",
+   "uncovered": 15,
+   "looked": 15,
+   "note": "各种上下文持有者和传播器，读不到时返回空或 null，不当场断言；已归安全上下文、观测、装拆类条目。"
+  },
+  {
+   "re": "@Transactional|MANDATORY|isSynchronizationActive|isActualTransactionActive|TransactionOperations|checkThread|isVirtual",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只有 JdbcMutableAclService 要求在事务里。"
+  },
+  {
+   "re": "AuthenticationCredentialsNotFoundException\\(",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "取不到认证就抛：这是鉴权本身的拒绝（回 401），不是代码放错场合。"
+  },
+  {
+   "re": "isCommitted\\(\\)",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "响应已提交时放弃写入或抛错，是运行期分支。"
+  },
+  {
+   "re": "Thread\\.currentThread\\(\\)|isAsyncStarted|isAsyncSupported",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "没有线程种类检查。"
+  },
+  {
+   "re": "AlreadyBuiltException|already built|already (been )?(initialized|configured|started|set)",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只剩过滤链顺序的启动校验；构建一次已记 Z08-02。"
+  },
+  {
+   "re": "RequestContextHolder\\.(get|current)",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "依赖当前请求线程的几处：授权客户端管理器断言必须有请求（记 also_add Z19-01），其余取不到就跳过、返回 null 或直接强转。"
+  },
+  {
+   "re": "trustResolver\\.isAuthenticated|!\\w+\\.isAuthenticated\\(\\)",
+   "uncovered": 16,
+   "looked": 16,
+   "note": "多为过滤器判断要不要认证、裁决器判权限；几处端点和 WebAuthn 写死一句『调用者必须已认证』。"
+  },
+  {
+   "re": "BlockHound|allowBlockingCallsInside|subscribeOn\\(Schedulers",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "把阻塞调用挪到弹性线程池，没有『此处禁止阻塞』的声明。"
+  },
+  {
+   "re": "@DslMarker|annotation class \\w*Marker",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "Kotlin DSL 的 8 个作用域标注，没人记过这条机制，记 found。"
+  }
+ ],
+ "found": [
+  {
+   "name": "Kotlin DSL 作用域标注（@DslMarker：SecurityMarker 等）",
+   "what": "嵌套的配置块里能隐式调到外层块的方法，写错层级也照样编译通过；用标注声明哪些接收者属于同一套 DSL，由编译器拦下。",
+   "fixed": "Kotlin 编译器对带 @DslMarker 标注的类生效：同一种标注的隐式接收者嵌套时，内层块里只能直接调最近那个的成员，调外层的要显式写 this@。框架的 DSL 入口都以「接收者.() -> Unit」形式接收配置块。",
+   "slot": "每个 DSL 类标上所属的标注；框架按区域定义了 SecurityMarker、ServerSecurityMarker、HeadersSecurityMarker 等多种。",
+   "check": "编译器：同一标注的嵌套块里隐式调外层成员编不过。不同标注之间不互相屏蔽（HeadersDsl 标 SecurityMarker，里面的 FrameOptionsDsl 标 HeadersSecurityMarker，frameOptions 块里仍能隐式调到 HeadersDsl 的方法）；新 DSL 类漏标没人发现。",
+   "anchors": [
+    [
+     "config/src/main/kotlin/org/springframework/security/config/annotation/web/SecurityMarker.kt",
+     25,
+     "DslMarker"
+    ],
+    [
+     "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+     81,
+     "SecurityMarker"
+    ],
+    [
+     "config/src/main/kotlin/org/springframework/security/config/annotation/web/headers/FrameOptionsDsl.kt",
+     32,
+     "HeadersSecurityMarker"
+    ]
+   ],
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "gap": "声明和编译期检查都有，但只约束「配置块里能隐式调到谁」这一件事，不涉及事务、锁、线程这类场合；标注种类不一致时不起作用。",
+   "also": [],
+   "why": "标注类文件在账本里挂在 DSL 装配条目（Z08-15、Z10-08）名下，那些条目只写「先暂存再翻成 Java 调用」，没提这条编译期约束。",
+   "cite": {
+    "fixed": [
+     "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+     81,
+     90
+    ],
+    "slot": [
+     "config/src/main/kotlin/org/springframework/security/config/annotation/web/headers/XssProtectionConfigDsl.kt",
+     32,
+     43
+    ],
+    "check": null
+   }
+  }
+ ],
+ "also_add": [
+  {
+   "id": "Z04-11",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "JdbcMutableAclService.java:215、:266 断言「必须在事务里」才取自增主键，是手写在方法里的调用场合检查，按手写断言的尺度算部分。"
+  },
+  {
+   "id": "Z19-01",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "DefaultOAuth2AuthorizedClientManager.java:151-154 要求调用处能拿到当前请求和响应（取自属性或 RequestContextHolder），拿不到就抛；类说明（:53-57）写明请求之外要换 AuthorizedClientService 版。运行期手写断言，部分。"
+  },
+  {
+   "id": "Z12-08",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "RequestMatcherDelegatingAuthorizationManager.java:120-162 与 AbstractRequestMatcherRegistry.java:76-119 断言登记阶段的先后：anyRequest 之后不许再加规则。手写断言，装配时当场抛，部分。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+    142,
+    "AuthenticationCredentialsNotFoundException"
+   ],
+   "why_not": "要求已有认证对象，违反时是给客户端的 401，属鉴权放行问题，不是代码放错场合。"
+  },
+  {
+   "at": [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+    182,
+    "isAuthenticated"
+   ],
+   "why_not": "单个方法里一句「调用者必须已认证」的参数检查，没有别人要填的位置。"
+  },
+  {
+   "at": [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+    744,
+    "ServletRequestAttributes"
+   ],
+   "why_not": "隐含要求在请求线程上调用，直接强转，没有声明也没有检查。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/X509CertificateThumbprintValidator.java",
+    123,
+    "RequestContextHolder"
+   ],
+   "why_not": "取不到请求就返回 null，随后按校验失败处理，是失败兜底。"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeReactiveMethodInterceptor.java",
+    116,
+    "Assert.state"
+   ],
+   "why_not": "限制的是被拦方法的返回类型，不是调用场合。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

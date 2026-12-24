@@ -1,0 +1,539 @@
+[
+ {
+  "id": "Z07-01",
+  "name": "XML 命名空间的元素分发（SecurityNamespaceHandler）",
+  "what": "安全命名空间的每个顶层元素交给对应的解析器；按类路径决定哪些解析器可用。",
+  "fixed": "parse 先查 schemaLocation 版本，不对就 fatal；按本地名查 parsers 表，查不到再 loadParsers 一次；仍没有则按元素名报缺少 web 包或不支持。loadParsers 固定装核心解析器，类路径有 FilterChainProxy 才装 web 解析器，有 Message 才装 WebSocket 解析器。",
+  "slot": "每个元素一个 BeanDefinitionParser，在 loadParsers 系列方法里按元素名 put 进表；装饰器 intercept-methods、filter-chain-map 在 decorate 里单独分支。",
+  "check": "启动时：XML 装载时旧版 XSD、缺 web 包、不认识的装饰元素都走 reader context 的 fatal。core 与 config 版本不一致只在构造器里记 error 日志。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+    101,
+    "parsers"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+    95,
+    "namespaceMatchesVersion"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+    169,
+    "put"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+    180,
+    "isPresent"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙表写死在本类的 loadParsers 里，别的模块不能登记新元素。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-02",
+  "name": "过滤器链排位表与自定义过滤器插位（SecurityFilters + OrderDecorator + custom-filter）",
+  "what": "<http> 里各处造出的过滤器和用户插入的过滤器，按一张统一的位次表排成一条链。",
+  "fixed": "HttpConfigurationBuilder、AuthenticationConfigBuilder、buildCustomFilterList 各交一批 OrderDecorator，合并后用 OrderComparator 排序，checkFilterChainOrder 查相邻位次是否相同，再按序组成链。内置位次是 SecurityFilters 枚举序号乘 100。",
+  "slot": "<custom-filter ref> 加 after、before、position 三者之一，指向枚举名；after 取该位次加 1，before 取减 1。新增内置过滤器要加枚举常量并在 getFilters 里 add。",
+  "check": "启动时：XML 解析时三个属性不是恰好一个、或两个过滤器位次相同，报 reader error；枚举名写错由 valueOf 抛异常。位置放得对不对（如放在认证之后还是之前）没人查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+    174,
+    "OrderComparator"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+    295,
+    "getOrder"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+    320,
+    "countNonEmpty"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/SecurityFilters.java",
+    118,
+    "INTERVAL"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+    879,
+    "OrderDecorator"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "过滤器不是就地声明后自动收集：清单由两个构造器类手写 add，位次集中在一个枚举里。",
+  "also": [
+   "X12/S41",
+   "X03/S30"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-03",
+  "name": "多个 <http> 汇入同一个过滤器链代理并做装配后校验（registerFilterChainProxyIfNecessary + DefaultFilterChainValidator）",
+  "what": "每个 <http>（或链映射元素）各声明一条链，全部汇到一个 FilterChainProxy；初始化时检查整组链有没有永远走不到的。",
+  "fixed": "首次遇到时登记链列表 ListFactoryBean、FilterChainProxy、校验器和装饰器工厂，之后直接复用；每个 <http> 往 sourceList 追加自己的链。FilterChainProxy.afterPropertiesSet 调校验器：逐链查登录页与重复过滤器，再查通配链是否在前、相邻链匹配器是否相同、授权过滤器是否混用。",
+  "slot": "使用者多写一个带 pattern 或 request-matcher-ref 的 <http>；security=\"none\" 得到空过滤器链。链的先后即声明先后。",
+  "check": "启动时：通配链后面还有链、相邻两条链匹配器相同会抛 UnreachableFilterChainException；重复过滤器、登录页被拦只记 warn。重复匹配器只和前一条比，隔开的重复查不出。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+    131,
+    "filterChains"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+    353,
+    "containsBeanDefinition"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/DefaultFilterChainValidator.java",
+    89,
+    "UnreachableFilterChainException"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/DefaultFilterChainValidator.java",
+    103,
+    "equals"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+    182,
+    "validate"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "链是在 XML 里逐个写出来的，没有级别声明，顺序靠书写先后；校验只覆盖几种明显错误。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-04",
+  "name": "各认证方式向共享收集表登记缺省入口点、拒绝处理器与 CSRF 豁免（AuthenticationConfigBuilder.selectEntryPoint）",
+  "what": "启用哪些登录方式决定未认证、被拒绝时怎么回应，以及哪些请求免 CSRF；各方式各报各的，最后合成一个。",
+  "fixed": "构造器按固定顺序建各认证过滤器，资源服务器、SAML2 往 defaultEntryPointMappings、defaultDeniedHandlerMappings、csrfIgnoreRequestMatchers 和 provider 列表里追加。selectEntryPoint：entry-point-ref 优先；登记表一项直接用、多项包成 Delegating；否则按 basic、form、预认证、oauth2 的固定次序取。拒绝处理器同理。",
+  "slot": "新认证方式的解析器拿到这几个集合，按 请求匹配器→处理器 放进去；使用者用 entry-point-ref、access-denied-handler 整个覆盖。",
+  "check": "启动时：解析时一个入口点都选不出报 reader error；两个方式登记重叠的匹配器没人查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+    823,
+    "defaultEntryPointMappings"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+    859,
+    "error"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+    804,
+    "defaultDeniedHandlerMappings"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/OAuth2ResourceServerBeanDefinitionParser.java",
+    141,
+    "entryPoints"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/Saml2LoginBeanDefinitionParser.java",
+    260,
+    "csrfIgnoreRequestMatchers"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "贡献者不是自己声明后被扫描收集，而是构造器把集合传给各解析器；缺省次序写死在一串 if 里。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-05",
+  "name": "按切点顺序首个命中的方法授权（PointcutDelegatingAuthorizationManager）",
+  "what": "XML 里一组 切点→访问表达式，对每次方法调用找第一个匹配的那行来裁决。",
+  "fixed": "按 Map 顺序遍历，类过滤器和方法匹配器都过就交给该项的 AuthorizationManager 并返回；一项都不匹配返回拒绝。",
+  "slot": "<protect-pointcut> 或 <intercept-methods>/<protect> 每行给一个切点和 access 表达式，或用 authorization-manager-ref 换掉裁决者。",
+  "check": "启动时：protect-pointcut 的表达式在 XML 解析时构造 AspectJMethodMatcher，语法错当场抛；两行重叠时后一行被静默遮住，无检查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/method/PointcutDelegatingAuthorizationManager.java",
+    43,
+    "managers"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/method/PointcutDelegatingAuthorizationManager.java",
+    50,
+    "AuthorizationDecision"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/method/MethodSecurityBeanDefinitionParser.java",
+    187,
+    "put"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/method/InterceptMethodsBeanDefinitionDecorator.java",
+    89,
+    "put"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-06",
+  "name": "用户服务解析器模板（AbstractUserDetailsServiceBeanDefinitionParser）",
+  "what": "内存、JDBC、LDAP 三种用户服务元素共用同一套登记 bean、定名字、套缓存的步骤。",
+  "fixed": "parse：按 getBeanClassName 建定义，调 doParse 填属性，resolveId 定名（嵌在认证提供者里时顺带注入给外层；无 id 用全局缺省名），登记；有 cache-ref 再登记一个 id 加 .caching 的缓存包装。",
+  "slot": "子类实现 getBeanClassName 和 doParse。",
+  "check": "编译器管两个抽象方法；启动时：XML 解析时没给 id 且缺省名已被占用抛 BeanDefinitionStoreException。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/authentication/AbstractUserDetailsServiceBeanDefinitionParser.java",
+    53,
+    "doParse"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/authentication/AbstractUserDetailsServiceBeanDefinitionParser.java",
+    48,
+    "doParse"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/authentication/AbstractUserDetailsServiceBeanDefinitionParser.java",
+    89,
+    "BeanDefinitionStoreException"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/authentication/UserServiceBeanDefinitionParser.java",
+    64,
+    "doParse"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 parse 方法里，子类只填两个钩子，步骤不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-07",
+  "name": "LDAP 认证管理器工厂模板（AbstractLdapAuthenticationManagerFactory）",
+  "what": "绑定认证和密码比对两种 LDAP 认证共用一套装配步骤。",
+  "fixed": "createAuthenticationManager（final）：createDefaultLdapAuthenticator，按需设用户搜索和 DN 模式，afterPropertiesSet 自检，包成 LdapAuthenticationProvider（按需设权限填充器、映射器），再包成 ProviderManager。",
+  "slot": "子类实现 createDefaultLdapAuthenticator；使用者用 setter 给搜索条件、DN 模式、填充器。",
+  "check": "编译器管抽象方法（构造器是包内可见，包外不能新增子类）；调用 createAuthenticationManager 时 afterPropertiesSet 查 DN 模式与用户搜索至少有一个。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/ldap/AbstractLdapAuthenticationManagerFactory.java",
+    140,
+    "createAuthenticationManager"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/ldap/AbstractLdapAuthenticationManagerFactory.java",
+    172,
+    "afterPropertiesSet"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/ldap/AbstractLdapAuthenticationManagerFactory.java",
+    181,
+    "createDefaultLdapAuthenticator"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/ldap/LdapBindAuthenticationManagerFactory.java",
+    37,
+    "createDefaultLdapAuthenticator"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死，只有一个可覆盖的创建步骤，且子类限于本包；失败没有统一处理。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-08",
+  "name": "命名空间下认证管理器的父子链与缺省回退（AuthenticationManagerFactoryBean、ChildAuthenticationManagerFactoryBean）",
+  "what": "决定每条 <http> 用哪个认证管理器：自己的提供者在前，问不出再交给全局的；全局没声明时临时拼一个。",
+  "fixed": "<http> 建子 ProviderManager，父级取 authentication-manager-ref 或工厂 bean；工厂先按固定名取全局管理器，没有则用唯一的 UserDetailsService（加唯一的 PasswordEncoder）拼 DaoAuthenticationProvider，再没有就抛带提示的异常。凭据擦除开关从父级抄。<authentication-manager> 没有子元素时塞一个什么都不支持的 Provider。方法安全用的委托器第一次认证时才去查 bean。",
+  "slot": "声明 <authentication-manager> 和其中的 <authentication-provider>（子元素或 ref），或只提供唯一的 UserDetailsService，或用 authentication-manager-ref 指定父级。",
+  "check": "启动时：工厂建 bean 时既无全局管理器又无唯一 UserDetailsService 就抛异常。旧版 global-method-security 走 AuthenticationManagerDelegator，缺管理器要到第一次认证才报。父级不是 ProviderManager 时擦除开关静默变成 false。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+    275,
+    "RuntimeBeanReference"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/authentication/AuthenticationManagerFactoryBean.java",
+    64,
+    "getIfUnique"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/authentication/AuthenticationManagerBeanDefinitionParser.java",
+    85,
+    "NullAuthenticationProvider"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+    452,
+    "setTargetObject"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/method/GlobalMethodSecurityBeanDefinitionParser.java",
+    438,
+    "getBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "用哪一个由配置和容器里有什么在装配时定死，运行中不能换；另带一层父子逐级尝试。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-09",
+  "name": "按 id 或按类型唯一查找用户服务（UserDetailsServiceFactoryBean）",
+  "what": "记住我、X.509、J2EE 预认证等没指明用户服务时，从容器里挑一个。",
+  "fixed": "有 id 按 id 取（缓存场景优先取 id.caching）；没 id 先找 CachingUserDetailsService 再找 UserDetailsService，本容器没有才逐级问父容器，必须恰好一个；需要 AuthenticationUserDetailsService 时直接用现成的或把 UserDetailsService 包一层。",
+  "slot": "使用者声明唯一的用户服务 bean，或在元素上写 user-service-ref。",
+  "check": "启动时：建依赖它的 bean 时，零个或多于一个抛 ApplicationContextException，类型不对也抛。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/UserDetailsServiceFactoryBean.java",
+    58,
+    "containsBeanDefinition"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/UserDetailsServiceFactoryBean.java",
+    110,
+    "size"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/UserDetailsServiceFactoryBean.java",
+    94,
+    "UserDetailsByNameServiceWrapper"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+    559,
+    "setFactoryMethodName"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "装配时选定，不能运行中换；按 id 或唯一性选，不是按请求里的钥匙。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-10",
+  "name": "授权客户端管理器的自动装配与授权类型提供者收集（OAuth2AuthorizedClientManagerRegistrar）",
+  "what": "用户没自己定义管理器时，从容器里收齐各种授权类型提供者拼一个。",
+  "fixed": "登记阶段：已有管理器、或客户端仓库/已授权客户端仓库不是恰好一个就什么也不做。创建时：唯一一个 Delegating 提供者直接用；否则按固定次序取授权码、刷新、客户端凭据（缺则补默认）、JWT bearer、令牌交换（有 bean 或令牌客户端才加），其余自定义提供者排最后；装配令牌客户端，应用 Consumer 定制。",
+  "slot": "声明 OAuth2AuthorizedClientProvider bean（内置类型即覆盖默认，其它类型追加）、令牌响应客户端 bean、Consumer<DefaultOAuth2AuthorizedClientManager> bean。",
+  "check": "启动时：同一内置类型有两个 bean 抛 BeanInitializationException。仓库数量不对时静默不装。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+    90,
+    "getBeanNamesForType"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+    147,
+    "DelegatingOAuth2AuthorizedClientProvider"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+    266,
+    "KNOWN_AUTHORIZED_CLIENT_PROVIDERS"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/OAuth2AuthorizedClientManagerRegistrar.java",
+    285,
+    "BeanInitializationException"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "按 bean 类型收集，次序写死在方法里，不是部件声明级别。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-11",
+  "name": "角色前缀的全局缺省与覆盖（GrantedAuthorityDefaults）",
+  "what": "让所有用到 ROLE_ 前缀的部件从同一个可选 bean 取值。",
+  "fixed": "默认 ROLE_；实现 ApplicationContextAware 的工厂 bean 在拿到上下文时，若容器里唯一存在 GrantedAuthorityDefaults 就改用它的前缀，再交出部件。",
+  "slot": "使用者声明一个 GrantedAuthorityDefaults bean；新部件继承 AbstractGrantedAuthorityDefaultsBeanFactory 实现 getBean。",
+  "check": "无：多于一个 bean 时静默用 ROLE_；部件不走这类工厂就拿不到前缀（旧版 global-method-security 的缺省 RoleVoter 是直接 new 的）。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/GrantedAuthorityDefaultsParserUtils.java",
+    57,
+    "ifUnique"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/core/GrantedAuthorityDefaults.java",
+    31,
+    "rolePrefix"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpConfigurationBuilder.java",
+    1018,
+    "setRolePrefix"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/method/GlobalMethodSecurityBeanDefinitionParser.java",
+    293,
+    "RoleVoter"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是一个全局参数怎样让各处取到同一个值：没有多家实现可选，也不是逐行的表或缓存。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-12",
+  "name": "配置期对象后处理钩子（ObjectPostProcessor）",
+  "what": "配置器 new 出来的对象在投入使用前过一遍后处理，可补依赖、改属性或替换。",
+  "fixed": "接口在本分区；调用在 config.annotation：构建器和 SecurityConfigurerAdapter.postProcess 调当前后处理器，CompositeObjectPostProcessor 按顺序挨个调类型匹配的那些，前一个的返回值给下一个。",
+  "slot": "实现 ObjectPostProcessor<T>，经 withObjectPostProcessor、addObjectPostProcessor 或声明 bean 接上。",
+  "check": "编译器查泛型签名；运行期按泛型实参过滤，类型对不上静默跳过。配置器忘了调 postProcess 没人查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/ObjectPostProcessor.java",
+    49,
+    "postProcess"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/SecurityConfigurerAdapter.java",
+    111,
+    "postProcess"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/SecurityConfigurerAdapter.java",
+    110,
+    "isAssignableFrom"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+    61,
+    "postProcess"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "回调不给放行或否决，只能原样或换一个对象返回；钩子点靠配置器自觉调用。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-13",
+  "name": "常用 OAuth2 提供方预置与三层覆盖（CommonOAuth2Provider + client-registrations）",
+  "what": "常见提供方的端点和缺省参数预置好，使用者只写差异。",
+  "fixed": "解析 client-registration：provider 有 issuer-uri 先走发现；否则按名字（忽略大小写和符号）找预置枚举拿 Builder；再叠 <provider> 里写的值，最后叠注册元素自己的值后 build。",
+  "slot": "框架内加提供方是加一个枚举常量实现 getBuilder；使用者用 <provider> 自定义或覆盖。",
+  "check": "启动时：解析时既非预置又没有 <provider> 报 reader error；必填项缺失由 builder.build 抛。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/oauth2/client/CommonOAuth2Provider.java",
+    140,
+    "getBuilder"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/oauth2/client/CommonOAuth2Provider.java",
+    38,
+    "GOOGLE"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+    230,
+    "valueOf"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+    195,
+    "getBuilder"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "一行是一个提供方的缺省参数，使用者只覆盖差异；现有五种行类型里没有。表是封闭枚举，使用者不能加行。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-14",
+  "name": "命名空间的防护缺省开启、只能显式关闭（<http> 装配）",
+  "what": "什么都不写也带上 CSRF、安全响应头、会话固定防护、匿名身份和授权过滤器。",
+  "fixed": "各解析步骤在元素缺省时按开启处理：csrf 只有 disabled=\"true\" 才不装；headers 缺省加全套缺省写出器；session-fixation-protection 空值取 changeSessionId；anonymous 只有 enabled=\"false\" 才不装；缺省用 AuthorizationManager。",
+  "slot": "使用者逐项写 disabled、defaults-disabled、none 之类关掉；新增防护要在解析步骤里自己按缺省开启写。",
+  "check": "无：关掉防护不告警；新增解析步骤不照此写也没人查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/http/CsrfBeanDefinitionParser.java",
+    93,
+    "disabled"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/HeadersBeanDefinitionParser.java",
+    143,
+    "addIfNotPresent"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/HttpConfigurationBuilder.java",
+    468,
+    "OPT_CHANGE_SESSION_ID"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/http/AuthenticationConfigBuilder.java",
+    722,
+    "enabled"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是配置缺省值取安全一侧的约定：没有选实现、没有表、也没有调用前提的检查。",
+  "also": [],
+  "refine": ""
+ }
+]

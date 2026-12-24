@@ -1,0 +1,67 @@
+{
+ "shape": "X16",
+ "verdicts": [],
+ "added": [
+  {
+   "name": "过期一次性令牌的定时清扫（JdbcOneTimeTokenService.cleanupExpiredTokens，内存版超过 100 条时顺带清）",
+   "what": "发出去没人来兑的一次性令牌到期后要删掉，否则存储只增不减。",
+   "fixed": "签发时记下 expiresAt；JDBC 版自带调度器按 cron（默认 @hourly）删掉 expires_at 早于当前时间的行；兑现时先按删除行数认定唯一一个兑现者，再查是否过期。内存版没有定时器，签发时条数达到 100 才扫一遍删过期的。",
+   "slot": "setCleanupCron 改周期，传 null 关掉内置清扫后自己调 public 的 cleanupExpiredTokens()；有效期由签发请求的 getExpiresIn() 给出；setClock 换时钟。没有到点回调。",
+   "check": "运行时：cron 写错时 CronTrigger 构造即抛异常；过期令牌即使还没扫掉，consume 也返回 null（JdbcOneTimeTokenService.java:159-160）。清扫有没有在跑无人检查。",
+   "anchors": [
+    [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     74,
+     "DEFAULT_CLEANUP_CRON"
+    ],
+    [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     190,
+     "CronTrigger"
+    ],
+    [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     194,
+     "cleanupExpiredTokens"
+    ],
+    [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     156,
+     "deleteOneTimeToken"
+    ],
+    [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     159,
+     "isExpired"
+    ],
+    [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     127,
+     "setCleanupCron"
+    ],
+    [
+     "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+     63,
+     "cleanExpiredTokensIfNeeded"
+    ]
+   ],
+   "variant": "S36",
+   "fit": "部分",
+   "gap": "到点处置写死为删记录，使用者插不进处置回调；不逐条计时，靠周期批量扫，处置最多晚一个周期；内存版没流量就不清。实现上的坑：setCleanupCron 直接换掉 taskScheduler、不关旧的（127-129），按读码推断，构造器里的 @hourly 任务照样在跑，传 null 也停不掉；cleanupExpiredTokens 用 Instant.now()（196）而签发和兑现用注入的 clock。"
+  }
+ ],
+ "searches": [
+  "范围：全部模块 src/main 的 .java/.kt，过滤掉注释行和 import 行。",
+  "@Scheduled|TaskScheduler|ScheduledExecutor|ScheduledFuture|Timer|.schedule*(|CronTrigger|Flux.interval|Mono.delay|delayElement|.timeout(|delayedExecutor|@EnableScheduling —— 51 行。框架自己起定时任务的只有 JdbcOneTimeTokenService（补进 added）；其余是两个安全上下文传递包装（DelegatingSecurityContextTaskScheduler、...ScheduledExecutorService，只转调）和 WebAuthn 给浏览器的 .timeout(5 分钟) 提示。",
+  "cleanup|purge|removeExpired|deleteExpired|clearExpired|sweep|reap 方法名 —— 17 行：OTT 清扫；DPoPProofReplayValidator 与 OAuth2TokenSingleUseRegistry 内存缓存写入时隔 10 秒顺带删过期项（打开正文 271-297、338-368）；messaging 两个拦截器的 cleanup() 是清线程上下文，与期限无关。",
+  "两处重放缓存的过期删除不另立条：读取时过期项已当作不存在，删除只为回收内存，没有给使用者的处置位置，并在 Z17-01、Z22-04（一次性凭据）和 Z22-05（X13 容量上限）里。",
+  "isExpired|expireNow|expiresAt().isBefore 25 行、Duration/setConnectTimeout/setReadTimeout 29 行、renew|getEndTime 4 行：令牌、nonce、多因子、记住我、ID Token 的期限都是用到时检查（Z16-08、Z12-23、Z19-02 等），没有『事情限时做完』的计时和处置；HTTP 超时是交给客户端库的参数（JWK、ClientRegistrations、X509、客户端断言解码器），框架不处置。Kerberos renewTGT 是 JAAS 选项。",
+  "会话过期：由 Servlet / WebFlux 容器计时，框架只在 SessionDestroyedEvent 时删登记（SessionRegistryImpl.java:103-106，见 Z03-07、Z03-08）；ConcurrentSessionFilter 读的过期标记是并发超限打的，不是时间到点（Z14-08）。",
+  "账本 none:UTIL/GLUE/BASE/ALG 125 个文件，正文搜 Scheduled|Scheduler|Executor：0 命中；expir|timeout|Duration|TTL：AbstractOAuth2Token（只存 expiresAt 字段）和 HSTS 的 Kotlin DSL（响应头 maxAge），都不是。"
+ ],
+ "refinements": [],
+ "notes": [
+  "Spring 批次把 Z16-14 事务期限（用到时才发现）记为 X16/S36 部分。这里的凭据期限不照此收：它们限定的是『凭据能用多久』，不是『一件事要在多久内做完』。",
+  "Z01-16（一次性令牌，X08/NEW 方向）的清扫部分由本单元新增条目单独承载，合并跨单元时不要并回去。"
+ ]
+}

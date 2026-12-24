@@ -1,0 +1,958 @@
+[
+ {
+  "id": "Z15-01",
+  "name": "响应式安全过滤链分派 WebFilterChainProxy / SecurityWebFilterChain",
+  "what": "一个应用里不同路径要用不同的安全过滤器组；每个请求只进其中一组。",
+  "fixed": "filter 里先过防火墙，再按列表顺序逐个问 matches，取第一个匹配的链，经 decorate 包装后执行；没有任何链匹配时请求不带安全过滤器直接往下走；防火墙抛的拒绝异常交给 ServerExchangeRejectedHandler。",
+  "slot": "实现 SecurityWebFilterChain 的 matches 和 getWebFilters（自带 MatcherSecurityWebFilterChain），把多条链传进 WebFilterChainProxy 构造器。",
+  "check": "链内：MatcherSecurityWebFilterChain 构造器断言匹配器非空、过滤器列表非空（装配时）。链的先后顺序和是否有兜底链：本分区无人检查；漏配路径时请求静默不受保护。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+    71,
+    "filters"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+    73,
+    "next"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/SecurityWebFilterChain.java",
+    40,
+    "matches"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/MatcherSecurityWebFilterChain.java",
+    44,
+    "notEmpty"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-02",
+  "name": "过滤链装饰口与逐过滤器观测套层 WebFilterChainDecorator / ObservationWebFilterChainDecorator",
+  "what": "要在不改各安全过滤器的前提下，给整条链和链上每个过滤器加观测（指标、追踪）。",
+  "fixed": "代理在固定点调 decorate(原链, 过滤器列表)；观测实现把每个过滤器按序号包成同接口的 ObservationWebFilter，原链也包一层，第一个过滤器建 before/after 两个观测并放进请求属性。",
+  "slot": "实现 WebFilterChainDecorator（自带 Default 和 Observation 两个），用 setFilterChainDecorator 换上；默认原样组链。",
+  "check": "setFilterChainDecorator 断言非空（装配时）；包装后的过滤器缺父观测时 Assert.notNull 在处理请求时抛错。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+    77,
+    "decorate"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+    142,
+    "decorate"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/ObservationWebFilterChainDecorator.java",
+    102,
+    "ObservationWebFilter"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/ObservationWebFilterChainDecorator.java",
+    211,
+    "filter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-03",
+  "name": "安全响应头写出器 ServerHttpHeadersWriter / CompositeServerHttpHeadersWriter",
+  "what": "一批安全响应头要在响应发出前统一补上，又不能盖掉应用自己设过的值。",
+  "fixed": "HttpHeaderWriterWebFilter 把写出动作挂到 beforeCommit；组合写出器按列表顺序挨个调，某个出错也继续调完再报错；静态写出器只在要加的头一个都还不存在时才写；部分写出器带条件（HSTS、Clear-Site-Data 仅 https，Cache-Control 遇 304 跳过，可按匹配器套条件）。",
+  "slot": "实现 writeHttpHeaders 一个方法，放进组合写出器的列表；固定值的头直接用 StaticServerHttpHeadersWriter.builder()。",
+  "check": "编译器只查方法签名；不覆盖已有头靠各实现自己判断，仅约定（自带静态与 CSP 实现遵守）。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/header/HttpHeaderWriterWebFilter.java",
+    43,
+    "beforeCommit"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/header/CompositeServerHttpHeadersWriter.java",
+    48,
+    "concatMapDelayError"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/header/ServerHttpHeadersWriter.java",
+    40,
+    "writeHttpHeaders"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/header/StaticServerHttpHeadersWriter.java",
+    47,
+    "containsHeader"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体都对不上：回调的目的就是改响应（不是 S20），没有放行/拒绝裁决（不是 S22），拿不到下一层（不是 S41）；框架持有有序列表，每个写出器依次改同一个响应对象。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": "依次接力改写同一个对象"
+ },
+ {
+  "id": "Z15-04",
+  "name": "CSP 随机数的请求内约定 ContentSecurityPolicyNonceGeneratingWebFilter",
+  "what": "策略头里的 {nonce} 和页面里用的随机数必须是同一个，每个请求一个，用到才生成。",
+  "fixed": "过滤器先把惰性单次生成的随机数放进请求属性再放行；CSP 写出器在提交响应时发现策略含 {nonce} 就从属性里取来替换，取不到直接报错。",
+  "slot": "策略文本里写 {nonce}；装上生成过滤器；页面经请求属性（默认名 _csp，可改）取同一个值。",
+  "check": "运行时：响应提交前写出器发现没有随机数属性，抛 IllegalStateException 说明要装生成过滤器；装配时无检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyNonceGeneratingWebFilter.java",
+    84,
+    "attributes"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyNonceGeneratingWebFilter.java",
+    108,
+    "SingletonSupplier"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyServerHttpHeadersWriter.java",
+    96,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "「写头之前必须先跑过生成过滤器」只靠取用处手写判断，没有写成声明给工具查。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-05",
+  "name": "响应式请求防火墙 ServerWebExchangeFirewall / StrictServerWebExchangeFirewall",
+  "what": "可疑请求（非法方法、编码斜杠、分号、未归一化路径、不受信主机、响应头换行）在进任何安全规则之前就拒掉。",
+  "fixed": "代理入口先调 getFirewalledExchange：依次查方法白名单、URL 黑名单、主机名、路径归一化，挂上响应头 CR/LF 检查，返回包装过的 exchange，读请求头和查询参数时再按谓词校验；拒绝异常交给 ServerExchangeRejectedHandler（默认 400）。",
+  "slot": "换整个防火墙实现（含 INSECURE_NOOP），或用 setAllow*/setAllowed* 放宽各项，换 ServerExchangeRejectedHandler。",
+  "check": "默认全部收紧（失败关闭）；放宽项只由使用者显式打开，框架不提示；运行时请求不合规抛 ServerExchangeRejectedException。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+    64,
+    "getFirewalledExchange"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/firewall/ServerWebExchangeFirewall.java",
+    44,
+    "getFirewalledExchange"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/firewall/StrictServerWebExchangeFirewall.java",
+    192,
+    "rejectedBlocklistedUrls"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/firewall/StrictServerWebExchangeFirewall.java",
+    208,
+    "StrictFirewallServerWebExchange"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+    67,
+    "handle"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "入口处只有一个可换的裁决者，不是多个检查者挨个表决的栈；各项检查写死在一个实现里。",
+  "also": [
+   "X12/S41",
+   "X01/S01"
+  ],
+  "refine": "安全缺省全开、逐项显式放宽的输入把关"
+ },
+ {
+  "id": "Z15-06",
+  "name": "响应式认证过滤器固定流程 AuthenticationWebFilter",
+  "what": "各种凭证的登录走同一套步骤，只换取凭证、验证和善后的部件。",
+  "fixed": "匹配请求 → 转换器取凭证（不匹配或取不到就放行）→ 解析出认证管理器并认证（没有结果视为错误）→ 存安全上下文 → 成功处理器（下游带上下文）；认证异常交给失败处理器。",
+  "slot": "构造器给认证管理器或解析器；setter 换匹配器、转换器、上下文仓库、成功和失败处理器。",
+  "check": "各 setter 和构造器断言非空（装配时）；认证管理器返回空时运行时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+    113,
+    "convert"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+    122,
+    "authenticate"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+    135,
+    "save"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+    186,
+    "setServerAuthenticationConverter"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 filter/authenticate 几个方法里，只能换部件，步骤不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-07",
+  "name": "凭证转换器认领链 ServerAuthenticationConverter / DelegatingServerAuthenticationConverter",
+  "what": "同一入口要认多种凭证写法（Basic、表单、X.509、一次性令牌），事先不知道是哪种。",
+  "fixed": "组合实现按列表顺序 concatMap 逐个 convert，取第一个非空结果；默认某个抛错就停，setContinueOnError(true) 时错误延后、继续问下一个。",
+  "slot": "实现 convert(exchange)：不是自己的返回空；装进组合实现或直接交给 AuthenticationWebFilter。",
+  "check": "组合实现构造器断言列表非空（装配时）；「不认识就返回空」仅约定。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/DelegatingServerAuthenticationConverter.java",
+    60,
+    "concatMap"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerAuthenticationConverter.java",
+    42,
+    "convert"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerX509AuthenticationConverter.java",
+    62,
+    "PreAuthenticatedAuthenticationToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/DelegatingServerAuthenticationConverter.java",
+    51,
+    "notEmpty"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-08",
+  "name": "认证成功处理器链 ServerAuthenticationSuccessHandler / Delegating",
+  "what": "登录成功后要做几件事（登记会话、控并发、跳转、继续过滤链），彼此独立。",
+  "fixed": "认证过滤器存完上下文后调一个处理器；组合实现按登记顺序 concatMap 挨个调，前一个出错后面的不再执行。",
+  "slot": "实现 onAuthenticationSuccess；多个时装进 DelegatingServerAuthenticationSuccessHandler。",
+  "check": "组合实现构造器断言非空（装配时）；顺序对不对无人检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/DelegatingServerAuthenticationSuccessHandler.java",
+    58,
+    "concatMap"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerAuthenticationSuccessHandler.java",
+    38,
+    "onAuthenticationSuccess"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+    136,
+    "onAuthenticationSuccess"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/WebFilterChainServerAuthenticationSuccessHandler.java",
+    36,
+    "filter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "处理器不纯是知情：抛错能中断后续处理器（会话并发控制就靠这个让登录失败），而此时上下文已经保存，框架不撤回，要靠超限处理器自己让会话失效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-09",
+  "name": "登出过滤器与登出处理器链 LogoutWebFilter / ServerLogoutHandler",
+  "what": "登出时要清的东西分散在多处（安全上下文、会话、CSRF 令牌、响应头），要能逐个加。",
+  "fixed": "匹配 POST /logout → 取当前身份（没有用匿名）→ 登出处理器 → 登出成功处理器 → 清掉响应式上下文；组合处理器按登记顺序挨个调。",
+  "slot": "实现 ServerLogoutHandler.logout，装进 DelegatingServerLogoutHandler 再 setLogoutHandler；成功后去向换 ServerLogoutSuccessHandler。",
+  "check": "断言处理器非空（装配时）；某个处理器出错时后续清理不执行，仅约定不要抛。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/logout/LogoutWebFilter.java",
+    78,
+    "logout"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/logout/DelegatingServerLogoutHandler.java",
+    54,
+    "concatMap"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/logout/ServerLogoutHandler.java",
+    39,
+    "logout"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/logout/LogoutWebFilter.java",
+    80,
+    "clearContext"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-10",
+  "name": "认证失败处理器 ServerAuthenticationFailureHandler",
+  "what": "认证失败后怎么回应可换，同时服务端故障不能被当成密码错误吞掉。",
+  "fixed": "认证过滤器和切换用户过滤器捕到 AuthenticationException 就调它；默认的入口式实现对 AuthenticationServiceException 原样抛出，其余交认证入口。",
+  "slot": "实现 onAuthenticationFailure；自带入口式和重定向两种，setter 或构造器传入。",
+  "check": "setter 断言非空（装配时）；服务故障重抛只在默认实现里做，换实现后无人保证。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+    117,
+    "onAuthenticationFailure"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerAuthenticationFailureHandler.java",
+    38,
+    "onAuthenticationFailure"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerAuthenticationEntryPointFailureHandler.java",
+    50,
+    "AuthenticationServiceException"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/RedirectServerAuthenticationFailureHandler.java",
+    61,
+    "sendRedirect"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-11",
+  "name": "重定向策略 ServerRedirectStrategy",
+  "what": "「跳到某地址」的做法可换：302 还是自动提交的 POST 表单。",
+  "fixed": "入口、成功/失败处理器、登出成功处理器、几个重定向过滤器只调 sendRedirect(exchange, uri)。",
+  "slot": "实现 sendRedirect；自带 DefaultServerRedirectStrategy（拼 context path）和 FormPostServerRedirectStrategy（转义参数并带一次性 CSP nonce），部分使用方可用 setRedirectStrategy 换。",
+  "check": "编译器查签名；地址参数只断言非空，站外地址不拦。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/ServerRedirectStrategy.java",
+    41,
+    "sendRedirect"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/DefaultServerRedirectStrategy.java",
+    55,
+    "setLocation"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/FormPostServerRedirectStrategy.java",
+    121,
+    "policyDirective"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/RedirectServerAuthenticationEntryPoint.java",
+    67,
+    "sendRedirect"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-12",
+  "name": "一次性令牌签发固定流程 GenerateOneTimeTokenWebFilter",
+  "what": "「申请一次性令牌」的步骤固定，怎么取申请参数和怎么把令牌送给用户由应用决定。",
+  "fixed": "匹配 POST /ott/generate → 解析出申请（解析不出就放行）→ 令牌服务 generate → 交给发放成功处理器。",
+  "slot": "构造器给 ReactiveOneTimeTokenService 和 ServerOneTimeTokenGenerationSuccessHandler；可换匹配器和 ServerGenerateOneTimeTokenRequestResolver（默认取表单 username，有效期 5 分钟）。",
+  "check": "构造器和 setter 断言非空（装配时）；处理器必须由应用给出。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ott/GenerateOneTimeTokenWebFilter.java",
+    62,
+    "generate"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ott/GenerateOneTimeTokenWebFilter.java",
+    63,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ott/ServerOneTimeTokenGenerationSuccessHandler.java",
+    39,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ott/ServerGenerateOneTimeTokenRequestResolver.java",
+    38,
+    "resolve"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 filter 一个方法里，只能换部件，步骤不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-13",
+  "name": "鉴权异常分流 ExceptionTranslationWebFilter",
+  "what": "拒绝访问时，没登录的要引导去登录，已登录的要回 403。",
+  "fixed": "包住下游链，只接 AccessDeniedException：没有身份或身份未认证 → 认证入口；已认证或主体不是 Authentication → 拒绝处理器。",
+  "slot": "setAuthenticationEntryPoint、setAccessDeniedHandler、setAuthenticationTrustResolver。",
+  "check": "setter 断言非空（装配时）；过滤器放在链里的位置由装配方决定，本类不查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+    57,
+    "onErrorResume"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+    64,
+    "isAuthenticated"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+    111,
+    "commence"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+    87,
+    "setAuthenticationEntryPoint"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只是单独一层：套住下游、只处理错误结果；分流规则写死，没有一套层与层的顺序约定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-14",
+  "name": "按路径分派鉴权规则 DelegatingReactiveAuthorizationManager",
+  "what": "不同路径用不同鉴权规则，写成一张有顺序的表，没写到的一律拒绝。",
+  "fixed": "按登记顺序 concatMap 逐个匹配，取第一个匹配项的管理器裁决（带路径变量）；全不匹配返回拒绝。",
+  "slot": "builder().add(ServerWebExchangeMatcherEntry) 逐行加匹配器和 ReactiveAuthorizationManager。",
+  "check": "缺省拒绝（运行时）；顺序写错（宽规则在前）本类无人检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/DelegatingReactiveAuthorizationManager.java",
+    60,
+    "concatMap"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/DelegatingReactiveAuthorizationManager.java",
+    71,
+    "AuthorizationDecision"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/DelegatingReactiveAuthorizationManager.java",
+    85,
+    "add"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S23"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-15",
+  "name": "按请求选认证管理器 ServerWebExchangeDelegatingReactiveAuthenticationManagerResolver",
+  "what": "同一应用里不同请求用不同的认证方式。",
+  "fixed": "按登记顺序取第一个匹配项的认证管理器；全不匹配用默认管理器，默认直接报 AuthenticationServiceException。",
+  "slot": "builder().add(匹配器, 管理器)，可 setDefaultAuthenticationManager。",
+  "check": "add 断言非空（装配时）；没匹配上时默认拒绝（运行时）。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerWebExchangeDelegatingReactiveAuthenticationManagerResolver.java",
+    86,
+    "next"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerWebExchangeDelegatingReactiveAuthenticationManagerResolver.java",
+    88,
+    "defaultAuthenticationManager"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerWebExchangeDelegatingReactiveAuthenticationManagerResolver.java",
+    142,
+    "add"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-16",
+  "name": "认证入口 ServerAuthenticationEntryPoint 与按匹配器分派",
+  "what": "要求登录的方式随客户端而变（跳登录页、Basic 挑战、只回状态码）。",
+  "fixed": "框架在需要认证时调 commence；组合实现按顺序取第一个匹配项，全不匹配用默认入口（401）。",
+  "slot": "实现 commence；多个时用 DelegateEntry(匹配器, 入口) 装进 DelegatingServerAuthenticationEntryPoint。",
+  "check": "组合构造器断言列表非空（装配时）；默认入口回 401。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/DelegatingServerAuthenticationEntryPoint.java",
+    67,
+    "next"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/ServerAuthenticationEntryPoint.java",
+    40,
+    "commence"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/DelegatingServerAuthenticationEntryPoint.java",
+    70,
+    "defaultEntryPoint"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/HttpBasicServerAuthenticationEntryPoint.java",
+    49,
+    "WWW_AUTHENTICATE"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-17",
+  "name": "拒绝访问处理器 ServerAccessDeniedHandler 与按匹配器分派",
+  "what": "被拒绝时怎么回应随请求而变。",
+  "fixed": "鉴权异常分流和 CSRF 过滤器调 handle；组合实现按顺序取第一个匹配项，全不匹配用默认（403）。",
+  "slot": "实现 handle；多个时用 DelegateEntry 装进 ServerWebExchangeDelegatingServerAccessDeniedHandler。",
+  "check": "组合构造器断言列表非空（装配时）。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/ServerWebExchangeDelegatingServerAccessDeniedHandler.java",
+    74,
+    "next"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/ServerAccessDeniedHandler.java",
+    32,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authorization/ServerWebExchangeDelegatingServerAccessDeniedHandler.java",
+    76,
+    "defaultHandler"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+    126,
+    "handle"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-18",
+  "name": "请求匹配器接口与组合 ServerWebExchangeMatcher",
+  "what": "「哪些请求适用」要能统一表达并自由组合，还能带出路径变量。",
+  "fixed": "各过滤器、写出器、分派器只调 matches 拿 MatchResult；And 要全部匹配并合并变量，Or 任一匹配（flatMap，先返回者胜，不保证按列表顺序），Negated 取反。",
+  "slot": "实现 matches；用 ServerWebExchangeMatchers 工厂或 And/Or/Negated 组合。",
+  "check": "组合类构造器断言非空（装配时）；路径模式在构造时解析。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/util/matcher/ServerWebExchangeMatcher.java",
+    39,
+    "matches"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/util/matcher/AndServerWebExchangeMatcher.java",
+    64,
+    "all"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/util/matcher/OrServerWebExchangeMatcher.java",
+    60,
+    "next"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/util/matcher/PathPatternParserServerWebExchangeMatcher.java",
+    89,
+    "matchAndExtract"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-19",
+  "name": "安全上下文仓库 ServerSecurityContextRepository",
+  "what": "登录状态存哪儿可换：会话里或干脆不存。",
+  "fixed": "认证成功、切换用户、登出时调 save（null 表示删除），请求进来时调 load；会话实现每次 save 后换会话 ID 防固定攻击。",
+  "slot": "实现 save 和 load；自带 WebSession 和 NoOp 两种，各过滤器用 setter 注入。",
+  "check": "编译器查方法签名；「null 即删除」「写后换会话 ID」对自写实现仅约定。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/context/ServerSecurityContextRepository.java",
+    40,
+    "save"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/context/WebSessionServerSecurityContextRepository.java",
+    83,
+    "changeSessionId"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/context/NoOpServerSecurityContextRepository.java",
+    45,
+    "load"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+    135,
+    "save"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-20",
+  "name": "安全上下文惰性挂到 Reactor 上下文 ReactorContextWebFilter",
+  "what": "响应式没有线程局部变量，下游任意处要能拿到当前身份，又不想每个请求都读仓库。",
+  "fixed": "过滤器用 contextWrite 把 repository.load 的惰性结果挂进订阅上下文（已有就不覆盖）；没人订阅就不读；另有过滤器让 exchange.getPrincipal 从同一处取。",
+  "slot": "给 ReactorContextWebFilter 传仓库实现；下游经 ReactiveSecurityContextHolder 读。",
+  "check": "无：读不到只得到空结果，过滤器没装或装错位置不报错。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/context/ReactorContextWebFilter.java",
+    48,
+    "contextWrite"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/context/ReactorContextWebFilter.java",
+    54,
+    "load"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/context/SecurityContextServerWebExchange.java",
+    47,
+    "getAuthentication"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/context/SecurityContextServerWebExchangeWebFilter.java",
+    38,
+    "SecurityContextServerWebExchange"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是把身份随订阅链隐式向下传递：没有归还清单（不是 S09），没有调用前提声明或断言（不是 X14），默认不缓存结果（不是 X17）。",
+  "also": [],
+  "refine": "请求级隐式上下文传递"
+ },
+ {
+  "id": "Z15-21",
+  "name": "响应式 CSRF 校验固定流程 CsrfWebFilter",
+  "what": "改状态的请求必须带上和服务端一致的令牌。",
+  "fixed": "未标记跳过且匹配器认为需要保护 → 读仓库里的令牌（没有即拒）→ 从请求里解出提交值 → 恒定时间比较（不符即拒）→ 放行前把惰性令牌交给请求处理器（没有就生成并保存）；CsrfException 交拒绝处理器。默认 GET/HEAD/TRACE/OPTIONS 之外都要校验。",
+  "slot": "setter 换匹配器、令牌仓库、请求处理器、拒绝处理器；skipExchange 可对单个请求关闭校验。",
+  "check": "setter 断言非空（装配时）；令牌缺失或不符时运行时拒绝（默认 403）。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+    134,
+    "loadToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+    174,
+    "isEqual"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+    149,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+    92,
+    "setCsrfTokenRepository"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 filter/validateToken 里，只能换部件，步骤不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-22",
+  "name": "CSRF 令牌仓库 ServerCsrfTokenRepository",
+  "what": "令牌放会话还是放 Cookie 可换。",
+  "fixed": "过滤器只用 generateToken、saveToken、loadToken 三个方法；登出处理器用 saveToken(null) 清掉。",
+  "slot": "实现三个方法；自带 WebSession（写后换会话 ID）和 Cookie（默认 HttpOnly，null 时 maxAge 0）两种。",
+  "check": "编译器查签名；「null 即删除」仅约定。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/ServerCsrfTokenRepository.java",
+    41,
+    "generateToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+    179,
+    "saveToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfServerLogoutHandler.java",
+    55,
+    "saveToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CookieServerCsrfTokenRepository.java",
+    106,
+    "maxAge"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-23",
+  "name": "CSRF 令牌呈现与解析 ServerCsrfTokenRequestHandler",
+  "what": "给页面的令牌写法和从请求解回的方式必须成对，可换（含每次随机掩码防 BREACH）。",
+  "fixed": "过滤器放行前调 handle 把令牌放进请求属性，校验时调 resolveCsrfTokenValue；默认接口方法先取表单参数再取请求头；XOR 实现输出时掩码、解析时还原。",
+  "slot": "实现 handle（可同时覆盖 resolveCsrfTokenValue）；默认用 Xor 实现，setRequestHandler 换。",
+  "check": "编译器查 handle；两个方法是否互逆无人查，不配对时校验在运行时一律失败。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/ServerCsrfTokenRequestHandler.java",
+    44,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/ServerCsrfTokenRequestHandler.java",
+    54,
+    "getFormData"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/XorServerCsrfTokenRequestAttributeHandler.java",
+    73,
+    "getTokenValue"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/csrf/CsrfWebFilter.java",
+    142,
+    "resolveCsrfTokenValue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-24",
+  "name": "被拦请求的暂存与回放 ServerRequestCache",
+  "what": "被要求登录的请求要记下来，登录后跳回去，且只用一次。",
+  "fixed": "认证入口跳转前 saveRequest；成功处理器用 getRedirectUri（没有用默认地址）；过滤器对到达的请求 removeMatchingRequest 把记录消掉。",
+  "slot": "实现三个方法；自带 WebSession、Cookie、NoOp；可换保存条件匹配器。",
+  "check": "编译器查签名；Cookie 实现解出的地址不是站内相对路径就丢弃（防开放重定向），自写实现无人查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/RedirectServerAuthenticationEntryPoint.java",
+    66,
+    "saveRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/RedirectServerAuthenticationSuccessHandler.java",
+    75,
+    "getRedirectUri"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/savedrequest/ServerRequestCacheWebFilter.java",
+    38,
+    "removeMatchingRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/savedrequest/ServerRequestCache.java",
+    41,
+    "saveRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/savedrequest/CookieServerRequestCache.java",
+    101,
+    "isRelativePath"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-25",
+  "name": "切换用户固定流程 SwitchUserWebFilter",
+  "what": "管理员临时以别的用户身份操作，并能退回原身份。",
+  "fixed": "切换请求：取当前身份 → 查目标用户 → 账户状态检查 → 生成带原身份权限项的新令牌（嵌套切换只记最初身份）→ 存上下文 → 成功处理器；退出请求：从权限项取回原身份。",
+  "slot": "构造器给 ReactiveUserDetailsService 和成功/失败处理器或地址；setter 换匹配器、仓库。",
+  "check": "URL setter 断言是合法重定向地址（装配时）；目标不存在、账户不可用、找不到原身份时运行时报认证异常。谁能调切换端点由鉴权规则保证，本类不查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+    224,
+    "findByUsername"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+    226,
+    "check"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+    263,
+    "SwitchUserGrantedAuthority"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+    242,
+    "save"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/SwitchUserWebFilter.java",
+    352,
+    "setSwitchUserMatcher"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在过滤器的几个方法里，只能换部件，步骤不是登记进来的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-26",
+  "name": "并发会话上限 ConcurrentSessionControlServerAuthenticationSuccessHandler / ServerMaximumSessionsExceededHandler",
+  "what": "同一用户同时在线的会话数要有上限，超了按策略处理。",
+  "fixed": "登录成功时取该用户上限（空表示不限）→ 查登记的会话 → 未超或当前会话已在内则通过 → 否则交超限处理器；会话由另一个成功处理器登记。",
+  "slot": "SessionLimit 给上限（默认 1）；超限处理器自带「拒绝本次登录」和「踢掉最久没用的」两种。",
+  "check": "构造器断言非空（装配时）；超限运行时处理；「先检查后登记」两个处理器的顺序和原子性无人保证。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ConcurrentSessionControlServerAuthenticationSuccessHandler.java",
+    78,
+    "maximumSessions"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ConcurrentSessionControlServerAuthenticationSuccessHandler.java",
+    88,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/ServerMaximumSessionsExceededHandler.java",
+    36,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/RegisterSessionServerAuthenticationSuccessHandler.java",
+    51,
+    "saveSessionInformation"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/server/authentication/InvalidateLeastUsedServerMaximumSessionsExceededHandler.java",
+    54,
+    "getLastAccessTime"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "是单个固定上限的「同时几个」，S25/S26/S27 都不是；检查和登记分开且不原子，并发登录可能超限。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "按主体限同时持有数，超限拒新或踢旧"
+ }
+]

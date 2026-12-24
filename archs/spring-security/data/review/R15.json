@@ -1,0 +1,67 @@
+{
+ "shape": "X11",
+ "verdicts": [
+  {
+   "id": "Z13-17",
+   "verdict": "merge",
+   "into": "Z14-12",
+   "why": "SaveContextOnUpdateOrErrorResponseWrapper.java:49 继承 OnCommittedResponseWrapper，提交点的拦截和只做一次全在父类；本类只在 :105 的 onResponseCommitted 里取上下文调 saveContext，是 Z14-12 扩展点的一个实现。它自己多出的两点（异步开始时停掉提交时保存，HttpSessionSecurityContextRepository.java:329；上下文没变不重写会话）并进 Z14-12 的实例说明。"
+  },
+  {
+   "id": "Z14-05",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "HttpSessionRequestCache.java:60 存下请求；:100-129 在后续请求上比对完整 URL（:131），匹配才在 :124 removeRequest 并返回包装请求，RequestCacheAwareFilter 用它往下走。固定流程和实现接口都在，但记下的只能是请求、兑现点是另一个请求。",
+   "gap": "只能记「请求」这一种事，兑现点固定为 URL 相同的后续请求，不能登记别的动作；用户不回来就不兑现；会话实现取出和删除两步不原子。CookieRequestCache 只存地址，方法和参数取自当前请求，并不还原原请求。"
+  },
+  {
+   "id": "Z14-08",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "打标记在 ConcurrentSessionControlAuthenticationStrategy.java:160 的 expireNow；被标记会话自己的下一个请求在 ConcurrentSessionFilter.java:140 发现已过期，:144 登出、:146 回应后返回，不往下走。别的流记账、归属方走到固定点兑现，和 S19 对得上。",
+   "gap": "兑现动作固定为登出加过期回应（可换 LogoutHandler 和过期策略），不能登记别的事；会话不再来就一直不兑现；链里没装本过滤器时标记无人兑现，也没有检查。"
+  },
+  {
+   "id": "Z14-12",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "OnCommittedResponseWrapper.java:137 是抽象扩展点；sendError、sendRedirect（:144-164，final）、flush/close 和写满长度都先走 doOnResponseCommitted，做完即关开关。框架内有两个实现：HeaderWriterFilter.java:114 写安全头、SaveContextOnUpdateOrErrorResponseWrapper 存上下文。printf/format 不计长度（:489-506）是无人检查的缺口。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "TransactionSynchronization|afterCommit|TransactionalEventListener|registerSynchronization（各模块 src/main，去注释和 import）：2 处，都是 JdbcMutableAclService 里的 isSynchronizationActive 断言，不是提交后回调；该类的缓存作废是立即做的（Z04-11），不是 S19",
+  "CompletableFuture|CountDownLatch|SettableListenableFuture|CompletableDeferred|Sinks.|MonoSink|FluxSink|Mono.create|Flux.create：0 处，没有自己的请求对象加完成回调（S18）",
+  "BlockingQueue|ConcurrentLinkedQueue|ScheduledExecutor|schedule(|@Scheduled|TaskScheduler|new Thread|submit(|scheduleAtFixedRate：65 处。看了 JdbcOneTimeTokenService（定时清过期令牌，是周期清理，不是把某件事记下做一次）；DelegatingSecurityContext* 各类是上下文搬运（X05/S09 一类）；其余是表单重定向页脚本和各种 ContextHolder。没有单消费者事件位（S21）",
+  "AsyncListener|startAsync|DeferredResult|WebAsyncManager|CallableProcessingInterceptor：27 处。看了 SecurityContextCallableProcessingInterceptor 和 HttpServlet3RequestFactory 的 SecurityContextAsyncContext，都是把安全上下文带到另一线程再清掉，不属于 X11",
+  "SmartInitializingSingleton|afterSingletonsInstantiated|ContextRefreshedEvent|pending*|deferred*.add|lazyInit：25 处。AutowireBeanFactoryObjectPostProcessor 的补回调已是 Z08-04（主归属 X05/S09）；WebSocket 与全局方法安全两处是单个类就绪后自己补一步，没有登记清单；响应式方法拦截器命中的是挂起函数判断",
+  "beforeCommit|addPostProcessor|doFinally|then(Mono.defer：7 处。HttpHeaderWriterWebFilter:43 用的是 Spring 的 beforeCommit，归 Z15-03；StrictServerWebExchangeFirewall:199 在提交前校验响应头 CRLF，是同一 Spring 机制的一次使用，本框架没有固定流程，不另立",
+  "账本 none:UTIL/GLUE/BASE/ALG 文件：上面各式对全部 src/main 正文搜索，已覆盖这些文件，没有额外命中"
+ ],
+ "refinements": [
+  {
+   "variant": "S19",
+   "name": "响应发出前补一刀",
+   "rule": "兑现点是不是「响应一提交就做不了」的那一刻？",
+   "ids": [
+    "Z14-12",
+    "Z13-17"
+   ]
+  },
+  {
+   "variant": "S19",
+   "name": "记给后续请求兑现",
+   "rule": "记号或记录是不是存在跨请求的地方（会话、Cookie、登记表），由同一用户的下一个请求取走处理？",
+   "ids": [
+    "Z14-05",
+    "Z14-08"
+   ]
+  }
+ ],
+ "notes": [
+  "Z15-24（ServerRequestCache，主归属记在 X01/S01）与 Z14-05 是同一固定流程的响应式版本，按主持人尺度 2 建议并进 Z14-05。"
+ ]
+}

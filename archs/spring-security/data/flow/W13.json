@@ -1,0 +1,1306 @@
+{
+ "unit": "W13",
+ "results": [
+  {
+   "id": "Z01-17",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "容器建认证管理器时经后处理器决定包不包：有非空实现的 ObservationRegistry 且开了认证观测才包一层，否则原样返回。只有这一层，没有排序。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/ObservationConfiguration.java",
+      65,
+      70
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "调用方照常调 authenticate，先建观测上下文，记下认证请求和被包对象的类。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ObservationAuthenticationManager.java",
+      50,
+      53
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "在观测范围里调下一层，拿到结果记进上下文后原样返回；观测层不改返回值，也不吞异常。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ObservationAuthenticationManager.java",
+      54,
+      58
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "响应式版手工 start，在成功、取消、出错三处分别 stop；父观测从 Reactor Context 里取。它的构造器不做非空断言。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ObservationReactiveAuthenticationManager.java",
+      54,
+      65
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "观测层自己不裁决。最里层通常是 ProviderManager：没有任何 provider 和父管理器给出结果时抛 ProviderNotFoundException，即拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+      247,
+      250
+     ]
+    }
+   ],
+   "outside": "观测的开始、停止和上报由 Micrometer Observation 执行，Spring Security 只提供上下文和命名约定。",
+   "missing": []
+  },
+  {
+   "id": "Z02-11",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "次序写在枚举里：没给值的按序号乘 100，后三个写死 450、500、600。数值小的在外层。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationInterceptorsOrder.java",
+      33,
+      67
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "每个拦截器 bean 包成 AdvisorWrapper 登记为 Advisor，切点、拦截动作和 order 都转给原拦截器；同名 advisor 已存在就不再登记。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodSecurityAdvisorRegistrar.java",
+      60,
+      70
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "默认次序里最靠外的是 PreFilter：方法上没有注解就直接放行；有就先过滤入参（改的是原集合对象），再往里走。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreFilterAuthorizationMethodInterceptor.java",
+      131,
+      139
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "前置鉴权：管理器返回 null 视为放行；只有明确不通过才交给拒绝处理器，根本不调目标方法。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      250,
+      266
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "后置过滤反过来：先调里层拿到返回值，再按元素过滤，所以返回途中它比 PostAuthorize 先执行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PostFilterAuthorizationMethodInterceptor.java",
+      131,
+      138
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "取身份是裁决读到时才做的：上下文里没有 Authentication 就抛异常，即拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      295,
+      302
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "内层抛出的 AuthorizationDeniedException 也在这里接住，交给拒绝处理器，它的返回值就当作方法结果。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      269,
+      279
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "响应式版不同：裁决为空按拒绝处理（补一个 false），也不发鉴权事件。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeReactiveMethodInterceptor.java",
+      156,
+      166
+     ]
+    }
+   ],
+   "outside": "按 order 把这些 Advisor 串成一条链、逐个调用 mi.proceed() 的是 Spring AOP（Spring Framework）。",
+   "missing": []
+  },
+  {
+   "id": "Z02-15",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "装配时经后处理器决定包不包：有可用的 ObservationRegistry 且开了授权观测才套，否则原样返回原管理器。只有一层。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/method/configuration/MethodObservationConfiguration.java",
+      49,
+      53
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "构造时顺带认一下被套者：它自带拒绝处理器接口就沿用它的，否则用缺省的抛异常处理器。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+      57,
+      63
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "入口把身份供给再包一层，只有里层真的去取身份时，观测才记到身份。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+      68,
+      73
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "打开观测作用域后调被套者；明确拒绝记为错误，异常记录后原样重抛，最后一定 stop。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/ObservationAuthorizationManager.java",
+      74,
+      89
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "观测层原样返回结果，null 也不改。是否放行看调用方：Web 的 AuthorizationFilter 对 null 是放行，只拒绝明确不通过的。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+      96,
+      101
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "响应式版把空结果在观测里记为拒绝，但只影响指标，返回给调用方的仍是原来的结果。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/ObservationReactiveAuthorizationManager.java",
+      72,
+      81
+     ]
+    }
+   ],
+   "outside": "观测的记录和上报由 Micrometer Observation 执行。",
+   "missing": []
+  },
+  {
+   "id": "Z03-04",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "包装就是构造一个新的 Runnable：没显式给上下文时，构造那一刻取当前上下文存起来。嵌套几层由写代码的人决定。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+      78,
+      89
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "线程池调到 run 时，先记下这个线程原有的上下文（一个包装对象只给一次执行用），再装上委托的上下文调任务。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+      92,
+      97
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "Callable 版同一套做法：装上下文后调被包的 call，返回值原样带出。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextCallable.java",
+      97,
+      98
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "任务一定会被调到，没有拒绝分支。返回或抛异常后：原来是空上下文就 clearContext，否则放回原来那个。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextRunnable.java",
+      98,
+      107
+     ]
+    }
+   ],
+   "outside": "任务何时在哪个线程上跑由使用者的线程池决定。",
+   "missing": []
+  },
+  {
+   "id": "Z03-05",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "包装在构造时完成：装饰器拿住原执行器和一个固定身份（可为 null），实现同一组接口。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextExecutor.java",
+      47,
+      61
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "凡接收任务的方法都是入口：先 wrap 再转给被包的执行器。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextExecutorService.java",
+      93,
+      106
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "invokeAll、invokeAny 收的是一批任务，逐个包好再整体交下去。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextExecutorService.java",
+      137,
+      146
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "wrap 把固定身份和 holder 策略交给 Runnable、Callable 包装；固定身份为 null 时，就在提交这一刻取当前上下文。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/AbstractDelegatingSecurityContextSupport.java",
+      60,
+      68
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "TaskScheduler 版自己写 wrap，不带自定义 holder 策略，只用全局策略。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/scheduling/DelegatingSecurityContextTaskScheduler.java",
+      134,
+      136
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "关停、查询状态这类生命周期方法不带任务，原样转发，不做任何包装。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/concurrent/DelegatingSecurityContextExecutorService.java",
+      68,
+      81
+     ]
+    }
+   ],
+   "outside": "排队、调度和执行任务由被包的执行器或调度器（JDK 或 Spring Framework）完成。",
+   "missing": []
+  },
+  {
+   "id": "Z07-02",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "内置位次是枚举序号乘 100（首尾两个写死最小、最大值），留出的空档给自定义过滤器插位。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/SecurityFilters.java",
+      113,
+      127
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "自定义过滤器按 position、after、before 之一换成位次：after 加 1，before 减 1。参照首尾两端时直接取端点值。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+      325,
+      345
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "三批过滤器合在一起按位次排序，查重后按这个顺序组成链。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+      170,
+      180
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "查重只看相邻两个：位次相同就向解析器报错。放得合不合理没人查。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/http/HttpSecurityBeanDefinitionParser.java",
+      291,
+      305
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "运行时由 FilterChainProxy 进链：取第一条匹配请求的链；没有链匹配或链为空时，请求不经安全过滤器直接放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      217,
+      225
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "按下标取下一个过滤器，并把链自己当 chain 传进去。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      381,
+      387
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "走完整串才调原链。某个过滤器不调 chain.doFilter，后面的过滤器和业务都不会执行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      377,
+      380
+     ]
+    }
+   ],
+   "outside": "调用 FilterChainProxy 的是 Servlet 容器；XML 解析过程和 bean 创建由 Spring Framework 驱动。",
+   "missing": []
+  },
+  {
+   "id": "Z08-12",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "序号是枚举序号乘 100：认证在匿名之前，匿名在授权之前。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/rsocket/PayloadInterceptorOrder.java",
+      66,
+      73
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "手工添加的和各 Spec 建出的放进同一个列表统一排序；没实现 Ordered 也没标 @Order 的自定义拦截器会排到授权之后。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/rsocket/RSocketSecurity.java",
+      224,
+      241
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "套上去靠 RSocket 的 SocketAcceptorInterceptor：把应用的 acceptor 包进带这串拦截器的 acceptor。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadSocketAcceptorInterceptor.java",
+      52,
+      55
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "建连时先过一遍链，通过后才调应用的 acceptor，再把返回的 RSocket 也包一层，之后每次交互都经过它。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadSocketAcceptor.java",
+      74,
+      78
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "链是从后往前串起来的单链表，末尾多一个空节点。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/ContextPayloadInterceptorChain.java",
+      64,
+      69
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "每层拿到指向下一层的链，自己决定调不调 next。走到末尾时抓下当前 Reactor Context 给业务处理器用。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/ContextPayloadInterceptorChain.java",
+      81,
+      82
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "链结束后把 Context 带给业务处理器，没有就补一个空的。要拦住必须发错误信号，不能返回空。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadInterceptorRSocket.java",
+      119,
+      122
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "授权拦截器：没有 Authentication 就发错误，裁决不通过由 verify 报错，都是拒绝；通过才调 next。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/authorization/AuthorizationPayloadInterceptor.java",
+      60,
+      65
+     ]
+    }
+   ],
+   "outside": "调用 SocketAcceptorInterceptor、收发帧的是 RSocket Java 库；排序用 Spring Framework 的 AnnotationAwareOrderComparator。",
+   "missing": []
+  },
+  {
+   "id": "Z09-01",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "内置过滤器类在构造时按固定次序编号，步长 100；中间空调用 next 是留出的空位。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/builders/FilterOrderRegistration.java",
+      76,
+      88
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "插在参照类之前、之后、同位就是参照号减一、加一、原号；参照类没登记号会抛异常。新类只在没登记过时补记号。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+      1840,
+      1850
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "addFilter 按类及其父类查号，查不到就抛异常，要求改用按位插入。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+      1853,
+      1861
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "build 时按号排序，拆掉包装生成过滤器链。同号的并存，不会相互替换。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/builders/HttpSecurity.java",
+      1805,
+      1812
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "响应式版参照位置是枚举值：原值减一或加一，不做运行时检查，也不按类登记。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      402,
+      417
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "运行时 FilterChainProxy 取第一条匹配的链；一条都不匹配时不走任何安全过滤器，直接放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      217,
+      225
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "按排好的下标逐个调过滤器，每个拿到的 chain 就是这条虚拟链本身。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      381,
+      387
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "全部走完才回到容器原来的链；中途某层不往下调，请求就停在那里。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      377,
+      380
+     ]
+    }
+   ],
+   "outside": "实际调用过滤器入口的是 Servlet 容器（响应式版是 Spring Framework 的 WebFlux）。",
+   "missing": []
+  },
+  {
+   "id": "Z12-02",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "默认装饰器把选中的过滤器列表和原链组成一个虚拟链。列表里的顺序由配置模块定好，这里只照着走。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      457,
+      459
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "请求先经防火墙包装，再按第一个匹配取过滤器列表。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      215,
+      217
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "列表非空就组链从头调。传进去的「下一段」先解开防火墙对请求的包装再进原链，所以业务代码看到的是解开后的请求。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      229,
+      237
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "下标前移，取出下一个过滤器，把链自己传给它。同一个链对象记着走到哪了。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      381,
+      387
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "走完这一串才调传进来的下一段链。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      377,
+      380
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "没有链匹配或链为空：同样解开包装后直接交给原链，即放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      218,
+      225
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "某层不调 chain.doFilter 就到此为止，例如匹配后直接发重定向；框架不检查是不是忘了调。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/RequestMatcherRedirectFilter.java",
+      63,
+      68
+     ]
+    }
+   ],
+   "outside": "调用 FilterChainProxy 和原链的是 Servlet 容器。",
+   "missing": []
+  },
+  {
+   "id": "Z12-04",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "唯一的槽位：setFilterChainDecorator 整个换掉组链方式，后设的覆盖先设的。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      315,
+      318
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "有非空实现的 ObservationRegistry 且开了请求观测时，装配处换上观测版装饰器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/ObservationConfiguration.java",
+      80,
+      84
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "观测版给每个过滤器包一层，记下它的位置和链长，顺序与原列表一致。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/ObservationFilterChainDecorator.java",
+      96,
+      105
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "每个匹配到链的请求都经装饰器组链再调用；没有链匹配的请求也过装饰器，只是走单参数版本。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      229,
+      237
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "观测版自己的虚拟链和缺省版一样按下标往下走。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/ObservationFilterChainDecorator.java",
+      134,
+      140
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "每层在调真过滤器之前记前半程事件，返回后记后半程；真过滤器抛异常时这几行后续不执行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/ObservationFilterChainDecorator.java",
+      242,
+      250
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "走到末尾时进原链，外面再包一个安全请求的观测。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/ObservationFilterChainDecorator.java",
+      79,
+      86
+     ]
+    }
+   ],
+   "outside": "Servlet 容器调用过滤器链；观测的记录和上报由 Micrometer Observation 执行。",
+   "missing": []
+  },
+  {
+   "id": "Z09-09",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "bean 初始化时向 Reactor 挂一个全局的 onLastOperator 钩子，销毁时用同一个键摘掉。只有这一层。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+      101,
+      111
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "每个订阅进来时，上下文里已经带这个属性就原样返回，没有才套一层订阅者，所以不会重复套。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+      118,
+      124
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "套层把属性表放进 Reactor Context，上游读 currentContext 就能拿到。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+      168,
+      173
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "订阅者的各个信号原样转给下一层，这里不拦也不改。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+      180,
+      198
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "值到第一次 get 才加载并记住，读的是调用 get 那个线程上的变量，已换线程可能读到空；三个固定键以外的键抛异常。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+      235,
+      242
+     ]
+    }
+   ],
+   "outside": "钩子的触发和订阅链的组装由 Project Reactor 完成；请求属性存在 Spring Framework 的 RequestContextHolder 里。",
+   "missing": []
+  },
+  {
+   "id": "Z11-08",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "开了并发会话控制才装配：组出成功处理器，登记到三种登录方式上，再把过滤器插在响应头过滤器之后。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1533,
+      1546
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "各登录方式在使用者没设成功处理器时才用默认清单，会话登记就插在这份清单里；自己设处理器时，要把并发控制和登记一并放进去。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      2147,
+      2152
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "过滤器把 exchange 换成套层后交给下一个过滤器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1657,
+      1660
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "下游订阅取会话时先刷新最后访问时间，再返回套了层的 WebSession。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1668,
+      1672
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "换会话号：真会话换号成功后，把登记记录从旧号搬到新号。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1711,
+      1721
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "会话失效：真会话失效成功后删掉登记记录。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1724,
+      1730
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "OIDC 版套层同样做换号搬记录，但取会话时不刷新访问时间；登记写在登录成功时。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      3887,
+      3897
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "其余方法原样转给真会话，不碰登记表；直接操作 SessionStore 的代码也绕过这一层。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1732,
+      1740
+     ]
+    }
+   ],
+   "outside": "WebSession 的存取和换号由 Spring Framework 的 WebSessionManager 和 SessionStore 实现。",
+   "missing": []
+  },
+  {
+   "id": "Z11-11",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "套上去靠 RSocket 的 SocketAcceptorInterceptor 接口，把应用的 acceptor 包起来；拦截器清单按传入顺序用。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadSocketAcceptorInterceptor.java",
+      52,
+      55
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "建连时先过一遍链，得到的 Context 传给应用的 acceptor 和这条连接之后的所有请求。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadSocketAcceptor.java",
+      74,
+      78
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "四种交互和 metadataPush 各自先过链，再调被代理的 RSocket。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadInterceptorRSocket.java",
+      80,
+      83
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "channel 用首个载荷过链决定能否开始，后续每个载荷再单独过一遍。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadInterceptorRSocket.java",
+      104,
+      106
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "每次交互新建链：从后往前串起来，每层拿到指向下一层的节点。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/ContextPayloadInterceptorChain.java",
+      64,
+      69
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "当前层自己决定调不调 next；走到末尾时记下当前 Reactor Context。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/ContextPayloadInterceptorChain.java",
+      81,
+      82
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "链结束后带着 Context 执行，没有就补一个空的。自己写拦截器，不放行必须返回错误，不能返回空。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadInterceptorRSocket.java",
+      116,
+      122
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "自带授权层：取不到 Authentication 发错误，裁决不通过由 verify 报错，都是拒绝。",
+     "cite": [
+      "rsocket/src/main/java/org/springframework/security/rsocket/authorization/AuthorizationPayloadInterceptor.java",
+      60,
+      65
+     ]
+    }
+   ],
+   "outside": "接收帧、调用 SocketAcceptorInterceptor 的是 RSocket Java 库。",
+   "missing": []
+  },
+  {
+   "id": "Z12-06",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "装配时构造并交给过滤器链；它在位次表里排在 AuthorizationFilter 之前，才接得到后者抛的异常。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+      233,
+      239
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "请求进来时只做类型转换就进主流程。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      118,
+      121
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "try 里调下游；先找认证异常再找拒绝异常，都没有就原样重抛；响应已提交则抛 ServletException。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      125,
+      148
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "拒绝访问时分流：匿名或记住我身份当作需要重新认证，其余交拒绝处理器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      190,
+      212
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "走认证入口前先清空安全上下文，再存下原请求，最后调入口。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      218,
+      221
+     ]
+    }
+   ],
+   "outside": "异常沿 Servlet 过滤器调用栈向外抛回到这里，调用栈由 Servlet 容器和过滤器链形成。",
+   "missing": []
+  },
+  {
+   "id": "Z15-13",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "只有配了 authorizeExchange 才装这一层，位置是固定的枚举号，排在授权过滤器之前。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1181,
+      1193
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "请求先按第一个匹配选链，组好后进链；一条都不匹配时不走任何安全过滤器，直接放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+      71,
+      78
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "调下游链，只接 AccessDeniedException：已认证或主体不是 Authentication 走拒绝处理器，否则走认证入口。其它异常照常往外抛。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+      56,
+      69
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "没有身份或身份未认证时走这里：构造认证异常交给认证入口。这一版不清上下文，也不存原请求。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authorization/ExceptionTranslationWebFilter.java",
+      104,
+      112
+     ]
+    }
+   ],
+   "outside": "过滤器的逐个调用由 Spring Framework 的 DefaultWebFilterChain 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z14-14",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "装配时把认证管理器、入口、登出处理器填进过滤器；之后经 addFilter 按固定位次入链。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ServletApiConfigurer.java",
+      83,
+      90
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "初始化时按当时的字段值建工厂，认证管理器、认证入口、登出处理器要在过滤器初始化之前设好。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/servletapi/SecurityContextHolderAwareRequestFilter.java",
+      207,
+      215
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "过滤器只做一件事：把请求换成包装对象往下传，不拦截任何请求。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/servletapi/SecurityContextHolderAwareRequestFilter.java",
+      179,
+      182
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "下游调用安全相关的 Servlet 方法时落到这个包装对象上。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+      179,
+      184
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "login：已登录就抛异常；没配认证管理器只记 debug 并退回容器原实现。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+      236,
+      246
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "认证成功后建新的空上下文、设入认证结果，再保存到仓库。login 走到这里就结束，换会话号之类的处理要自己安排。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+      247,
+      252
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "authenticate：没配入口退回容器；已登录返回 true；未登录调入口并返回 false。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+      220,
+      231
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "AsyncContext.start 的任务包一层安全上下文后再交给容器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/servletapi/HttpServlet3RequestFactory.java",
+      335,
+      338
+     ]
+    }
+   ],
+   "outside": "容器原生的 login、logout、authenticate 和异步任务的线程由 Servlet 容器提供。",
+   "missing": []
+  },
+  {
+   "id": "Z20-07",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "装配时构造过滤器并经 addFilter 按固定位次入链；有共享的 RequestCache 就用它。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OAuth2ClientConfigurer.java",
+      251,
+      263
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "进来先问 resolver 本次请求是不是发起授权的地址，是就直接重定向，不再往下传；解析出错走失败处理器。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+      182,
+      193
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "否则调下游链。过滤器链里所有层抛出的异常都会回到这里。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+      194,
+      199
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "从原因链里找 ClientAuthorizationRequiredException：找到就存下原请求并跳去授权；解析或跳转失败交给失败处理器。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+      202,
+      220
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "响应式版同样的思路，但没有失败处理器，异常往外传；并且先存请求再解析。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/server/OAuth2AuthorizationRequestRedirectWebFilter.java",
+      134,
+      140
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "不是这类异常就按原类型重抛，本层不处理。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+      221,
+      227
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "重定向前，授权码类型要先把授权请求存下来，回调时才能核对。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2AuthorizationRequestRedirectFilter.java",
+      233,
+      237
+     ]
+    }
+   ],
+   "outside": "过滤器链由 Servlet 容器和 FilterChainProxy（响应式由 WebFlux）逐个调用。",
+   "missing": []
+  },
+  {
+   "id": "Z20-12",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "套到 RestClient 上就是登记一个 ClientHttpRequestInterceptor；这个配置器给每个服务组的客户端都挂上。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/support/OAuth2RestClientHttpServiceGroupConfigurer.java",
+      51,
+      53
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "每个出站请求先确定是哪个用户（拿不到用匿名），再尝试取令牌挂上去。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      249,
+      254
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "执行下一层；响应或异常里认出授权错误时通知失败处理器，响应和异常照常交给调用方。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      255,
+      269
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "解析不出 registrationId 就不加令牌、照常发出；取到客户端才写 Bearer 头。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      273,
+      284
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "默认失败处理器什么都不做：收到 401、403 也不会删掉已保存的客户端。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      127,
+      128
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "响应式过滤器在 Servlet 应用里的版本：没有 manager 时返回空，请求不带令牌发出。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/reactive/function/client/ServletOAuth2AuthorizedClientExchangeFilterFunction.java",
+      502,
+      506
+     ]
+    }
+   ],
+   "outside": "拦截器链由 Spring Framework 的 RestClient、WebClient 组织和定序，实际发请求的是它们底层的 HTTP 客户端。",
+   "missing": []
+  },
+  {
+   "id": "Z21-07",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "请求后处理器反射拿到过滤器里的仓库，还不是测试包装就包一层写回去，所以只包一次。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+      756,
+      761
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "CSRF 同样包一次，再给本次请求打启用标记。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+      522,
+      526
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "写回靠反射改过滤器字段；链里没有对应过滤器时静默跳过。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/web/support/WebTestUtils.java",
+      144,
+      149
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "过滤器链照常调仓库接口，落到包装上：请求属性里有测试上下文就优先返回它，没有才用真实现的结果。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+      785,
+      793
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "保存时记到请求属性，同时照样转给真实现。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+      795,
+      799
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "CSRF 包装见到启用标记就只读请求属性、不碰真实现；没标记的请求原样转发。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+      594,
+      602
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "授权客户端管理器的包装同理：开了标记且有仓库就从仓库读，否则走真管理器。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/web/servlet/request/SecurityMockMvcRequestPostProcessors.java",
+      1687,
+      1694
+     ]
+    }
+   ],
+   "outside": "驱动请求走过滤器链的是 Spring Test 的 MockMvc。",
+   "missing": []
+  },
+  {
+   "id": "Z21-08",
+   "steps": [
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "监听器顺序号 11000，排在设置测试安全上下文的监听器之后。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+      65,
+      68
+     ]
+    },
+    {
+     "ring": "怎么包上去、次序在哪定",
+     "say": "测试方法开始前把当时的上下文对象捕进一个全局 onLastOperator 钩子；方法结束后按同一个键摘掉。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+      73,
+      82
+     ]
+    },
+    {
+     "ring": "最外层入口",
+     "say": "Reactor 里读订阅者上下文时进到这里；已经合并过就直接返回，只合并一次。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+      99,
+      103
+     ]
+    },
+    {
+     "ring": "一层怎么交给下一层",
+     "say": "各信号原样转给被包的订阅者，不拦不改。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+      113,
+      131
+     ]
+    },
+    {
+     "ring": "最里层或不往里传的情况",
+     "say": "没有 Authentication 就只打标记、不放身份，即未登录；有则合并进去，下游自己写的同名值优先。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/ReactorContextTestExecutionListener.java",
+      104,
+      110
+     ]
+    }
+   ],
+   "outside": "钩子的调用由 Project Reactor 完成；监听器的排序和调用由 Spring TestContext 框架完成。",
+   "missing": []
+  }
+ ]
+}

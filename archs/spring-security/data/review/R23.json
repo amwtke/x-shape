@@ -1,0 +1,134 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z01-10",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "JdbcUserDetailsManager.java:291、306、339、428、441 写库后 removeUserFromCache。",
+   "gap": "只有写操作里手写的一次删除，缓存持有者不登记依赖，只能接一个缓存。"
+  },
+  {
+   "id": "Z03-08",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "SessionRegistryImpl.java:138 按主体登记会话；ConcurrentSessionControlAuthenticationStrategy.java:160 按主体找到会话后 expireNow 只置位；ConcurrentSessionFilter.java:140 下次请求查到即登出。是改的一方找到副本打作废记号，不是源头加版本号让使用方自己比，所以由 S40 改记 S39。",
+   "gap": "缓存物是登录会话本身而不是某份数据的副本；没有失效回调，只有作废位，检查在过滤器里，没装过滤器就没人查。响应式不同：InvalidateLeastUsedServerMaximumSessionsExceededHandler 置位后直接从 WebSessionStore 删会话，没有用时检查这一步。"
+  },
+  {
+   "id": "Z04-11",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "JdbcMutableAclService.java:377 更新后 clearCacheIncludingChildren，递归子对象逐个 evictFromCache（:392）；deleteAcl 末尾 :310。",
+   "gap": "只有 AclCache 这一张缓存，没有别人登记失效回调的位置；直接改库不会作废；作废后在同一事务内马上重读放回缓存（:381），事务回滚会留下未提交的值。"
+  },
+  {
+   "id": "Z12-24",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "DigestAuthenticationFilter.java:157-176：摘要对不上且用的是缓存值时，重新装载、覆盖缓存、重算一次。按上一批「用坏了才丢」记 S40 部分。",
+   "gap": "没有版本号或期限，靠使用失败反推缓存过时；逻辑写在过滤器里；改口令时缓存不会被主动清。"
+  },
+  {
+   "id": "Z17-07",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "JwtClientAssertionDecoderFactory.java:119-132 每次取用在 compute 里由当前登记算 KeyInfo（算法、JWK 地址、密钥 SHA-256）与缓存项比，不同就重建。",
+   "gap": "比的是源配置拼出的指纹而非版本号；指纹字段和填充函数写死；换 jwtValidatorFactory 不触发重建；删掉的客户端不清。"
+  },
+  {
+   "id": "Z17-08",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "X509SelfSignedCertificateVerifier.java:201-226 JwkSetHolder 取用时看是否超 5 分钟，写锁内二次检查后拉取；:133 按客户端 id computeIfAbsent。",
+   "gap": "只靠固定 5 分钟期限；填法和期限没有扩展位置；客户端改了 jwkSetUrl 不生效；拉取失败不沿用旧值。"
+  },
+  {
+   "id": "Z19-01",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "AuthorizedClientServiceOAuth2AuthorizedClientManager.java:119-167 读存储→provider.authorize→成败回调；ClientCredentialsOAuth2AuthorizedClientProvider.java:75 用时比过期时刻减时钟偏差，过期才换。并入 Servlet/响应式的 request 版（原 Z20-11）。",
+   "gap": "新旧靠过期时刻而不是版本号；同一（客户端，主体）不单飞，并发可能重复换令牌；过期判断在各 provider 里。"
+  },
+  {
+   "id": "Z19-03",
+   "verdict": "merge",
+   "into": "Z20-13",
+   "why": "RemoveAuthorizedClientOAuth2AuthorizationFailureHandler.java:110-116 是 Z20-13 发现被拒后调的处理器（OAuth2ClientHttpRequestInterceptor.java:355），按错误码删缓存；管理器换令牌失败时调的是同一个对象（Z19-01）。一头发现、一头删，是一条「用时被拒即作废」。"
+  },
+  {
+   "id": "Z19-07",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "NimbusJwtClientAuthenticationParametersConverter.java:118 每次经 jwkResolver 取当前密钥，:158-165 在 compute 里与缓存的密钥 equals，不同才重建编码器。",
+   "gap": "比的是密钥本身而非版本号；填充写死为新建 NimbusJwtEncoder，使用者只给密钥来源。"
+  },
+  {
+   "id": "Z20-13",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "OAuth2ClientHttpRequestInterceptor.java:240-260、355 由响应头或 401/403 得出错误码交 failureHandler；两个 ExchangeFilterFunction 的 AuthorizationFailureForwarder 同理。缺省处理器是空实现（:127）。清点记 NEW，但上一批「靠用的时候失败才发现过期」记 S40 部分，对齐。",
+   "gap": "不在用前比版本或期限，靠对方拒绝才知道过时；本次请求不重发，下一次 authorize 才重取；RestClient 拦截器缺省不作废，只传 manager 构造的 ExchangeFilterFunction 也不处理。删除动作由可换的处理器按错误码集合决定（缺省 invalid_token、invalid_grant，RemoveAuthorizedClientOAuth2AuthorizationFailureHandler.java:61）。"
+  },
+  {
+   "id": "Z22-06",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "NimbusJwtDecoder.java:540-548 加锁、evaluator 说要刷新就 invalidate 再 cache.get(uri, fetch)；ReactiveRemoteJWKSource.java:96-110 缓存里挑不到且 kid 不在集合才重取。",
+   "gap": "没有源头版本号，靠要的 kid 不在发现过期；自己写时要另加固定期限，到期就重取；拉取写死为 HTTP 取 JWKS。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "自写脚本扫 */src/main 的 2611 个 java/kt：evict|invalidate|clearCache|removeUserFromCache|removeFromCache 100 行 36 文件；lastUpdated|lastRefresh|isExpired|shouldRefresh|refreshAfter|cacheDuration|Version() 66 行 24 文件。按文件对照账本看命中：缓存类的都已落在 Z01-09/10、Z04-10/11、Z06-06、Z03-08、Z17-07/08、Z19、Z20-13、Z22-06；会话登出类（LogoutConfigurer、OIDC 回程登出、WebSession 仓库）是销毁会话不是作废缓存；授权服务器各 provider 的 invalidate 是授权记录状态（X08，Z16/Z17）；DPoPProofReplayValidator、OAuth2TokenSingleUseRegistry 是一次性凭据。",
+  "账本 none:* 文件按同样式子搜正文：没有缓存失效类命中（过期类只命中版本号常量 SpringSecurityCoreVersion、Argon2EncodingUtils 的算法版本和两个 SAML 解析工具类里的 OpenSAML 版本检查）。",
+  "grep expireNow()：唯一调用者 ConcurrentSessionControlAuthenticationStrategy.java:160；grep removeTicketFromCache：只有接口与实现，无调用者；grep createDecoder 看了四个解码器工厂，只有 JwtClientAssertionDecoderFactory 带缓存。",
+  "SAML 侧元数据定时刷新在 OpenSAML 的 MetadataResolver 里（BaseOpenSamlAssertingPartyMetadataRepository 只是适配），框架没有自己的失效流程。NEW 一类（源头在对方系统、用时被拒即作废）只有 Z20-13 这一处。"
+ ],
+ "refinements": [
+  {
+   "variant": "S39",
+   "name": "改的方法里手写清缓存",
+   "rule": "失效是否只是写操作里自己调一次删除，缓存持有者没有登记、漏一处就留旧值？",
+   "ids": [
+    "Z01-10",
+    "Z04-11"
+   ]
+  },
+  {
+   "variant": "S40",
+   "name": "用前比源值或期限",
+   "rule": "每次取用前能否从手上的信息（当前配置、当前密钥、过期时刻）判出该不该重建？",
+   "ids": [
+    "Z17-07",
+    "Z19-07",
+    "Z17-08",
+    "Z19-01"
+   ]
+  },
+  {
+   "variant": "S40",
+   "name": "用坏了才丢",
+   "rule": "是否要等用了失败（被拒、摘要对不上、kid 找不到）才知道缓存过时？",
+   "ids": [
+    "Z20-13",
+    "Z12-24",
+    "Z22-06"
+   ]
+  }
+ ],
+ "notes": [
+  "Z03-08 改记 S39 是本单元把握最小的判定：它也可按 X10 摘牌理解。",
+  "Z11-08（X12/S41，also X17/S39）主归属维持 X12。"
+ ]
+}

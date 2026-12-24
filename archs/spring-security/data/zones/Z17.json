@@ -1,0 +1,379 @@
+[
+ {
+  "id": "Z17-01",
+  "name": "令牌一次性消费与重放撤销（OAuth2TokenSingleUseRegistry）",
+  "what": "授权码、设备码、刷新令牌、初始访问令牌可能被并发或重复提交；只让一个请求用成，发现重放时撤掉已经发出的令牌。",
+  "fixed": "以令牌值的 SHA-256 为键 putIfAbsent 认领（claim）；认领不到就打重放记号（replayed）并拒绝（授权码、设备码再查一次最新授权，码已作废则撤已发令牌）。认领到后签发并保存，抛异常就 release。保存后再看 isReplayed（授权码、设备码、刷新令牌三处），有记号就撤刚发的令牌。授权码、设备码成功后不释放，靠保留期（调用方传 null，即 5 分钟）过期；刷新令牌成功后释放，且不复用刷新令牌时认领后要重读授权确认仍有效。",
+  "slot": "每个用到的 Provider 经 setTokenSingleUseRegistry 换实现；登记表可传入任意 Spring Cache（多实例部署换成共享缓存）。",
+  "check": "运行时：认领失败抛 invalid_grant / invalid_token。默认内存实现只在本进程有效，多实例忘了换没有任何检查。内存实现到 maxSize（默认 10 万）且清理后仍满时，putIfAbsent 返回非空，claim 一律失败（拒绝）；重放记号则被静默丢掉。自定义 Cache 的 putIfAbsent 要原子，仅约定。新授权类型忘了认领没有检查。刷新令牌不论是否配置复用都先认领，复用时两个正常的并发刷新也会被当成重放并作废该令牌。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+    104,
+    "putIfAbsent"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+    89,
+    "OAuth2TokenSingleUseRegistry(Cache cache)"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    195,
+    "claim"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    238,
+    "isReplayed"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2RefreshTokenAuthenticationProvider.java",
+    217,
+    "release"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「一次性凭据只准兑一次，重放了要追回」。不是缓存（X17）、不是限额（X13）、不是租约（X16）：认领不续约、成功后故意不归还；也没有版本号和重做循环（X07）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-02",
+  "name": "换令牌时全部签发成功后一次保存（generateTokensThenSave）",
+  "what": "访问令牌、刷新令牌、ID 令牌要么一起落库并作废授权凭据，要么什么都不变。",
+  "fixed": "用 OAuth2Authorization.from 开一个构造器，依次向 tokenGenerator 要访问令牌、按条件要刷新令牌和 ID 令牌，任何一个生成失败就抛错；授权码、设备码流程在同一个构造器里作废凭据；最后一次 authorizationService.save。外层捕获异常后释放认领。授权码、设备码、刷新令牌三处同一写法。",
+  "slot": "注入 OAuth2TokenGenerator 决定每种令牌怎么生成（接口在别的分区）；OAuth2AuthorizationService 决定 save 怎么落地。",
+  "check": "运行时：生成器返回 null 或类型不对抛 server_error，且不落库（授权码流程里刷新令牌返回 null 是放行不带刷新令牌，设备码流程则报错）。save 本身是否原子由存储实现决定，没有版本比较。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    313,
+    "generate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    390,
+    "invalidate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    394,
+    "save"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2RefreshTokenAuthenticationProvider.java",
+    389,
+    "save"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+    338,
+    "save"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "只有「备好再一次保存」：没有对整个新状态的校验环节，替换靠一次 save，不做版本比较，也不保证存储原子；步骤写死在三个 Provider 各自的私有方法里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-03",
+  "name": "可替换的请求校验器（Consumer<OAuth2AuthenticationContext> 与 DEFAULT_ 常量）",
+  "what": "各授权请求、客户端注册、客户端证书的校验规则要能增改，但认证流程不动。",
+  "fixed": "Provider 用 Builder 组出只读上下文（build 时断言必备键），在固定位置调 validator.accept，抛 OAuth2AuthenticationException 即否决。默认校验器由公开的 DEFAULT_ 常量用 andThen 串成。授权码请求和 PAR 里，授权类型、PKCE、prompt 三项在可换校验器前后固定执行，换不掉；校验过的授权码请求打 validated 记号，再次进入跳过。",
+  "slot": "各 Provider 的 setAuthenticationValidator（X509 是 setCertificateVerifier）整体换一个 Consumer；想追加就自己拿默认常量 andThen。",
+  "check": "编译器只查 Consumer 的类型，setter 在调用时断言非 null。整体替换后漏掉默认的 redirect_uri、scope 校验（注册：redirect_uri、jwks_uri、scope；证书：整个证书核对）没有任何检查。自定义校验器报错时要自己把不可信的 redirect_uri 置空，仅约定（默认实现在 createException 里做）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+    103,
+    "authenticationValidator"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+    205,
+    "accept"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+    384,
+    "setAuthenticationValidator"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationValidator.java",
+    102,
+    "andThen"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2ClientRegistrationAuthenticationValidator.java",
+    119,
+    "andThen"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509ClientCertificateAuthenticationProvider.java",
+    154,
+    "setCertificateVerifier"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "没有登记清单，框架手里只有一个 Consumer，组合顺序由使用者自己拼；默认项可被整个换掉。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-04",
+  "name": "授权同意的可替换决策点（authorizationConsentRequired / authorizationConsentCustomizer）",
+  "what": "要不要弹同意页、用户同意后实际记下哪些权限，要能按业务改。",
+  "fixed": "授权请求和设备验证里先用 Predicate 判要不要同意。同意提交后：按请求范围校验所选 scope，并上以前同意过的，建 consent 构造器，交给 customizer 改权限，权限为空视为拒绝（删旧同意、作废授权并报 access_denied），有变化才保存同意。",
+  "slot": "setAuthorizationConsentRequired 换判定（默认看客户端设置和已有同意）；setAuthorizationConsentCustomizer 挂改写器（默认没有）。",
+  "check": "运行时：权限清空即拒绝。customizer 只适合「全部否决」或「多记几项」；要缩小签发的 scope，在选 scope 那一步做，并用测试核对签出来的令牌。设备流程的默认判定不看 requireAuthorizationConsent。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+    203,
+    "authorizationConsentCustomizer"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+    212,
+    "authorities.isEmpty"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+    250,
+    "authorizedScopes"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+    265,
+    "authorizationConsentRequired"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceVerificationAuthenticationProvider.java",
+    239,
+    "setAuthorizationConsentRequired"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceAuthorizationConsentAuthenticationProvider.java",
+    172,
+    "accept"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "各只有一个可换位置，不是多方登记；判定和改写是单个回调，否决靠把权限清空这一隐含约定。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-05",
+  "name": "跨请求暂存与凭一次性钥匙续接（state / request_uri）",
+  "what": "PAR、授权同意、设备同意都要跨两次请求：先存下已校验的请求，下一次凭钥匙取回接着走，防伪造和串用。",
+  "fixed": "第一步生成随机 state（PAR 的 request_uri 里还拼了到期时间），连同请求和当事人存进 OAuth2Authorization。下一步按钥匙查，查不到拒绝；核对客户端（同意步骤还核对登录人与发起人一致）；用完删掉 state 属性或整条记录。PAR 过期在使用时发现并删除（300 秒）。",
+  "slot": "无专门扩展点，存取走 OAuth2AuthorizationService。",
+  "check": "运行时：查不到、当事人或客户端对不上报 invalid_request。同意用的 state 在这几个类里没有查过期；取用到删除之间没有认领，并发重复提交在这里挡不住。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2PushedAuthorizationRequestAuthenticationProvider.java",
+    129,
+    "STATE"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+    142,
+    "findByToken"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+    162,
+    "getExpiresAt"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeRequestAuthenticationProvider.java",
+    332,
+    "remove"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationConsentAuthenticationProvider.java",
+    128,
+    "getPrincipalName"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2PushedAuthorizationRequestUri.java",
+    49,
+    "plusSeconds"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "解决的是无状态请求之间续接未完成的请求和防跨站伪造：不是进程恢复（X15），没有完成回调（X11），也没有框架计时的期限处置（X16，过期只在用到时顺手查）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-06",
+  "name": "设备授权的状态流转（userCode / deviceCode 的作废标记与过期）",
+  "what": "设备码授权要经过待确认、已同意、已拒绝、已过期、已兑换，跨设备端轮询和用户浏览器两条线推进。",
+  "fixed": "状态由两个码的 invalidated 标记和过期时间编码：发起时两个都有效；用户同意（或无需同意）作废 userCode；拒绝则两个都作废；兑换成功作废 deviceCode。轮询按「过期→userCode 未作废报 authorization_pending→deviceCode 已作废报 access_denied」的顺序判定。userCode 不活跃不许再验证。",
+  "slot": "无；同意判定和改写见 Z17-04。",
+  "check": "运行时：按状态返回 expired_token、authorization_pending、access_denied、invalid_grant。已兑换的设备码再次顺序提交只得 access_denied，不撤已发令牌（只有并发路径撤）。轮询间隔在这里不限制。设备同意提交这一步不查两个码是否已过期或已作废。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+    177,
+    "isInvalidated"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceCodeAuthenticationProvider.java",
+    190,
+    "isInvalidated"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceVerificationAuthenticationProvider.java",
+    198,
+    "invalidate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceAuthorizationConsentAuthenticationProvider.java",
+    195,
+    "invalidate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2DeviceAuthorizationConsentAuthenticationProvider.java",
+    216,
+    "invalidate"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "手写流转：没有声明出来的状态和转移图，状态藏在两个作废标记的组合里，合法性由各 Provider 自己判断；没有扩展点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-07",
+  "name": "客户端断言解码器按客户端缓存、密钥配置变了重建（JwtClientAssertionDecoderFactory）",
+  "what": "每个客户端验签解码器只建一次，客户端改了算法、JWK 地址或密钥后自动换新。",
+  "fixed": "ConcurrentHashMap.compute 按客户端 id：算出 KeyInfo（算法、JWK Set 地址、密钥的 SHA-256），与缓存项相同直接返回，否则 buildDecoder 重建并装上校验器。",
+  "slot": "setJwtValidatorFactory 换校验器；整个工厂可经 JwtClientAssertionAuthenticationProvider.setJwtDecoderFactory 替换。",
+  "check": "运行时：缺 JWK 地址、缺密钥、算法不对在第一次用到时抛 invalid_client。运行中换 jwtValidatorFactory 不会让已缓存的解码器重建，无提示。删掉的客户端缓存项不清。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+    119,
+    "compute"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+    123,
+    "getKeyInfo"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+    250,
+    "computeSHA256"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+    140,
+    "setJwtValidatorFactory"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "比的是源配置拼出的指纹而非版本号；参与指纹的字段和填充函数写死，使用者只能换校验器且换了不触发重建。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-08",
+  "name": "客户端 JWK Set 定时刷新缓存（X509SelfSignedCertificateVerifier.JwkSetHolder）",
+  "what": "自签名证书客户端认证要取对方的 JWK Set，不能每次请求都发 HTTP。",
+  "fixed": "按客户端 id computeIfAbsent 建持有者；取用时持读锁看是否超过 5 分钟，过期换写锁、再查一次后拉取（连接、读取超时各 15 秒），其他线程等同一次结果。",
+  "slot": "无：类是包私有，期限和取法写死。",
+  "check": "运行时：拉取失败抛 invalid_client，不沿用旧值，下次请求再拉。持有者按 id 缓存且记住建时的 jwkSetUrl，客户端改了地址不会生效，无检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+    133,
+    "computeIfAbsent"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+    201,
+    "shouldRefresh"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+    224,
+    "plus(5"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+    202,
+    "retrieve"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "只靠固定 5 分钟期限，源头没有版本号；填充和期限都没有留给别人填的位置。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z17-09",
+  "name": "授权端点处理器的前置：先断言客户端已认证（getAuthenticatedClientElseThrowInvalidClient）",
+  "what": "换令牌、撤销、内省等处理只能在客户端认证通过后执行。",
+  "fixed": "各授权类型 Provider 的 authenticate 开头调同一个静态方法：principal 必须是已认证的 OAuth2ClientAuthenticationToken，否则抛 invalid_client。",
+  "slot": "无；新的授权类型处理器照着在开头调用（方法是包私有，包外要自己写）。",
+  "check": "运行时：不满足抛 invalid_client。漏调没有任何检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthenticationProviderUtils.java",
+    50,
+    "isAuthenticated"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthenticationProviderUtils.java",
+    53,
+    "INVALID_CLIENT"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthorizationCodeAuthenticationProvider.java",
+    123,
+    "getAuthenticatedClientElseThrowInvalidClient"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenRevocationAuthenticationProvider.java",
+    65,
+    "getAuthenticatedClientElseThrowInvalidClient"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "前提是手写断言，没有写成声明给工具查；包外扩展拿不到这个方法。",
+  "also": [],
+  "refine": ""
+ }
+]

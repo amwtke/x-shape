@@ -1,0 +1,192 @@
+{
+ "shape": "X02",
+ "verdicts": [
+  {
+   "id": "Z03-16",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "core 的 aot.factories 装入 SecurityHintsAotProcessor，其 applyTo（SecurityHintsAotProcessor.java:43-44）向容器要全部 SecurityHintsRegistrar Bean 逐个调用；加一个只需声明 Bean，没有总清单。与 Spring 的 RuntimeHintsRegistrar（Z13-01）同判。"
+  },
+  {
+   "id": "Z03-17",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "SecurityJacksonModules.java:70-95 把模块类名写死成常量和列表，getModules 按类路径探测逐个反射装入；装不上只记 debug（loadAndGetInstance）。收集、统一套类型校验器是固定流程，但清单是集中手写的。",
+   "gap": "清单集中写死在 SecurityJacksonModules 里，使用者和第三方无法往里加；新增模块要改这个类。"
+  },
+  {
+   "id": "Z07-03",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "每个 <http> 把自己的链追加进共享的 sourceList（HttpSecurityBeanDefinitionParser.java:126-132，首次才登记代理与校验器 353 行起），初始化时 DefaultFilterChainValidator.validate 查通配链在前、相邻匹配器相同（DefaultFilterChainValidator.java:73-112）。",
+   "gap": "链靠 XML 书写顺序定先后，没有级别声明；校验只拦通配链在前和相邻重复两种，重复过滤器等只记日志。"
+  },
+  {
+   "id": "Z07-10",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "OAuth2AuthorizedClientManagerRegistrar 按类型收齐容器里的 Provider Bean，内置种类缺了补缺省、其余类型自动追加（getAdditionalAuthorizedClientProviders），同类两个在建 Bean 时抛错；加一种授权类型只声明一个 Bean。与 Java 配置版 Z09-10 同判；XML 是另一份代码，按装配各留一条。"
+  },
+  {
+   "id": "Z08-05",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "AuthenticationConfiguration.java 的 setGlobalAuthenticationConfigurers 收齐全部 GlobalAuthenticationConfigurerAdapter Bean 并按 @Order 排序，getAuthenticationManager 里逐个 authBuilder.apply（120 行附近），再走构建器两阶段。就地声明、按级别、统一执行三样都有。"
+  },
+  {
+   "id": "Z08-07",
+   "verdict": "keep",
+   "variant": "S14",
+   "fit": "部分",
+   "why": "AuthenticationConfiguration.java:112-130：建造中再被索取就返回 AuthenticationManagerDelegator 占位，首次认证时加锁取 getObject；PasswordEncoder 首次用到才按唯一 Bean 解析。处理的是依赖未就绪，但没有稍后重试或到齐聚合。",
+   "gap": "用占位代理加首次使用时解析来绕开循环依赖，不是「稍后再叫我」，也没有多部件到齐才整体启动。"
+  },
+  {
+   "id": "Z08-09",
+   "verdict": "keep",
+   "variant": "S14",
+   "fit": "部分",
+   "why": "DeferringMethodInterceptor.java:34-50 用 SingletonSupplier 在首次 invoke 或 getOrder 时才取真拦截器，切点另行静态给出。与 Z08-07 同一类手法，同判。",
+   "gap": "占位先登记、首次使用才取，不是依赖没好稍后重试。"
+  },
+  {
+   "id": "Z08-11",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "ServerHttpSecurityConfiguration.java:165-255 先按序套 Customizer<ServerHttpSecurity> Bean，再反射公开的单 Customizer 参数方法按泛型取 Bean；HttpSecurityDsl.kt:112-170 是同样两步。加定制只声明 Bean。比 Servlet Java 版（Z09-02）少缺省项与 spring.factories 一步，故分开。"
+  },
+  {
+   "id": "Z09-02",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "HttpSecurityConfiguration.java 的 httpSecurity()：装缺省项→有 CORS 源才开→SpringFactoriesLoader 装 AbstractHttpConfigurer→Customizer<HttpSecurity> Bean 按序→反射按泛型喂 Customizer Bean。两条就地声明的途径（jar 清单文件、Bean），顺序固定。"
+  },
+  {
+   "id": "Z09-03",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "WebSecurityConfiguration 收 SecurityFilterChain / WebSecurityCustomizer Bean，没有链就补缺省链，WebSecurity.performBuild 拼成 FilterChainProxy 并用 WebSecurityFilterChainValidator 校验。注意 check 里一处不准：@Order 重复是在 setFilterChainProxySecurityConfigurer 注入时抛（只查 WebSecurityConfigurer），不在 springSecurityFilterChain 的 build 内。"
+  },
+  {
+   "id": "Z09-10",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "OAuth2ClientConfiguration.java:185-400：两个库各恰有一个才注册工厂方法；按类型收 Provider Bean、缺省补齐、其余追加、同类两个抛 BeanInitializationException。响应式版 Z08-13 步骤相同，并到本条。"
+  },
+  {
+   "id": "Z07-02",
+   "verdict": "move",
+   "to": "X12/S41",
+   "why": "这是过滤器链的层序：SecurityFilters 枚举定位次（SecurityFilters.java:30-118），custom-filter 按 before/after/position 插位、排序后查同位次（HttpSecurityBeanDefinitionParser.java:171-175、291-348）。回答「层的先后在哪一处定」，不是部件自己声明后被收集；Java 版 Z09-01、响应式版 Z11-02 都在 X12/S41。"
+  },
+  {
+   "id": "Z07-04",
+   "verdict": "move",
+   "to": "X01/S04",
+   "why": "各解析器由 AuthenticationConfigBuilder 逐个点名构造并传入集合，不是自声明收集；结果是按请求匹配器认领的 Delegating 入口点/拒绝处理器（selectEntryPoint 一串 if 定缺省）。Java 版同一件事 Z09-05 归在 X01/S04。"
+  },
+  {
+   "id": "Z08-12",
+   "verdict": "move",
+   "to": "X12/S41",
+   "why": "RSocketSecurity.java 的 payloadInterceptors() 把 DSL 里点名开启的几个 Spec 和手工添加的拦截器按 PayloadInterceptorOrder 排序（223-241 行一带）交给拦截链；是套层定序，清单不是就地声明收集。执行链是 Z11-11（X12/S41），装配代码独立，主持人可决定是否并入。"
+  },
+  {
+   "id": "Z08-13",
+   "verdict": "merge",
+   "into": "Z09-10",
+   "why": "ReactiveOAuth2ClientConfiguration.java 内部注册器与 Servlet 版步骤、顺序、重复检查逐段相同；仅多一步「没有授权客户端仓库时用 Service 包一个」。命令式/响应式流程相同合并。"
+  },
+  {
+   "id": "Z11-14",
+   "verdict": "merge",
+   "into": "Z08-11",
+   "why": "ServerHttpSecurityDsl.kt:81-180 与 HttpSecurityDsl.kt 的两段（函数 Bean、反射按 DSL 类型取 Bean）逐段同形，Z08-11 已写这套流程，只差包名与标记注解。"
+  }
+ ],
+ "added": [
+  {
+   "name": "响应式过滤链清单的收集与缺省链（WebFluxSecurityConfiguration）",
+   "what": "应用声明若干 SecurityWebFilterChain，框架收齐拼成唯一的 WebFilterChainProxy；一条没声明时给缺省链。",
+   "fixed": "按类型注入全部 SecurityWebFilterChain Bean（按 @Order）→ 为空则用 ServerHttpSecurity 建缺省链（anyExchange 需认证，再按类路径选 oauth2Login 或 httpBasic+formLogin）→ 建 WebFilterChainProxy，挂装饰器、防火墙、拒绝处理器。与 Servlet 版 Z09-03 比：没有链校验器，没有 WebSecurityCustomizer / ignoring。",
+   "slot": "声明 SecurityWebFilterChain Bean（用 securityMatcher 限定范围，@Order 定先后）。",
+   "check": "无：任意匹配的链排在前面、匹配器重复都不报错（仅约定）。",
+   "anchors": [
+    [
+     "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+     78,
+     "setSecurityWebFilterChains"
+    ],
+    [
+     "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+     91,
+     "new WebFilterChainProxy"
+    ],
+    [
+     "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+     109,
+     "getSecurityWebFilterChains"
+    ],
+    [
+     "config/src/main/java/org/springframework/security/config/annotation/web/reactive/WebFluxSecurityConfiguration.java",
+     128,
+     "authenticated"
+    ]
+   ],
+   "shape": "X02",
+   "variant": "S32",
+   "fit": "贴合",
+   "gap": ""
+  }
+ ],
+ "searches": [
+  "rg 于各模块 src/main（不含 docs、buildSrc）：SpringFactoriesLoader|ServiceLoader 4 文件（HttpSecurityConfiguration=Z09-02；其余 3 个是 micrometer ThreadLocalAccessor 接入外部机制）；META-INF/spring*.factories、aot.factories、spring.handlers 全看过清单：test 的 TestExecutionListener 是接入 Spring 测试机制，各模块 RuntimeHintsRegistrar 是接入 Spring 机制，spring.handlers 是 XML 命名空间（归 Z07-01）。",
+  "orderedStream 5 文件、getBeansOfType|beansOfTypeIncludingAncestors 13 文件、@Autowired(required=false) 17 文件（按名字和命中处判断）：打开 AuthorizationProxyConfiguration（收 AuthorizationAdvisor/TargetVisitor Bean 喂给代理工厂，只是该工厂的接线，不另立条）、AutowiredWebSecurityConfigurersIgnoreParents（属 Z09-03）、RegisterMissingBeanPostProcessor（缺则补缺省 Bean，装配胶水）、UserDetailsServiceFactoryBean（取唯一 Bean，不是收集清单）、WebFluxSecurityConfiguration（补一条）。",
+  "ImportSelector|ImportBeanDefinitionRegistrar 16 文件：均为按注解属性或类路径在写死的名单里选配置类（开关装配见 Z08-08），不是自注册，未逐个打开正文。",
+  "SmartInitializingSingleton|afterSingletonsInstantiated|SmartLifecycle|ContextRefreshedEvent 4 文件：GlobalMethodSecurityConfiguration、WebSocketMessageBrokerSecurityConfiguration、AuthorizationAdvisorProxyFactory 是单个「到齐后做一次」的 Spring 回调，AutowireBeanFactoryObjectPostProcessor 属 Z08-04；均未另立 S14 条。",
+  "S17：(?i)tenant 仅授权服务器 AuthorizationServerContext/Settings 2 文件，是按请求取当前 issuer，没有模块登记建/拆动作；没有 S17 实例。"
+ ],
+ "refinements": [
+  {
+   "variant": "S32",
+   "name": "收来的是改构建器的回调",
+   "rule": "各家声明的东西是不是「拿到框架的构建器往里改」的回调（jar 清单或 Bean），框架在固定位置按序套用？",
+   "ids": [
+    "Z08-05",
+    "Z08-11",
+    "Z09-02"
+   ]
+  },
+  {
+   "variant": "S32",
+   "name": "按类型向容器收部件、空缺补缺省",
+   "rule": "各家声明的是成品部件，框架按类型收齐、缺的内置种类补缺省再拼成一个总件？",
+   "ids": [
+    "Z09-03",
+    "Z09-10",
+    "Z07-10"
+   ]
+  },
+  {
+   "variant": "S14",
+   "name": "占位先上场、首次使用才取真身",
+   "rule": "依赖没好时是先给一个同接口占位、第一次调用才解析，而不是稍后重试？",
+   "ids": [
+    "Z08-07",
+    "Z08-09"
+   ]
+  }
+ ],
+ "notes": [
+  "Z09-01 主归属 X12/S41 维持；本单元把 XML 版 Z07-02 移过去与之一致。"
+ ]
+}

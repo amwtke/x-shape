@@ -1,0 +1,540 @@
+{
+ "unit": "V02",
+ "results": [
+  {
+   "id": "Z14-06",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "RequestMatcher.java:39 必填 matches、:48-50 缺省 matcher，PathPatternRequestMatcher.java:137-145 覆盖它；CsrfFilter.java:112 只认接口。响应式接口（ServerWebExchangeMatcher.java:39）只有一个返回 Mono 的方法，没有缺省 matcher，原说明没写。",
+   "fix": {
+    "fixed": "调用方只调 matches 或 matcher；Servlet 版的 matcher 缺省按 matches 返回不带变量的结果，能取变量的实现覆盖它。响应式版是另一个接口 ServerWebExchangeMatcher：只有一个返回 Mono<MatchResult> 的 matches，变量值类型是 Object，没有缺省 matcher。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/csrf/CsrfFilter.java",
+     107,
+     121
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/servlet/util/matcher/PathPatternRequestMatcher.java",
+     137,
+     145
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/servlet/util/matcher/PathPatternRequestMatcher.java",
+     318,
+     325
+    ]
+   },
+   "merged_ok": [
+    "Z15-18 里的 And/Or/Negated 组合（AndServerWebExchangeMatcher.java:57-68、OrServerWebExchangeMatcher.java:55-62）和 Z14-07 是同一段固定流程，该并到 Z14-07（X12/S22），不该并进接口条目；并过去时要注明响应式用 flatMap，不像 Servlet 版那样保证按列表顺序逐个短路。接口和单个匹配器部分并得对。"
+   ]
+  },
+  {
+   "id": "Z15-05",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "WebFilterChainProxy.java:64-67 先取防火墙包装再跑链；ServerWebExchangeFirewall.java:44 单一方法。响应头 CR/LF 在提交前才查（StrictServerWebExchangeFirewall.java:199-213，抛 IllegalArgumentException），主机名和参数值缺省全放行（:134、:161）。",
+   "fix": {
+    "what": "可疑请求（非法方法、编码斜杠、分号、未归一化路径、不受信主机）在进任何安全规则之前就拒掉；请求头和查询参数在被读取时校验，响应头换行在响应提交前校验。",
+    "check": "方法白名单、URL 黑名单、路径归一化缺省收紧（失败关闭），放宽项由使用者显式打开，框架不提示；主机名缺省全部放行（要自己设 setAllowedHostnames），参数值缺省也不限。运行时请求不合规抛 ServerExchangeRejectedException；响应头含 CR/LF 在提交时抛 IllegalArgumentException。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/WebFilterChainProxy.java",
+     62,
+     79
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/firewall/StrictServerWebExchangeFirewall.java",
+     187,
+     210
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/firewall/StrictServerWebExchangeFirewall.java",
+     583,
+     598
+    ]
+   }
+  },
+  {
+   "id": "Z16-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "OAuth2AuthorizationService.java:36-59 四个方法全必填；InMemory 版 :108-117 分两张表、:229-241 上限淘汰；JdbcOAuth2AuthorizationService.java:256-265 先查再插改。授权码一次性靠 OAuth2AuthorizationCodeAuthenticationProvider 里的 tokenSingleUseRegistry.claim，说明属实。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     108,
+     128
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     137,
+     151
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     98,
+     106
+    ]
+   }
+  },
+  {
+   "id": "Z16-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "OAuth2AuthorizationConsentService.java:39-54 三个方法全必填；Jdbc 版 :127-137 先查再插改；OAuth2AuthorizationConsent build() 断言权限非空。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationConsentService.java",
+     126,
+     137
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationConsentService.java",
+     79,
+     99
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationConsentService.java",
+     66,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z16-05",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "RegisteredClientRepository.java:40-56 三个方法；InMemory :80-84 只在新 id 时查重，Jdbc :147-156 只在插入分支查重（:176-191 先 COUNT 再插）。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/JdbcRegisteredClientRepository.java",
+     147,
+     167
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/InMemoryRegisteredClientRepository.java",
+     77,
+     97
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/JdbcRegisteredClientRepository.java",
+     176,
+     191
+    ]
+   }
+  },
+  {
+   "id": "Z19-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "OAuth2AuthorizedClientService.java:51-68 三个方法；InMemory :81-91 按当前登记重建、查不到返回 null；Jdbc :170-173 先 update 后 insert、:261 抛异常；R2dbc :168-172 先读再决定。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+     128,
+     144
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/InMemoryOAuth2AuthorizedClientService.java",
+     94,
+     110
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/JdbcOAuth2AuthorizedClientService.java",
+     256,
+     265
+    ]
+   }
+  },
+  {
+   "id": "Z20-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "OAuth2UserService.java:51 单一方法，框架每次登录固定调一次（OAuth2LoginAuthenticationProvider.java:127）；DefaultOAuth2UserService.java:93-103 流程和 :171-191 运行时检查与说明一致，响应式版 :88-167 流程相同。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/authentication/OAuth2LoginAuthenticationProvider.java",
+     127,
+     137
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DefaultOAuth2UserService.java",
+     92,
+     104
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/userinfo/DefaultOAuth2UserService.java",
+     171,
+     179
+    ]
+   }
+  },
+  {
+   "id": "Z20-08",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "AuthorizationRequestRepository 三个方法。跳转过滤器 :233-235 只在授权码模式 save；OAuth2LoginAuthenticationFilter.java:174-178 回调时直接 remove，并不先 load（先 load 再 remove 的是 OAuth2AuthorizationCodeGrantFilter）。缺省实现单槽位（HttpSession 版 :69）。",
+   "fix": {
+    "fixed": "跳转前过滤器在授权码模式下调 save；回调时登录过滤器直接 remove 取出（取不到即拒），授权码授予过滤器先 load 判断是否匹配再 remove。缺省实现放在 Session 里，一个会话只有一个槽位，后发起的请求覆盖先发起的。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2LoginAuthenticationFilter.java",
+     170,
+     184
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizationRequestRepository.java",
+     59,
+     83
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/OAuth2LoginAuthenticationFilter.java",
+     174,
+     181
+    ]
+   }
+  },
+  {
+   "id": "Z20-10",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "AuthenticatedPrincipalOAuth2AuthorizedClientRepository.java:80-107 按是否已认证分流到 Service 或匿名仓库；响应式版 :83-105 分流相同。三个方法只有编译器检查。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/AuthenticatedPrincipalOAuth2AuthorizedClientRepository.java",
+     86,
+     96
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/HttpSessionOAuth2AuthorizedClientRepository.java",
+     56,
+     65
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z20-15",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "OidcSessionRegistry.java:41-59 三个方法；InMemory :67-86 按 sid 或 sub 批量取走；登出处理器 :88-103 逐个登出、失败存回。OAuth2LoginConfigurer.java:596-608、:620-621 显示只有配了 OIDC 登出或共享登记表才接线，且移除靠会话事件，说明没写。",
+   "fix": {
+    "check": "编译器查接口；缺省内存实现多实例部署时各记各的，框架不提示。只有配了 OIDC 后端登出（或放了共享登记表）才接线。Servlet 版靠 SessionDestroyedEvent/SessionIdChangedEvent 清理和改号，事件要自己注册 HttpSessionEventPublisher 才会发（AbstractSecurityWebApplicationInitializer 缺省不开），没注册不报错，记录一直留着。响应式版改为包装 WebSession，在 invalidate 和换号时处理。"
+   },
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+     88,
+     109
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/session/InMemoryOidcSessionRegistry.java",
+     47,
+     59
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z22-13",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "OpaqueTokenIntrospector.java:46 单一方法；OpaqueTokenAuthenticationProvider.java:127-138 固定把 BadOpaqueTokenException 转 401、其它 OAuth2IntrospectionException 转服务异常，响应式版 :106-110 相同；Spring 版 :137-147、:190-193 与说明一致。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/OpaqueTokenAuthenticationProvider.java",
+     127,
+     139
+    ],
+    "slot": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/introspection/SpringOpaqueTokenIntrospector.java",
+     137,
+     147
+    ],
+    "check": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/introspection/SpringOpaqueTokenIntrospector.java",
+     181,
+     194
+    ]
+   }
+  },
+  {
+   "id": "Z24-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "WebAuthnRelyingPartyOperations.java:42-70 四个方法；Webauthn4J :244-247 查重、:272 验证、:298 保存、:415-426 登录更新计数；WebAuthnConfigurer.java:266-271 无 bean 才装默认；AuthenticationProvider :71 只认接口。",
+   "cite": {
+    "fixed": [
+     "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/WebAuthnAuthenticationProvider.java",
+     68,
+     81
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/WebAuthnConfigurer.java",
+     264,
+     272
+    ],
+    "check": [
+     "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+     240,
+     247
+    ]
+   }
+  },
+  {
+   "id": "Z24-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "WebAuthnConfigurer.java:173-177 共享对象→bean→内存实现；JdbcUserCredentialRepository.java:153-158 先 update 后 insert，用户实体 JDBC 版 :126-131 同样。没给 bean 静默用内存属实。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/WebAuthnConfigurer.java",
+     171,
+     178
+    ],
+    "slot": [
+     "webauthn/src/main/java/org/springframework/security/web/webauthn/management/MapUserCredentialRepository.java",
+     57,
+     70
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z04-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "DelegatingPasswordEncoder.java:179-206 构造时校验，:237 encode、:242-248 按 id 查表、:269-274 升级判定，:295-309 缺省匹配器抛异常；DaoAuthenticationProvider.java:135-142 做重写；PasswordEncoderFactories.java:73-90 给出登记表。",
+   "cite": {
+    "fixed": [
+     "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+     240,
+     249
+    ],
+    "slot": [
+     "crypto/src/main/java/org/springframework/security/crypto/factory/PasswordEncoderFactories.java",
+     72,
+     91
+    ],
+    "check": [
+     "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+     192,
+     206
+    ]
+   }
+  },
+  {
+   "id": "Z07-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "SecurityNamespaceHandler.java:95-117 查版本、查表、补装载、报错；:167-186 固定装核心、按类路径装 web 和 WebSocket；:125-139 装饰器分支；:82-85 版本不一致只记日志；parsers 是私有表（:73），外部加不了。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+     93,
+     118
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+     167,
+     186
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+     120,
+     140
+    ]
+   }
+  },
+  {
+   "id": "Z12-10",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "DelegatingAuthenticationFailureHandler.java:68-77 和 DelegatingAccessDeniedHandler.java:65-73 按插入序 isAssignableFrom 首个命中；ExceptionMapping… :51 按类名精确查，:72-74 校验 URL。宽类型遮住窄类型确实无人查。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationFailureHandler.java",
+     65,
+     78
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationFailureHandler.java",
+     56,
+     63
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/authentication/ExceptionMappingAuthenticationFailureHandler.java",
+     67,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z12-11",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "DelegatingMissingAuthorityAccessDeniedHandler.java:106-121 按权限名查表、首个命中存请求并 commence，否则缺省处理器；:94 构造器断言非空；ExceptionHandlingConfigurer.java:146-149、:278-280 装配并设 RequestCache。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/DelegatingMissingAuthorityAccessDeniedHandler.java",
+     106,
+     122
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+     144,
+     151
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/access/DelegatingMissingAuthorityAccessDeniedHandler.java",
+     93,
+     100
+    ]
+   }
+  },
+  {
+   "id": "Z14-13",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "ThrowableAnalyzer.java:64-72 按继承排序、:172-178 首个 isInstance；ExceptionTranslationFilter.java:271-276 子类登记 ServletException。verifyThrowableHierarchy 只由抽取器自己调（:54），框架不替自定义抽取器校验。",
+   "fix": {
+    "check": "装配时：registerExtractor 拒绝 null 抽取器。类型校验 verifyThrowableHierarchy 要抽取器自己调（内置的和 ServletException 那个调了），框架不代查。覆盖 initExtractorMap 漏掉 Throwable 兜底项无检查，链会提前断；原因链成环也没有检测。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+     171,
+     180
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+     270,
+     277
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+     217,
+     225
+    ]
+   }
+  },
+  {
+   "id": "Z21-06",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "WithSecurityContextTestExecutionListener.java:84-99、:176-197 流程与说明一致，:140-144 运行时断言。WithMockUserSecurityContextFactory.java:61-63 只有 roles 不是默认 {\"USER\"} 时才拒绝与 authorities 并写，roles=\"USER\" 会被静默忽略。",
+   "fix": {
+    "check": "编译器限定 factory 必须是 WithSecurityContextFactory 子类；运行时（测试方法执行前）查工厂写了类型参数、找得到对应注解，否则 Assert 失败；工厂抛的运行时异常包成 IllegalStateException。@WithMockUser 的工厂在没写 authorities 时拒绝 ROLE_ 前缀；写了 authorities 又把 roles 写成默认值 USER 以外的值时抛错（写 roles=\"USER\" 会被静默忽略）。"
+   },
+   "cite": {
+    "fixed": [
+     "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+     133,
+     155
+    ],
+    "slot": [
+     "test/src/main/java/org/springframework/security/test/context/support/WithMockUserSecurityContextFactory.java",
+     48,
+     71
+    ],
+    "check": [
+     "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+     139,
+     152
+    ]
+   }
+  },
+  {
+   "id": "Z22-08",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "JwtIssuerAuthenticationManagerResolver.java:150-158 先读 iss 再找管理器、找不到抛异常，:209-215 信任判定后 computeIfAbsent；响应式版 :159-165、:211-221 同样，失败不缓存。自定义解析器是否核对名单无人查。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+     146,
+     163
+    ],
+    "slot": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+     208,
+     223
+    ],
+    "check": [
+     "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+     170,
+     188
+    ]
+   }
+  },
+  {
+   "id": "Z22-14",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "NimbusJwtEncoder.java:175-185 缺省头、选钥、补头、签名；:200-207 零把抛错、多把交 jwkSelector（:114-120 缺省抛错）；:214 按 JWK 缓存签名器；SecretKey 构建器 algorithm() 里断言支持的算法。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+     171,
+     188
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+     126,
+     139
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+     190,
+     208
+    ]
+   }
+  }
+ ]
+}

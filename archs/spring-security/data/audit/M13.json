@@ -1,0 +1,189 @@
+{
+ "unit": "M13",
+ "searches": [
+  {
+   "re": "maxSize|MaxSize|MAX_SIZE|[Cc]apacity|removeEldestEntry|MaxSizeHashMap",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "命中 InMemoryOAuth2AuthorizationService 的定长映射（本次补立）、单次使用登记缓存（已记）、SAML 解压 1MB 上限（Z23-11，已裁定 OUT）。"
+  },
+  {
+   "re": "MAX_[A-Z_]+|max[A-Z]\\w*(Size|Length|Count|Entries|Requests|Depth|Age|Sessions)\\b",
+   "uncovered": 32,
+   "looked": 32,
+   "note": "多数是过滤器排位常量、缓存期限、cookie 有效期、口令算法参数范围；LDAP 嵌套组查询的深度参数是单个递归算法的参数。"
+  },
+  {
+   "re": "[Ll]imit",
+   "uncovered": 53,
+   "looked": 53,
+   "note": "几乎全是逗号分隔字符串（delimited 里含 limit）和会话上限的装配代码，没有新的限额。"
+  },
+  {
+   "re": "Semaphore|BlockingQueue|[Tt]hrottl|[Cc]oncurrency|[Bb]ackpressure|\\brequest\\(\\d|limitRate|onBackpressure",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "只有会话并发控制的装配和 DSL；没有信号量、阻塞队列、节流或按需求拉取。"
+  },
+  {
+   "re": "RateLimit|rateLimit|TooManyRequests|429|[Ll]ock(ed|out)\\b|failedAttempts|maxAttempts|[Aa]ttempts\\b",
+   "uncovered": 26,
+   "looked": 26,
+   "note": "没有登录失败计数或限速；locked 只是账号状态位。NimbusJwtDecoder.java:473 反而把库里的取密钥限速关掉。"
+  },
+  {
+   "re": "\\.size\\(\\)\\s*(>|>=)\\s*[\\w.]*[A-Za-z]|length(\\(\\))?\\s*>\\s*(this\\.)?[A-Za-z_]*[Mm]ax|>\\s*this\\.max|>=\\s*this\\.max|>\\s*MAX_",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "定长映射和单次使用登记缓存两处。"
+  },
+  {
+   "re": "(size\\(\\)|length(\\(\\))?|count\\w*|depth\\w*)\\s*(>|>=)\\s*\\d{2,}",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "bcrypt 口令 72 字节、日期解析缓存超 1000 整个清空。"
+  },
+  {
+   "re": "maximum (size|number|length|allowed)|too (many|long|large)|exceed",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "SAML 解压与反序列化的写死上限（Z23-10/11）和会话上限的报错配置。"
+  },
+  {
+   "re": "Quota|quota|[Bb]udget|[Ee]vict",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "evict 全是缓存失效，不是容量淘汰；没有配额记账。"
+  },
+  {
+   "re": "Math\\.(min|max)\\(",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只有 RSA 分块加密，没有「取最严的」合并。"
+  },
+  {
+   "re": "[Ss]trict(est|er)|mostRestrictive|[Ss]horter|earliest|\\.min\\(\\)|\\.min\\(Comparator|retainAll\\(",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "只有重定向参数比对取交集，一次请求内比完就丢。"
+  },
+  {
+   "re": "[Hh]igh[Ww]ater|[Ll]ow[Ww]ater|[Ww]atermark|pause|resume\\w*\\(",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "全框架没有水位、暂停、续传。"
+  },
+  {
+   "re": "synchronized\\s*\\(.*[Cc]ount|Atomic(Integer|Long)|LongAdder|incrementAndGet",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "登出结果计数和观测状态，不参与限额。"
+  }
+ ],
+ "found": [
+  {
+   "name": "进行中授权记录的定长缓冲（InMemoryOAuth2AuthorizationService.MaxSizeHashMap）",
+   "what": "还没发访问令牌的授权记录随请求增长，内存实现给它设上限，免得被大量半途放弃的授权撑满内存。",
+   "fixed": "save 时记录里没有访问令牌就放进按插入顺序的定长映射；放完若超过 100 条，自动删掉最早插入的那条，不报错、不记日志。发了访问令牌的记录进另一个不限量的映射。",
+   "slot": "没有扩展点：上限固定 100，带上限参数的构造器是包私有、只给测试用；要换只能整个换 OAuth2AuthorizationService 实现。",
+   "check": "无。超限静默丢弃；被丢的记录之后按授权码、state 查不到，表现和无效授权一样。",
+   "anchors": [
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     115,
+     "initializedAuthorizations"
+    ],
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     239,
+     "removeEldestEntry"
+    ],
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     71,
+     "maxInitializedAuthorizations"
+    ],
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     52,
+     "100"
+    ]
+   ],
+   "shape": "X13",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "满了腾掉最早放进来的再放新的；现有三个变体没有淘汰这种处置。使用者连容量数都改不了。记录发了令牌后并不从定长映射里删，仍占名额。",
+   "also": [],
+   "why": "上一批 Z30-16（上下文缓存容量淘汰）记 X13/NEW，本框架另两处内存实现的容量上限（R18+1、Z22-05）也各自立条；第一遍因为没有扩展点把它并在 Z16-03 里。它和「存取接口」是两件事。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     108,
+     128
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+     71,
+     82
+    ],
+    "check": null
+   }
+  }
+ ],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/NestedLdapAuthoritiesPopulator.java",
+    171,
+    "depth"
+   ],
+   "why_not": "嵌套组递归到深度上限就停，是单个递归算法的参数（Z06-03 的一个实现内部）。"
+  },
+  {
+   "at": [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/internal/Saml2Utils.java",
+    199,
+    "MAX_SIZE"
+   ],
+   "why_not": "解压 1MB 写死上限，是单处输入净化；已两轮裁定留在 OUT（Z23-11），这次不翻。"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+    64,
+    "100"
+   ],
+   "why_not": "满 100 条才顺手清过期的，不是上限：没过期的照样一直加。"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/savedrequest/FastHttpDateFormat.java",
+    206,
+    "1000"
+   ],
+   "why_not": "内部日期缓存超过 1000 条整个清空，属 Z14-15 缓存内部的一步，没有别人填的位置。"
+  },
+  {
+   "at": [
+    "crypto/src/main/java/org/springframework/security/crypto/bcrypt/BCrypt.java",
+    615,
+    "72"
+   ],
+   "why_not": "算法自身的口令长度限制，一次性的 if。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    473,
+    "rateLimited"
+   ],
+   "why_not": "这里是把第三方库的取密钥限速关掉，框架自己没有限速流程。"
+  }
+ ],
+ "empty": {
+  "S27": "搜了 watermark/high water/low water/pause/resume、Semaphore、BlockingQueue、backpressure、onBackpressure、limitRate、request(n)。全框架没有积压度量、两条线或暂停上游；最像的是 InMemoryOAuth2AuthorizationService.java:240 的单条上限（满了删旧的，不停上游）。没有 S27。",
+  "S25": "搜了 Math.min/max、strictest/mostRestrictive/earliest/min(Comparator)/retainAll、maximumSessions、SessionLimit、各类 maxAge。会话上限只有一个提供者（SessionLimit 一个函数），DSL 重复设置是后者覆盖；权限规则是逐次表决（S22）不是长期约束。没有 S25。"
+ },
+ "out_claim": []
+}

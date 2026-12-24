@@ -5,7 +5,7 @@
 ## 什么时候照它写
 
 有一个「过了就回不了头」的点：只许一个人做，过点之后数据只读，做砸了还能再试。
-业务例子：订单结算单提交，并发点两次只能提交一次；提交后金额不可改；提交前校验失败可以重交。状态要落库（业务里多数如此）就照「照着写」的第二块骨架。
+业务例子：订单结算单提交，并发点两次只能提交一次；提交后金额不可改；提交前校验失败可以重交。兑换码、优惠券核销也是这种：先占住，调外部发券，成了记完成，确定没成才放开。状态要落库（业务里多数如此）就照「照着写」的第二块骨架。
 别用：状态超过五六个、分支多时，手写 CAS 会看不清，用规格卡的状态机。
 
 ## 框架固定的流程
@@ -96,9 +96,9 @@ public boolean setStatusCode(@Nullable HttpStatusCode status) {
 2. 没抢到要返回明确结果（`ALREADY`），不能和做成了一样。检查：返回值能区分两者。
 3. 过了提交点，改数据的写入口一律抛异常，不要只返回 `false`。落库时写语句带状态条件，影响 0 行就抛。检查：提交中和提交后改金额都报错。
 4. 确定没做成的退回可重试状态；结果说不准的不许退回（记「待核对」或留在提交中）。检查：只有「没发出」和对方明确拒绝两类情况能退回。
-5. 进提交中的同一条更新里写下本次请求号和开始时间；收尾更新带「状态 = 提交中 且 请求号 = 本次」，影响 0 行就以库里为准。检查：收尾语句有这两个条件。
-6. 状态落库时必须有定时任务收拾超时停在提交中的单：按请求号问对方，有明确答复才推进；问不到就留着，超过上限转人工。检查：停掉进程再启动，单子最终离开提交中。
-7. 外部调用带请求号，用落过库的那个；对方要能按它去重、能查。检查：接口有查询方法，参数就是请求号。
+5. 进提交中的同一条更新里写下本次请求号和开始时间；收尾更新带「状态 = 提交中 且 请求号 = 本次」，影响 0 行就以库里为准；库里的请求号已经不是本次的，本次按没做成回，不能把别人的结果报给他；本次明明做成了却落不下去（对方没守住规则 7），记错误日志去对账，回「待确认」。检查：收尾语句有这两个条件，收尾落空后比过请求号。
+6. 状态落库时必须有定时任务收拾超时停在提交中的单：按请求号问对方，有明确答复才推进；对方说查无此单（请求可能根本没到）就用原请求号补发，前提是对方按号去重且记录保留得比补发期限久（过期后再发会成两笔）；补发期限要远早于转人工的期限；问不清、又不能补发的留着，超过上限转人工。检查：停掉进程再启动，单子最终离开提交中。
+7. 外部调用带请求号，用落过库的那个；对方要能按它去重（含还在处理中的）、能查；「明确拒绝」必须是这个请求号的终局，以后同号也不会成功，做不到就不能据此放开，按结果不明处理。检查：接口有查询方法；对方文档写明拒绝后同号不再成交。
 8. 进提交中的更新先单独提交，再调外部；整个过程不包在一个事务里。检查：调外部时别的连接已经读得到「提交中」。
 
 ### 骨架
@@ -184,7 +184,7 @@ import java.util.*;
 import java.util.concurrent.*;
 enum Status { NEW, COMMITTING, FAILED, COMMITTED, MANUAL }
 enum Result { DONE, ALREADY, FAILED, PENDING }
-enum Answer { PAID, REJECTED, UNKNOWN }  // 对方查无此单也算 UNKNOWN
+enum Answer { PAID, REJECTED, NOT_FOUND, UNKNOWN }  // REJECTED 是该请求号的终局；NOT_FOUND 是查无此单
 class NotSentException extends RuntimeException { }  // 只在确定对方没收到时抛
 record Row(String id, long amount, Status status, String reqNo, Instant since) { }
 interface Store {
@@ -198,14 +198,15 @@ interface Store {
     /** select * from s where status='COMMITTING' and since<? order by since limit ? */
     List<Row> stuck(Instant before, int limit);
 }
-interface Bank {  // 规则 7：按请求号去重，也按请求号查
+interface Bank {  // 规则 7：按请求号去重（含在途的），也按请求号查
     Answer pay(String reqNo, long amount);
     Answer query(String reqNo);
 }
 
 final class Settlements {
-    static final Duration STALE = Duration.ofMinutes(2);    // 要比调银行的超时长
+    static final Duration STALE = Duration.ofMinutes(2);    // 要比调银行的超时长得多，否则原请求没结束就补发了
     static final Duration GIVE_UP = Duration.ofHours(24);
+    static final Duration RESEND_UNTIL = Duration.ofHours(12);  // 远早于 GIVE_UP：转人工后不会还有补发在路上
     private final Store store;
     private final Bank bank;
     private final Clock clock;
@@ -241,12 +242,24 @@ final class Settlements {
         return switch (answer) {
             case PAID -> finish(id, reqNo, Status.COMMITTED);
             case REJECTED -> finish(id, reqNo, Status.FAILED);
-            case UNKNOWN -> Result.PENDING;  // 规则 4：说不准就留在提交中
+            case NOT_FOUND, UNKNOWN -> Result.PENDING;  // 规则 4：说不准就留在提交中
         };
     }
     private Result finish(String id, String reqNo, Status to) {
-        // 规则 5：带「提交中 + 本次请求号」；0 行说明别人已经处理过
-        Status now = store.finish(id, reqNo, to) == 1 ? to : store.find(id).status();
+        // 规则 5：带「提交中 + 本次请求号」；0 行说明别人已经处理过，以库里为准
+        Status now = to;
+        if (store.finish(id, reqNo, to) == 0) {
+            Row row = store.find(id);
+            boolean mine = reqNo.equals(row.reqNo());
+            // 对方说本次成了，库里却没把本次记成：钱可能已经出去，不能回「可以重交」
+            if (to == Status.COMMITTED && !(mine && row.status() == Status.COMMITTED)) {
+                System.getLogger("settle").log(System.Logger.Level.ERROR, "要对账 " + id + " 请求号 " + reqNo);
+                return Result.PENDING;
+            }
+            // 请求号换了：本次已被判成没做成、又被重新抢走。库里现在的结果是别人的，不能当成自己的
+            if (!mine) return Result.FAILED;
+            now = row.status();
+        }
         return switch (now) {
             case COMMITTED -> Result.DONE;
             case FAILED -> Result.FAILED;
@@ -261,10 +274,16 @@ final class Settlements {
                 Answer answer = Answer.UNKNOWN;
                 try {
                     answer = bank.query(r.reqNo());
+                    // 规则 6：对方没见过这个号，用原号补发；对方不按号去重就删掉这段
+                    // 时间现取：一批处理很久，批次开头的 now 可能早就过时
+                    if (answer == Answer.NOT_FOUND && r.amount() > 0
+                            && r.since().isAfter(clock.instant().minus(RESEND_UNTIL))) {
+                        answer = bank.pay(r.reqNo(), r.amount());  // 补发抛什么都不退回：上一次可能还在路上
+                    }
                 } catch (RuntimeException e) {
                     System.getLogger("settle").log(System.Logger.Level.WARNING, "查询失败 " + r.id(), e);
                 }
-                if (answer != Answer.UNKNOWN) {
+                if (answer == Answer.PAID || answer == Answer.REJECTED) {
                     settle(r.id(), r.reqNo(), answer);
                 } else if (r.since().isBefore(now.minus(GIVE_UP))) {
                     store.finish(r.id(), r.reqNo(), Status.MANUAL);
@@ -310,7 +329,8 @@ final class SubmitController {
 
 - 空输入或 null：装配时查依赖非空；金额不大于 0 记 `FAILED`。单号不存在时抢占影响 0 行，返回 `ALREADY`，业务里要先校验单号存在。
 - 重复或重入、并发：只有抢到的人往下走，其余得到 `ALREADY`。两个收拾任务同时跑，第二个更新影响 0 行。
-- 失败或超时后结果不明：内存版记 `UNCERTAIN`，不能再提交，业务里要有人工核对入口。落库版留在提交中，由 `sweep` 问清楚。抢到之后任何一步意外抛错或进程死掉，也停在提交中，走同一条路。
+- 谁都能来抢的（兑换码）：抢占时多记一列是谁抢的。没抢到时，是本人就回「已兑换」或「正在兑换」，是别人就回「无效」，不要都回同一句「已提交」。骨架没有处理。
+- 失败或超时后结果不明：内存版记 `UNCERTAIN`，不能再提交，业务里要有人工核对入口。落库版留在提交中，由 `sweep` 问清楚，查无此单就在 12 小时内用原号补发。人工只处理 `MANUAL` 的单，动手前先按原请求号再查一次。抢到之后任何一步意外抛错或进程死掉，也停在提交中，走同一条路。
 - 原请求很慢、收拾任务先有了结论：原请求收尾影响 0 行，以库里为准，不覆盖。
 - 数量或时间上限：每轮最多 100 条，查不清超过 24 小时转 `MANUAL`。积压超过 100 条且都查不清时，后面的单要等前面的转走；业务里量大就记上次查询时间，按它排序。
 - 长时间运行：要给 `(status, since)` 建索引；`MANUAL` 要有告警和处理入口，骨架没有处理。

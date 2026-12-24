@@ -1,0 +1,76 @@
+{
+ "shape": "X13",
+ "verdicts": [
+  {
+   "id": "Z15-26",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConcurrentSessionControlServerAuthenticationSuccessHandler.java:63 取上限，:77-84 按登记数和当前会话判断放行，超了交 ServerMaximumSessionsExceededHandler；登记由 ServerHttpSecurity.java:1538 装的另一个处理器做。是「同时几个」的固定数，与上一批 X13/NEW 名额闸同判。",
+   "gap": "限的是同时存在的个数，满了拒新登录或踢最久没用的：S26 要逐层记账、S27 要双水位、S25 要多方约束取最严，都不是。计数和登记分两步且无锁，并发登录可超限。"
+  },
+  {
+   "id": "Z22-05",
+   "verdict": "keep",
+   "variant": "S26",
+   "fit": "部分",
+   "why": "DPoPProofReplayValidator.java:290 起的 putIfAbsent：:296-300 总量满先清再拒，:308 按公钥指纹记数超上限拒，:321-323 写入撞键把计数退回，清过期项时 :353 减回。有两级上限和记账退还。",
+   "gap": "只有写死的总量和每公钥两级，没有任意层级链；总量用 size() 查、不占位，并发可越线；上限之外只能整个换 Cache。超限和重放返回同一个错误（:136-139）。"
+  }
+ ],
+ "added": [
+  {
+   "name": "单次使用登记缓存的容量上限（OAuth2TokenSingleUseRegistry.InMemoryCache）",
+   "what": "授权码、刷新令牌等的占用记录放在内存里，数量不能无限增长。",
+   "fixed": "登记前按间隔清过期项；总数到上限（缺省 10 万）先清一次，仍满就返回非空，claim 失败。",
+   "slot": "setMaxSize 改上限；要别的策略就给 OAuth2TokenSingleUseRegistry 传自己的 Cache。",
+   "check": "运行时：满了以后刷新令牌请求按重放处理，抛 invalid_grant（OAuth2RefreshTokenAuthenticationProvider.java:201-203）；setter 拒非正数。",
+   "anchors": [
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+     244,
+     "maxSize"
+    ],
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+     248,
+     "maxSize"
+    ],
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+     194,
+     "setMaxSize"
+    ],
+    [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+     102,
+     "claim"
+    ]
+   ],
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "单层在册数量上限，满了拒新的，过期才腾出：现有 S25/S26/S27 都不是。size() 查与写入不原子；扩展处只有一个数值；调用方分不出「满了」和「用过了」。"
+  }
+ ],
+ "searches": [
+  "removeEldestEntry|Semaphore|RateLimit|throttle|max*(Size|Count|Length|Bytes|Entries|Sessions|Requests|Attempts|Depth)|MAX_*=|onBackpressure|limitRate|BlockingQueue|DataBufferLimit|maxInMemory|size()>=（全部 src/main，去注释和 import）：39 行加 DPoP 若干，逐行看过",
+  "Semaphore、限速、背压、队列水位：0 处，没有 S27；多方约束取最严：没有发现，没有 S25",
+  "打开看正文：OAuth2TokenSingleUseRegistry（补一条）；InMemoryOAuth2AuthorizationService.java:230-239 的 LinkedHashMap 满 100 丢最早（构造器包私有，使用者改不了，没有扩展点，属 Z16-03 内部实现，未立条）；Saml2Utils 解压上限 1MiB（Z23-11）与 JdbcAssertingPartyMetadataRepository 反序列化上限（Z23-10）是输入净化缺省、无扩展点，按尺度 10 留在 OUT；NestedLdapAuthoritiesPopulator maxSearchDepth 是单个递归算法的深度参数（Z06-03）；其余是常量名、有效期、DSL 属性名",
+  "账本 none:UTIL/GLUE/BASE/ALG 文件：同一搜索式覆盖全部正文，没有额外命中"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "名额闸",
+   "rule": "限的是同时在场的个数、走了（会话销毁、记录过期）会腾出名额吗？",
+   "ids": [
+    "Z15-26",
+    "Z13-09"
+   ]
+  }
+ ],
+ "notes": [
+  "Z13-09（Servlet 版并发会话上限）清点记 OUT，按尺度 8 应改 X13/NEW（部分，同一理由：计数与登记分开无锁）。它和 Z15-26 的步骤与判断条件相同（取上限→数会话→当前会话在内放行→超限拒或踢旧），差别只在超限处置：Servlet 内联分支并只打过期标记（Z14-08 兑现），WebFlux 是可换接口且立即作废。建议二者合并保留一条。",
+  "InMemoryOAuth2AuthorizationService 的静默淘汰是否要像上一批 Z30-16 那样立条，请主持人定。"
+ ]
+}

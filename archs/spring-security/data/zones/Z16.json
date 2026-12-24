@@ -1,0 +1,453 @@
+[
+ {
+  "id": "Z16-01",
+  "name": "令牌生成器认领链（OAuth2TokenGenerator / DelegatingOAuth2TokenGenerator）",
+  "what": "授权服务器要发访问令牌、刷新令牌、ID 令牌等多种令牌，调用方只给一个上下文，不知道该由谁生成。",
+  "fixed": "DelegatingOAuth2TokenGenerator 按构造时给的顺序挨个调 generate，第一个返回非 null 的即结果；每个生成器先看上下文里的令牌类型（访问令牌还要看客户端设置的格式 self-contained / reference），不归自己就返回 null。全都不认领返回 null。上下文是按键取值的 OAuth2TokenContext。",
+  "slot": "实现 OAuth2TokenGenerator<T>.generate，不归自己时返回 null；自带 JwtGenerator、OAuth2AccessTokenGenerator、OAuth2RefreshTokenGenerator，按顺序传给 DelegatingOAuth2TokenGenerator 的构造器。OAuth2RefreshTokenGenerator 还对「授权码模式的公开客户端」返回 null，即不发刷新令牌。",
+  "check": "启动时：构造器里 Assert.notEmpty / noNullElements 拦空列表。运行时：全不认领时本类只返回 null，由调用方报错（如别的分区的授权类型 Provider 抛 server_error「The token generator failed to generate…」）。顺序排错或不该认领却认领：无人检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/DelegatingOAuth2TokenGenerator.java",
+    59,
+    "tokenGenerators"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/DelegatingOAuth2TokenGenerator.java",
+    61,
+    "token != null"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/OAuth2TokenGenerator.java",
+    53,
+    "generate"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/JwtGenerator.java",
+    88,
+    "OAuth2TokenType.ACCESS_TOKEN"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/OAuth2RefreshTokenGenerator.java",
+    55,
+    "isPublicClientForAuthorizationCodeGrant"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-02",
+  "name": "令牌声明定制钩子（OAuth2TokenCustomizer + JwtEncodingContext / OAuth2TokenClaimsContext）",
+  "what": "框架拼好标准声明后，让使用者在签发前增删改声明和 JWS 头。",
+  "fixed": "JwtGenerator / OAuth2AccessTokenGenerator 先填好 iss、sub、aud、exp 等标准声明，有定制器时把声明建造器连同客户端、主体、授权记录等装进上下文调 customize，之后才 build（JWT 再签名编码）。",
+  "slot": "实现 OAuth2TokenCustomizer<JwtEncodingContext> 或 <OAuth2TokenClaimsContext>，经 setJwtCustomizer / setAccessTokenCustomizer 装入；配置模块（OAuth2ConfigurerUtils）把框架缺省定制器和使用者的唯一 bean 串成一个。",
+  "check": "编译器查泛型上下文类型。运行时：上下文取声明建造器时断言非 null。定制器改掉标准声明（如 exp、sub）无人拦；配置模块用 getIfUnique 取 bean，同类型有多个且没有首选时，使用者的定制器不生效且不报错。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/JwtGenerator.java",
+    200,
+    "customize"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/OAuth2AccessTokenGenerator.java",
+    123,
+    "customize"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/OAuth2TokenCustomizer.java",
+    35,
+    "customize"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2ConfigurerUtils.java",
+    169,
+    "jwtCustomizer == null"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体都对不上：回调的目的就是改结果（不是 S20），没有放行/拒绝裁决（不是 S22），拿不到下一层（不是 S41）。定为部分：每个生成器只有一个位置，没有登记清单和次序，缺省与自定义的先后是配置模块手工拼的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-03",
+  "name": "授权记录存储接口（OAuth2AuthorizationService：内存与 JDBC）",
+  "what": "授权过程跨多次请求，授权记录（状态参数、授权码、各令牌及元数据）要能存起来并按任一令牌值找回。",
+  "fixed": "接口固定 save / remove / findById / findByToken(值, 类型) 四个操作；类型为空时在所有令牌和 state 里找。内存实现把还没发访问令牌的记录放进上限 100、超出丢最早一条的映射，发了的放进 ConcurrentHashMap，比较令牌用 Utf8.isEqual。调用流程在授权类型处理和端点过滤器（别的分区）。",
+  "slot": "实现四个方法；自带 InMemoryOAuth2AuthorizationService 和 JdbcOAuth2AuthorizationService，以 bean 换入。",
+  "check": "编译器：方法没实现编译不过。启动时：内存实现构造器拦重复 id。运行时：JDBC 的 save 是先查再插或改，没有版本列，并发覆盖无人拦（一次性使用靠别处的登记表）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2AuthorizationService.java",
+    59,
+    "findByToken"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    50,
+    "OAuth2AuthorizationService"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    111,
+    "isComplete"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    240,
+    "maxSize"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    105,
+    "implements OAuth2AuthorizationService"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "内存实现里「未完成记录设上限、丢最旧」可单独看作有界待办缓冲"
+ },
+ {
+  "id": "Z16-04",
+  "name": "授权同意存储接口（OAuth2AuthorizationConsentService：内存与 JDBC）",
+  "what": "记住某用户对某客户端同意过哪些权限，下次不必再问。",
+  "fixed": "接口固定 save / remove / findById(客户端 id, 用户名) 三个操作，以这两个值为键；同意记录 build 时要求权限非空。读取和是否弹同意页的流程在别的分区。",
+  "slot": "实现接口；自带 InMemoryOAuth2AuthorizationConsentService、JdbcOAuth2AuthorizationConsentService。",
+  "check": "编译器：方法没实现编译不过。启动时：内存实现构造器拦重复键。运行时：build() 断言权限非空。内存实现用 Objects.hash 两个值作键，哈希相撞不检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2AuthorizationConsentService.java",
+    54,
+    "findById"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationConsentService.java",
+    102,
+    "Objects.hash"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationConsentService.java",
+    74,
+    "implements OAuth2AuthorizationConsentService"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2AuthorizationConsent.java",
+    219,
+    "notEmpty"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-05",
+  "name": "客户端登记库接口（RegisteredClientRepository：内存与 JDBC）",
+  "what": "授权服务器要按内部 id 或 client_id 查出已登记的客户端，登记来源可换。",
+  "fixed": "接口固定 save / findById / findByClientId；两个自带实现新增时都要求 client_id、非空的 client_secret 不与别人重复。",
+  "slot": "实现接口并以 bean 换入；自带 InMemoryRegisteredClientRepository、JdbcRegisteredClientRepository。",
+  "check": "编译器：方法没实现编译不过。启动时：内存实现构造器查重（列表为空也拦）。运行时：JDBC 只在插入分支查重（SELECT COUNT 后再 INSERT，非原子）；按已有 id 更新时两个实现都不查重。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClientRepository.java",
+    56,
+    "findByClientId"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/InMemoryRegisteredClientRepository.java",
+    69,
+    "assertUniqueIdentifiers"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/JdbcRegisteredClientRepository.java",
+    170,
+    "assertUniqueIdentifiers"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/JdbcRegisteredClientRepository.java",
+    89,
+    "implements RegisteredClientRepository"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-06",
+  "name": "JDBC 存取固定流程与可换映射器（三个 Jdbc*Service / Repository）",
+  "what": "表结构的读写语句固定，但行与对象之间怎么互转（列内容、JSON 库）要能换。",
+  "fixed": "SQL 写死为常量；save 固定为：先按主键查，有则 UPDATE（把参数映射器输出里的主键挪到末尾），无则 INSERT；查询固定 SELECT 列清单 + 过滤条件，结果交给 RowMapper。",
+  "slot": "set…RowMapper 换行映射器、set…ParametersMapper 换参数映射器；自带 Jackson 3 与已弃用的 Jackson 2 两代实现。",
+  "check": "编译器查接口类型。参数映射器输出的个数和顺序必须与写死的 SQL 列序一致（更新分支按下标摘主键），无检查，仅约定，错了在运行时由数据库报错或写错列。行映射时客户端不存在抛 DataRetrievalFailureException。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    260,
+    "insertAuthorization"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    269,
+    "parameters.remove(0)"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    366,
+    "setAuthorizationRowMapper"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/JdbcRegisteredClientRepository.java",
+    161,
+    "remove(0)"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationConsentService.java",
+    198,
+    "setAuthorizationConsentParametersMapper"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 save 里，只有行映射器和参数映射器两处可换，步骤不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-07",
+  "name": "按数据库列类型适配大字段读写（JdbcOAuth2AuthorizationService 的 ColumnMetadata）",
+  "what": "同一张表在不同数据库里大字段可能建成 BLOB、CLOB 或文本列，读写方式不同。",
+  "fixed": "构造时对 13 个大字段列查 DatabaseMetaData（小写名查不到再查大写名），记下类型，查不到按 BLOB；写参数时按类型转字节或字符串并走 LobCreator，读行时按类型走 LobHandler 或 getString。",
+  "slot": "使用者通过建表语句决定列类型，可另传 LobHandler。",
+  "check": "启动时：构造器里查元数据，查不到不报错、静默按 BLOB。运行时：类型与实际列不符由数据库驱动报错。元数据存在静态映射里，再建一个实例会清空重填，无检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    252,
+    "initColumnMetadata"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    459,
+    "defaultDataType"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    465,
+    "Types.BLOB"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/JdbcOAuth2AuthorizationService.java",
+    687,
+    "Types.BLOB"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "对方能力是框架自己探测的，不是各方声明后求交集；只有 BLOB / CLOB / 其它三条固定分支。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-08",
+  "name": "令牌有效性标记与级联作废（OAuth2Authorization.Token / Builder.invalidate）",
+  "what": "一份授权下的多个令牌要能单独判断可用与否，撤销刷新令牌时连带撤掉由它派生的令牌。",
+  "fixed": "每个令牌带元数据；isActive = 未作废且未过期且已到生效时间。invalidate 只置作废标记、不删除；作废刷新令牌时同时作废访问令牌和尚未作废的授权码。换入同类新令牌时沿用旧令牌的元数据（含作废标记）。",
+  "slot": "授权处理代码用 from(授权).invalidate(令牌).build() 后 save；使用前调 isActive / isInvalidated。没有可实现的接口。",
+  "check": "无，仅约定：使用者不调 isActive 就直接用，没有人拦；标记要调用方 save 后才持久。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+    328,
+    "isInvalidated"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+    490,
+    "putAll"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+    510,
+    "OAuth2RefreshToken.class"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/OAuth2Authorization.java",
+    520,
+    "INVALIDATED_METADATA_NAME"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问的是撤销怎样沿派生关系传开。状态只是几个独立布尔条件，没有声明的转移图，非法走法不被拒绝（不是 P02）；级联关系写死在一个 if 里，没有扩展点；也不是缓存失效。",
+  "also": [],
+  "refine": "可单列「撤销沿派生关系级联」"
+ },
+ {
+  "id": "Z16-09",
+  "name": "客户端登记的唯一构造关口与安全缺省（RegisteredClient.Builder.build）",
+  "what": "客户端配置来自代码、数据库或动态注册，任何来源造出的对象都要过同一套校验和安全缺省。",
+  "fixed": "build() 依次：client_id、授权类型非空；授权码模式要有回调地址；缺认证方式补 client_secret_basic；缺设置时公开客户端强制 PKCE 和用户同意；校验 scope 字符集、回调地址和登出回调地址可解析且无 fragment。动态注册的转换器另外固定开启 PKCE 和同意。",
+  "slot": "使用者只能经 withId / from 建造器给值；没有可插入的校验器。",
+  "check": "运行时（静态登记的 bean 在装配期）：build() 里 Assert 抛 IllegalArgumentException。使用者自己传了 ClientSettings 时，公开客户端的强制缺省不再套用。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java",
+    529,
+    "build"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java",
+    546,
+    "requireProofKey"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java",
+    556,
+    "validateRedirectUris"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/converter/OAuth2ClientRegistrationRegisteredClientConverter.java",
+    107,
+    "requireProofKey"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是单个对象构造时的写死校验与缺省值：没有扩展点，不是字段表（S28 要有通用解析器按行校验），也不涉及副本整体替换（S11）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-10",
+  "name": "开放映射式设置对象（AbstractSettings 及 Client / Token / AuthorizationServer 设置）",
+  "what": "设置项会增加，还要整包存进数据库再读回，并允许使用者塞自定义项。",
+  "fixed": "设置是只读的名字→值映射，项名集中在 ConfigurationSettingNames；builder() 预填缺省值，withSettings(map) 原样装回不补缺省；取值走类型化 getter。JDBC 读旧行时缺访问令牌格式的补 self-contained。",
+  "slot": "用 setting(名, 值) / settings(...) 加任意项；加框架项要加常量、getter、建造器方法和缺省。",
+  "check": "运行时：必需项缺失在第一次调 getter 时 Assert 报错；TTL 非正在建造器的专用方法里拦；AuthorizationServerSettings.build() 拦 issuer 与多签发者同时设置。值类型错到使用处才抛 ClassCastException。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/settings/AbstractSettings.java",
+    110,
+    "setting"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/settings/TokenSettings.java",
+    138,
+    "authorizationCodeTimeToLive"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/settings/TokenSettings.java",
+    155,
+    "putAll"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/JdbcRegisteredClientRepository.java",
+    364,
+    "ACCESS_TOKEN_FORMAT"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/settings/AuthorizationServerSettings.java",
+    410,
+    "isMultipleIssuersAllowed"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S29",
+  "fit": "部分",
+  "gap": "靠开放映射做到可增项、旧数据可读，但没有版本号或长度约定；缺省回填只为一个字段手写，其它缺项到使用时才失败。",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-11",
+  "name": "授权服务器请求上下文的线程绑定（AuthorizationServerContextHolder）",
+  "what": "签发者地址按请求解析，深处代码不传参数也要拿到它和服务器设置。",
+  "fixed": "ThreadLocal 保存；配置模块的 AuthorizationServerContextFilter 在进链前 set，finally 里 reset；set(null) 等于清除。",
+  "slot": "代码用 getContext() 读取；AuthorizationServerContext 接口提供 issuer 和设置。",
+  "check": "运行时：getContext() 本身可返回 null、不断言；装进令牌上下文后 getAuthorizationServerContext() 断言非 null。换线程不传递，无检查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/context/AuthorizationServerContextHolder.java",
+    29,
+    "ThreadLocal"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/context/AuthorizationServerContextHolder.java",
+    59,
+    "remove"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+    73,
+    "resetContext"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/OAuth2TokenContext.java",
+    81,
+    "notNull"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "前提「在授权服务器过滤器链内的请求线程上」没有声明，只在经令牌上下文取用时断言；直接读 holder 可能得到 null，要自己判空。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-12",
+  "name": "按类路径挑 JSON 消息转换器（HttpMessageConverters.getJsonMessageConverter）",
+  "what": "应用里可能是 Jackson 3、Jackson 2、Gson 或 JSON-B，授权服务器的几个消息转换器要自动用上现有的那个。",
+  "fixed": "类加载时探测四个库是否在；固定按 Jackson 3、Jackson 2、Gson、JSON-B 的顺序取第一个，都没有返回 null。",
+  "slot": "使用者靠类路径上放哪个库决定；不能登记新的候选。",
+  "check": "启动时：各 HttpMessageConverter 构造器里 Assert.notNull，报「Unable to locate a supported JSON message converter」（转换器被构造时）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/http/converter/HttpMessageConverters.java",
+    48,
+    "jacksonPresent"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/http/converter/HttpMessageConverters.java",
+    60,
+    "jacksonPresent"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/http/converter/OAuth2ClientRegistrationHttpMessageConverter.java",
+    74,
+    "Unable to locate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选和顺序写死在 if 链里，不能登记；装配时定一次，运行中不换。",
+  "also": [],
+  "refine": ""
+ }
+]

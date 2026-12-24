@@ -1,0 +1,191 @@
+{
+ "unit": "V15",
+ "results": [
+  {
+   "id": "Z02-09",
+   "verdict": "fix",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "贴合",
+   "why": "PreAuthorizeAuthorizationManager.java:83-88 读注解求值、无注解返回 null；阻塞拦截器 AuthorizationManagerBeforeMethodInterceptor.java:260 把 null 当放行，响应式 AuthorizationManagerBeforeReactiveMethodInterceptor.java:145,158 把空结果当拒绝，表达式得 null 时 ReactiveExpressionUtils.java:65-72 报错。原文只写了阻塞版。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeAuthorizationManager.java",
+     80,
+     89
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/access/prepost/PreAuthorize.java",
+     33,
+     46
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authorization/method/ExpressionUtils.java",
+     57,
+     70
+    ]
+   },
+   "fix": {
+    "fixed": "按目标类和方法扫出唯一注解，解析成表达式或权限集合；求值结果可以是 Boolean、AuthorizationResult 或 AuthorizationManager（响应式还可以是这些的 Mono），其它类型报错；求值中抛出的 AuthorizationDeniedException 原样抛出。阻塞版：没有注解或表达式得 null 返回 null，拦截器当放行。响应式版只支持 @Pre/@Post 四个注解：管理器给出空结果时前置拦截器当拒绝，表达式得 null 报 IllegalStateException。PostAuthorize 先把返回值放进上下文再求值。"
+   }
+  },
+  {
+   "id": "Z05-06",
+   "verdict": "fix",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "贴合",
+   "why": "AbstractFallbackMethodSecurityMetadataSource.java:57-81 四级回退；ExpressionBasedPreInvocationAdvice.java:53-57 先过滤后判断，ExpressionBasedPostInvocationAdvice.java:60-73 先过滤后判断；ExpressionBasedAnnotationAttributeFactory.java:67-68 解析失败抛错。AbstractSecurityInterceptor.java:204-214 取不到属性默认放行，原文没写。",
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/access/method/AbstractFallbackMethodSecurityMetadataSource.java",
+     56,
+     82
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/access/annotation/SecuredAnnotationSecurityMetadataSource.java",
+     88,
+     99
+    ],
+    "check": [
+     "access/src/main/java/org/springframework/security/access/expression/method/ExpressionBasedAnnotationAttributeFactory.java",
+     58,
+     69
+    ]
+   },
+   "fix": {
+    "check": "运行时：拦截器或投票拒绝抛 AccessDeniedException；表达式写错在取属性时抛 IllegalArgumentException（走 Advisor 时发生在代理匹配切点那次）。按名登记找不到方法在登记时断言失败。漏标注解静默放行（取不到属性按公开调用处理，rejectPublicInvocations 默认 false）；没经代理的调用无人检查。"
+   }
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "ok",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AbstractSecurityBuilder.java:36-41 CAS 只许建一次，:49-53 只查是否开建；子类在 AbstractConfiguredSecurityBuilder.java:329 实现 doBuild；:111-113 失败返回 null。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+     35,
+     42
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+     328,
+     342
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+     35,
+     54
+    ]
+   }
+  },
+  {
+   "id": "Z15-04",
+   "verdict": "fix",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "ContentSecurityPolicyNonceGeneratingWebFilter.java:80-89 放惰性随机数，ContentSecurityPolicyServerHttpHeadersWriter.java:88-104 取不到报错。命令式有同样的一对（ContentSecurityPolicyNonceGeneratingFilter.java:82-90、writers/ContentSecurityPolicyHeaderWriter.java:163-170），原文只写了响应式；XML 装配在 HeadersBeanDefinitionParser.java:318-323 直接拒绝 {nonce}。",
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyServerHttpHeadersWriter.java",
+     88,
+     105
+    ],
+    "slot": [
+     "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyNonceGeneratingWebFilter.java",
+     78,
+     90
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyServerHttpHeadersWriter.java",
+     93,
+     100
+    ]
+   },
+   "fix": {
+    "what": "策略头里的 {nonce} 和页面里用的随机数必须是同一个，每个请求一个，用到才生成。命令式和响应式各有一对过滤器与写出器，约定相同。",
+    "fixed": "生成过滤器先把惰性单次生成的随机数放进请求属性（命令式 ContentSecurityPolicyNonceGeneratingFilter，响应式 ContentSecurityPolicyNonceGeneratingWebFilter）再放行；CSP 写出器写头时发现策略含 {nonce} 就从属性里取来替换，取不到直接报错。",
+    "check": "运行时：写出器发现没有随机数属性，抛 IllegalStateException 提示要装生成过滤器；Java/Kotlin 装配时不检查手工组装的顺序。启动时：XML 配置的策略里写 {nonce} 报错（XML 不支持）。"
+   }
+  },
+  {
+   "id": "Z17-09",
+   "verdict": "ok",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "OAuth2AuthenticationProviderUtils.java:44-53 要求 principal 是已认证的客户端令牌，否则抛 invalid_client；各 Provider 在 authenticate 开头手工调用（如 OAuth2TokenRevocationAuthenticationProvider.java:64-65），类与方法包私有，没有扩展点。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthenticationProviderUtils.java",
+     44,
+     54
+    ],
+    "slot": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenRevocationAuthenticationProvider.java",
+     60,
+     67
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthenticationProviderUtils.java",
+     46,
+     54
+    ]
+   }
+  },
+  {
+   "id": "Z23-12",
+   "verdict": "ok",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "OpenSamlInitializationService.java:113 CAS 后才 :116 初始化库、:121 调回调；:106-109 晚到抛 Saml2Exception。",
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+     112,
+     127
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+     90,
+     110
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+     106,
+     113
+    ]
+   }
+  },
+  {
+   "id": "R21+1",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "JdbcOneTimeTokenService.java:187-190 cron 调度清扫，:156-160 先删后查过期；InMemoryOneTimeTokenService.java:63-71 满 100 条才扫。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     183,
+     202
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     127,
+     139
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+     155,
+     163
+    ]
+   }
+  }
+ ]
+}

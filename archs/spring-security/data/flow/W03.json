@@ -1,0 +1,545 @@
+{
+ "unit": "W03",
+ "results": [
+  {
+   "id": "Z04-02",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "框架自带的登记表：一次 put 进十几种 id，当前算法是 bcrypt，再交给构造器。用的是 HashMap，同一个 id 放两次后者静默覆盖。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/factory/PasswordEncoderFactories.java",
+      72,
+      91
+     ]
+    },
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "构造器里把关：idForEncode 必须在表里，每个 id 不能含后缀（前缀非空时也不能含前缀），否则启动就抛错。最后复制一份表，之后改原 Map 不生效。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+      192,
+      211
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "校验入口：明文或库里的哈希为 null、空串时直接返回 false（拒绝），不进查表。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/AbstractValidatingPasswordEncoder.java",
+      47,
+      52
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "键是哈希开头的 {id}：前缀必须在第 0 位，再找后缀；不满足就返回 null，当作没有 id。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+      251,
+      264
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "按 id 精确查表，只有一项能中。查到就剥掉 {id} 交给它验；查不到则把整串原样交给缺省匹配器。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+      241,
+      249
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "缺省匹配器不放行，一律抛 IllegalArgumentException，按「没登记的 id、没有前缀、前缀格式坏」给不同消息。setDefaultPasswordEncoderForMatches 可以换掉它。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+      295,
+      309
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-01",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "init 时装表：核心解析器固定装；类路径上有 FilterChainProxy 才装 web 的，有 Message 才装 WebSocket 的。键是元素本地名，put 重名会静默覆盖。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+      167,
+      186
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "解析一个顶层元素：先查 schemaLocation 版本，不对走 fatal，再取元素的本地名当键。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+      94,
+      100
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "按本地名精确查表；查不到先重新 loadParsers 一次再查，查到就交给那个解析器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+      101,
+      109
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "装饰元素走另一条路，不查表：只认 intercept-methods 和 filter-chain-map 两个写死的分支，其余一律报不支持。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+      121,
+      139
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "表里没有时启动失败：http、filter-chain 这几个名字提示缺 web 包，其余报命名空间不支持该元素。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/SecurityNamespaceHandler.java",
+      110,
+      117
+     ]
+    }
+   ],
+   "outside": "按 XML 命名空间找到并创建本处理器（META-INF/spring.handlers）、逐元素调用 parse/decorate、fatal 之后抛异常终止装载，都在 Spring Framework 里。",
+   "missing": []
+  },
+  {
+   "id": "Z12-10",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "构造时交入有序表和缺省处理器，只断言非空。宽异常类型排在窄类型前面会盖住后者，这里不检查。授权失败版 DelegatingAccessDeniedHandler 的构造器同样。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationFailureHandler.java",
+      56,
+      63
+     ]
+    },
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "按类名映射到 URL 的版本：先清空旧表，逐项要求键值都是字符串、URL 是合法跳转地址，再放入。类名写错不会报。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/ExceptionMappingAuthenticationFailureHandler.java",
+      67,
+      77
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "认证过滤器失败时先清掉安全上下文，再把异常对象交给失败处理器；要查的键就是这个异常的类型。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      420,
+      428
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "按插入顺序遍历，第一个「登记类是实际异常类的父类或本身」的项胜出，执行完就返回。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationFailureHandler.java",
+      68,
+      76
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "URL 版不看继承关系：用异常类全名精确查，子类异常不会命中父类那一项。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/ExceptionMappingAuthenticationFailureHandler.java",
+      51,
+      57
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "一个都没匹配到就交给缺省处理器，请求不会被放过去；URL 版则回到父类的缺省失败处理。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/DelegatingAuthenticationFailureHandler.java",
+      77,
+      78
+     ]
+    }
+   ],
+   "outside": "授权失败版的处理器由 ExceptionTranslationFilter 调用，匹配循环与认证失败版相同。",
+   "missing": []
+  },
+  {
+   "id": "Z12-11",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "按权限名登记入口。这个重载直接 put，同名再登记会静默替换前一个；收 Consumer 的另一个重载则往同名条目里累加。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/DelegatingMissingAuthorityAccessDeniedHandler.java",
+      216,
+      221
+     ]
+    },
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "配置器装配：没登记过就只用缺省处理器；登记过才 build，并接上请求缓存和缺省处理器。构造器断言入口表非空，权限名写错无人查。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ExceptionHandlingConfigurer.java",
+      273,
+      282
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "键是缺失的权限名：沿异常链找出授权拒绝异常，从授权结果里取缺哪些因子或权限；取不到就是空列表。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/DelegatingMissingAuthorityAccessDeniedHandler.java",
+      146,
+      180
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "按缺失权限的顺序查表，第一个查到入口的胜出：存下请求、放入因子错误、以「认证不足」调入口，然后返回。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/DelegatingMissingAuthorityAccessDeniedHandler.java",
+      106,
+      120
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "一个入口都没查到，交给缺省处理器照常拒绝（缺省是 403），不会放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/DelegatingMissingAuthorityAccessDeniedHandler.java",
+      121,
+      122
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-13",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "构造分析器时登记内置项：InvocationTargetException 一项，Throwable 兜底一项。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+      123,
+      126
+     ]
+    },
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "安全异常过滤器的子类先保留内置项，再给 ServletException 加一项取 rootCause 的抽取器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      270,
+      277
+     ]
+    },
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "登记只拒绝 null 抽取器；同一类型再登记会静默覆盖。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+      96,
+      100
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "沿原因链逐层走：每一层拿当前异常对象去查抽取器，取到的原因是下一层，直到 null。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+      155,
+      164
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "表是按继承关系排序的 TreeMap：子类型排在父类型前，没有继承关系的按类名排。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+      64,
+      72
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "按这个顺序取第一个 isInstance 的抽取器，所以最具体的类型优先。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/util/ThrowableAnalyzer.java",
+      171,
+      180
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "整条链里找不到认证异常或拒绝访问异常时，原异常原样抛出，过滤器不处理；没有抽取器的层返回 null，链到此结束。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/ExceptionTranslationFilter.java",
+      133,
+      142
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z21-06",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "使用者在自己的注解上写 @WithSecurityContext 指名工厂类；没有集中的登记表，对应关系就写在注解上。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContext.java",
+      53,
+      65
+     ]
+    },
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "处理者在测试方法执行前才建并检查：工厂没写泛型参数、被标注处找不到对应注解都断言失败；工厂抛的运行时异常包成 IllegalStateException。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+      138,
+      152
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "键是测试方法和测试类上的注解：先看方法，方法上没有才看类。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+      85,
+      92
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "用合并注解查找方式取 @WithSecurityContext（元注解也算），所以只取到一个工厂；方法上的优先于类上的。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+      115,
+      119
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "建指名的工厂：优先让测试的 Spring 容器创建，拿容器时抛 IllegalStateException 就直接实例化。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+      176,
+      188
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "方法上、类上都查不到时这里返回 null，监听器随即什么身份也不设，测试照常运行。",
+     "cite": [
+      "test/src/main/java/org/springframework/security/test/context/support/WithSecurityContextTestExecutionListener.java",
+      121,
+      126
+     ]
+    }
+   ],
+   "outside": "监听器由 spring-test 按 META-INF/spring.factories 装载，并在测试方法前后回调。",
+   "missing": []
+  },
+  {
+   "id": "Z22-08",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "缺省用法的登记其实是一份信任名单：拒绝空名单，复制成不可变集合，用 contains 当信任判定。没有 issuer→管理器的登记表。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+      81,
+      96
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "不验签先把令牌解析出 iss 当键：解析失败或没有 iss 都抛 InvalidBearerTokenException（拒绝）。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+      170,
+      188
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "先过信任判定，通过才按 issuer 现造解码器并缓存管理器；不受信任返回 null。自己给的解析器不核对名单的话没人拦。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+      208,
+      223
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "响应式版同样先判信任；差别是缓存的是 Mono，构造失败的结果不缓存，下次重建。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerReactiveAuthenticationManagerResolver.java",
+      210,
+      223
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "解析器返回 null 就抛「Invalid issuer」拒绝；返回了管理器，才由它做完整验签。响应式版用 switchIfEmpty 做同样的拒绝。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+      150,
+      158
+     ]
+    }
+   ],
+   "outside": "解析 JWT 用 Nimbus；JwtDecoders 按 issuer 取发现文档和公钥。",
+   "missing": []
+  },
+  {
+   "id": "Z22-14",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "密钥集合由使用者通过 JWKSource 给，构造器只拒 null；钥匙重复、轮换状态都不在这里检查。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+      126,
+      130
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "签名入口：没给头就用缺省 RS256，按头去选钥，选中后补 kid 和指纹再签。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+      175,
+      185
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "把头变成匹配条件：RSA、EC 按密钥类型、kid、用途、算法、证书指纹；HMAC 按类型、kid、仅私钥、算法。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+      227,
+      255
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "把条件交给 JWKSource 查，查的过程抛异常就转成 JwtEncodingException。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+      190,
+      199
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "只有一把直接用；多于一把交给 jwkSelector。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+      204,
+      207
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "jwkSelector 缺省实现直接抛错，不替你猜；轮换期间有多把同算法密钥时必须自己 setJwkSelector 或在头里指定 kid。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+      114,
+      120
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "一把都没匹配到就抛 JwtEncodingException，不会签出令牌。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+      200,
+      203
+     ]
+    }
+   ],
+   "outside": "按匹配条件在密钥集里筛选由 Nimbus 的 JWKSelector 和 JWKSource 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z25-02",
+   "steps": [
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "Builder 创建时预装四个条件校验器和一个 Bearer 主体确认校验器，时钟偏差 5 分钟。使用者在此之上增删。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      741,
+      748
+     ]
+    },
+    {
+     "ring": "登记，重复或不合法时怎么办",
+     "say": "build 把清单原样交给 OpenSAML 的校验器，同类型重复这里不查。参数靠参数回调装入，之后再调 setValidationContextParameters 会整个顶掉它。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      827,
+      832
+     ]
+    },
+    {
+     "ring": "拿什么键去找",
+     "say": "键是条件的 QName：每个校验器用 getServicedCondition 声明自己管哪种，这里的 OneTimeUse 占位实现恒判通过。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      844,
+      852
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "优先级在调用方：断言签名校验有错就跳过本校验器（错误已记下，整个响应会失败），通过了才解密并做条件校验。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+      355,
+      365
+     ]
+    },
+    {
+     "ring": "匹配和优先级",
+     "say": "逐条件分派在 OpenSAML 里做，框架只建校验上下文、调一次 validate；结果为 VALID 才算成功。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      639,
+      647
+     ]
+    },
+    {
+     "ring": "找不到时怎么办",
+     "say": "校验抛异常或结果不是 VALID（含 OpenSAML 判不了的情况）一律记 invalid_assertion，拒绝。",
+     "cite": [
+      "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/provider/service/authentication/OpenSaml5AuthenticationProvider.java",
+      648,
+      656
+     ]
+    }
+   ],
+   "outside": "按条件类型找校验器、没有对应校验器的条件如何判定、主体确认的逐项尝试，都在 OpenSAML 的 SAML20AssertionValidator 里。",
+   "missing": []
+  }
+ ]
+}

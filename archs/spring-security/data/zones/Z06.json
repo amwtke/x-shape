@@ -1,0 +1,406 @@
+[
+ {
+  "id": "Z06-01",
+  "name": "LDAP 认证固定流程（AbstractLdapAuthenticationProvider）",
+  "what": "不同的目录服务器验密码、取权限的办法不同，但参数检查、结果组装要一致。",
+  "fixed": "authenticate：只收用户名口令令牌；用户名空、口令空直接 BadCredentials；doAuthentication 取目录条目；loadUserAuthorities 取权限；userDetailsContextMapper 映射成 UserDetails；createSuccessfulAuthentication 过 authoritiesMapper、追加口令因子权限、带上 details。",
+  "slot": "子类实现 doAuthentication 和 loadUserAuthorities 两个抽象方法（LdapAuthenticationProvider、ActiveDirectoryLdapAuthenticationProvider）；setUserDetailsContextMapper、setAuthoritiesMapper。异常怎么翻译由子类在 doAuthentication 里做（默认把用户不存在改报为密码错）。",
+  "check": "编译器：两个抽象方法不实现编不过。运行时：令牌类型不对、用户名或口令为空在每次 authenticate 时拒绝。",
+  "anchors": [
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+    67,
+    "authenticate"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+    83,
+    "doAuthentication"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+    89,
+    "doAuthentication"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+    102,
+    "createSuccessfulAuthentication"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+    183,
+    "hideUserNotFoundExceptions"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 authenticate 一个方法里（该方法不是 final），子类只填两步；步骤不是登记进来的，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-02",
+  "name": "LDAP 验证身份的策略接口（LdapAuthenticator / AbstractLdapAuthenticator）",
+  "what": "验证用户可以用绑定，也可以比对口令属性，整个办法可换。",
+  "fixed": "LdapAuthenticationProvider 只调 authenticator.authenticate 拿目录条目。自带两种实现的找人顺序相同：先按 DN 模板逐个试，第一个成功即止；都不中且配了 LdapUserSearch 再搜索；仍没有则报错。BindAuthenticator 用用户口令绑定；PasswordComparisonAuthenticator 取出条目后比对口令。",
+  "slot": "实现 LdapAuthenticator，经 LdapAuthenticationProvider 构造器传入；继承 AbstractLdapAuthenticator 时用 setUserDnPatterns、setUserSearch 配找人办法。",
+  "check": "启动时：LdapAuthenticationProvider 构造器断言 authenticator 非空；AbstractLdapAuthenticator.afterPropertiesSet（作为 bean 初始化时执行，手工 new 出来的要自己调）断言 DN 模板和 userSearch 至少有一个。",
+  "anchors": [
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticator.java",
+    39,
+    "authenticate"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+    174,
+    "authenticate"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticator.java",
+    75,
+    "isTrue"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/BindAuthenticator.java",
+    76,
+    "getUserDns"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/BindAuthenticator.java",
+    87,
+    "getUserSearch"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/PasswordComparisonAuthenticator.java",
+    89,
+    "getUserDns"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-03",
+  "name": "LDAP 权限装填接口（LdapAuthoritiesPopulator）",
+  "what": "验过身份之后，用户有哪些权限从哪来由部署决定。",
+  "fixed": "认证流程和 LdapUserDetailsService 拿到目录条目后调 getGrantedAuthorities(条目, 用户名)。默认实现里该方法是 final：查组成员关系 → getAdditionalRoles 追加 → 加 defaultRole。",
+  "slot": "实现接口：Default、Nested（覆盖组查询做递归，有深度上限和环检测）、Null、UserDetailsService 版、DefaultActiveDirectory；默认实现另开 getAdditionalRoles 钩子和 setAuthorityMapper。",
+  "check": "启动时：LdapAuthenticationProvider、LdapUserDetailsService、AD 的 setter 断言非空；返回内容是否正确无人检查。",
+  "anchors": [
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapAuthoritiesPopulator.java",
+    41,
+    "getGrantedAuthorities"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+    197,
+    "getGrantedAuthorities"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/DefaultLdapAuthoritiesPopulator.java",
+    208,
+    "final"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/DefaultLdapAuthoritiesPopulator.java",
+    211,
+    "getAdditionalRoles"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/NestedLdapAuthoritiesPopulator.java",
+    151,
+    "getGroupMembershipRoles"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/UserDetailsServiceLdapAuthoritiesPopulator.java",
+    46,
+    "loadUserByUsername"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-04",
+  "name": "目录条目与 UserDetails 互译（UserDetailsContextMapper）",
+  "what": "目录里的对象类（person、inetOrgPerson 等）属性各不相同，上层只认 UserDetails。",
+  "fixed": "认证流程、LdapUserDetailsService、LdapUserDetailsManager 读时调 mapUserFromContext 把条目翻成 UserDetails；Manager 写入时调 mapUserToContext 翻回条目。",
+  "slot": "实现接口两个方法：LdapUserDetailsMapper、PersonContextMapper、InetOrgPersonContextMapper；setUserDetailsContextMapper / setUserDetailsMapper 换。",
+  "check": "编译器：两个方法必须实现。运行时：LdapUserDetailsMapper 不支持写，调用时抛 UnsupportedOperationException；Person 系映射器写入时断言类型。",
+  "anchors": [
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/UserDetailsContextMapper.java",
+    45,
+    "mapUserFromContext"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+    84,
+    "mapUserFromContext"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/PersonContextMapper.java",
+    35,
+    "mapUserFromContext"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapUserDetailsManager.java",
+    301,
+    "mapUserToContext"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapUserDetailsMapper.java",
+    98,
+    "UnsupportedOperationException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-05",
+  "name": "一次性用户对象构造器（LdapUserDetailsImpl.Essence 一族）",
+  "what": "属性很多、分层继承的用户对象要先攒齐、检查过才交出去，交出后构造器作废。",
+  "fixed": "createTarget 建半成品；各 setter 写入（先断言半成品还在）；createUserDetails 检查用户名和 DN、封装权限列表、返回对象并把引用置空。",
+  "slot": "子类 Essence 覆盖 createTarget 给出自己的类型（Person、InetOrgPerson），Person 覆盖 createUserDetails 在父类之后追加 cn 非空检查。",
+  "check": "运行时：createUserDetails 里的断言拦缺用户名、缺 DN、空 cn；交出后再调 setter 或 createUserDetails 因 instance 为空而失败。",
+  "anchors": [
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapUserDetailsImpl.java",
+    171,
+    "createTarget"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapUserDetailsImpl.java",
+    216,
+    "createUserDetails"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapUserDetailsImpl.java",
+    222,
+    "null"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/Person.java",
+    151,
+    "createUserDetails"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/userdetails/InetOrgPerson.java",
+    231,
+    "InetOrgPerson"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "是造新对象，不是校验后替换现有状态，检查只有几项非空；Person 的 cn 检查排在父类把构造器置空之后，不过时构造器已不能重用；addAuthority 不查 instance，而交出的权限列表只是只读视图，事后仍可改。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-06",
+  "name": "无状态 CAS 票据缓存（StatelessTicketCache）",
+  "what": "无会话的客户端每次带同一张服务票据，不能每次都去 CAS 服务器校验。",
+  "fixed": "CasAuthenticationProvider：只对无状态请求按票据查缓存；没有则 authenticateNow 向 CAS 校验、取用户、检查账户、造令牌；然后放回缓存（命中时也再放一次）。",
+  "slot": "实现 StatelessTicketCache（get、put、两个 remove）：默认 NullStatelessTicketCache 不缓存，SpringCacheBasedTicketCache 接 Spring Cache；setStatelessTicketCache。",
+  "check": "启动时：afterPropertiesSet 只断言缓存非空；过期和移除全由实现和部署负责，无人检查。",
+  "anchors": [
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+    128,
+    "getByTicketId"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+    131,
+    "authenticateNow"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+    136,
+    "putTicketInCache"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/StatelessTicketCache.java",
+    63,
+    "StatelessTicketCache"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/SpringCacheBasedTicketCache.java",
+    56,
+    "put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "先查后放，同一票据并发时会校验多次；填充逻辑写死在 provider 里，扩展点只换存储；本框架内没有调用 remove 的失效路径。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-07",
+  "name": "已认证令牌带签发方密钥哈希（CasAuthenticationToken.keyHash）",
+  "what": "provider 发出的已认证令牌再次送来认证时，要能认出是自己配置的同一密钥签发的。",
+  "fixed": "签发时把 key.hashCode 存进令牌；authenticate 见到 CasAuthenticationToken 时比对哈希，不同抛 BadCredentials，相同原样放行，不再联系 CAS。",
+  "slot": "setKey 给出密钥。",
+  "check": "启动时：afterPropertiesSet 要求 key 非空。运行时：哈希不符在 authenticate 里拒绝。",
+  "anchors": [
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+    109,
+    "getKeyHash"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationToken.java",
+    123,
+    "hashCode"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+    97,
+    "hasText"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是凭据来源校验（只比一个 32 位哈希），没有匹配的构形：不是调用场合声明，不是缓存版本比对，也没有扩展点。其他分区可能有同样写法，留给复核合并。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-08",
+  "name": "外部输入进 LDAP DN 和过滤器前先转义（LdapEncoder）",
+  "what": "用户名等外部输入拼进 DN 或过滤器会被注入。",
+  "fixed": "DN 模板填充前对用户名做 nameEncode；searchForMultipleAttributeValues 对每个参数做 filterEncode 再 MessageFormat；单条搜索把参数交给 JNDI 的参数化接口。",
+  "slot": "没有扩展点；使用者给的是带 {0} 占位的 DN 模板和过滤器。",
+  "check": "无，仅约定：两个 LdapEncoder 都是包内类，新写的拼接代码漏掉转义不会被发现。",
+  "anchors": [
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticator.java",
+    99,
+    "nameEncode"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/SpringSecurityLdapTemplate.java",
+    168,
+    "filterEncode"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/LdapEncoder.java",
+    60,
+    "filterEncode"
+   ],
+   [
+    "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapEncoder.java",
+    80,
+    "nameEncode"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是外部输入的安全缺省规则，没有扩展点，也不是关于调用场合的声明，17 个构形都不回答这个问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-09",
+  "name": "SPNEGO 协商认证过滤器（SpnegoAuthenticationProcessingFilter）",
+  "what": "从 Negotiate 请求头取 Kerberos 票据完成无表单登录。",
+  "fixed": "已认证则跳过；取 Negotiate/Kerberos 头（排除 NTLM）；解码后交 AuthenticationManager；失败清上下文、交 failureHandler（没有则 500）并结束；成功依次做会话策略、建并存上下文、successHandler，按开关决定是否继续过滤链。",
+  "slot": "setAuthenticationManager、setSessionAuthenticationStrategy、setSecurityContextRepository、setSuccessHandler、setFailureHandler、setAuthenticationDetailsSource。",
+  "check": "启动时：afterPropertiesSet 断言 authenticationManager 非空；其余缺省可用。",
+  "anchors": [
+   [
+    "kerberos/kerberos-web/src/main/java/org/springframework/security/kerberos/web/authentication/SpnegoAuthenticationProcessingFilter.java",
+    145,
+    "doFilterInternal"
+   ],
+   [
+    "kerberos/kerberos-web/src/main/java/org/springframework/security/kerberos/web/authentication/SpnegoAuthenticationProcessingFilter.java",
+    174,
+    "authenticate"
+   ],
+   [
+    "kerberos/kerberos-web/src/main/java/org/springframework/security/kerberos/web/authentication/SpnegoAuthenticationProcessingFilter.java",
+    190,
+    "sessionStrategy"
+   ],
+   [
+    "kerberos/kerberos-web/src/main/java/org/springframework/security/kerberos/web/authentication/SpnegoAuthenticationProcessingFilter.java",
+    197,
+    "successHandler"
+   ],
+   [
+    "kerberos/kerberos-web/src/main/java/org/springframework/security/kerberos/web/authentication/SpnegoAuthenticationProcessingFilter.java",
+    211,
+    "authenticationManager"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doFilterInternal 里，使用者只换各步用的对象，步骤不是登记进来的，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-10",
+  "name": "CAS 网关试探登录：只试一次、回来续原请求（CasGatewayAuthenticationRedirectFilter）",
+  "what": "想顺带认出已在 CAS 登录的访客，又不能强制登录、不能来回重定向。",
+  "fixed": "过滤器：匹配到请求则保存原请求、在会话里打标记、带 gateway 参数重定向到 CAS；默认匹配器用 GatewayResolver 记住试过，第二次不再匹配。回来没带票据时 CasAuthenticationFilter 见标记即清掉并重定向回原请求。",
+  "slot": "setRequestMatcher、setRequestCache；CasGatewayResolverRequestMatcher.setGatewayStorage。",
+  "check": "启动时：构造器断言登录地址和 ServiceProperties。换掉匹配器后丢了只试一次的保护，无人检查。",
+  "anchors": [
+   [
+    "cas/src/main/java/org/springframework/security/cas/web/CasGatewayAuthenticationRedirectFilter.java",
+    97,
+    "CAS_GATEWAY_AUTHENTICATION_ATTR"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/web/CasGatewayResolverRequestMatcher.java",
+    51,
+    "storeGatewayInformation"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/web/CasAuthenticationFilter.java",
+    263,
+    "removeAttribute"
+   ],
+   [
+    "cas/src/main/java/org/springframework/security/cas/web/CasGatewayAuthenticationRedirectFilter.java",
+    111,
+    "setRequestMatcher"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "解决的是跨两次请求的单次试探和防重定向循环；标记是会话里的一次性开关，不是业务状态图，也不是在本流程安全点兑现的延后任务。",
+  "also": [],
+  "refine": ""
+ }
+]

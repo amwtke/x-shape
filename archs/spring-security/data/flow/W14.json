@@ -1,0 +1,753 @@
+{
+ "unit": "W14",
+ "results": [
+  {
+   "id": "R18+1",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "缺省上限 10 万，使用者只能经这个 setter 改，非正数在装配时就被拒。每个授权类型的 Provider 缺省各自 new 一个登记器，上限按各自的缓存算。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      194,
+      197
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "占用时把令牌值做 SHA-256 当键写入缓存；缓存返回空表示本次占到了。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      102,
+      105
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "条数就是 Map 的大小。写入用 merge 原子完成：同键且旧记录没过期时保留旧值并返回非空。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      256,
+      258
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "写入前先按间隔清过期项；满了再强制清一次，仍满就返回非空，新记录不写入。size() 检查和写入不是原子的。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      243,
+      252
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "调用方分不出「满了」和「已被占用」：刷新令牌流程一律按重放处理，抛 invalid_grant，即拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2RefreshTokenAuthenticationProvider.java",
+      201,
+      204
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "正常处理完或中途出错时调用方主动 release，删掉占用记录腾出名额。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      112,
+      115
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "没被 release 的记录靠清扫删除过期项；同一时刻只让一个线程清。没有定时器，只在写入时触发。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+      278,
+      292
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-09",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "DSL 装配时把上限和「超限是否拒绝新登录」交给检查策略，再按「检查、会话固定防护、登记」的顺序串起来。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/SessionManagementConfigurer.java",
+      572,
+      582
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "认证成功时先取本用户上限，-1 直接放行；再从登记表取未过期会话数，没到上限放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+      98,
+      110
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "正好到上限且当前会话已经登记过也放行；否则进超限处理。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+      111,
+      125
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "名额在链尾的登记策略里才记上。检查和登记之间没有锁，并发登录可能超限。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/RegisterSessionAuthenticationStrategy.java",
+      65,
+      71
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "开了拒绝新登录就抛异常；否则按最后访问时间排序，只给最旧的几个打过期标记，并不立即销毁会话。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+      150,
+      161
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "被打标记的会话下次请求进来时，由这个过滤器执行登出并直接返回，不再往下走。没过期的只刷新访问时间。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/session/ConcurrentSessionFilter.java",
+      136,
+      153
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "容器销毁会话或更换会话 ID 时发事件，登记表据此删除或换号。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/SessionRegistryImpl.java",
+      103,
+      115
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "事件要靠这个监听器从 Servlet 容器转成 Spring 事件；手工装配没注册它，销毁的会话会一直占名额。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/session/HttpSessionEventPublisher.java",
+      72,
+      75
+     ]
+    }
+   ],
+   "outside": "会话的超时和销毁由 Servlet 容器管，框架只靠监听器收到通知。",
+   "missing": []
+  },
+  {
+   "id": "Z15-26",
+   "steps": [
+    {
+     "ring": "上限在哪定",
+     "say": "DSL 装配时把上限交给检查处理器，并固定「先检查、后登记」的顺序。经 DSL 装配时上限缺省是不限。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1535,
+      1541
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "取该用户登记过的会话数和当前会话：没到上限返回空即放行，到上限但当前会话已在其中也放行。上限为空则整段不执行，等于不限。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authentication/ConcurrentSessionControlServerAuthenticationSuccessHandler.java",
+      69,
+      90
+     ]
+    },
+    {
+     "ring": "怎么计数",
+     "say": "通过后由第二个处理器登记本会话，名额这时才占上。与检查分两步且无锁，并发登录可超限。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authentication/RegisterSessionServerAuthenticationSuccessHandler.java",
+      46,
+      52
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "一种内置处理：排除当前会话后按最后访问时间排序，把最旧的几个标为过期并从会话存储删除。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authentication/InvalidateLeastUsedServerMaximumSessionsExceededHandler.java",
+      52,
+      62
+     ]
+    },
+    {
+     "ring": "到上限时怎么办",
+     "say": "另一种：作废本次登录的会话并报错，即拒绝。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authentication/PreventLoginServerMaximumSessionsExceededHandler.java",
+      33,
+      37
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "经请求里包装过的会话对象调 invalidate 时，才顺带删掉登记项；自己在别处让会话失效，要一并删登记。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      1724,
+      1730
+     ]
+    },
+    {
+     "ring": "名额归还或计数清零",
+     "say": "内存登记表按会话 ID 删记录，该用户一个会话都不剩时连用户键一起删。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/session/InMemoryReactiveSessionRegistry.java",
+      73,
+      84
+     ]
+    }
+   ],
+   "outside": "响应式流由 Reactor 调度；会话的存储和过期在 Spring Framework 的 WebSession 实现里。",
+   "missing": []
+  },
+  {
+   "id": "Z22-05",
+   "steps": [
+    {
+     "ring": "逐级记账",
+     "say": "第一层是总量：先按间隔清过期项，到上限再清一次，仍满就拒。只读 size()，不占位。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      295,
+      304
+     ]
+    },
+    {
+     "ring": "逐级记账",
+     "say": "第二层按公钥指纹记数：compute 里判断并加一，这一层是原子的；超过每钥上限只置标志，计数不变。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      307,
+      319
+     ]
+    },
+    {
+     "ring": "超限退回",
+     "say": "记过账后才写缓存；jti 撞键说明是重放，要把刚加的那次计数退回。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      321,
+      327
+     ]
+    },
+    {
+     "ring": "超限退回",
+     "say": "任何一层拒绝都返回非空，校验器一律判失败，即拒绝请求，超限和重放看到的是同一个错误。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      136,
+      141
+     ]
+    },
+    {
+     "ring": "归还",
+     "say": "没有按请求归还：过期项在清扫时删掉，同时把对应公钥的计数减一，减到零就去掉键。evict 是空实现。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+      346,
+      363
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "M14+1",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "http { } 这个入口新建一个 DSL 对象，把配置块当作它的接收者执行。",
+     "cite": [
+      "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+      68,
+      69
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "嵌一层就再建一个 DSL 对象做接收者，配置块里不写前缀就能调它的成员。",
+     "cite": [
+      "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+      488,
+      491
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "headers 里面的 frameOptions 同样做法，于是内层块里叠着几个隐式接收者。",
+     "cite": [
+      "config/src/main/kotlin/org/springframework/security/config/annotation/web/HeadersDsl.kt",
+      113,
+      115
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "用 @DslMarker 声明一族标注；标了同一标注的接收者嵌套时，编译器禁止隐式调外层成员，要显式写 this@。",
+     "cite": [
+      "config/src/main/kotlin/org/springframework/security/config/annotation/web/SecurityMarker.kt",
+      25,
+      26
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "响应头这一层用的是另一个标注，和外层的 SecurityMarker 互不屏蔽，跨这两族的隐式调用编译能过。",
+     "cite": [
+      "config/src/main/kotlin/org/springframework/security/config/annotation/web/headers/HeadersSecurityMarker.kt",
+      25,
+      26
+     ]
+    }
+   ],
+   "outside": "隐式接收者的检查完全由 Kotlin 编译器做，框架运行时没有任何对应代码。",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "接收者只在配置块的词法范围内可见，由语言作用域决定，框架没有要清理的状态。"
+    }
+   ]
+  },
+  {
+   "id": "Z02-09",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "第一次调用某方法时扫注解并解析表达式，结果缓存；没有注解返回 null。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeExpressionAttributeRegistry.java",
+      58,
+      66
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "每次调用按注解建求值上下文再求值；没有注解直接返回 null，不做任何判断。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeAuthorizationManager.java",
+      83,
+      88
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "表达式里的 authentication 来自这个延迟取值：真用到时才读安全上下文，读不到就抛异常。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      295,
+      302
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "表达式根对象持有认证的 Supplier 和本次方法调用，参数名也在这里接上，Bean 引用同样可用。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/expression/method/DefaultMethodSecurityExpressionHandler.java",
+      91,
+      98
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "阻塞版：结果为 null（没标注解或表达式得 null）放行；只有明确不通过才进拒绝处理。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      250,
+      266
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "响应式版相反：管理器给出空结果时补一个 false，即拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeReactiveMethodInterceptor.java",
+      155,
+      166
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "求值结果类型不对或表达式出错在这里报；表达式内部抛出的拒绝异常原样抛出。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/ExpressionUtils.java",
+      44,
+      62
+     ]
+    }
+   ],
+   "outside": "代理与切点匹配由 Spring AOP 做，表达式解析求值由 Spring 的 SpEL 做。",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "求值上下文是每次调用新建的局部对象，没有放进线程或全局状态，无需清理。"
+    }
+   ]
+  },
+  {
+   "id": "Z05-06",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "按「具体方法、其声明类、原方法、原声明类」找访问要求，取第一个非空；都没有返回空集合。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/method/AbstractFallbackMethodSecurityMetadataSource.java",
+      61,
+      81
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "切点用「取得到属性」判断要不要织入拦截器，取不到的方法根本不经过检查。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/aopalliance/MethodSecurityMetadataSourceAdvisor.java",
+      133,
+      136
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "拦截时属性为空按公开调用放行，除非打开 rejectPublicInvocations（默认关）。漏标注解因此不会被发现。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      203,
+      215
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "有要求但上下文里没有认证对象时直接抛异常，即拒绝。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      216,
+      220
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "判前置表达式时现建求值上下文，带着认证和方法参数；先过滤实参，再判断。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/expression/method/ExpressionBasedPreInvocationAdvice.java",
+      49,
+      57
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "方法拦截器在 finally 里复原安全上下文，正常返回后再做后置检查。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/aopalliance/MethodSecurityInterceptor.java",
+      66,
+      76
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "只有 RunAs 换过身份时才需要换回原来的上下文。",
+     "cite": [
+      "access/src/main/java/org/springframework/security/access/intercept/AbstractSecurityInterceptor.java",
+      278,
+      286
+     ]
+    }
+   ],
+   "outside": "代理织入由 Spring AOP 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z08-02",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "build() 先用 CAS 把 building 置真，抢到的才调 doBuild 并记下成品。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+      36,
+      42
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "doBuild 在锁内依次走 init、configure、performBuild，子类和配置器的代码都在这里面跑。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+      329,
+      342
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "getOrBuild 未开建就去建；建失败只记 debug 日志并返回 null，调用方要自己判空。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java",
+      104,
+      115
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "从未开建就取成品抛异常，第二次 build 也抛（见第一步）。开建后、建完前取到的是 null，不报错。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+      49,
+      54
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "building 标志和成品随构建器对象一直保留，故意不复位，没有结束清理这一步。"
+    }
+   ]
+  },
+  {
+   "id": "Z15-04",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "生成过滤器把惰性、只生成一次的随机数放进请求属性，再放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyNonceGeneratingWebFilter.java",
+      80,
+      89
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "只有配了 CSP 时 DSL 才把生成过滤器插在写头过滤器之前；手工装配要自己保证顺序。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+      2568,
+      2572
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "写头过滤器只登记一个提交响应前的回调，所以写头发生在后面的处理之后。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/header/HttpHeaderWriterWebFilter.java",
+      42,
+      45
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "写出器见策略含 {nonce} 就从属性里取同一个对象来替换；不含占位符时原样写。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyServerHttpHeadersWriter.java",
+      101,
+      104
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "取不到属性说明生成过滤器没跑过，直接报错，不会把占位符原样发出去。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/header/ContentSecurityPolicyServerHttpHeadersWriter.java",
+      88,
+      100
+     ]
+    }
+   ],
+   "outside": "beforeCommit 回调由 Spring Framework 在提交响应时执行。",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "随机数只放在本次请求的属性里，随请求结束一起丢弃，框架没有清理代码。"
+    }
+   ]
+  },
+  {
+   "id": "Z17-09",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "客户端认证过滤器认出凭据就认证并写入安全上下文；请求里没带凭据时不拦，照样往下走。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2ClientAuthenticationFilter.java",
+      134,
+      153
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "端点的请求转换器从安全上下文取当前认证，原样当作 principal 装进待处理令牌。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2TokenRevocationAuthenticationConverter.java",
+      70,
+      73
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "Provider 开头调这个静态方法：principal 不是已认证的客户端令牌就抛 invalid_client，即拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2AuthenticationProviderUtils.java",
+      44,
+      54
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "要靠每个 Provider 手工调用，漏调没有任何检查；方法是包私有，包外扩展要自己写。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenRevocationAuthenticationProvider.java",
+      64,
+      67
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "端点处理出 OAuth2 错误时先清安全上下文，再写错误响应。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/OAuth2TokenRevocationEndpointFilter.java",
+      128,
+      134
+     ]
+    },
+    {
+     "ring": "结束后清掉",
+     "say": "无论成败，最外层过滤器链代理在 finally 里清掉本线程的安全上下文。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+      193,
+      210
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z23-12",
+   "steps": [
+    {
+     "ring": "建立上下文",
+     "say": "使用类在静态块里先调 initialize()，保证库在用之前已初始化。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+      95,
+      97
+     ]
+    },
+    {
+     "ring": "建立上下文",
+     "say": "抢到标志的那次初始化 OpenSAML，再跑定制回调。标志先置位，其他线程不会等它完成，失败也不重试。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+      113,
+      126
+     ]
+    },
+    {
+     "ring": "调用者怎么拿到",
+     "say": "之后各处从 OpenSAML 的全局配置里取同一个注册表，不经框架传递。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/BaseOpenSamlAuthenticationRequestResolver.java",
+      113,
+      115
+     ]
+    },
+    {
+     "ring": "越界使用怎么发现",
+     "say": "带定制的 requireInitialize 来晚了会抛异常；不带定制的 initialize() 来晚只返回 false。",
+     "cite": [
+      "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+      106,
+      110
+     ]
+    }
+   ],
+   "outside": "注册表和库初始化在 OpenSAML 里，框架只负责抢先调用一次。",
+   "missing": [
+    {
+     "ring": "结束后清掉",
+     "why": "是进程级一次性初始化，标志和注册表一直保留到进程结束。"
+    }
+   ]
+  },
+  {
+   "id": "R21+1",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "签发时用注入的时钟算出 expiresAt，随令牌一起写进表里，期限就记在这行数据上。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "构造时按缺省 @hourly 建一个自带的调度器，到点执行清扫；cron 传 null 则不建。不为单个令牌计时。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+      183,
+      192
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "内存版没有定时器，只在签发时调用：条数到 100 才扫一遍，没人签发就不清。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+      63,
+      72
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "清扫只做一件事：删掉 expires_at 早于现在的行，只记 debug 日志，没有给使用者的回调。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+      194,
+      202
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "兑现时先查再删，删到 0 行说明别人或清扫先拿走了，返回 null；删到了还要再查过期，过期也返回 null。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+      151,
+      162
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "内存版用一次原子 remove 决定归属，拿到后再查过期。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+      56,
+      60
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

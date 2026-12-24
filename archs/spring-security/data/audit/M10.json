@@ -1,0 +1,158 @@
+{
+ "unit": "M10",
+ "searches": [
+  {
+   "re": "isRunning\\(|isActive\\(|isClosed\\(",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "isActive 全是令牌是否仍有效的判断；isRunning 只在内嵌 LDAP 容器 start() 里防重复启动。"
+  },
+  {
+   "re": "shutdown\\(|shutdownNow|awaitTermination",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "执行器包装原样转发 shutdown/awaitTermination；另一处是关掉一次性令牌清扫线程池。"
+  },
+  {
+   "re": "(?i)\\bpaus(e|ed)\\b|\\bdrain|inFlight|activeCount|activeRequests",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "0 命中：没有暂停、排空、在途计数。"
+  },
+  {
+   "re": "AtomicBoolean",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "都是只做一次（发布一次事件、写一次响应头、建一次、清扫互斥），没有关闸拒新和等在途。"
+  },
+  {
+   "re": "implements [^{]*(DisposableBean|SmartLifecycle|Lifecycle\\b|AutoCloseable|Closeable)|@PreDestroy",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "内嵌 LDAP、清扫线程池、后置处理器的销毁清单、Reactor 全局钩子：随容器起停或销毁，没有摘入口、等在途。"
+  },
+  {
+   "re": "void destroy\\(|void close\\(|void dispose\\(|void stop\\(",
+   "uncovered": 13,
+   "looked": 13,
+   "note": "多为空实现或转发；MiniKdc 是测试工具。"
+  },
+  {
+   "re": "ReadWriteLock|ReentrantLock|\\.readLock\\(|\\.writeLock\\(|synchronized ?\\(",
+   "uncovered": 19,
+   "looked": 19,
+   "note": "锁用于保护缓存、加密器、惰性建委托对象、密钥集合刷新；没有闸状态或进入失败处理。"
+  },
+  {
+   "re": "compareAndSet\\(",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "单次置位或清扫互斥。"
+  },
+  {
+   "re": "ServletContextListener|HttpSessionListener|HttpSessionIdListener|ContextClosedEvent|contextDestroyed|sessionDestroyed",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "容器会话事件转成应用事件，登记表据此删条目；没有等使用者用完。"
+  },
+  {
+   "re": "\\.incrementAndGet\\(|\\.decrementAndGet\\(|refCount|Semaphore|CountDownLatch|Phaser",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只是登出成功与否的计数。"
+  },
+  {
+   "re": "(?i)\\binitialized\\b|boolean initialized|started = true|closed = true|destroyed",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "OpenSamlInitializationService 的一次性初始化标志（先置位后初始化），其余是未初始化就抛异常的检查。"
+  },
+  {
+   "re": "(?i)\\breload|\\brefresh\\w*\\(|\\brotat",
+   "uncovered": 29,
+   "looked": 29,
+   "note": "refresh 指刷新令牌、刷新最后访问时间、JAAS 配置刷新；没有运行中换配置的闸。"
+  },
+  {
+   "re": "\\bvolatile\\b",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "惰性单例、观测状态、清扫时间戳。"
+  },
+  {
+   "re": "(?i)unregister|deregister|removeSessionInformation|registerNewSession",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "会话与 OIDC 会话登记表的增删，删了立即生效，不等在途请求。"
+  },
+  {
+   "re": "setStrategyName|setContextHolderStrategy\\(|initialize\\(\\)",
+   "uncovered": 18,
+   "looked": 18,
+   "note": "SecurityContextHolder 换策略时直接改静态字段；各 OpenSaml 类在 static 块里初始化库。"
+  },
+  {
+   "re": "tryAcquire|tryLock|\\.retain\\(|\\.release\\(|getAndIncrement",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "只有缓冲区 release 和一次性令牌认领的 release，没有进入与退出计数。"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "ldap/src/main/java/org/springframework/security/ldap/server/UnboundIdContainer.java",
+    97,
+    "start"
+   ],
+   "why_not": "内嵌 LDAP 随容器起停（stop 在 :148），只有这一个实现（账本记 ext:Lifecycle），没有给别人填的位置，也不等在途连接"
+  },
+  {
+   "at": [
+    "config/src/main/java/org/springframework/security/config/annotation/AbstractSecurityBuilder.java",
+    37,
+    "compareAndSet"
+   ],
+   "why_not": "只建一次、没建过 getObject 抛异常；但标志在 doBuild 之前就置位，没有发布与下线，已按 X14 记"
+  },
+  {
+   "at": [
+    "config/src/main/java/org/springframework/security/config/annotation/configuration/AutowireBeanFactoryObjectPostProcessor.java",
+    121,
+    "destroy"
+   ],
+   "why_not": "只有逐个销毁这一半，没有摘入口和等在途，同一段已按 X05/S09 记"
+  },
+  {
+   "at": [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configuration/SecurityReactorContextConfiguration.java",
+    105,
+    "onLastOperator"
+   ],
+   "why_not": "启动时装 Reactor 全局钩子、销毁时撤掉（:110），装撤成对但不等在途订阅，没有别人填的位置"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+    199,
+    "writeLock"
+   ],
+   "why_not": "刷新密钥集合时用写锁挡住读者，是缓存过期重取（已按 X17 记），没有闸状态、进入失败处理和别人填的维护动作"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/core/context/SecurityContextHolder.java",
+    175,
+    "setStrategyName"
+   ],
+   "why_not": "运行中换上下文持有策略，直接改静态字段再初始化，没有关闸和排空，是 S16 的反例"
+  }
+ ],
+ "empty": {
+  "S15": "按 isRunning、shutdown、Lifecycle/DisposableBean、destroy/close/stop、引用计数与 tryAcquire、会话销毁监听、登记与注销搜过。没有。最像的是 UnboundIdContainer.java:97/148 的起停和 AbstractSecurityBuilder.java:37 的只建一次，差最后一步发布、下线先摘入口、尝试取引用、等引用归零。",
+  "S16": "按 paus/drain/inFlight/activeCount、读写锁与 synchronized、AtomicBoolean、reload/refresh/rotate、tryLock 搜过。没有。最像的是 X509SelfSignedCertificateVerifier.java:199 的刷新写锁，差单独的闸状态、进入失败处理、在途计数排空和给别人填的改动动作。"
+ },
+ "out_claim": []
+}

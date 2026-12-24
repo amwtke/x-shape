@@ -1,0 +1,38 @@
+{"pages": [
+ {"page": "x8/NEW-rotate-and-detect-theft.md", "claims": 19,
+  "wrong": [
+   {"was": "记住我只要填 PersistentTokenRepository（增、查、改、删）和有效期", "now": "要给 key、UserDetailsService、PersistentTokenRepository（建、按 series 查、改值、按用户删），有效期可改", "proof": "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java:76-81"},
+   {"was": "规则 2：线编号和值都用 SecureRandom 生成", "now": "只有线编号和首个值是随机的，以后的值按规则 3 用密钥推出", "proof": "页面骨架 renew/derive"},
+   {"was": "框架任何不符都当盗用", "now": "框架只要线编号对、值不对就当盗用", "proof": "PersistentTokenBasedRememberMeServices.java:104-117"},
+   {"was": "边界：换密钥时宽限期内的重发会失败（骨架实际发出一个对不上的新值，下次用会被判盗用、全部下线）", "now": "骨架宽限分支核对 sha(next)==current，推不出就只拒绝", "proof": "实跑：去掉该判断时 key change 用例失败"}
+  ],
+  "skel": [
+   "换新与判盗并发时，会话可能建在 endAll 之后而存活：AutoLoginFilter 自己建会话，建完用 alive(series) 复查；Sessions 增 open；规则 4 补一句",
+   "宽限分支：密钥换过时只拒绝",
+   "Cookie 覆写 toString，原值不进日志",
+   "判盗时 revokeAll 抛错也要告警（try/finally）；endAll 失败不重试写进边界",
+   "start 拒绝 null userId；增 sweep()",
+   "边界补落库写法：主键、条件更新 SQL、读已提交与重读、作废单独提交不能随拒绝异常回滚；密钥泄露的后果"
+  ],
+  "unsure": ["JDBC 版只按读已提交逐句推过，没有数据库实跑", "骨架超过 PAGE_TASK 的 60-120 行（原稿就超）"]},
+ {"page": "x8/NEW-seen-once-registry.md", "claims": 13,
+  "wrong": [
+   {"was": "缺省是内存版（校验器构造器必须传缓存）", "now": "经默认的解码器工厂装配时用内存版", "proof": "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java:139；DPoPProofReplayValidator.java:82"},
+   {"was": "同一个对方的记录条数另有上限（缺省 1000）", "now": "内存版里同一公钥指纹同时存着的记录上限 1000", "proof": "DPoPProofReplayValidator.java:305-327"}
+  ],
+  "skel": [
+   "时间检查和登记之间线程停顿超过余量、旧记号已被清掉时，重放会放行：登记后再看一次时间",
+   "启动检查：对方编号不许含 |（登记键分隔符），密钥至少 32 字节",
+   "边界补落库唯一键、事务边界、节点时钟差；时间字段溢出抛 ArithmeticException"
+  ],
+  "unsure": ["总量上限是先看 size 再放，并发下可能超出几条（不挤旧记录）", "登记表满且都没过期时每个请求全表扫一遍"]}
+ ],
+ "pick": {"tried": [], "moved": [], "reworded": []},
+ "ran": [
+  "arch_skel.py spring-security（两页）：通过；excerpt_check：4/4、3/3",
+  "轮换：500 轮×32 线程同一旧值 → 每轮只出一个新值，无误判；宽限边界判盗、同用户全部线和最新值失效；不活动与绝对上限边界、null、未知 series、toString：通过",
+  "轮换：500 轮×32 线程换新与判盗并发 → 作废后无可用 cookie、无存活会话；宽限内换密钥只拒绝；sweep 505→0：通过",
+  "见过就拒：500 轮×32 线程同编号只放一个；时间上下边界、保留到最后有效时刻、伪造不占号、停顿重放被拒；登记 10 万满后拒新且保留旧记号、过期后回收：通过",
+  "对照（变异）：分别去掉会话复查、宽限分支密钥核对、登记后复查，对应用例都失败（session survived / key change grace / stalled replay admitted）"
+ ]
+}

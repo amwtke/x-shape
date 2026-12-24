@@ -1,0 +1,481 @@
+{
+ "shape": "X05",
+ "verdicts": [
+  {
+   "id": "Z01-03",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractUserDetailsAuthenticationProvider.java 的 authenticate 写死缓存→retrieveUser→前置检查（含 additionalAuthenticationChecks）→缓存旧数据重取一次→后置检查→放缓存→造结果；响应式版 AbstractUserDetailsReactiveAuthenticationManager.authenticate 同样顺序另多泄露检查和升级哈希。子类只填抽象方法。",
+   "gap": "步骤写死在 authenticate 一个方法里，不是登记进来的，子类只能填其中几步；没有撤销。"
+  },
+  {
+   "id": "Z01-08",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "JdbcDaoImpl.loadUserByUsername（约 186 行起）查用户→查个人/组权限→addCustomAuthorities→无权限当查无此人→createUserDetails，各步是可覆盖方法。",
+   "gap": "步骤写死在一个方法里，子类只能覆盖钩子，不是登记进来的步骤链。"
+  },
+  {
+   "id": "Z01-15",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractJaasAuthenticationProvider.authenticate 写死 createLoginContext→login→逐个 AuthorityGranter→造令牌→发事件，LoginException 统一翻译；JaasAuthenticationProvider.afterPropertiesSet 注释明说不调 super，核对无误。",
+   "gap": "步骤写死在 authenticate 里，子类和插件只填其中几处；没有撤销。"
+  },
+  {
+   "id": "Z02-08",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSecurityExpressionHandler.createEvaluationContext 是 final：造根对象→造上下文→挂 BeanResolver→设根，两个钩子。方法版的 Supplier 重载（DefaultMethodSecurityExpressionHandler.java:91）另写一份，不走该 final 方法。",
+   "gap": "步骤写死在一个方法里、子类填两个空，不是登记进来的步骤链；方法安全的延迟取身份重载另抄一份步骤。"
+  },
+  {
+   "id": "Z05-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSecurityInterceptor.beforeInvocation（196 行起）核对类型→取属性→无属性放行或拒绝→重认证→decide→RunAs；finallyInvocation 还原、afterInvocation 做后置，前后两半靠接入点自己成对调用。afterPropertiesSet（150 行）确有启动期校验。",
+   "gap": "步骤写死在 beforeInvocation / afterInvocation 里，子类只给对象类型和属性来源，步骤不是登记进来的；前后两半靠接入点自己成对调用。"
+  },
+  {
+   "id": "Z06-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractLdapAuthenticationProvider.authenticate（67 行起）查令牌类型、空用户名、空口令→doAuthentication→loadUserAuthorities→映射→createSuccessfulAuthentication，两个抽象方法。",
+   "gap": "步骤写死在 authenticate 一个方法里（该方法不是 final），子类只填两步；步骤不是登记进来的，没有撤销。"
+  },
+  {
+   "id": "Z06-09",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SpnegoAuthenticationProcessingFilter.doFilterInternal（145 行起）已认证跳过→取头→认证→失败清上下文→会话策略→存上下文→successHandler，使用者只换对象。",
+   "gap": "步骤写死在 doFilterInternal 里，使用者只换各步用的对象，步骤不是登记进来的，没有撤销。"
+  },
+  {
+   "id": "Z07-06",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractUserDetailsServiceBeanDefinitionParser.parse 建定义→doParse→resolveId→登记→有 cache-ref 再登记缓存包装；两个抽象钩子。缺省名被占在解析期抛错（89 行一带）。",
+   "gap": "步骤写死在 parse 方法里，子类只填两个钩子，步骤不是登记进来的。"
+  },
+  {
+   "id": "Z07-07",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractLdapAuthenticationManagerFactory 的 createAuthenticationManager 是 final：建 authenticator→设搜索和 DN 模式→afterPropertiesSet→包成 Provider 和 ProviderManager；只有 createDefaultLdapAuthenticator 一个抽象步骤，够「部分」不够「贴合」。",
+   "gap": "步骤写死，只有一个可覆盖的创建步骤，且子类限于本包；失败没有统一处理。"
+  },
+  {
+   "id": "Z08-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractConfiguredSecurityBuilder.doBuild 是 final，逐个 init（含 init 期间新加的）再逐个 configure 再 performBuild，add() 在配置阶段后抛 IllegalStateException。三样都有，但执行顺序只是 apply 的先后（getConfigurers 按 Map 插入序），对齐 Spring 一批「登记成清单但顺序只按登记先后」判部分。",
+   "gap": "步骤登记成清单逐个跑，有共享对象传话；但顺序只是 apply 先后，不能声明次序，没有跳过、提前结束和统一失败处理。"
+  },
+  {
+   "id": "Z08-10",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "GlobalMethodSecurityConfiguration.methodSecurityInterceptor 按固定内容调 accessDecisionManager、afterInvocationManager、runAsManager 等可覆盖方法组装，afterSingletonsInstantiated 再补认证管理器；是固定模板加钩子，类已弃用。",
+   "gap": "固定模板加可覆盖方法，步骤写死在各 @Bean 方法里，不是登记进来的；没有撤销。"
+  },
+  {
+   "id": "Z09-06",
+   "verdict": "merge",
+   "into": "Z08-01",
+   "why": "两阶段的循环就是 AbstractConfiguredSecurityBuilder.init/configure（Z08-01 的 fixed 已含 sharedObjects）；本条只是各 Configurer 在这两步里互相取放的约定（如 CsrfConfigurer.java:255-261），没有另一段固定流程。会话策略清单另归 Z13-08。"
+  },
+  {
+   "id": "Z09-08",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractAuthenticationFilterConfigurer 的 init（242 行）与 configure（278 行）写死补缺省地址→放行→入口点→注入协作对象→addFilter，子类给过滤器和匹配器。",
+   "gap": "步骤写死在 init/configure 两个方法里，子类只填过滤器和匹配器，不是登记进来的步骤。"
+  },
+  {
+   "id": "Z10-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationServerConfigurer 用 LinkedHashMap 装子配置器（createConfigurers），init 里逐个 init 并收匹配器、configure 里逐个 configure，是它自己的两轮循环，和 Z08-01 不是同一段代码。表是框架内部的，使用者加不进。",
+   "gap": "步骤表是框架内部的 Map，使用者登记不进新端点；只有 init、configure 两轮，没有撤销和提前结束；顺序就是插入顺序，没有声明式排序。"
+  },
+  {
+   "id": "Z10-03",
+   "verdict": "move",
+   "to": "X12/NEW",
+   "why": "OAuth2ConfigurerUtils.java:173 一带与 OAuth2AuthorizationServerMetadataEndpointConfigurer 的 andThen 只是「框架的回调先改、使用者的接着改同一个 builder」，没有步骤链；按尺度第 9 条（令牌声明定制器）归 X12/NEW「往同一个对象上加」。"
+  },
+  {
+   "id": "Z11-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ServerHttpSecurity.build()（1079 行起）按写死次序逐个调各 Spec.configure 再排序成链，二次调用抛错；新增功能得改这个方法。",
+   "gap": "步骤写死在 build 一个方法里，不是登记进来的；步骤间靠 ServerHttpSecurity 的字段传话；没有撤销。"
+  },
+  {
+   "id": "Z11-09",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OidcBackChannelLogoutWebFilter.filter 写死转换→认证→登出处理器，认证类错误回 400；OidcBackChannelLogoutTokenValidator 里 jti 只查非空。Servlet 版过滤器账本记在 Z10-06（讲扇出的那条），流程同构。",
+   "gap": "步骤写死在 filter 一个方法里，不是登记进来的；对使用者开放的只有登出处理器。"
+  },
+  {
+   "id": "Z12-05",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "FilterChainProxy.doFilter：仅最外层打标记→doFilterInternal（防火墙→选链→执行）→认 RequestRejectedException→finally 清上下文；两个可换点。",
+   "gap": "步骤写死在 doFilter/doFilterInternal 两个方法里，不是登记进来的；只有防火墙和拒绝处理两个可换点。"
+  },
+  {
+   "id": "Z12-12",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractAuthenticationProcessingFilter.doFilter 匹配→attemptAuthentication→多因子并权限→会话策略→successfulAuthentication（存上下文、记住我、事件、处理器），异常走 unsuccessfulAuthentication。",
+   "gap": "步骤写死在模板方法里，子类覆盖其中几步、其余靠换协作对象；步骤不是登记进来的，没有撤销。三个过滤器各抄一份骨架。"
+  },
+  {
+   "id": "Z12-22",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "GenerateOneTimeTokenFilter.doFilterInternal 匹配→resolver→tokenService.generate→handler，和响应式 GenerateOneTimeTokenWebFilter 步骤一一对应（并入本条）。",
+   "gap": "三步写死在一个过滤器方法里，只是两三个可换协作对象。"
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractPreAuthenticatedProcessingFilter 的 doAuthenticate：取 principal（null 即跳过）→取 credentials→authenticate→并权限→成功/失败；两个抽象取值方法。",
+   "gap": "步骤写死在 doFilter/doAuthenticate 里，不是登记进来的；子类只填取主体和凭证两处，没有撤销。"
+  },
+  {
+   "id": "Z13-03",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractRememberMeServices.autoLogin 取 cookie→解码→processAutoLoginCookie→userDetailsChecker→造令牌，各类异常清 cookie，子类填两个抽象方法。",
+   "gap": "固定模板加钩子，步骤不是登记进来的；失败处理只有清 cookie，没有逐步撤销。"
+  },
+  {
+   "id": "Z13-07",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "RememberMeAuthenticationFilter.doFilter 已认证放行→autoLogin→authenticate→会话策略→建并存上下文→事件，失败调 loginFail 后继续。",
+   "gap": "步骤写死在 doFilter 里，不是登记进来的；没有撤销。"
+  },
+  {
+   "id": "Z13-10",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSessionFixationProtectionStrategy.onAuthentication 锁会话→applySessionFixation→比对会话号→onSessionChange；抽象方法包内可见，框架外加不了实现。",
+   "gap": "步骤写死在 onAuthentication 里；主要空位包内可见，使用者只能覆盖局部钩子；没有撤销。"
+  },
+  {
+   "id": "Z13-11",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SwitchUserFilter 的切换分支：loadUserByUsername→check→造带原身份的令牌→发事件→存上下文→successHandler；退出分支取回原身份。比响应式版多发 AuthenticationSwitchUserEvent。",
+   "gap": "步骤写死在过滤器里，不是登记进来的；退回原身份靠令牌里带的原对象，由另一个请求触发，不是框架按清单撤销。"
+  },
+  {
+   "id": "Z13-12",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractSecurityWebApplicationInitializer.onStartup 是 final：前钩子→根上下文→事件发布器→跟踪方式→插过滤器→后钩子。",
+   "gap": "步骤写死在 final 的 onStartup 里，子类只填钩子；没有撤销。"
+  },
+  {
+   "id": "Z14-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CsrfFilter.doFilterInternal：取延后令牌→requestHandler.handle→匹配器→比对→缺失或无效交拒绝处理器。响应式 CsrfWebFilter 顺序不同（见 Z15-21），不合并。",
+   "gap": "步骤写死在 doFilterInternal 一个方法里，只能换各步用到的组件，不能登记或增减步骤；没有撤销。"
+  },
+  {
+   "id": "Z14-11",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SessionManagementFilter.doFilter 一次请求只做一次，仓库没有上下文且已认证才执行会话策略并保存，被拒清上下文走失败处理器；只能换组件。",
+   "gap": "步骤写死在 doFilter 里，只能换组件，不能登记或增减步骤；没有撤销。"
+  },
+  {
+   "id": "Z14-14",
+   "verdict": "move",
+   "to": "X12/S41",
+   "why": "SecurityContextHolderAwareRequestFilter.doFilter 只做一件事：用 HttpServlet3RequestFactory 把请求包一层，包装类覆盖 login/logout/authenticate，没配组件就退回 super。是同接口套层（只有一层、无层序登记，应判部分）；login 里的几行不构成步骤链。"
+  },
+  {
+   "id": "Z15-12",
+   "verdict": "merge",
+   "into": "Z12-22",
+   "why": "GenerateOneTimeTokenWebFilter.filter 是匹配→解析→generate→handle，与 Servlet 版步骤和规则完全相同。"
+  },
+  {
+   "id": "Z15-06",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AuthenticationWebFilter.filter/authenticate：匹配→converter→解析管理器认证→存上下文→成功处理器。比 Servlet 版（Z12-12）少会话策略、记住我、事件和多因子并权限，所以单列。",
+   "gap": "步骤写死在 filter/authenticate 里，只能换部件；相对 Z12-12 没有会话策略、记住我、事件和权限合并。"
+  },
+  {
+   "id": "Z15-21",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CsrfWebFilter.validateToken：loadToken（没有即拒）→解提交值→比对，通过后才在 continueFilterChain 里 requestHandler.handle 并惰性生成；Servlet 版先 handle 再匹配，顺序不同故单列。",
+   "gap": "步骤写死在 filter/validateToken 里，只能换部件；与 Z14-01 的差别是令牌先校验、后交给请求处理器，且校验时不生成新令牌。"
+  },
+  {
+   "id": "Z15-25",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SwitchUserWebFilter：findByUsername→checker→造带原身份的令牌→存上下文→成功处理器；没有 Servlet 版的事件发布（少一道处理），单列。",
+   "gap": "步骤写死在过滤器的几个方法里，只能换部件；相对 Z13-11 不发切换事件。"
+  },
+  {
+   "id": "Z16-06",
+   "verdict": "move",
+   "to": "X01/S03",
+   "why": "JdbcOAuth2AuthorizationService.save 只是查有无→insert/update 一个分支，谈不上步骤链；本条给使用者的是可整个换掉的 RowMapper 和 ParametersMapper（setter 换默认实现）。「参数顺序须对齐写死的 SQL」这条约定仍成立。"
+  },
+  {
+   "id": "Z18-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2TokenEndpointFilter.doFilterInternal（150-200 行）匹配→查 grant_type→convert→authenticate→successHandler，OAuth2 异常清上下文交 failureHandler；各端点过滤器各抄一份。",
+   "gap": "步骤写死在每个过滤器的 doFilterInternal 里，各写一遍，没有公共基类也没有登记的步骤清单；可换的只是其中三步的对象。没有撤销。"
+  },
+  {
+   "id": "Z18-02",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationEndpointFilter 内的预校验过滤器依次跑授权类型、可换校验器、PKCE、prompt 校验，结果挂请求属性并在 finally 删掉。",
+   "gap": "步骤写死在一个方法里，只留一个可换的校验器；步骤间靠请求属性传话；没有撤销。"
+  },
+  {
+   "id": "Z18-03",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2ClientAuthenticationFilter.doFilterInternal convert→校验 client_id 字符→authenticate→successHandler→继续链，失败交 failureHandler。",
+   "gap": "步骤写死在 doFilterInternal 里，可换的是转换器和两个处理器；没有撤销。"
+  },
+  {
+   "id": "Z18-06",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OidcProviderConfigurationEndpointFilter.java:128 一带填默认值→customizer.accept→build() 后写出。资源服务器的 OAuth2ProtectedResourceMetadataFilter.doFilterInternal 是同一套（账本只记了 ext:Filter），应算本条第三个实现。",
+   "gap": "固定几步写在一个方法里，只有一个定制钩子；不是登记的步骤清单，无撤销。"
+  },
+  {
+   "id": "Z19-05",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationCodeAuthenticationProvider.authenticate 查错误→比 state→换令牌；OAuth2LoginAuthenticationProvider 再取用户、映射权限、加授权码因子权限。OIDC 那一套步骤更多，另补一条。",
+   "gap": "步骤写死在 authenticate 一个方法里，不是登记进来的；只能换各步用的协作对象。"
+  },
+  {
+   "id": "Z19-06",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractRestClientOAuth2AccessTokenResponseClient 的 populateRequest：parametersConverter→parametersCustomizer→headersConverter→POST；默认先校验认证方式，set/add 转换器后该校验被换掉（setHeadersConverter 把 requestEntityConverter 换成 populateRequest）。",
+   "gap": "步骤写死在模板方法里，可插手的是其中几步的转换器，不是登记步骤；没有撤销。"
+  },
+  {
+   "id": "Z19-08",
+   "verdict": "move",
+   "to": "X06/S11",
+   "why": "RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler 是解码→全部校验（validateIdToken）→重载用户→最后一步才写 SecurityContext，任一步失败什么都不改；它是 Z20-14（X06/S11，OidcAuthorizedClientRefreshedEventListener）的响应式版，建议并过去。"
+  },
+  {
+   "id": "Z20-05",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "OidcUserService.loadUser：按 retrieveUserInfo 决定是否调内层→查 sub 非空且与 id_token 一致→oidcUserConverter；响应式版同序。",
+   "gap": "步骤写死在 loadUser 里，不是登记进来的；使用者只能换其中几步的实现。"
+  },
+  {
+   "id": "Z20-06",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "DefaultOAuth2AuthorizationRequestResolver 按登记建 builder（getBuilder：nonce、PKCE）→redirectUri、scope、state→最后 authorizationRequestCustomizer.accept→build；customizer 改掉 state 无人拦。",
+   "gap": "步骤写死在一个方法里，可插的只有末尾的 customizer 和整体替换 Resolver。"
+  },
+  {
+   "id": "Z22-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "NimbusJwtDecoder.decode：parse→拒 PlainJWT→createJwt（验签、claim 转换）→validateJwt；响应式版步骤相同。",
+   "gap": "步骤写死在 decode 里，不是登记进来的；只有转换、校验、处理器几处能换，没有撤销。"
+  },
+  {
+   "id": "Z22-09",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "BearerTokenAuthenticationFilter.doFilterInternal convert→无令牌放行→选管理器认证→拒 DPoP 绑定令牌→并权限→存上下文；自己一份代码，不继承 Z12-12 的基类。",
+   "gap": "步骤写死在 doFilterInternal 里，不是登记进来的；失败只清上下文，没有逐步撤销。"
+  },
+  {
+   "id": "Z23-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "BaseOpenSamlAuthenticationProvider.process 写死响应验签→解密→响应校验→逐断言验签、解密、校验→收集错误后 reportErrors；验签两步换不掉。",
+   "gap": "步骤写死在 process 方法里，使用者只能替换其中几步，不能登记、插入或重排。"
+  },
+  {
+   "id": "Z23-02",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "BaseOpenSamlAuthenticationRequestResolver.resolve 填固定字段→parametersConsumer→缺 ID 补→按绑定分 POST/REDIRECT 签名；登出和元数据解析器同一写法，只留中间一个改写钩子。",
+   "gap": "几个解析器各自把步骤写死在一个方法里，只在中间留一个改写钩子；步骤不是登记进来的，也没有统一的步骤失败处理。"
+  },
+  {
+   "id": "Z23-08",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "Saml2LogoutRequestFilter.doFilterInternal 解析→validateLogoutRequest→失败回错误响应→成功才 handler.logout→回成功响应。",
+   "gap": "步骤写死在过滤器里，只能替换各步的实现；不能增删步骤。"
+  },
+  {
+   "id": "Z23-09",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "Saml2LogoutResponseFilter：removeLogoutRequest（取不到回 400）→找登记→查端点和绑定→validator→logoutSuccessHandler。取走暂存请求那一步另有「凭据只认一次」的性质。",
+   "gap": "步骤写死在过滤器里，只能替换校验器和成功处理器。"
+  }
+ ],
+ "added": [
+  {
+   "name": "OIDC 授权码登录认证固定流程（OidcAuthorizationCodeAuthenticationProvider / 响应式 Manager）",
+   "what": "带 openid 的授权码登录，在换令牌之后还要验 ID Token 和 nonce 才能认人。",
+   "fixed": "scope 不含 openid 就让给 OAuth2 登录那套→回应是错误就抛→比 state→换令牌→响应里必须有 id_token→按客户端注册造解码器解码→比 nonce 哈希→userService.loadUser→authoritiesMapper→造登录令牌。任一步失败抛 OAuth2AuthenticationException。",
+   "slot": "构造器给令牌客户端和 OidcUser 服务；setJwtDecoderFactory、setAuthoritiesMapper；整个对象作为认证提供者接进认证链。",
+   "check": "运行时逐步检查。请求里没存 nonce 时 validateNonce 直接返回，不校验。",
+   "anchors": [
+    [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+     123,
+     "authenticate"
+    ],
+    [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+     161,
+     "validateNonce"
+    ],
+    [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+     218,
+     "setJwtDecoderFactory"
+    ],
+    [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeReactiveAuthenticationManager.java",
+     115,
+     "authenticate"
+    ]
+   ],
+   "variant": "P01",
+   "fit": "部分",
+   "gap": "步骤写死在 authenticate 里，不是登记进来的；只能换协作对象。比 Z19-05 多 ID Token 解码校验和 nonce 比对，且不加授权码因子权限，故单列。"
+  }
+ ],
+ "searches": [
+  "脚本扫 2558 个 src/main 文件中账本只记 none:UTIL/GLUE/BASE/ALG 的 91 个（去注释正文），式子：protected abstract、final 方法、doFilterInternal、filter(ServerWebExchange)、do[A-Z] 私有方法、for(... : steps|handlers|filters|customizers|configurers…)、andThen、then(Mono.defer)。命中 3 个（ComparableVersion、JoseHeader、AbstractOAuth2TokenAuthenticationToken，都只是 final 取值/比较方法），看了命中处，非步骤链。",
+  "同一组式子扫账本里没有任何机制编号（只有 ext:/VALUE）的文件，命中 25 个；看正文的：OAuth2ProtectedResourceMetadataFilter（Z18-06 的又一实现）；其余为页面生成、重定向、单步过滤器和单钩子基类（按文件名、行数和命中类型判断，未逐个细读）。",
+  "扫含 doFilterInternal / filter(ServerWebExchange) / extends AbstractAuthenticationProcessingFilter 且机制编号都不是 X05 的文件，逐个对照所挂条目的形状：均归认领链、套层、钩子、一次性凭据（OUT）等。",
+  "扫含 protected abstract 的抽象类且无 X05 条目的 18 个：单钩子或属别的构形（路由表、例外表、提交前动作等）。",
+  "按类名查授权服务器各 grant 的 AuthenticationProvider、OIDC 登录 Provider、Webauthn4JRelyingPartyOperations：OidcAuthorizationCodeAuthenticationProvider 的登录流程没有 X05 条目（账本挂 Z20-09，讲核销），已补；各 grant 的签发步骤由 Z17-02（X06）、Z17-03、Z17-09 分段覆盖，读了 OAuth2ClientCredentialsAuthenticationProvider.authenticate 确认各写各的；Webauthn4J 的校验顺序已在 Z24-02 里记。"
+ ],
+ "refinements": [
+  {
+   "variant": "P01",
+   "name": "抽象类模板：子类覆盖方法填空",
+   "rule": "使用者是否靠继承框架的基类、实现抽象方法或覆盖 protected 方法来填某几步？",
+   "ids": [
+    "Z01-03",
+    "Z01-08",
+    "Z01-15",
+    "Z02-08",
+    "Z06-01",
+    "Z07-06",
+    "Z07-07",
+    "Z09-08",
+    "Z13-01",
+    "Z13-03",
+    "Z13-10",
+    "Z13-12"
+   ]
+  },
+  {
+   "variant": "P01",
+   "name": "一个方法写死顺序，每步交给注入的对象",
+   "rule": "加一步要改框架方法，但换某一步只需 set 一个对象、不用继承？",
+   "ids": [
+    "Z12-12",
+    "Z12-22",
+    "Z13-07",
+    "Z14-01",
+    "Z15-06",
+    "Z18-01",
+    "Z18-03",
+    "Z22-01",
+    "Z22-09",
+    "Z23-01",
+    "Z23-08",
+    "Z20-05"
+   ]
+  },
+  {
+   "variant": "P01",
+   "name": "步骤登记成清单，先全部准备再全部落地",
+   "rule": "加一步是否只要往清单里挂一个元素、框架的循环不改？",
+   "ids": [
+    "Z08-01",
+    "Z10-01"
+   ]
+  }
+ ],
+ "notes": [
+  "Z18-06：账本里 OAuth2ProtectedResourceMetadataFilter.java 记成 ext:Filter，应挂 Z18-06（同一套默认值→定制→build）。",
+  "Z19-08：建议与 Z20-14 合并（同一流程的响应式与命令式版）。",
+  "Z23-09：removeLogoutRequest 取走即删，和 R12 统一处理的「凭据只认一次」（Z23-03）有关。",
+  "Z09-06：并入 Z08-01 时保留其约定「init 阶段放共享对象、configure 阶段取」。"
+ ]
+}

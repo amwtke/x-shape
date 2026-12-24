@@ -1,0 +1,568 @@
+[
+ {
+  "id": "Z11-01",
+  "name": "ServerHttpSecurity 的固定装配顺序（build 按写死的次序调各 Spec.configure）",
+  "what": "使用者用一串 Customizer 声明要哪些安全功能，框架收口成一条 SecurityWebFilterChain；各功能之间有前后依赖（并发会话要先往登录 Spec 里塞处理器，CSRF 要先往登出里加处理器），顺序由框架定。",
+  "fixed": "build() 只许调一次；先 headers、安全上下文过滤器，再依次 sessionManagement、httpsRedirect、x509、csrf、cors、httpBasic、passwordManagement、formLogin、oauth2Login、resourceServer、oidcLogout、client、anonymous、loginPage、logout、requestCache、oneTimeTokenLogin，有 authorizeExchange 才加异常翻译和授权过滤器；最后按过滤器序号排序，拼成 MatcherSecurityWebFilterChain。csrf、cors、headers、logout 默认就在，disable() 置空才去掉。",
+  "slot": "调用 http.xxx(Customizer) 打开并配置一个 Spec；Spec.disable() 关掉。新增一种功能要改 build() 本身。",
+  "check": "启动时（build() 执行期）：第二次调用抛 IllegalStateException 并带首次调用栈；各 Spec 的缺失依赖在 configure 里报错。Spec 之间的顺序依赖没有任何检查。没调 authorizeExchange 时整条链不带授权过滤器，没人提示。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1079,
+    "build"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1080,
+    "built"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1100,
+    "csrf"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1181,
+    "authorizeExchange"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    961,
+    "authorizeExchange"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 build 一个方法里，不是登记进来的；步骤间靠 ServerHttpSecurity 的字段传话；没有撤销。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-02",
+  "name": "过滤器槽位表 SecurityWebFiltersOrder 与 addFilterAt/Before/After",
+  "what": "内置过滤器和使用者自己的 WebFilter 要排进同一条链，先后关系只在一个枚举里定。",
+  "fixed": "枚举按声明次序给每个槽位发序号（间隔 100）；加过滤器时包成 OrderedWebFilter（Before 减 1、After 加 1）；build 末尾用 AnnotationAwareOrderComparator 排序、剥掉包装，再在最前面插入把 ServerWebExchange 写进 Reactor Context 的过滤器。",
+  "slot": "写一个 WebFilter，用 addFilterAt / addFilterBefore / addFilterAfter 指定相对哪个槽位；每层自己决定是否调 chain.filter。",
+  "check": "编译器只保证槽位名存在；同一序号放两个过滤器不报错（框架自己就把 OAuth2 重定向过滤器放在 HTTP_BASIC 上），先后只取决于加入次序。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/SecurityWebFiltersOrder.java",
+    113,
+    "ordinal"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    389,
+    "addFilterAt"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1194,
+    "sort"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    402,
+    "addFilterBefore"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-03",
+  "name": "授权规则登记器（AuthorizeExchangeSpec / AbstractServerWebExchangeMatcherRegistry）",
+  "what": "按请求匹配条件声明访问规则，一行「匹配器→授权管理器」，按声明次序取第一条匹配的。",
+  "fixed": "先用 pathMatchers/anyExchange/matchers 登记匹配器，返回 Access，必须接一个 access(...)（permitAll、hasRole 等都归到它）才写进 DelegatingReactiveAuthorizationManager；configure 时构建管理器、过 ObjectPostProcessor、装成 AuthorizationWebFilter。",
+  "slot": "加一条规则就是加一对匹配器和授权方法；自定义判断传 ReactiveAuthorizationManager 给 access。",
+  "check": "启动时（customize 回调和 build 执行期）：anyExchange() 之后再登记抛 IllegalStateException；上一个匹配器没给规则就登记下一个或进入 configure 也抛。只认 anyExchange()，写 pathMatchers(\"/**\") 不会触发前一条检查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1389,
+    "registerMatcher"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1390,
+    "anyExchangeRegistered"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1399,
+    "matcher"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1493,
+    "access"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/AbstractServerWebExchangeMatcherRegistry.java",
+    117,
+    "registerMatcher"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "规则装配时定下，运行中不能整体替换；行里是匹配器对象和代码对象；逐行求值的循环在别的分区的 DelegatingReactiveAuthorizationManager。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": "路径首中表：按登记次序第一条命中生效"
+ },
+ {
+  "id": "Z11-04",
+  "name": "缺省组件查找（显式设置 > 容器里唯一的 bean > 内置缺省 / 报错）",
+  "what": "每个 Spec 需要的认证管理器、仓库、解码器、处理器，使用者没给时框架自己找。",
+  "fixed": "各 Spec 的 getXxx()：先取 DSL 里显式设的值；否则 getBeanOrNull（getIfUnique）查容器；再否则 new 内置实现，或对必需项抛异常。安全上下文仓库按「Spec 自己的 > 全局的 > 各登录方式的缺省（Basic 不存，表单和 OAuth2 存 WebSession）」选。",
+  "slot": "在 DSL 里传实例，或声明一个同类型 bean。",
+  "check": "启动时（configure 执行期）：必需项缺失抛异常（getBean，或 ServerOneTimeTokenGenerationSuccessHandler、ReactiveSessionRegistry 的 IllegalStateException）。getIfUnique 遇到多个候选返回 null，会静默落到内置缺省。个别 getter 不查 bean（如 OAuth2ClientSpec.getRedirectWebFilter 不找 resolver bean），无人检查一致性。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1296,
+    "getBeanOrNull"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    3785,
+    "authorizationRequestResolver"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    5193,
+    "getBeanOrNull"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1112,
+    "securityContextRepository"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    5319,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "装配时定下，运行中不换；没有按名字的登记表，每个组件各写一段取值代码。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-05",
+  "name": "认证入口点与拒绝处理器的缺省项收集（defaultEntryPoints / defaultAccessDeniedHandlers）",
+  "what": "几种登录方式同时开着时，未认证或被拒的请求该交给哪一个处理，由各 Spec 各自登记候选再统一合并。",
+  "fixed": "各 Spec 在 configure 里登记 (请求匹配器, 处理器)，表单登录插到最前；build 收口：显式设置的优先；只有一个候选直接用它（匹配器不再生效）；多个则组成按匹配器分派的组合实现，最后登记的兼作兜底。",
+  "slot": "新的登录方式在 configure 里往清单加一项；使用者用 exceptionHandling() 直接指定即覆盖全部。",
+  "check": "无，仅约定：登记次序决定优先级和兜底，取决于 build() 里写死的顺序。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1223,
+    "authenticationEntryPoint"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1226,
+    "size"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1231,
+    "setDefaultEntryPoint"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    2389,
+    "defaultEntryPoints"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    4373,
+    "defaultEntryPoints"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "候选由框架内部的 Spec 登记，使用者只能整个覆盖；挨个匹配的循环在别的分区的组合类里；不认领时落到最后一项而不是报错。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-06",
+  "name": "框架预置的处理器清单（响应头写出器、登出处理器、认证成功处理器）",
+  "what": "安全默认全开：框架先放好一份清单，使用者往里加、按项删或整个换掉，最后合成一个组合处理器。",
+  "fixed": "HeaderSpec 预放 12 个写出器，各子 Spec 的 disable() 从清单移除自己那个，writer() 追加；LogoutSpec 预放清安全上下文的处理器，CsrfSpec 在 build 时再追加清 CSRF 令牌的；各登录 Spec 有 defaultSuccessHandlers，使用者的清单非空就整份改用使用者的。",
+  "slot": "实现 ServerHttpHeadersWriter / ServerLogoutHandler / ServerAuthenticationSuccessHandler，用 writer()、logoutHandler(...)、authenticationSuccessHandler(...) 加入。",
+  "check": "无。logoutHandler(单个) 先清空清单，清安全上下文的缺省处理器随之丢失；给了 authenticationSuccessHandler 后，框架塞进缺省清单的并发会话控制处理器也一起失效，不报错。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    2493,
+    "writers"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    2566,
+    "CompositeServerHttpHeadersWriter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    3102,
+    "clear"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    2148,
+    "authenticationSuccessHandlers"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1913,
+    "addLogoutHandler"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "清单在这里装配，挨个调用的组合类在别的分区；回调出错会中断后续并让请求失败，不是纯通知。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-07",
+  "name": "资源服务器令牌验证方式三选一（OAuth2ResourceServerSpec 与 validateConfiguration）",
+  "what": "Bearer 令牌可以按 JWT、不透明令牌内省或按请求选认证管理器三种方式验证，同时只能用一种。",
+  "fixed": "configure 先登记缺省的拒绝处理器、入口点和「带 Bearer 的请求免 CSRF」，再校验组合，然后按 resolver、jwt、opaqueToken 的顺序装一个 AuthenticationWebFilter。",
+  "slot": "调 jwt(...)、opaqueToken(...) 或 authenticationManagerResolver(...) 之一。",
+  "check": "启动时（validateConfiguration 在 build 执行期）：一个都没配、JWT 和不透明都配、给了 resolver 又配另两种，都抛 IllegalStateException。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    4345,
+    "validateConfiguration"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    4352,
+    "jwt"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    4330,
+    "authenticationManagerResolver"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    4379,
+    "specifiedRequireCsrfProtectionMatcher"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "三种方式写死在代码里，不能登记第四种；装配时定下，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-08",
+  "name": "会话登记跟随会话变化（SessionRegistryWebFilter 与 OIDC 会话登记的 WebSession 套层）",
+  "what": "并发会话控制和 OIDC 后端登出靠登记表找会话；会话换号、失效、被访问时登记表要跟着变。",
+  "fixed": "开启后插一个过滤器，把交换对象的 getSession 换成套层：取会话时刷新最后访问时间，changeSessionId 后把记录搬到新号，invalidate 后删记录；并把并发控制和登记处理器放到各登录方式成功清单的最前。OIDC 版在登录成功时先写登记再走原成功处理。",
+  "slot": "提供 ReactiveSessionRegistry / ReactiveOidcSessionRegistry，配 maximumSessions 和超限处理器。",
+  "check": "启动时（configure）缺 ReactiveSessionRegistry 或超限处理器抛异常；直接操作 SessionStore 绕开套层没人拦。oneTimeTokenLogin 等其它登录方式不在插入名单里，无提示。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1658,
+    "filter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1713,
+    "changeSessionId"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1715,
+    "removeSessionInformation"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    1569,
+    "defaultSuccessHandlers"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    3975,
+    "saveSessionInformation"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "是固定的一层套层，没有让别人再叠层的位置和层次顺序；可换的只有登记表。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-09",
+  "name": "OIDC 后端登出过滤器流程（转换→校验令牌→登出）",
+  "what": "提供方直接调本应用通知用户已登出，要先验证登出令牌，再结束对应会话。",
+  "fixed": "匹配路径取 logout_token → 不匹配则放行 → 认证管理器按客户端注册解码并校验令牌 → 交给登出处理器；认证类错误回 400 JSON，服务类错误向上抛。EitherLogoutHandler 按表单里有无内部标记，分到「扇出到各会话」或「结束本会话」。",
+  "slot": "可换登出处理器或 logoutUri；转换器、认证管理器、解码器工厂只有包内 setter。",
+  "check": "运行时：claims 不合规由校验器一次收集全部错误后拒绝；缺 jwkSetUri 首次请求时才报。jti 只查非空，没有重放检测。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelLogoutWebFilter.java",
+    87,
+    "filter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelLogoutWebFilter.java",
+    96,
+    "authenticate"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelLogoutWebFilter.java",
+    106,
+    "logout"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/ServerHttpSecurity.java",
+    4850,
+    "OidcBackChannelLogoutWebFilter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelLogoutTokenValidator.java",
+    101,
+    "jwtId"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 filter 一个方法里，不是登记进来的；对使用者开放的只有登出处理器。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-10",
+  "name": "后端登出扇出：先从登记表摘除，失败再放回（OidcBackChannelServerLogoutHandler）",
+  "what": "一个登出令牌可能对应多个会话，要逐个结束；某个结束失败时记录不能丢。",
+  "fixed": "removeSessionInformation 取出并删掉匹配记录 → 逐个带会话 Cookie 向本应用内部登出地址 POST → 某个失败就 saveSessionInformation 写回并记下错误 → 有任何失败整体回 400 partial_logout。",
+  "slot": "实现 ReactiveOidcSessionRegistry；改 logoutUri、会话 Cookie 名。",
+  "check": "运行时：单个失败写回登记表并上报；进程在删与写回之间退出则记录丢失，没人处理。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+    95,
+    "removeSessionInformation"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+    102,
+    "saveSessionInformation"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+    110,
+    "handleLogoutFailure"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelServerLogoutHandler.java",
+    186,
+    "setLogoutUri"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S08",
+  "fit": "部分",
+  "gap": "每项只有「摘掉、失败放回」一步撤销，不是多步骤梯；步骤写死在方法里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-11",
+  "name": "RSocket 载荷拦截链（PayloadInterceptor / ContextPayloadInterceptorChain）",
+  "what": "RSocket 的建连和每种交互都要过认证、授权，并把得到的身份带给后面的业务处理器。",
+  "fixed": "SETUP、四种请求、channel 的后续每个载荷、metadataPush 都新建一条链挨个执行；链尾抓下当前 Reactor Context，用它执行被代理的 RSocket 调用；建连时得到的 Context 传给该连接上之后的所有请求。自带匿名、认证、授权三种拦截器，授权层拿不到 Authentication 就报错。",
+  "slot": "实现 intercept(exchange, chain)，决定是否调 chain.next；实现 Ordered 定位置（排序在装配类里做）。",
+  "check": "运行时：拦截器不调 next 或报错，请求就到不了处理器；清单为空构造时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/core/ContextPayloadInterceptorChain.java",
+    81,
+    "intercept"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/core/ContextPayloadInterceptorChain.java",
+    82,
+    "context"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/api/PayloadInterceptor.java",
+    38,
+    "intercept"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/core/PayloadInterceptorRSocket.java",
+    114,
+    "intercept"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authorization/AuthorizationPayloadInterceptor.java",
+    62,
+    "switchIfEmpty"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-12",
+  "name": "RSocket 凭据提取接口（PayloadExchangeAuthenticationConverter）",
+  "what": "从载荷元数据里取凭据的格式不止一种，认证拦截器只认统一的 Authentication。",
+  "fixed": "拦截器调 convert：空就不认证、直接往下传；有就交认证管理器，成功后把身份写进下游的 Context。",
+  "slot": "实现 convert 返回 Mono<Authentication>，用 setAuthenticationConverter 换上；自带新版认证元数据、旧版 Basic、旧版 Bearer 三种。",
+  "check": "运行时：认证失败由管理器抛异常；格式认不出时返回空，请求以未认证身份继续，靠授权层拦。缺省仍是已弃用的 Basic 转换器。",
+  "anchors": [
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authentication/PayloadExchangeAuthenticationConverter.java",
+    32,
+    "convert"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authentication/AuthenticationPayloadInterceptor.java",
+    75,
+    "convert"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authentication/AuthenticationPayloadInterceptor.java",
+    68,
+    "setAuthenticationConverter"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authentication/AuthenticationPayloadExchangeConverter.java",
+    52,
+    "PayloadExchangeAuthenticationConverter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个方法、同时只装一个实现，没有可选方法和默认行为的约定。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-13",
+  "name": "RSocket 授权规则表（PayloadExchangeMatcherReactiveAuthorizationManager）",
+  "what": "按交互类型、路由决定每个载荷适用哪条授权规则，没有规则覆盖就拒绝。",
+  "fixed": "按登记次序逐条匹配，第一条匹配的用它的授权管理器判定（带上路由变量）；一条都不匹配返回 AuthorizationDecision(false)。",
+  "slot": "builder().add(匹配器, 授权管理器)；匹配器可自己实现 PayloadExchangeMatcher（自带 setup、anyRequest、anyExchange、路由匹配）。",
+  "check": "启动时只查规则表非空（build 时）；次序写错（宽的在前）没人拦；漏掉的请求运行时缺省拒绝。",
+  "anchors": [
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authorization/PayloadExchangeMatcherReactiveAuthorizationManager.java",
+    57,
+    "fromIterable"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authorization/PayloadExchangeMatcherReactiveAuthorizationManager.java",
+    65,
+    "AuthorizationDecision"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/authorization/PayloadExchangeMatcherReactiveAuthorizationManager.java",
+    79,
+    "add"
+   ],
+   [
+    "rsocket/src/main/java/org/springframework/security/rsocket/util/matcher/PayloadExchangeMatcher.java",
+    41,
+    "matches"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "建好后不能换；条件和动作都是代码对象。",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": "路径首中表：按登记次序第一条命中生效"
+ },
+ {
+  "id": "Z11-14",
+  "name": "Kotlin DSL 的定制 bean 自动套用（Function1<XxxDsl,Unit> 按类型收集）",
+  "what": "公共的安全配置片段可以声明成 bean，每条过滤器链建立时自动套上，不用在每处 DSL 里重复写。",
+  "fixed": "DSL 构造时先套用类型为 (ServerHttpSecurityDsl)->Unit 的 bean，再反射找出所有「参数是带 @ServerSecurityMarker 类型的函数」的 DSL 方法，按参数类型取 bean 逐个套用（orderedStream）；之后才在 build 里执行使用者写的块，后写的覆盖先写的。",
+  "slot": "声明一个 (ServerFormLoginDsl) -> Unit 之类的 bean。",
+  "check": "编译器查 lambda 类型和 @DslMarker 的作用域；不同 DSL 方法之间的套用次序取决于反射顺序，无人检查。",
+  "anchors": [
+   [
+    "config/src/main/kotlin/org/springframework/security/config/web/server/ServerHttpSecurityDsl.kt",
+    82,
+    "applyFunction1HttpSecurityDslBeans"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/web/server/ServerHttpSecurityDsl.kt",
+    111,
+    "orderedStream"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/web/server/ServerHttpSecurityDsl.kt",
+    161,
+    "doWithMethods"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/web/server/ServerHttpSecurityDsl.kt",
+    175,
+    "findAnnotation"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/web/server/ServerHttpSecurityDsl.kt",
+    870,
+    "init"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X14/S31",
+   "X12/S20"
+  ],
+  "refine": ""
+ }
+]

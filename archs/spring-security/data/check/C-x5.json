@@ -1,0 +1,44 @@
+{"pages": [
+ {"page": "x5/P01-login-flow.md", "claims": 34,
+  "wrong": [
+   {"was": "查无此人默认改报「口令错误」，外面分不出账号存不存在", "now": "只能说单看这一处分不出；锁定、停用账号即使口令错也抛状态异常", "proof": "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java:182-197"},
+   {"was": "缓存里的旧数据让前置检查失败时重查", "now": "前置检查或口令比对失败都会重查", "proof": "core/…/AbstractUserDetailsAuthenticationProvider.java:157-170,182-199"},
+   {"was": "失败出口固定先清上下文（未说清范围）", "now": "只清本次请求线程上的，这里没删会话里已存的登录状态", "proof": "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java:420-428"},
+   {"was": "过滤器里串主线的 doFilter 是 private", "now": "private 的是内部重载，公开的 doFilter 没有 final", "proof": "web/…/AbstractAuthenticationProcessingFilter.java:232-239"},
+   {"was": "漏写：换一种登录方式是否查账号状态", "now": "补：一次性令牌登录缺省不查，要自己设检查器（源码注释写明）", "proof": "core/src/main/java/org/springframework/security/authentication/ott/OneTimeTokenAuthenticationProvider.java:52-53,89-98"}
+  ],
+  "skel": ["换号后 bind 失败时原来只清旧号，改为清当前号", "清身份再抛错时挂到原异常下，不盖掉", "通知失败后记审计也抛错时不再推翻已完成的登录", "压空行使骨架和全页回到行数限内", "规则 1、7 改成和骨架一致（原说检查、换号是 private 方法；入口拒绝的请求并不清身份）"],
+  "unsure": []},
+ {"page": "x5/P01-token-verify-flow.md", "claims": 24,
+  "wrong": [
+   {"was": "默认校验不含签发者，要用带 issuer 的那组", "now": "只给公钥地址造的不含；按签发者地址造的（JwtDecoders、withIssuerLocation）带", "proof": "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoders.java:93-94; NimbusJwtDecoder.java:239"},
+   {"was": "漏写：时钟余量", "now": "补：默认 60 秒", "proof": "oauth2/oauth2-jose/…/JwtTimestampValidator.java:54-79"}
+  ],
+  "skel": ["503 分支丢了原始原因，日志带上 cause", "边界补：令牌只认请求头；账号库故障是 500 不放行"],
+  "unsure": []},
+ {"page": "x5/P01-two-phase-assembly.md", "claims": 18,
+  "wrong": [
+   {"was": "漏写框架坑：共享对象", "now": "补：重复放覆盖、取不到返回 null", "proof": "config/src/main/java/org/springframework/security/config/annotation/AbstractConfiguredSecurityBuilder.java:175-187"}
+  ],
+  "skel": ["只交权限模块、不交验签模块时照样启动并放行付款：加必备模块名单（规则 6）", "补调用方 PaymentEntry（原来 Gate.admit 没人调）"],
+  "unsure": []},
+ {"page": "x5/S09-bind-identity-per-request.md", "claims": 20,
+  "wrong": [
+   {"was": "没包装的异步任务读到空身份", "now": "限定在默认的线程变量策略下", "proof": "core/src/main/java/org/springframework/security/core/context/ThreadLocalSecurityContextHolderStrategy.java:36-55"},
+   {"was": "前提是过滤器在最外层（当事实写）", "now": "标推断", "proof": "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java:78-87"}
+  ],
+  "skel": ["残留身份先清再记审计，审计抛错不再让残留留在线程上", "线程池拒绝后就地记审计若抛错，原来会把已完成的退款报成失败，改为接住记日志", "边界补：提权期间 carry 会把提权带进异步任务"],
+  "unsure": []}
+],
+"pick": {"tried": [
+  "短信之外再加扫码登录 → 登录固定步骤，对",
+  "接口带访问令牌、查过期和签发者 → 令牌逐步验，对",
+  "发邮件的异步任务里拿不到当前用户 → 临时换身份行，对",
+  "管理员扮成用户排查、下个请求退回 → 登录固定步骤，对",
+  "启动时缺验签就别起来 → 两阶段装配，对（页面原骨架做不到，已改）",
+  "重置密码链接只能用一次 → 原 go 指向 x14（上下文契约），错；改指 x8",
+  "不同角色看到不同菜单 → 原 go 指向 x1（插件），错；改指 x12",
+  "踢掉该用户所有会话、踢失败记录不丢 → S08，借的页是整体回退，已在 when 写清差别"
+ ],
+ "moved": ["Z20-05：从「带令牌或签名的请求」挪到「一次登录的固定步骤」（它是登录时装配用户）"],
+ "reworded": ["步骤登记成清单逐个跑.when", "就这几步，一个方法顺序写下来.when", "S08 可逆步骤梯.when", "带令牌或签名的请求.not（x14 去掉）", "go：x1→x14，x14（只用一次）→x8，限次数→x13，两条 x12 合一"]}}

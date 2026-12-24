@@ -1,0 +1,178 @@
+{
+ "unit": "M08",
+ "searches": [
+  {
+   "re": "enum \\w*(State|Status|Phase)\\b|compareAndSet\\(\\w*[Ss]tate|switch \\((this\\.)?\\w*[Ss]tate|transition",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "只有 AbstractConfiguredSecurityBuilder.BuildState 是状态（见 also_add Z08-01）；PasswordPolicyErrorStatus 是错误码枚举。"
+  },
+  {
+   "re": "AtomicBoolean|AtomicReference<|AtomicInteger",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "观测套层的 AtomicReference/AtomicInteger 是状态对象（also_add Z12-04）；AbstractSecurityBuilder.building 是只建一次（also_add Z08-02）；其余是发一次事件、写一次头、递归保护、计数、缓存。"
+  },
+  {
+   "re": "\\.getAndSet\\(|compareAndSet\\(|putIfAbsent|\\.add\\([^;]*\\)\\)\\s*\\{",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "没有新的认领一次性凭据的点：多为去重集合、只执行一次的标志、attribute 缺省填充。"
+  },
+  {
+   "re": "\\b(consume|redeem|claim|markUsed|invalidate[A-Z]\\w*)\\w*\\(",
+   "uncovered": 26,
+   "looked": 26,
+   "note": "按命中行看：几乎全是 JWT/元数据 Builder.claim() 与 invalidateHttpSession 开关；登出扇出已归 Z11-10。没有新的消费点。"
+  },
+  {
+   "re": "remove\\w*(Request|Token|Challenge|Nonce|Context|Options|Ticket)\\w*\\(",
+   "uncovered": 21,
+   "looked": 21,
+   "note": "SavedRequest 匹配后即删（HttpSessionRequestCache.getMatchingRequest）存的是原请求不是凭据，已归 Z14-05；CAS 票据缓存可重复命中；remember-me 删除是登出清理。"
+  },
+  {
+   "re": "\\bjti\\b|JTI\\b|[Rr]eplay",
+   "uncovered": 20,
+   "looked": 20,
+   "note": "除 DPoP（已记）外没有别处登记 jti：后端登出令牌和客户端断言只查非空或不查，见 near。"
+  },
+  {
+   "re": "OneTimeUse|InResponseTo|getInResponseTo|[Ss]ignature[Cc]ount|signCount|[Cc]ounter",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "InResponseTo 对照属已记的 Z23-03；断言 ID 不去重；WebAuthn 签名计数的比对在 webauthn4j 库里。"
+  },
+  {
+   "re": "[Nn]once",
+   "uncovered": 31,
+   "looked": 31,
+   "note": "看了 Digest、id token、CSP、刷新时 nonce 校验这几类；Digest nonce 无状态（OUT），CSP nonce 不核销。其余是常量和 getter。（其余文件按命中行判，均为常量、字段声明或配置开关。）"
+  },
+  {
+   "re": "if \\(!?(this\\.)?(is)?\\w*([Uu]sed|[Cc]losed|[Ss]tarted|[Bb]uilt|[Ss]aved|[Ee]xpired|[Ii]nitialized|[Cc]ommitted|[Aa]lready\\w*|[Cc]onfigured)(\\(\\))?\\)",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "提交钩子标志、构建状态、初始化缓存；只有构建器一族是多状态。"
+  },
+  {
+   "re": "(throw new|Assert\\.(state|isTrue|isNull))[^;]*(already|[Cc]annot be (called|set|changed|modified)|after |once|Once)",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "构建器两处（also_add）；anyRequest 之后不许再加（见 near）；其余是重复键检查。"
+  },
+  {
+   "re": "boolean is(Expired|Active|Invalidated|Revoked|Locked|Enabled|AccountNonLocked|Valid)\\b|void expire\\w*\\(",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "会话 expired 标志已归 Z03-08/Z14-08/Z15-26；账户四个布尔量只读、由检查链判，不流转。"
+  },
+  {
+   "re": "volatile (boolean|long|Instant|[A-Z]\\w*State)\\b",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "账本未归 X08 的文件没有命中。"
+  },
+  {
+   "re": "private (boolean|Instant) \\w*(ed|At)\\b[^(]*;",
+   "uncovered": 42,
+   "looked": 42,
+   "note": "按字段声明看，多为配置开关和值对象属性；进一步看了 authenticated（见 out_claim）、contextSaved、isSaveContextInvoked、anyRequestConfigured、authenticationManagerInitialized、SessionInformation.expired。"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z08-01",
+   "shape": "X08",
+   "variant": "P02",
+   "why": "AbstractConfiguredSecurityBuilder.java:414-465 有 UNBUILT→INITIALIZING→CONFIGURING→BUILDING→BUILT 五态枚举，doBuild :331-340 推进；add() :208 在 CONFIGURING 起拒收配置器，:218 在 INITIALIZING 时另记一笔补初始化。部分：手写流转，没有声明出来的转移图，别人填不了状态。"
+  },
+  {
+   "id": "Z08-02",
+   "shape": "X08",
+   "variant": "P02",
+   "why": "AbstractSecurityBuilder.java:36-54 用 AtomicBoolean 表达未建/已建：build() 第二次抛 AlreadyBuiltException，getObject() 在开建前抛错。部分：只有两态、手写判断；注意标志在 doBuild 之前就置位，所以「开建后、建完前」getObject 返回 null 而不报错。"
+  },
+  {
+   "id": "Z12-04",
+   "shape": "X08",
+   "variant": "P02",
+   "why": "ObservationFilterChainDecorator.java:309-318 用 compareAndSet 把当前观测按 无→before→after 推进，:385-403 每个观测按 0→1→2 走，越界调用静默忽略；响应式 server/ObservationWebFilterChainDecorator.java:720-757 是同样的 phase（多一个 close 到 3）。部分：手写流转，没有扩展点。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "config/src/main/java/org/springframework/security/config/annotation/web/AbstractRequestMatcherRegistry.java",
+    76,
+    "anyRequestConfigured"
+   ],
+   "why_not": "只有一个布尔量和一条「anyRequest 之后不许再加」的次序规矩（RequestMatcherDelegatingAuthorizationManager 同），是规则表 Z12-08 的约束，不是对象的状态流转。"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/core/session/SessionInformation.java",
+    61,
+    "expired"
+   ],
+   "why_not": "单向置位，唯一的判断者是 ConcurrentSessionFilter（已记 Z14-08 边界兑现），没有各方法按状态放行。"
+  },
+  {
+   "at": [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+    421,
+    "updatedSignCount"
+   ],
+   "why_not": "签名计数随每次登录推进，是「旧值再现即异常」的一种，但比对在 webauthn4j 库里，本仓库只取旧值、写新值（:407、:426，写回不带旧值条件），没有框架自己的固定判定。"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/savedrequest/HttpSessionRequestCache.java",
+    124,
+    "removeRequest"
+   ],
+   "why_not": "原请求匹配上即删、只重放一次，但它不是凭据，第二次来没有处置；已归 Z14-05。"
+  },
+  {
+   "at": [
+    "config/src/main/java/org/springframework/security/config/web/server/OidcBackChannelLogoutTokenValidator.java",
+    103,
+    "jti"
+   ],
+   "why_not": "后端登出令牌只查 jti 非空，不登记、不拒重放；没有「只认一次」。"
+  },
+  {
+   "at": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+    188,
+    "JwtTimestampValidator"
+   ],
+   "why_not": "客户端断言默认只校验 iss/sub/aud/exp/时间，不查 jti 重放。"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/util/OnCommittedResponseWrapper.java",
+    280,
+    "disableOnCommitted"
+   ],
+   "why_not": "「提交钩子只跑一次」的单个标志，已归 Z14-12。"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/core/context/ListeningSecurityContextHolderStrategy.java",
+    204,
+    "compareAndSet"
+   ],
+   "why_not": "同一个 Supplier 只发一次变更事件，单次置位，属 Z03-03。"
+  }
+ ],
+ "empty": {},
+ "out_claim": [
+  {
+   "id": "Z01-13",
+   "variant": "P02",
+   "why": "这是用一个布尔量表达 未认证/已认证 两态并限定谁能推进：UsernamePasswordAuthenticationToken.java:56 构造即未认证，:68-74 只有带权限的构造走 super.setAuthenticated(true)，:120-125 公开的 setter 拒绝置 true。可按部分收（两态、无转移图）；是否够机制请复查。"
+  }
+ ]
+}

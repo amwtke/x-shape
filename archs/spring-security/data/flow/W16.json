@@ -1,0 +1,411 @@
+{
+ "unit": "W16",
+ "results": [
+  {
+   "id": "Z12-24",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "先问 UserCache，没有才去 UserDetailsService 加载并放进缓存，同时记下这次用的是不是缓存。缓存条目不带版本号或期限，改口令、停用账号时要自己移除。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/www/DigestAuthenticationFilter.java",
+      156,
+      168
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "用手上这份口令算摘要和客户端给的比。比中就直接往下走，不回源确认；对不上且这份来自缓存时，才重新加载、覆盖缓存、重算一次。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/www/DigestAuthenticationFilter.java",
+      169,
+      176
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "重算后仍对不上就拒绝：清空安全上下文并回到认证入口。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/www/DigestAuthenticationFilter.java",
+      185,
+      193
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "摘要对上之后再看 nonce 是否过期，过期同样拒绝（NonceExpiredException）。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/www/DigestAuthenticationFilter.java",
+      198,
+      203
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "core/src/main/java/org/springframework/security/core/userdetails/UserCache.java",
+    48,
+    67
+   ]
+  },
+  {
+   "id": "Z17-07",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "「版本」是客户端配置拼出的指纹：签名算法、JWK Set 地址、客户端密钥的 SHA-256。clientId 和校验器工厂不在其中。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+      246,
+      258
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "按客户端 id 在 compute 里比指纹，相等就复用缓存的解码器，否则重建并装上当前工厂给的校验器。换 setJwtValidatorFactory 不会使旧缓存失效。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+      116,
+      130
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "重建时非对称算法用 JWK Set 地址建解码器；没配地址抛 invalid_client（拒绝）。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+      148,
+      161
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "HMAC 算法用客户端密钥建解码器，所以密钥换了要靠指纹里的摘要发现。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionDecoderFactory.java",
+      171,
+      173
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "密钥的期限不在缓存里管：验签通过后，认证提供者对 HMAC 客户端另查 clientSecretExpiresAt，过期即拒绝。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/JwtClientAssertionAuthenticationProvider.java",
+      128,
+      133
+     ]
+    }
+   ],
+   "outside": "解码器验签、JWK Set 的拉取与缓存由 Nimbus 和 NimbusJwtDecoder 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z17-08",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "按客户端 id 只建一次持有者，建时记下 jwkSetUrl，之后客户端改地址不生效；没配地址抛 invalid_client。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+      133,
+      139
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "期限写死 5 分钟：还没取过，或距上次成功拉取超过 5 分钟，就算过期。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+      221,
+      225
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "过期时释放读锁换写锁，拿到后再查一次才拉取，拿到锁前别人刷过就不重复拉。拉取抛错时时间戳不更新，也不返回旧值。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+      195,
+      219
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "拉取失败或状态码不是 200 都抛 invalid_client（拒绝）。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+      156,
+      163
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "取到集合后比公钥，一把都对不上直接拒绝，不会为此提前刷新，对方换证书要等缓存过期。",
+     "cite": [
+      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/X509SelfSignedCertificateVerifier.java",
+      90,
+      102
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-01",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "请求没带已授权客户端时：先查注册（查不到抛异常），再读存储；存着的令牌带着过期时刻。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+      124,
+      140
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "web 版顺序相反：先读存储，读不到才查注册。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/DefaultOAuth2AuthorizedClientManager.java",
+      160,
+      171
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "比对在 provider 里。刷新型：没有存量、没有刷新令牌或还没过期，就返回 null 表示「我不处理」。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshTokenOAuth2AuthorizedClientProvider.java",
+      85,
+      88
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "过期判断是当前时间晚于「过期时刻减时钟偏差（缺省 60 秒）」；没有过期时刻的令牌永远算没过期。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshTokenOAuth2AuthorizedClientProvider.java",
+      125,
+      128
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "过期就用刷新令牌换新的，构造新的已授权客户端返回。读、换、存之间没有锁，并发时可能各换一次。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RefreshTokenOAuth2AuthorizedClientProvider.java",
+      96,
+      103
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "换取抛授权异常：先交失败回调（缺省按错误码删存储），再原样抛出。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+      143,
+      149
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "换到就存回；返回 null 则退回原来那个，即使它已过期（比如过期又没有刷新令牌），调用方不能当它一定有效。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/AuthorizedClientServiceOAuth2AuthorizedClientManager.java",
+      150,
+      162
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z19-07",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "每次换令牌请求都重新向使用者的 jwkResolver 要当前 JWK，它就是「版本」；取不到抛 invalid_key。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+      118,
+      125
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "按注册 id 在 compute 里比缓存的 JWK 和当前这把是否 equals，相等就复用编码器。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+      158,
+      162
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "没缓存或对不上，就用当前 JWK 现建一个 NimbusJwtEncoder，覆盖旧的。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/endpoint/NimbusJwtClientAuthenticationParametersConverter.java",
+      163,
+      164
+     ]
+    }
+   ],
+   "outside": "JWT 签名由 Nimbus 完成；JWK 的轮换发生在使用者的 jwkResolver 里。",
+   "missing": []
+  },
+  {
+   "id": "Z20-13",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "发请求前向 manager 要已授权客户端，把它的访问令牌放进 Bearer 头。手上的令牌是否已被吊销，这里无从知道。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      278,
+      284
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "执行后看结果：正常响应、错误响应异常、授权异常三条路都送去判断，原响应或异常照常还给调用方，不重发。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      255,
+      269
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "判断依据：先取 WWW-Authenticate 里 bearer 的 error；没有再按 401→invalid_token、403→insufficient_scope 映射；都没有就当没事。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      304,
+      321
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "包成带注册 id 的 ClientAuthorizationException，转给失败处理器。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      299,
+      301
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "RestClient 拦截器的缺省失败处理器是空的：不自己配就永远不删缓存令牌。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+      127,
+      128
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "现成处理器只在错误码属于删除集合（缺省 invalid_token、invalid_grant）时删掉存储的客户端，下次 authorize 才重取。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/RemoveAuthorizedClientOAuth2AuthorizationFailureHandler.java",
+      113,
+      117
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "WebClient 过滤器只传 manager 构造时响应原样放行，不做任何处理；传注册仓库和存储的那个构造器才接上删除。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/reactive/function/client/ServletOAuth2AuthorizedClientExchangeFilterFunction.java",
+      194,
+      198
+     ]
+    }
+   ],
+   "outside": "令牌是否已吊销由资源服务器判断。",
+   "missing": [
+    {
+     "ring": "用之前比对",
+     "why": "本实例在用令牌前不比版本或期限，过时只能靠资源服务器拒绝来发现；过期检查在 authorize 的 provider 里"
+    }
+   ],
+   "check": [
+    "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/web/client/OAuth2ClientHttpRequestInterceptor.java",
+    127,
+    128
+   ]
+  },
+  {
+   "id": "Z22-06",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "公钥集合的来源：向 jwk_set_uri 发 GET，解析后存进本实例字段，原文交给 Cache。没有版本号。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      530,
+      539
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "组装 Nimbus 的取钥源：关掉提前刷新和限频；只有用缺省空缓存时才另开 Nimbus 自己的缓存。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      471,
+      475
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "Servlet：加锁后问 Nimbus 传来的判定器当前这份要不要刷新，要就把整个 Cache 清掉。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      545,
+      548
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "响应式：先在缓存集合里挑钥。挑不到时，只有令牌带的 kid 不在集合里才返回空去重取；没带 kid 或 kid 存在但不匹配，返回空列表。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/ReactiveRemoteJWKSource.java",
+      81,
+      103
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "缓存没有才真去拉取；自己接共享缓存时，应解析缓存读出的值。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      549,
+      551
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "拉取失败转成 RemoteKeySourceException，最终验签失败（拒绝）。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+      553,
+      562
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "响应式：没缓存先拉；上一步返回空就再拉一次后重挑。自己写时要限频、只让一个去取。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/ReactiveRemoteJWKSource.java",
+      72,
+      77
+     ]
+    }
+   ],
+   "outside": "何时要求刷新（refreshEvaluator）、按匹配条件挑钥和验签在 Nimbus 里；缓存实现是使用者给的 Spring Cache。",
+   "missing": []
+  }
+ ]
+}

@@ -1,0 +1,211 @@
+[
+ {
+  "id": "Z24-01",
+  "name": "WebAuthn 一次性挑战：options 过滤器发出、仓库暂存、验证时取出即删",
+  "what": "注册和登录都分两次请求：服务端要记住上次发出去的挑战和参数，下次只认这一份，并且只能用一次。",
+  "fixed": "第一次请求生成 options 并 save 到仓库，再写回浏览器；第二次请求先 load，取不到就拒绝（注册回 400，登录抛 BadCredentialsException），取到后先 save(null) 删掉，再交给验证。验证失败也已经删了。options 里带 5 分钟 timeout 发给浏览器，这两个仓库实现和两个过滤器都没有按它在服务端判过期。",
+  "slot": "实现 PublicKeyCredentialCreationOptionsRepository / PublicKeyCredentialRequestOptionsRepository（save 传 null 表示删除、load），默认实现存 HttpSession；创建挑战的仓库可由 WebAuthnConfigurer 换成 bean，请求挑战的仓库只能在过滤器上用 setter 换，而 WebAuthnConfigurer 直接 new 发放请求挑战的过滤器，走注解配置时这一侧换不到。",
+  "check": "运行时：第二次请求取不到 options 时，WebAuthnRegistrationFilter 回 400，WebAuthnAuthenticationFilter 抛 BadCredentialsException。发放方和验证方配了不同的仓库没有启动检查，只会表现为取不到。",
+  "anchors": [
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/PublicKeyCredentialCreationOptionsFilter.java",
+    114,
+    "repository.save"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/WebAuthnRegistrationFilter.java",
+    229,
+    "creationOptionsRepository.load"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/WebAuthnRegistrationFilter.java",
+    234,
+    "save(request, response, null)"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/WebAuthnAuthenticationFilter.java",
+    117,
+    "save(request, response, null)"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/PublicKeyCredentialCreationOptionsRepository.java",
+    32,
+    "interface PublicKeyCredentialCreationOptionsRepository"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/HttpSessionPublicKeyCredentialRequestOptionsRepository.java",
+    47,
+    "setAttribute"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "解决的是「跨两次请求的挑战值，发一次、认一次、用完即废」。不是缓存（X17，没有填充和失效通知），不是请求完成回调（X11），也没有持久意图重放（X15）；现有构形里没有「一次性消费」这一类。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-02",
+  "name": "WebAuthn 依赖方操作接口 WebAuthnRelyingPartyOperations（默认 Webauthn4J 实现）",
+  "what": "把「生成注册参数、登记凭据、生成登录参数、验证登录」四步收成一个接口，过滤器和认证提供者只认它，底层验证库可以整套换掉。",
+  "fixed": "过滤器和 WebAuthnAuthenticationProvider 只调接口。默认实现里顺序固定：登记时先查凭据号是否已存在，再用配置的 origin、rpId、发出的挑战交给 webauthn4j 验证，通过后才 save；登录时按 rawId 找记录、验证签名、更新签名计数和最后使用时间并保存，再取用户实体。生成 options 时先铺默认值（要求常驻密钥、5 分钟超时等），最后应用使用者的 customize。",
+  "slot": "整套实现接口并声明成 bean；只想改参数时给 setCustomizeCreationOptions / setCustomizeRequestOptions 两个 Consumer，或换 webAuthnManager。",
+  "check": "编译器要求实现四个方法。没有 bean 时 WebAuthnConfigurer.configure 装配默认实现，rpId 缺失在那时由 PublicKeyCredentialRpEntity.build 的断言拦下；验证不通过是运行时抛异常。allowedOrigins 为空集只过非空断言，没有启动检查。",
+  "anchors": [
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/WebAuthnRelyingPartyOperations.java",
+    32,
+    "interface WebAuthnRelyingPartyOperations"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+    272,
+    "webAuthnManager.verify"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+    298,
+    "userCredentials.save"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/Webauthn4JRelyingPartyOperations.java",
+    207,
+    "customize"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/WebAuthnConfigurer.java",
+    270,
+    "new Webauthn4JRelyingPartyOperations"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/authentication/WebAuthnAuthenticationProvider.java",
+    72,
+    "authenticate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-03",
+  "name": "Passkey 存储接口 UserCredentialRepository / PublicKeyCredentialUserEntityRepository",
+  "what": "凭据记录和用户实体存在哪里可以换：内存 Map 或 JDBC。",
+  "fixed": "依赖方实现、注册过滤器、页面过滤器、归属鉴权只通过两个接口读写；装配时先取共享对象，再取 bean，都没有才用内存实现。JDBC 实现的 save 是先 update，影响 0 行再 insert。",
+  "slot": "实现两个接口（按 id 查、按用户查、save、delete）并声明成 bean。",
+  "check": "编译器要求实现全部方法。没给 bean 时静默用内存实现，重启即丢，没有告警；JDBC 表缺失要到第一次查询才报错。",
+  "anchors": [
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/UserCredentialRepository.java",
+    33,
+    "interface UserCredentialRepository"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/PublicKeyCredentialUserEntityRepository.java",
+    30,
+    "interface PublicKeyCredentialUserEntityRepository"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/WebAuthnConfigurer.java",
+    176,
+    "getSharedOrBean"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/JdbcUserCredentialRepository.java",
+    155,
+    "updateCredentialRecord"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/management/MapUserCredentialRepository.java",
+    39,
+    "implements UserCredentialRepository"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-04",
+  "name": "默认页面模板 HtmlTemplates：值默认转义，原样插入要显式选",
+  "what": "拼 HTML 页面时，外部值默认做转义，避免漏转义。",
+  "fixed": "withValue 一律 htmlEscape，withRawHtml 原样放入；render 逐键替换后再扫一遍，还有 {{名字}} 没填就抛异常。",
+  "slot": "调用方给模板串和键值；每个占位符选 withValue 或 withRawHtml。",
+  "check": "运行时：render 发现未填占位符抛 IllegalStateException。选错成 withRawHtml 没有人拦。转义不处理花括号，按代码推断，值里带 {{abc}} 也会触发这个异常。",
+  "anchors": [
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/HtmlTemplates.java",
+    64,
+    "htmlEscape"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/HtmlTemplates.java",
+    79,
+    "values.put"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/HtmlTemplates.java",
+    102,
+    "IllegalStateException"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/registration/DefaultWebAuthnRegistrationPageGeneratingFilter.java",
+    118,
+    "withValue"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是一个输出侧的安全缺省（默认转义、漏填即报错），不回答任何构形的问题：没有多家实现、没有步骤链、也没有需要对账或缓存的状态。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-05",
+  "name": "WebAuthn 扩展项：按 extensionId 开放透传，不认识的返回扩展跳过",
+  "what": "浏览器扩展项种类会增加，加一种不应改选项对象的结构，遇到不认识的返回项也不能让整次请求失败。",
+  "fixed": "扩展项是「id + 值」的接口；通用序列化器按 extensionId 写成一个属性，整组写成一个对象；反序列化器逐个读键，只认 credProps，其余跳过并记 debug 日志。",
+  "slot": "发出方向：实现 AuthenticationExtensionsClientInput（或用 Immutable 版），经 customize 加进 options；值结构特殊的另给序列化器和 Mixin（如 credProtect）。返回方向只能改反序列化器。",
+  "check": "编译器要求实现 getExtensionId 和 getInput。返回里不认识的扩展静默跳过；扩展 id 写错没有任何检查。",
+  "anchors": [
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/api/AuthenticationExtensionsClientInput.java",
+    30,
+    "interface AuthenticationExtensionsClientInput"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/jackson/AuthenticationExtensionsClientInputSerializer.java",
+    45,
+    "getExtensionId"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/jackson/AuthenticationExtensionsClientOutputsDeserializer.java",
+    65,
+    "Skipping unknown extension"
+   ],
+   [
+    "webauthn/src/main/java/org/springframework/security/web/webauthn/jackson/CredProtectAuthenticationExtensionsClientInputMixin.java",
+    21,
+    "CredProtectAuthenticationExtensionsClientInputSerializer"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S29",
+  "fit": "部分",
+  "gap": "只靠键名区分、不认识的忽略，没有长度或版本号，也不是结构体末尾加字段；返回方向的认识列表写死在反序列化器里。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ }
+]

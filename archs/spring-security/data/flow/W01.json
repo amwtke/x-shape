@@ -1,0 +1,1188 @@
+{
+ "unit": "W01",
+ "results": [
+  {
+   "id": "R01+1",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有一个方法，没有默认实现：给一个认证令牌，交回 UserDetails；查不到就抛 UsernameNotFoundException。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/userdetails/AuthenticationUserDetailsService.java",
+      28,
+      39
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "预认证提供者用 setter 装入实现。没装的话，afterPropertiesSet 执行时断言失败；手工 new 又不经容器的要自己调。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/preauth/PreAuthenticatedAuthenticationProvider.java",
+      131,
+      134
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "CAS 提供者的便捷写法：给一个普通的 UserDetailsService，它用按名字转调的包装器套成本接口。",
+     "cite": [
+      "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+      198,
+      200
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "预认证：主体或凭据为空时返回 null（默认不抛错，让别的提供者接手），两者非空才调用实现。这里不校验凭据本身。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/preauth/PreAuthenticatedAuthenticationProvider.java",
+      92,
+      107
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "CAS：票据先交给票据校验器验过，再按断言取用户；取到后还要过账号状态检查。",
+     "cite": [
+      "cas/src/main/java/org/springframework/security/cas/authentication/CasAuthenticationProvider.java",
+      147,
+      153
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "返回的用户先过账号状态检查（锁定、停用、过期会抛异常），它的权限再加上附加权限，组成认证结果。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/preauth/PreAuthenticatedAuthenticationProvider.java",
+      108,
+      114
+     ]
+    }
+   ],
+   "outside": "CAS 票据校验由 CAS 客户端库完成；预认证的主体和凭据由前面的容器或网关认定。",
+   "missing": []
+  },
+  {
+   "id": "R01+3",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有 resolve 一个方法，按请求现场交回一个认证管理器，没有默认实现。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/AuthenticationManagerResolver.java",
+      33,
+      35
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "资源服务器配置：没给解析器时，包一个永远返回同一个管理器的解析器；然后交给 Bearer 过滤器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+      313,
+      325
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "自带的按匹配器分派实现：按登记顺序取第一个匹配的管理器，都不匹配就用默认管理器。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/RequestMatcherDelegatingAuthenticationManagerResolver.java",
+      83,
+      91
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "默认管理器一律抛 AuthenticationServiceException，所以没有任何匹配器认领时是拒绝，不是放行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/RequestMatcherDelegatingAuthenticationManagerResolver.java",
+      49,
+      53
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "认证过滤器：请求里取不出凭据就返回 null（这次不认证）；取出了才解析管理器并认证。管理器返回 null 抛 ServletException。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AuthenticationFilter.java",
+      280,
+      289
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "Bearer 过滤器同样先解析再认证。这里没有对 resolve 返回 null 做检查，实现里不要返回 null。",
+     "cite": [
+      "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+      181,
+      182
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "响应式版：resolve 或 authenticate 给出空结果时抛 IllegalStateException，不会当成已通过。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/authentication/AuthenticationWebFilter.java",
+      121,
+      128
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "R01+4",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有 createDecoder 一个方法：按上下文（客户端登记或证明上下文）造出解码器，没有默认实现。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoderFactory.java",
+      29,
+      39
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "OIDC 登录配置：容器里有且仅有一个匹配类型的 bean 就换上，多个直接抛错；没有就沿用自带的 OidcIdTokenDecoderFactory。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OAuth2LoginConfigurer.java",
+      359,
+      363
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "换码拿到令牌响应后，先向工厂要解码器，再用它解 ID Token。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+      242,
+      246
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "自带实现：造解码器、装校验器和声明类型转换器。每次调用都新造一个，这里没有缓存。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcIdTokenDecoderFactory.java",
+      133,
+      143
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "另一个自带实现（DPoP 证明）：按这次请求的上下文装校验器。自己换校验器工厂时，整套默认校验会被替换掉。",
+     "cite": [
+      "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+      81,
+      86
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "选 RS256 这类签名算法时必须配了 JWK Set 地址，没配抛异常，不会跳过验签。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcIdTokenDecoderFactory.java",
+      163,
+      172
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "解码或校验失败抛 JwtException，转成 invalid_id_token 认证失败。",
+     "cite": [
+      "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcAuthorizationCodeAuthenticationProvider.java",
+      250,
+      259
+     ]
+    }
+   ],
+   "outside": "验签、取 JWK 由 Nimbus 库完成。",
+   "missing": []
+  },
+  {
+   "id": "Z01-06",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有 updatePassword 一个方法，自带一个什么都不做的 NOOP，原样交回用户。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/userdetails/UserDetailsPasswordService.java",
+      27,
+      41
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "全局配置：容器里有这个类型的 bean 就装进认证提供者，没有就保持 NOOP，不提示。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeUserDetailsBeanManagerConfigurer.java",
+      96,
+      105
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "顺序：查到用户、过认证前检查和口令比对，再过认证后检查，最后才进成功处理，升级在成功处理里做。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      171,
+      179
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "服务不是 NOOP 且编码器认为该升级时，用本次提交的明文重新编码并存回；后续用返回的用户对象。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+      135,
+      143
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "响应式版顺序不同：口令比对通过后先升级，之后才做认证后检查。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+      112,
+      123
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "内存实现：用户不存在抛异常，否则就地改口令。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/provisioning/InMemoryUserDetailsManager.java",
+      159,
+      167
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "JDBC 实现默认不开启：没调 setEnableUpdatePassword(true) 时原样返回旧用户，什么也不写。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+      654,
+      665
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "响应式版不判断服务是不是 NOOP，需要升级时照样算一遍新哈希。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+      167,
+      176
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-07",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "用户来源只有一个必填方法：按用户名取用户。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/userdetails/UserDetailsService.java",
+      34,
+      49
+     ]
+    },
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "UserDetails 的四个账号状态方法都有默认实现，一律返回 true：不覆盖就永远视为正常。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/userdetails/UserDetails.java",
+      73,
+      103
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "容器里只有一个 UserDetailsService bean 时自动装进认证提供者；有多个只记警告，一个都不用。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authentication/configuration/InitializeUserDetailsBeanManagerConfigurer.java",
+      84,
+      95
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "认证时缓存没命中才查用户来源；查无此人默认改抛 BadCredentialsException，对外不暴露用户是否存在。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      141,
+      155
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "调实现取用户。返回 null 视为违反约定，连同其他异常一起包成内部认证错误，认证失败。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+      105,
+      122
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "取到用户后依次做认证前检查（含口令比对）和认证后检查，账号状态在这里起作用。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+      182,
+      199
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "响应式版：查无此人返回空流或抛异常都可以，两者都按凭据错误处理。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+      112,
+      123
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z02-01",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "必填 authorize；默认的 verify 只在结果非 null 且未放行时抛异常，返回 null（弃权）会放行。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthorizationManager.java",
+      42,
+      57
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "URL 授权：配置阶段把登记的规则合成一个管理器，交给 AuthorizationFilter 并挂进过滤器链。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+      129,
+      133
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "过滤器每次请求调 authorize。结果为 null 时直接放行到后面的链，只有明确的拒绝才抛异常。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+      96,
+      101
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "同步方法拦截器同样把 null 当放行；拒绝时走拒绝处理器。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      250,
+      266
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "身份是惰性取的：实现真的去读时，上下文里没有认证对象才抛“未找到认证”异常。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/access/intercept/AuthorizationFilter.java",
+      139,
+      146
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "响应式版相反：verify 里空流按拒绝处理。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/ReactiveAuthorizationManager.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "响应式方法拦截器也把空结果换成“不放行”，再走拒绝处理。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeReactiveMethodInterceptor.java",
+      157,
+      165
+     ]
+    }
+   ],
+   "outside": "方法拦截器由 Spring AOP 代理触发。",
+   "missing": []
+  },
+  {
+   "id": "Z02-03",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口每个方法都有默认实现，默认造的管理器不带角色层级、自定义前缀和附加要求。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthorizationManagerFactory.java",
+      42,
+      66
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "URL 配置：有用户提供的工厂 bean 就用它；否则造默认工厂，接上角色层级和角色前缀。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+      102,
+      114
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "方法安全：容器里的工厂 bean 设给表达式处理器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/method/configuration/PrePostMethodSecurityConfiguration.java",
+      126,
+      129
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "多因子的附加要求由这个构建器装进默认工厂，可再加条件决定何时要求。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/AuthorizationManagerFactories.java",
+      129,
+      139
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "表达式里调 hasRole：默认工厂时先剥掉写重的角色前缀，再向工厂要管理器。自定义工厂收到的是原样字符串。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/expression/SecurityExpressionRoot.java",
+      134,
+      145
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "默认工厂造完管理器后注入角色层级或 trustResolver；配了附加要求就用 allOf 套在前面。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/DefaultAuthorizationManagerFactory.java",
+      152,
+      172
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "表达式拿到的结果为 null 时按不通过处理，即拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/expression/SecurityExpressionRoot.java",
+      204,
+      207
+     ]
+    }
+   ],
+   "outside": "表达式的解析和求值由 Spring Framework 的 SpEL 完成。",
+   "missing": []
+  },
+  {
+   "id": "Z02-07",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口两个方法都必填：一个收对象本身，一个收 id 加类型。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/PermissionEvaluator.java",
+      33,
+      60
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "方法安全配置：容器里有 PermissionEvaluator bean 就设给表达式处理器。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/method/configuration/PrePostMethodSecurityConfiguration.java",
+      131,
+      134
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "处理器每次造表达式根对象时把评估器塞进去。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/expression/method/DefaultMethodSecurityExpressionHandler.java",
+      111,
+      114
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "表达式里的 hasPermission 直接取当前身份转给评估器，不经授权管理器工厂。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/expression/SecurityExpressionRoot.java",
+      295,
+      304
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "没配置时默认是一律返回 false 的评估器，只记一条 warn：拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/access/expression/DenyAllPermissionEvaluator.java",
+      44,
+      49
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "ACL 实现：对象为 null 返回 false，否则算出对象标识去查。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/AclPermissionEvaluator.java",
+      77,
+      83
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "查不到任何 ACL 记录时吞掉 NotFoundException，返回 false：拒绝。",
+     "cite": [
+      "acl/src/main/java/org/springframework/security/acls/AclPermissionEvaluator.java",
+      97,
+      109
+     ]
+    }
+   ],
+   "outside": "表达式由 Spring Framework 的 SpEL 求值。",
+   "missing": []
+  },
+  {
+   "id": "Z02-12",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "必填 handleDeniedInvocation；处理返回值被拒的版本有默认实现，退回调用版。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/MethodAuthorizationDeniedHandler.java",
+      44,
+      61
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "解析方法上的 @HandleAuthorizationDenied；没标就用抛异常的默认处理器。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeExpressionAttributeRegistry.java",
+      68,
+      75
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "有容器时按类型找唯一 bean，缺失或多个都抛 IllegalStateException。没有容器时改为反射新建。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeExpressionAttributeRegistry.java",
+      96,
+      110
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "拦截器发现拒绝：管理器自己实现了处理器接口就交给它，否则用默认处理器。处理器的返回值就是方法的返回值。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      288,
+      293
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "管理器再按这个方法解析出的处理器分派。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/PreAuthorizeAuthorizationManager.java",
+      92,
+      97
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "目标方法自己抛出 AuthorizationDeniedException 时，也走同一套处理器。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/AuthorizationManagerBeforeMethodInterceptor.java",
+      269,
+      279
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "默认处理器一定抛异常：拒绝。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/ThrowingMethodAuthorizationDeniedHandler.java",
+      34,
+      39
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "返回 null 的处理器：裁决结果本身是异常时照样抛出，否则用 null 顶替返回值。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authorization/method/NullReturningMethodAuthorizationDeniedHandler.java",
+      34,
+      40
+     ]
+    }
+   ],
+   "outside": "拦截器由 Spring AOP 代理触发。",
+   "missing": []
+  },
+  {
+   "id": "Z03-12",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口默认的 toBuilder 造出的是 SimpleAuthentication 的构建器，自定义类型不覆盖就拿不到同类对象。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/Authentication.java",
+      158,
+      160
+     ]
+    },
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "构建器的 credentials 默认抛 UnsupportedOperationException。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/Authentication.java",
+      195,
+      198
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "自带令牌在本类里覆盖 toBuilder，返回自己的构建器。自定义类型照这样写。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/UsernamePasswordAuthenticationToken.java",
+      133,
+      136
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "开启多因子注解后，后处理器给各认证过滤器打开合并开关；默认是关的。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/authorization/EnableMfaFiltersConfiguration.java",
+      47,
+      61
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "认证成功后，条件满足才调 toBuilder，把旧身份里新结果没有的权限并进去。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      259,
+      275
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "四个条件缺一就静默原样使用新结果：开关、已认证的旧身份、结果类自己声明了 toBuilder（继承来的不算）、同名。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      294,
+      314
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "直接调默认实现只记一条 debug 日志，复制内容后类型换成 SimpleAuthentication。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/core/SimpleAuthentication.java",
+      102,
+      112
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-01",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "encode 和 matches 必填，upgradeEncoding 默认 false。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/PasswordEncoder.java",
+      41,
+      67
+     ]
+    },
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "基类把三个公开方法定为 final，先处理 null 和空串（matches 返回 false），再调子类；升级判断默认 false。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/AbstractValidatingPasswordEncoder.java",
+      35,
+      66
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "没显式设置时用按前缀分派的 DelegatingPasswordEncoder，新口令用 bcrypt。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+      58,
+      59
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "认证时比对：没带凭据或 matches 返回 false，都抛 BadCredentialsException。",
+     "cite": [
+      "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+      83,
+      93
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "分派版按存储串里的 {id} 找编码器；找不到就交给兜底编码器。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+      241,
+      249
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "默认兜底编码器只抛异常（没有前缀或 id 不认识），不会算作匹配。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+      295,
+      309
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "升级判断：id 和当前算法不同就要升级，相同则问当前编码器。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/password/DelegatingPasswordEncoder.java",
+      267,
+      276
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "BCrypt 按存储的强度是否低于当前设置判断；格式不像 BCrypt 时抛异常。",
+     "cite": [
+      "crypto/src/main/java/org/springframework/security/crypto/bcrypt/BCryptPasswordEncoder.java",
+      133,
+      140
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-02",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有 authenticate 一个方法，成功返回目录条目，失败抛异常。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticator.java",
+      32,
+      41
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "验证器经提供者构造器传入，为 null 立刻报错。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+      149,
+      152
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "继承抽象基类时，DN 模板和用户搜索至少配一个。这个检查在 afterPropertiesSet 里，手工 new 的要自己调。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticator.java",
+      74,
+      77
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "提供者先拒绝空用户名和空口令，才往下走到验证器。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+      74,
+      83
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "提供者只调 authenticate；口令策略锁定、查无此人、目录故障分别换成对应的认证异常。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+      173,
+      191
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "绑定式实现：先逐个试 DN 模板，都不中再搜索；仍没绑定成功就抛凭据错误。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/BindAuthenticator.java",
+      76,
+      99
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "比对式实现：先按 DN 模板取条目，取不到再搜索，没有就抛查无此人。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/PasswordComparisonAuthenticator.java",
+      89,
+      109
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "本地属性比对或目录比对任一通过才返回条目，否则抛凭据错误。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/PasswordComparisonAuthenticator.java",
+      114,
+      126
+     ]
+    }
+   ],
+   "outside": "绑定和搜索由 Spring LDAP 与目录服务器执行。",
+   "missing": []
+  },
+  {
+   "id": "Z06-03",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "接口只有一个方法：给目录条目和用户名，返回权限集合。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/userdetails/LdapAuthoritiesPopulator.java",
+      33,
+      43
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "提供者构造器：不传装填器时用返回空权限的实现，传 null 则报错。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+      144,
+      147
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "身份验过之后才来取权限。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/LdapAuthenticationProvider.java",
+      195,
+      198
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "默认实现是 final：先查组成员关系，再加子类追加的角色，最后加默认角色。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/userdetails/DefaultLdapAuthoritiesPopulator.java",
+      208,
+      222
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "组查询：没配搜索基准时直接返回空集合。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/userdetails/DefaultLdapAuthoritiesPopulator.java",
+      224,
+      242
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "嵌套版覆盖组查询：逐层向上找父组，到最大深度就停；已见过的组不再递归，避免成环。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/userdetails/NestedLdapAuthoritiesPopulator.java",
+      171,
+      177
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "另一个实现不查目录组，改从 UserDetailsService 取权限，那边查无此人会抛异常。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/UserDetailsServiceLdapAuthoritiesPopulator.java",
+      44,
+      47
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "返回空集合不会导致认证失败：结果仍是已认证，只带 LDAP 这个认证因子权限和映射出的权限。",
+     "cite": [
+      "ldap/src/main/java/org/springframework/security/ldap/authentication/AbstractLdapAuthenticationProvider.java",
+      106,
+      110
+     ]
+    }
+   ],
+   "outside": "组搜索由 Spring LDAP 与目录服务器执行。",
+   "missing": []
+  },
+  {
+   "id": "Z12-20",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "三个方法都必填：自动登录、登录失败、登录成功。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/RememberMeServices.java",
+      73,
+      98
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "记住我配置把实现放进共享对象，表单和 Basic 过滤器从那里取用。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RememberMeConfigurer.java",
+      274,
+      275
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "同一个实例还要传给记住我过滤器。手工组装时两处配成不同实例不会有人检查。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/RememberMeConfigurer.java",
+      288,
+      289
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "上下文里已有身份就跳过；否则调 autoLogin，返回 null 表示这次不登录，请求照常往下走。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+      111,
+      118
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "自带基类的 autoLogin：没有 Cookie 返回 null；大多数校验失败清掉 Cookie 返回 null，发现盗用则清 Cookie 后抛异常。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+      138,
+      162
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "表单类认证成功时调 loginSuccess。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      397,
+      402
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "认证失败时先清上下文，再调 loginFail。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      422,
+      427
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "不配置时字段默认是空实现：autoLogin 返回 null，另两个什么都不做。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/NullRememberMeServices.java",
+      35,
+      47
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-04",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "四个方法都必填：新建、按 series 更新、按 series 查、按用户名删。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenRepository.java",
+      32,
+      42
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "仓库经这个唯一的构造器传入，字段上写的内存默认值会被覆盖，这里不查 null。自带内存实现重启即丢、多实例不共享。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      76,
+      81
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "登录成功：生成新的 series 和令牌存入。保存失败只记日志，登录照常成功，但不会发 Cookie。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      146,
+      156
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "自动登录：查不到、令牌对不上、过期都抛异常；令牌对不上时删掉该用户的全部令牌。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      104,
+      120
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "通过后换令牌值再写回。先查后改不是原子的，同一个 Cookie 的并发请求可能被判成盗用。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      125,
+      135
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "登出时按用户名删除该用户的全部令牌；认证对象为 null 时不删。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+      162,
+      165
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "JDBC 实现查询出错或无结果都返回 null，只记日志，上层按认不出处理：拒绝。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/JdbcTokenRepositoryImpl.java",
+      95,
+      111
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "内存实现遇到重复 series 抛异常；JDBC 实现靠数据库约束。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/rememberme/InMemoryTokenRepositoryImpl.java",
+      39,
+      45
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-13",
+   "steps": [
+    {
+     "ring": "定下接口里哪些必填、哪些有默认",
+     "say": "loadDeferredContext 有默认实现，包一层旧的 loadContext，读的时候才执行。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SecurityContextRepository.java",
+      80,
+      88
+     ]
+    },
+    {
+     "ring": "装上实现（登记或传入）",
+     "say": "配置里没指定时，用请求属性加 HTTP 会话的组合仓库。",
+     "cite": [
+      "config/src/main/java/org/springframework/security/config/annotation/web/configurers/SecurityContextConfigurer.java",
+      99,
+      105
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "请求进来只登记一个延迟读取，请求结束清掉线程上的上下文；这个过滤器不负责保存。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+      79,
+      87
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "认证成功处显式调 saveContext，不调就不会跨请求保留。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+      395,
+      398
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "会话实现：临时上下文或认证不存；空上下文则从会话里删除。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+      162,
+      174
+     ]
+    },
+    {
+     "ring": "主流程在哪一步调用它",
+     "say": "响应式版只有 save 和 load；WebSession 实现每次保存或删除都更换会话号。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/server/context/WebSessionServerSecurityContextRepository.java",
+      73,
+      84
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "会话里没有或类型不对都返回 null（类型不对只记 warn）。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+      214,
+      231
+     ]
+    },
+    {
+     "ring": "返回值或没填时怎么往下走",
+     "say": "读出 null 时补一个空上下文，即未登录；是否放行由后面的授权决定。",
+     "cite": [
+      "web/src/main/java/org/springframework/security/web/context/SupplierDeferredSecurityContext.java",
+      71,
+      78
+     ]
+    }
+   ],
+   "outside": "HTTP 会话的存储和失效在 Servlet 容器（响应式版在 Spring Framework 的 WebSession）里。",
+   "missing": []
+  }
+ ]
+}

@@ -1,0 +1,598 @@
+[
+ {
+  "id": "Z22-01",
+  "name": "JWT 解码固定流程（NimbusJwtDecoder / NimbusReactiveJwtDecoder）",
+  "what": "把一串令牌变成可信的 Jwt：解析、拒绝无签名、验签、claim 归一、校验，任何一步不过就抛异常。",
+  "fixed": "decode 依次：解析；PlainJWT 直接抛 BadJwtException；交 jwtProcessor 按构建器定下的算法和密钥验签；claimSetConverter 转换 claim；jwtValidator 校验，有错抛 JwtValidationException。令牌本身的问题抛 BadJwtException，取钥等故障抛 JwtException（响应式为取钥失败抛 IllegalStateException）。Nimbus 自带的 claim 校验被置空，只由 jwtValidator 管。响应式版步骤相同。",
+  "slot": "setJwtValidator、setClaimSetConverter 换两步；构建器 withIssuerLocation/withJwkSetUri/withPublicKey/withSecretKey/withJwkSource 定密钥来源和算法，jwtProcessorCustomizer 改处理器。",
+  "check": "运行时：decode 抛异常。装配：公钥构建器配了非 RSA 算法时 processor() 里 Assert.state 在 build() 时抛。setJwtValidator 只查非空，换上的校验器漏掉到期检查无人发现。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    139,
+    "decode"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    141,
+    "PlainJWT"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    196,
+    "validate"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    118,
+    "setJwtValidator"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusReactiveJwtDecoder.java",
+    168,
+    "jwtProcessor"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 decode 里，不是登记进来的；只有转换、校验、处理器几处能换，没有撤销。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-02",
+  "name": "JWT 校验项装配：缺省项补齐与 at+jwt 必备名单（JwtValidators）",
+  "what": "使用者自定义校验器时，不让类型、到期、证书绑定这些基本检查被无意漏掉。",
+  "fixed": "createDefaultWithValidators 按类型查传入列表，缺 X509 指纹、时间戳、typ 校验器就插到前面，交 DelegatingOAuth2TokenValidator 逐个问并汇总错误。AtJwtBuilder 按名字放好必备项，build() 时核对八个名字都在。时间类校验缺省容忍 60 秒时钟偏差；带 cnf.x5t#S256 的令牌取不到客户端证书就拒绝。",
+  "slot": "实现 OAuth2TokenValidator<Jwt> 传入；传同类型实例即替换缺省项；AtJwtBuilder.validators 按名字增删换。",
+  "check": "build() 时（使用者调用时，通常在装配 bean 时）AtJwtBuilder 对缺名字的 Assert.isTrue 抛错，只查名字在不在、不查换上的校验器做了什么。直接 new DelegatingOAuth2TokenValidator 交给解码器则无人补缺省项。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+    93,
+    "createDefaultWithValidators"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+    104,
+    "jwtTimestampValidator"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+    231,
+    "containsKey"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtTimestampValidator.java",
+    97,
+    "validate"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtValidators.java",
+    219,
+    "validators"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "本条只管往裁决栈里装哪些检查者；逐个问并汇总的循环在 oauth2-core 的 DelegatingOAuth2TokenValidator。",
+  "also": [],
+  "refine": "必备检查者名单：缺了自动补、或构建时报缺。"
+ },
+ {
+  "id": "Z22-03",
+  "name": "DPoP 证明校验：按请求现造解码器与校验栈（DPoPProofJwtDecoderFactory / DPoPAuthenticationProvider）",
+  "what": "验证请求方确实持有与访问令牌绑定的私钥，且证明只对本次请求有效。",
+  "fixed": "先用委托的 AuthenticationManager 验访问令牌；再按（证明、方法、URI、访问令牌）造 DPoPProofContext，现造解码器：typ 必须 dpop+jwt，只收 RSA/EC，公钥取自头里的 jwk 且不许带私钥。校验栈顺序：自定义项、htm、htu、iat、（有访问令牌时）jkt 指纹与 ath 哈希、重放检测；failOnError，第一个错就停。证明校验的任何失败统一报 invalid_dpop_proof。",
+  "slot": "setDPoPProofVerifierFactory 换整个工厂；setJwtValidatorFactory 换校验栈；createDefaultJwtValidatorFactory(validators) 追加检查，传入 iat 或重放校验器则替换缺省的。",
+  "check": "运行时：抛 OAuth2AuthenticationException；DPoP 证明头缺失或多个、Authorization 头多个，在 DPoPAuthenticationConverter 拒绝。换掉 jwtValidatorFactory 后少了哪项检查无人查。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+    81,
+    "createDecoder"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+    161,
+    "dPoPProofReplayValidator"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+    164,
+    "setFailOnError"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofJwtDecoderFactory.java",
+    112,
+    "createDefaultJwtValidatorFactory"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/DPoPAuthenticationProvider.java",
+    95,
+    "createDecoder"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-04",
+  "name": "DPoP 证明一次性使用与重放检测（DPoPProofReplayValidator）",
+  "what": "同一份证明（jti）只能用一次，防止被截获后重放。",
+  "fixed": "要有 jti 和 iat；iat 超出时钟偏差（缺省 30 秒）拒绝；对 jti 取 SHA-256 作键，连同过期时刻和公钥指纹 putIfAbsent 进缓存，已存在即拒绝（存不进也拒绝）。",
+  "slot": "构造时给一个 Spring Cache（多节点需给共享实现）；缺省 InMemoryCache。setClockSkew、setClock。",
+  "check": "运行时：返回校验失败。缓存实现的 putIfAbsent 是否原子、过期时间是否不短于时钟窗口，无人检查，仅约定。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    88,
+    "validate"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    136,
+    "putIfAbsent"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    106,
+    "isBefore"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    82,
+    "Cache"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "一次性值去重：不是缓存取值、不是限额、不是钩子选择；17 个构形没有“见过就拒”的变体。",
+  "also": [],
+  "refine": "一次性消费/防重放：键去重加有效期窗口。"
+ },
+ {
+  "id": "Z22-05",
+  "name": "重放缓存的容量上限（DPoPProofReplayValidator.InMemoryCache）",
+  "what": "防止大量证明把内存撑满，也防单个公钥占掉整个缓存。",
+  "fixed": "写入前按 10 秒间隔清过期项；总数到上限（缺省 10 万）先清一次，仍满就拒；按公钥指纹记数，超过每钥上限（缺省 1000）拒；写入撞键则把计数退回；清过期项时计数减回。",
+  "slot": "只能调 setMaxSize、setMaxRequestsPerKey；要别的策略就整个换 Cache。",
+  "check": "运行时：超限时 putIfAbsent 返回非空，请求被当作校验失败拒绝；setter 用 Assert 拒非正数。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    296,
+    "maxSize"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    309,
+    "maxRequestsPerKey"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    323,
+    "computeIfPresent"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/DPoPProofReplayValidator.java",
+    346,
+    "cleanup"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S26",
+  "fit": "部分",
+  "gap": "只有总量和每公钥两道固定上限，不是沿层级链记账；总量只查不锁；没有扩展点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-06",
+  "name": "远端 JWK 集缓存与换钥重取（SpringJWKSource / ReactiveRemoteJWKSource）",
+  "what": "验签公钥从授权服务器取来缓存；对方轮换密钥后能重新取到。",
+  "fixed": "Servlet：加锁，Nimbus 传来的 refreshEvaluator 说要刷新就 invalidate，再用 cache.get(uri, fetch) 取。响应式：先在缓存的集合里挑；挑不到且令牌带的 kid 不在集合里，才重取一次；kid 在而不匹配、或没带 kid，返回空不重取。自己写时要限频、同一时刻只让一个去取。",
+  "slot": "Servlet 可给 Spring Cache 和 RestOperations；响应式给 WebClient，或用 withJwkSource 整个换掉取钥函数。",
+  "check": "运行时：取不到钥抛 RemoteKeySourceException 转 JwtException，响应式为 IllegalStateException。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    542,
+    "getJWKSet"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    547,
+    "invalidate"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/ReactiveRemoteJWKSource.java",
+    96,
+    "getKeyByKeyId"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/ReactiveRemoteJWKSource.java",
+    70,
+    "get"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtDecoder.java",
+    420,
+    "Cache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "没有源头版本号，靠“要的 kid 不在”（Servlet 由库判断）发现过期；填充函数写死为 HTTP 取 JWKS。",
+  "also": [
+   "X17/S38",
+   "X07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-07",
+  "name": "解码器延迟建立，失败不缓存（SupplierJwtDecoder / SupplierReactiveJwtDecoder）",
+  "what": "授权服务器启动时不可达也能起应用：第一次解码时才建解码器。",
+  "fixed": "第一次 decode 调 supplier，成功后一直复用；抛异常包成 JwtDecoderInitializationException 且不记住，下次再建。响应式版放到 boundedElastic 上建，错误缓存时长为零。",
+  "slot": "构造时给 Supplier<JwtDecoder> / Supplier<ReactiveJwtDecoder>。",
+  "check": "运行时：首次解码时报 JwtDecoderInitializationException；配置错误因此推迟到第一个请求。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+    34,
+    "SingletonSupplier"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierReactiveJwtDecoder.java",
+    44,
+    "cache"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+    33,
+    "jwtDecoderSupplier"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/SupplierJwtDecoder.java",
+    53,
+    "JwtDecoderInitializationException"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-08",
+  "name": "按签发者选认证管理器（JwtIssuerAuthenticationManagerResolver 及响应式版）",
+  "what": "一个资源服务器信任多个签发方：按令牌里的 iss 找对应的验证器，不在信任名单的拒绝。",
+  "fixed": "不验签先读 iss（读不出即拒）；交 issuerAuthenticationManagerResolver 找管理器，找不到抛 InvalidBearerTokenException；再由该管理器完整验签。缺省实现先过信任判定，再按 issuer 现造解码器并缓存管理器（响应式失败不缓存）。",
+  "slot": "fromTrustedIssuers（名单或 Predicate），或构造时给自己的 AuthenticationManagerResolver<String>。",
+  "check": "运行时：未知或缺失的 issuer 抛异常。自己给的 resolver 若不核对信任名单，无人拦。",
+  "anchors": [
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+    151,
+    "resolve"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+    153,
+    "InvalidBearerTokenException"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+    209,
+    "trustedIssuer"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerAuthenticationManagerResolver.java",
+    210,
+    "computeIfAbsent"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtIssuerReactiveAuthenticationManagerResolver.java",
+    216,
+    "computeIfAbsent"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "没有显式登记表，键到实现的对应是一个函数（缺省按需现造）；重复登记无从谈起。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-09",
+  "name": "Bearer 令牌认证过滤器固定流程（BearerTokenAuthenticationFilter）",
+  "what": "把请求里的令牌认证成当前身份，失败时按 RFC 6750 回应，并清掉上下文。",
+  "fixed": "转换请求（格式错交入口点）；没有令牌放行；选 AuthenticationManager 认证；绑定了 DPoP 公钥的令牌当 Bearer 用则拒绝；与现有同名身份合并权限；新建上下文、设置、存库、放行。认证失败清上下文后交 failureHandler。错误对象构造时限定字符集，非法描述换固定文案。",
+  "slot": "AuthenticationConverter、AuthenticationManagerResolver、AuthenticationEntryPoint、AuthenticationFailureHandler、SecurityContextRepository。",
+  "check": "运行时。构造参数 Assert 非空；同时给自定义 converter 又调 setBearerTokenResolver 抛 IllegalArgumentException（调用 setter 时）。",
+  "anchors": [
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+    166,
+    "convert"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+    183,
+    "isDPoPBoundAccessToken"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+    213,
+    "clearContext"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/authentication/BearerTokenAuthenticationFilter.java",
+    181,
+    "authenticationManagerResolver"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/BearerTokenErrors.java",
+    57,
+    "DEFAULT_INVALID_REQUEST"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doFilterInternal 里，不是登记进来的；失败只清上下文，没有逐步撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-10",
+  "name": "请求里取令牌：多处来源只准一处，查询串和表单缺省关闭（DefaultBearerTokenResolver / ServerBearerTokenAuthenticationConverter）",
+  "what": "避免同一请求带两个令牌造成歧义，也避免令牌缺省从 URL 进日志。",
+  "fixed": "请求头、查询参数、表单体都取一遍，多于一个抛 invalid_request，空串抛错；请求头须匹配固定正则；查询串与表单两处缺省不读。",
+  "slot": "实现 BearerTokenResolver 整个替换（如 HeaderBearerTokenResolver），或用开关放开两处来源。",
+  "check": "运行时：抛 OAuth2AuthenticationException。自定义 resolver 不受“只准一处”约束，仅约定。",
+  "anchors": [
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/DefaultBearerTokenResolver.java",
+    65,
+    "resolveToken"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/DefaultBearerTokenResolver.java",
+    77,
+    "multiple"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/DefaultBearerTokenResolver.java",
+    50,
+    "allowUriQueryParameter"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/BearerTokenResolver.java",
+    45,
+    "resolve"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/web/server/authentication/ServerBearerTokenAuthenticationConverter.java",
+    84,
+    "size"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "所有来源都问一遍并要求恰好一个有值：不是认领链（不取第一个），不是裁决钩子，也不是可切换的多套算法。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-11",
+  "name": "claim 类型归一的转换器表（MappedJwtClaimSetConverter）",
+  "what": "各家签发的 claim 类型不一，统一成框架约定的类型。",
+  "fixed": "缺省给 aud/exp/iat/iss/jti/nbf/sub 各一个转换器，按名字可覆盖；convert 对表里每一项转换；有 exp 没 iat 时补一个。",
+  "slot": "withDefaults(Map<claim 名, Converter>) 覆盖或追加行，经 setClaimSetConverter 接入。",
+  "check": "运行时：时间转不了时抛异常，解码器转成 BadJwtException；claim 名写错不报错。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/MappedJwtClaimSetConverter.java",
+    152,
+    "convert"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/MappedJwtClaimSetConverter.java",
+    115,
+    "putAll"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/MappedJwtClaimSetConverter.java",
+    101,
+    "withDefaults"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/MappedJwtClaimSetConverter.java",
+    167,
+    "minusSeconds"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "行里只有类型转换，没有必填、范围、默认值的声明。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-12",
+  "name": "令牌到认证对象的翻译：主体与权限转换器（JwtAuthenticationConverter 等）",
+  "what": "不同签发方的 claim 布局不同，翻译成统一的主体和 GrantedAuthority。",
+  "fixed": "JwtAuthenticationConverter.convert 是 final：权限转换器出权限，固定加 Bearer 因子权限，再并上主体自带权限，造 JwtAuthenticationToken。缺省权限取 scope/scp 加 SCOPE_ 前缀。Delegating 组合逐个转换取并集。",
+  "slot": "setJwtGrantedAuthoritiesConverter、setJwtPrincipalConverter、setPrincipalClaimName；或整个换掉 jwtAuthenticationConverter。",
+  "check": "无：claim 名或类型配错只得到空权限（授权时才被拒）。整个换掉转换器（含改用 ReactiveJwtAuthenticationConverter）时因子权限不会自动补。",
+  "anchors": [
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtAuthenticationConverter.java",
+    54,
+    "final"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtAuthenticationConverter.java",
+    56,
+    "AUTHORITY"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtAuthenticationConverter.java",
+    80,
+    "setJwtGrantedAuthoritiesConverter"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/DelegatingJwtGrantedAuthoritiesConverter.java",
+    93,
+    "authoritiesConverter"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/JwtGrantedAuthoritiesConverter.java",
+    119,
+    "getAuthoritiesClaimName"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译器由配置指定或全部取并集，不按来源挑；没有“每家一个翻译器”的登记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-13",
+  "name": "不透明令牌自省接口与失败分类（OpaqueTokenIntrospector 及三个实现）",
+  "what": "不自带内容的令牌向授权服务器询问是否有效，并把回答变成主体。",
+  "fixed": "认证管理器调 introspect 再转认证对象。实现里依次：发请求、非 200 报错、active 不为真抛 BadOpaqueTokenException、claim 类型归一、authenticationConverter 出主体。BadOpaqueTokenException 回 401，其它 OAuth2IntrospectionException 当服务故障。",
+  "slot": "实现 OpaqueTokenIntrospector / ReactiveOpaqueTokenIntrospector；自带实现可换 authenticationConverter、请求构造和 builder 的 postProcessor。",
+  "check": "运行时。自己实现时抛哪种异常只靠约定，抛别的异常不会被转成认证失败。",
+  "anchors": [
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/OpaqueTokenAuthenticationProvider.java",
+    129,
+    "introspect"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/authentication/OpaqueTokenAuthenticationProvider.java",
+    131,
+    "BadOpaqueTokenException"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/introspection/OpaqueTokenIntrospector.java",
+    46,
+    "introspect"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/introspection/SpringOpaqueTokenIntrospector.java",
+    190,
+    "active"
+   ],
+   [
+    "oauth2/oauth2-resource-server/src/main/java/org/springframework/security/oauth2/server/resource/introspection/RestClientOpaqueTokenIntrospector.java",
+    99,
+    "introspect"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "接口只有一个必填方法，没有可选方法和缺省行为；用哪个实现由装配时给定。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-14",
+  "name": "签名时按 JWS 头选密钥（NimbusJwtEncoder）",
+  "what": "密钥集里有多把钥匙（轮换期间）时，决定用哪一把签。",
+  "fixed": "encode：头缺省 RS256；按算法、kid、指纹造匹配器向 JWKSource 查；一把都没有抛错；多于一把交 jwkSelector，缺省直接抛错、不猜；补上 kid/指纹后签名，签名器按 JWK 缓存。",
+  "slot": "构造给 JWKSource<SecurityContext>；setJwkSelector 定多把时选谁；withKeyPair/withSecretKey 构建器用单钥。",
+  "check": "运行时：encode 抛 JwtEncodingException。SecretKey 构建器在 algorithm() 时拒绝密钥支持不了的 MAC 算法。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+    190,
+    "selectJwk"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+    207,
+    "jwkSelector"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+    166,
+    "setJwkSelector"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/NimbusJwtEncoder.java",
+    214,
+    "computeIfAbsent"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "键匹配到多家时默认报错、由使用者的函数裁决；登记的是密钥数据而不是实现代码。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-15",
+  "name": "按签发地址发现元数据：固定顺序试端点并核对 issuer（JwtDecoderProviderConfigurationUtils）",
+  "what": "只给 issuer 就能配出解码器，同时防止拿到别家的元数据。",
+  "fixed": "依次试 OIDC 追加式、RFC 8414 插入式、OAuth 授权服务器三个 well-known 地址；4xx 试下一个，其它错误立即失败；要求有 jwks_uri；元数据里的 issuer 必须与给定值相等；算法集由 JWK 集推出。响应式版同样顺序。",
+  "slot": "无扩展点，只能给 RestOperations / WebClient。",
+  "check": "取元数据时抛 IllegalArgumentException / IllegalStateException；JwtDecoders.fromIssuerLocation 当场执行（通常在装配 bean 时），响应式 withIssuerLocation 推迟到首次解码。",
+  "anchors": [
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoderProviderConfigurationUtils.java",
+    109,
+    "oidcRfc8414"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoderProviderConfigurationUtils.java",
+    198,
+    "is4xxClientError"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/JwtDecoderProviderConfigurationUtils.java",
+    118,
+    "equals"
+   ],
+   [
+    "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/ReactiveJwtDecoderProviderConfigurationUtils.java",
+    128,
+    "concatMap"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "按固定顺序试几个地址取第一个成功的：既无各方声明能力求交集，也不是由轻到重的升级，也没有可登记的候选。",
+  "also": [],
+  "refine": ""
+ }
+]

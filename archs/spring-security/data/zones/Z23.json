@@ -1,0 +1,505 @@
+[
+ {
+  "id": "Z23-01",
+  "name": "SAML 响应的验签、解密、校验流水线（BaseOpenSamlAuthenticationProvider.process）",
+  "what": "身份提供方发回的响应要先确认来源和完整性，再做语义校验；各家部署对校验项、解密方式、结果对象的要求不同。",
+  "fixed": "反序列化后依次：响应级验签（有错立刻抛）→ 响应已签名才解密响应，未签名却带加密断言记错 → 响应校验（可配置成挪到断言之后）→ 逐个断言：验签，不过就跳过该断言；响应或断言有签名才解密断言；再做断言校验 → 响应和部分断言都未签名记错 → 有任何错误抛第一个 → 通过后才转换成认证对象。",
+  "slot": "六个可换步骤：响应解密器、响应校验器、断言解密器、断言校验器、结果转换器、是否把响应校验放到断言之后（公开 setter 在 opensaml5Main 的 OpenSaml5AuthenticationProvider 上，转给本类）；校验器返回 Saml2ResponseValidatorResult 错误清单。两个验签步骤是 final 字段，换不掉。",
+  "check": "运行时：process 收集 Saml2Error，reportErrors 抛第一个的 Saml2AuthenticationException；其它异常在 authenticate 里包成内部校验错误。装配时 setter 只拒 null。换掉默认校验器而没有拼上默认项时无人拦。默认断言校验给 5 分钟时钟偏差；OneTimeUse 条件恒判通过（不防断言重放），来源地址不查。公开的 OpenSaml5AuthenticationProvider 构造时用自己的 ResponseValidator、AssertionValidator、ResponseAuthenticationConverter 盖掉本类默认值（见 Z25-01、Z25-02）。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    328,
+    "process"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    336,
+    "responseSignatureErrors"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    367,
+    "allAssertionsSigned"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    131,
+    "setResponseValidator"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 process 方法里，使用者只能替换其中几步，不能登记、插入或重排。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-02",
+  "name": "出站 SAML 报文的生成模板与改写钩子（认证请求、登出请求、登出响应、元数据）",
+  "what": "报文的必填字段、签名和编码要由框架保证，同时允许使用者在签名前改字段。",
+  "fixed": "按请求定位登记 → 展开地址模板 → 填固定字段 → 调使用者的 parametersConsumer → 缺 ID 就补（元数据无此步）→ 按对方要求的绑定分两路：POST 把签名写进 XML 再 Base64；REDIRECT 先压缩编码，再对查询参数另行签名。元数据：建描述符 → 调 entityDescriptorCustomizer → 按开关签名 → 序列化。",
+  "slot": "Consumer<…> 改写报文对象（公开版本类上叫 setAuthnRequestCustomizer / setParametersConsumer）；relayStateResolver 生成 RelayState；可换 Clock；元数据用 entityDescriptorCustomizer。",
+  "check": "编译器只约束钩子的参数类型。运行时：build() 里 Assert 缺必填字段。签名在钩子之后，钩子改的内容会被签进去；钩子改坏字段无人检查。认证请求仅当对方要求或本方配置时才签名，登出请求和响应总是签。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/BaseOpenSamlAuthenticationRequestResolver.java",
+    145,
+    "resolve"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/BaseOpenSamlAuthenticationRequestResolver.java",
+    174,
+    "parametersConsumer"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/BaseOpenSamlAuthenticationRequestResolver.java",
+    180,
+    "Saml2MessageBinding.POST"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/BaseOpenSamlLogoutRequestResolver.java",
+    175,
+    "parametersConsumer"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/metadata/BaseOpenSamlMetadataResolver.java",
+    103,
+    "entityDescriptorCustomizer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "几个解析器各自把步骤写死在一个方法里，只在中间留一个改写钩子；步骤不是登记进来的，也没有统一的步骤失败处理。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-03",
+  "name": "发出的请求先暂存，回来时取出配对、用过即删（Saml2AuthenticationRequestRepository / Saml2LogoutRequestRepository）",
+  "what": "收到的回应要能对上自己发过的请求，并且同一条记录不该被反复使用。",
+  "fixed": "发出前 save → 回调时取出（登出按 RelayState 恒定时间比较后才认）→ 处理前先 remove（登录过滤器在认证之前删，登出响应过滤器在校验之前删）→ 用取出的请求 ID 比对回应的 InResponseTo。",
+  "slot": "实现两个仓库接口（load/save/remove）；自带 HttpSession 版（两种）和按 RelayState 存 Spring Cache 版（认证请求）；用 setXxxRepository 换。",
+  "check": "运行时：登出响应找不到存下的请求返回 400；认证响应带 InResponseTo 但找不到或对不上记 invalid_in_response_to。认证响应不带 InResponseTo 时直接放行（允许身份提供方主动发起）。CacheSaml2 版 remove 是先 get 后 evict，不是原子的；HttpSession 版认证请求 load 不比对 RelayState。自定义实现是否真删，无人检查。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/Saml2WebSsoAuthenticationRequestFilter.java",
+    116,
+    "saveAuthenticationRequest"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/Saml2WebSsoAuthenticationFilter.java",
+    141,
+    "removeAuthenticationRequest"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/HttpSessionLogoutRequestRepository.java",
+    107,
+    "MessageDigest.isEqual"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    248,
+    "storedRequest.getId"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/Saml2AuthenticationRequestRepository.java",
+    32,
+    "Saml2AuthenticationRequestRepository"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "要解决的是请求与回应的配对和一次性使用：不是完成回调（S18，没有人等回调）、没有期限（X16）、不是重启恢复（X15）；存哪儿的可替换只是外层（见 also），规则本身哪个构形都不是。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": "跨请求的挂起记录：按凭据取回、一次性消费"
+ },
+ {
+  "id": "Z23-04",
+  "name": "依赖方登记表 RelyingPartyRegistrationRepository（按 registrationId / 对方实体 ID 查）",
+  "what": "一个应用要同时对接多个身份提供方，每个请求要查到对应那一份配置。",
+  "fixed": "过滤器和解析器从请求里取出 registrationId 或对方实体 ID，只通过仓库接口查；查到后展开地址模板再用；按实体 ID 查到多条时返回 null，不猜。",
+  "slot": "每个对接方建一条 RelyingPartyRegistration 放进仓库；也可自己实现仓库接口，或换 RelyingPartyRegistrationResolver。",
+  "check": "构造时：InMemory 仓库构造函数拒绝空集合和重复的 registrationId，RelyingPartyRegistration 构造函数校验必填项和证书用途。运行时查不到返回 null，由调用方各自处理（跳过、401/400 或报错）。注意接口默认的按实体 ID 查找是拿实体 ID 当 registrationId 查。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/RelyingPartyRegistrationRepository.java",
+    28,
+    "RelyingPartyRegistrationRepository"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/InMemoryRelyingPartyRegistrationRepository.java",
+    64,
+    "duplicate identifier"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/InMemoryRelyingPartyRegistrationRepository.java",
+    90,
+    "size() > 1"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/DefaultRelyingPartyRegistrationResolver.java",
+    106,
+    "relyingPartyRegistrationRepository"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "登记的是一份份参数数据，不是各自写代码的实现者；处理逻辑只有一套。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-05",
+  "name": "按几种线索依次认领“这条报文属于哪个登记”",
+  "what": "回调地址里不一定带 registrationId，要有固定的退路。",
+  "fixed": "登录响应：先按存下的认证请求 → 再按路径变量 → 最后按报文 Issuer 查实体 ID，第一个得出结果的生效，都没有返回 null。登出请求：路径或当前认证里的 id，没有 id 才按 Issuer。登出响应生成：当前认证的 id 经解析器查，查不到再按 Issuer。",
+  "slot": "使用者只能换 RequestMatcher、请求仓库和登记仓库；线索和顺序写死。",
+  "check": "运行时：返回 null 后由过滤器报 relying_party_registration_not_found，或按开关放行过滤链。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/BaseOpenSamlAuthenticationTokenConverter.java",
+    109,
+    "tokenByAuthenticationRequest"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/BaseOpenSamlAuthenticationTokenConverter.java",
+    151,
+    "findUniqueByAssertingPartyEntityId"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/BaseOpenSamlLogoutRequestValidatorParametersResolver.java",
+    114,
+    "logoutRequestByEntityId"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/BaseOpenSamlLogoutResponseResolver.java",
+    147,
+    "findUniqueByAssertingPartyEntityId"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "顺序挨个问、第一个认领的生效，但候选是写死在方法里的几个私有步骤，不能登记新的认领者。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-06",
+  "name": "整个登记仓库的未命中加载缓存 CachingRelyingPartyRegistrationRepository",
+  "what": "登记来自远端元数据时不能每个请求都重新拉取。",
+  "fixed": "每次查询都走 cache.get(\"registrations\", loader)：没有时由缓存调 loader 装一整个仓库，之后复用。",
+  "slot": "构造时给 Callable 加载器；setCache 换 Spring Cache（过期和清除策略由它决定）。",
+  "check": "运行时：loader 返回 null 时 Assert 报错；加载抛异常由 Cache 抛出。过期与否无人检查，默认 ConcurrentMapCache 永不过期。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+    80,
+    "this.cache.get"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+    44,
+    "loader"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/CachingRelyingPartyRegistrationRepository.java",
+    95,
+    "setCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只有一个固定的键缓存整个仓库；能否做到同一时刻只加载一次，取决于注入的 Cache 实现；类本身不提供失效入口和“没有”的记录。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-07",
+  "name": "对方元数据的中立表示 AssertingPartyMetadata（XML 元数据、数据库行、手工配置都翻成它）",
+  "what": "身份提供方的信息可能来自联邦元数据、数据库或代码配置，验签和发报文的逻辑只应认一种形状。",
+  "fixed": "各来源各自翻译并经 builder 产出 AssertingPartyMetadata；元数据路径从 IDPSSODescriptor 取证书、签名算法、第一个支持的 SSO/SLO 绑定地址；核心代码只读接口方法，用时 mutate 出副本。",
+  "slot": "实现 AssertingPartyMetadata / AssertingPartyMetadataRepository（自带 OpenSAML 元数据版和 JDBC 版，JDBC 可换 RowMapper），或用 builder 手填。",
+  "check": "编译器约束接口方法；build/构造函数 Assert 实体 ID、SSO 地址和证书用途；元数据缺 IDPSSODescriptor、验签证书或 SSO 服务时抛 Saml2Exception（发生在加载元数据时，不一定是启动时）。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/AssertingPartyMetadata.java",
+    34,
+    "interface AssertingPartyMetadata"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/OpenSamlAssertingPartyDetails.java",
+    84,
+    "withEntityDescriptor"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/OpenSamlAssertingPartyDetails.java",
+    112,
+    "verification.isEmpty"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/JdbcAssertingPartyMetadataRepository.java",
+    190,
+    "mapRow"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/BaseOpenSamlAssertingPartyMetadataRepository.java",
+    107,
+    "withEntityDescriptor"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-08",
+  "name": "对方发起的单点登出处理流程（Saml2LogoutRequestFilter）",
+  "what": "收到登出请求时，先确认可信再清本地会话，并按协议回一个成功或失败的响应。",
+  "fixed": "解析出校验参数（不是登出请求就放行过滤链）→ 检查本方配了登出端点、绑定被允许 → 调校验器（默认先验签，不过即返回；再查签发方、目的地、用户名）→ 失败时尝试生成错误响应发回，生成不了返回 401 → 成功才执行 LogoutHandler → 生成成功响应并按绑定发送。",
+  "slot": "参数解析器、Saml2LogoutRequestValidator、Saml2LogoutResponseResolver、若干 LogoutHandler。",
+  "check": "运行时：任一检查不过抛 Saml2AuthenticationException，在过滤器里转成错误响应或 401；找不到登记返回 400。自定义校验器漏验签无人拦。当前没有认证时不比对用户名。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutRequestFilter.java",
+    119,
+    "doFilterInternal"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutRequestFilter.java",
+    197,
+    "logoutRequestValidator.validate"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutRequestFilter.java",
+    152,
+    "handler.logout"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/logout/BaseOpenSamlLogoutRequestValidator.java",
+    63,
+    "verifySignature"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/logout/Saml2LogoutRequestValidator.java",
+    25,
+    "Saml2LogoutRequestValidator"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在过滤器里，只能替换各步的实现；不能增删步骤。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-09",
+  "name": "本方发起登出后的响应处理流程（Saml2LogoutResponseFilter）",
+  "what": "身份提供方回来的登出响应要对得上、验得过，才算登出完成。",
+  "fixed": "匹配路径且带 SAMLResponse → 取出并删除存下的登出请求（没有返回 400）→ 按其 registrationId 找登记 → 要求配了响应端点、绑定被允许 → 调校验器（默认先验签，再查签发方、目的地、状态、InResponseTo）→ 通过后调 LogoutSuccessHandler。",
+  "slot": "Saml2LogoutResponseValidator、LogoutSuccessHandler、请求仓库、登记解析器。",
+  "check": "运行时：逐步检查，失败分别返回 400 或 401，不调成功处理器。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutResponseFilter.java",
+    123,
+    "removeLogoutRequest"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutResponseFilter.java",
+    176,
+    "logoutResponseValidator.validate"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/authentication/logout/Saml2LogoutResponseFilter.java",
+    182,
+    "onLogoutSuccess"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/logout/BaseOpenSamlLogoutResponseValidator.java",
+    58,
+    "verifySignature"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/logout/Saml2LogoutResponseValidator.java",
+    25,
+    "Saml2LogoutResponseValidator"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在过滤器里，只能替换校验器和成功处理器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-10",
+  "name": "数据库里证书字段的反序列化白名单（AllowlistObjectInputFilter）",
+  "what": "从数据库读回的二进制做 Java 反序列化，被篡改时不能实例化任意类。",
+  "fixed": "读流前挂 ObjectInputFilter：只许列出的类，其余拒绝，并限深度、引用数、数组长度、字节数；与 JVM 全局过滤器合并；读出后再逐个确认元素类型。",
+  "slot": "默认失败关闭；要放宽只能用 setCredentialsDeserializer 整个换掉反序列化器。",
+  "check": "运行时：过滤器返回 REJECTED，readObject 抛异常；自定义反序列化器是否安全无人检查。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/JdbcAssertingPartyMetadataRepository.java",
+    250,
+    "ALLOWLIST"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/JdbcAssertingPartyMetadataRepository.java",
+    272,
+    "setObjectInputFilter"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/JdbcAssertingPartyMetadataRepository.java",
+    302,
+    "!*"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/JdbcAssertingPartyMetadataRepository.java",
+    232,
+    "setCredentialsDeserializer"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是“默认只放行名单内的类”的输入安全缺省：名单写死、没有登记新行的入口（不是 X03），也不是资源配额（X13）。",
+  "also": [],
+  "refine": "外部输入的安全缺省"
+ },
+ {
+  "id": "Z23-11",
+  "name": "入站 SAML 报文解码的安全缺省（Saml2Utils 解码器）",
+  "what": "外部报文可能是畸形 Base64 或压缩炸弹。",
+  "fixed": "解码固定顺序：按需做严格 Base64 检查 → 解码 → 按需解压，解压输出超过 1MB 即失败。",
+  "slot": "无扩展点；调用方只选 inflate 和 requireBase64 两个开关。",
+  "check": "运行时：超限或非法编码抛异常。1MB 上限只在解压路径生效（POST 不解压则无此限）；requireBase64 只有两个登录响应转换器打开，登出路径没有，靠各调用方自觉。src/opensaml5Main 的 authentication/logout 包里还留着一份没有 1MB 上限的同名旧拷贝；该目录内只用到它的 samlEncode，打 jar 时重名类应以 src/main 为准（按 gradle 配置推断）。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/internal/Saml2Utils.java",
+    135,
+    "checkAcceptable"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/internal/Saml2Utils.java",
+    199,
+    "MAX_SIZE"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/internal/Saml2Utils.java",
+    212,
+    "exceeded maximum size"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/BaseOpenSamlAuthenticationTokenConverter.java",
+    214,
+    "requireBase64"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "单个固定的输入上限和格式检查：没有扩展点，也不是配额记账或背压（X13 各变体都对不上）。",
+  "also": [],
+  "refine": "外部输入的安全缺省"
+ },
+ {
+  "id": "Z23-12",
+  "name": "OpenSAML 全局只初始化一次，定制只能赶在第一次（OpenSamlInitializationService）",
+  "what": "第三方库的全局注册表要在任何使用前初始化一次，使用者的定制不能被悄悄丢掉。",
+  "fixed": "原子标志抢到的那次执行库初始化再调定制回调；各使用类在静态块里调 initialize()；requireInitialize 发现已初始化过就抛异常。",
+  "slot": "requireInitialize(Consumer<XMLObjectProviderRegistry>)。",
+  "check": "运行时：requireInitialize 晚到抛 Saml2Exception。标志在初始化完成前就置位，并发的其他线程不会等；初始化失败后不会重试。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+    113,
+    "compareAndSet"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+    106,
+    "requireInitialize"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/core/OpenSamlInitializationService.java",
+    121,
+    "registryConsumer.accept"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    96,
+    "OpenSamlInitializationService.initialize"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "只有一处运行期判断“必须是第一次”，不是可供工具检查的声明；initialize() 静默忽略重复调用。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-13",
+  "name": "OpenSAML 版本隔离接口 OpenSamlOperations",
+  "what": "业务逻辑不直接依赖某一版 OpenSAML 的签名、验签、解密、序列化 API。OpenSaml5 实现里：默认 RSA-SHA256 签名；验签把配置的全部证书都当可信（可同时放新旧证书轮换），XML 签名另查签名结构，错误收成清单返回。",
+  "fixed": "各 Base 类只通过接口调用；公开的版本类（opensaml5Main）把自己的 OpenSaml5Template 传给 Base 类。同一份接口由构建脚本复制到各包。",
+  "slot": "实现八个操作（build、deserialize、serialize、签名、验签、解密）；目前仓内只有 OpenSAML 5 一套。",
+  "check": "编译器：少实现一个方法编译不过。验签结果以 Saml2Error 清单返回，由调用方决定是否抛。",
+  "anchors": [
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/internal/OpenSamlOperations.java",
+    42,
+    "interface OpenSamlOperations"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/internal/OpenSamlOperations.java",
+    56,
+    "withVerificationKeys"
+   ],
+   [
+    "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/authentication/BaseOpenSamlAuthenticationProvider.java",
+    412,
+    "withVerificationKeys"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/internal/OpenSaml5Template.java",
+    124,
+    "implements OpenSamlOperations"
+   ],
+   [
+    "saml2/saml2-service-provider/src/opensaml5Main/java/org/springframework/security/saml2/internal/OpenSaml5Template.java",
+    361,
+    "ExplicitKeySignatureTrustEngine"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "包内接口，使用者接不进来；本版本只带一套实现，没有选择规则。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ }
+]

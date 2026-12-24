@@ -1,0 +1,337 @@
+[
+ {
+  "id": "Z10-01",
+  "name": "授权服务器子配置器两轮装配（AbstractOAuth2Configurer 表）",
+  "what": "授权服务器有十来个端点，一个总 Configurer 把各端点的子配置器放在一张表里统一装配。",
+  "fixed": "总配置器 init 按表的插入顺序逐个调子配置器 init 并收它的 RequestMatcher，拼成 endpointsMatcher（另加 JWK 端点），用它豁免 CSRF；configure 阶段先补元数据回调，再按同一顺序逐个调 configure。OidcConfigurer 里面又套一张同样的表。六个端点固定建表，其余在使用者调对应 DSL 时才加入；设备授权与设备验证端点成对加入。",
+  "slot": "子类实现 init、configure、getRequestMatcher 三个方法（类是包内可见，只有框架自己能加）；使用者通过各端点的 Customizer 改子配置器。",
+  "check": "编译器：三个方法是抽象的。启动时：init 里 validateAuthorizationServerSettings 检查 issuer 是合法 URL 且无 query、fragment；缺 AuthorizationServerSettings 之类必需 bean 时 getBean 抛异常。过滤器位置由各子类自己写的 addFilterBefore/After 决定，无人统一校验。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+    390,
+    "configurers.values"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+    506,
+    "configurer.configure"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AbstractOAuth2Configurer.java",
+    37,
+    "init"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+    533,
+    "configurers.put"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+    398,
+    "OrRequestMatcher"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OidcConfigurer.java",
+    121,
+    "configurers.values"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤表是框架内部的 Map，使用者登记不进新端点；只有 init、configure 两轮，没有撤销和提前结束；顺序就是插入顺序，没有声明式排序。",
+  "also": [],
+  "refine": "两轮装配（先全部 init 收匹配器，再全部 configure）"
+ },
+ {
+  "id": "Z10-02",
+  "name": "端点认证链的装配：默认清单、自定义插队首、整表可改",
+  "what": "每个协议端点要能加自己的请求解析器和认证提供者，又不丢框架自带的。",
+  "fixed": "先建默认清单，使用者追加的整批插到下标 0，再把整张表交给使用者的 Consumer 任意增删改；认证提供者逐个 postProcess 后登记进 HttpSecurity，转换器整表包成 DelegatingAuthenticationConverter 装到端点过滤器上；成功和失败处理器非空才覆盖过滤器默认值。多个端点配置器照抄这一段。",
+  "slot": "authenticationProvider(s)、xxxRequestConverter(s)、ResponseHandler、errorResponseHandler。",
+  "check": "编译器：类型受接口约束；单个追加的参数为 null 时 Assert.notNull 立即抛。启动时：configure 阶段构造 DelegatingAuthenticationConverter 时转换器表为空会抛（Assert.notEmpty）；提供者表被删空、或自定义项排在前面抢走默认项的请求，没有检查。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2TokenEndpointConfigurer.java",
+    195,
+    "addAll"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2TokenEndpointConfigurer.java",
+    197,
+    "authenticationProvidersConsumer.accept"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2TokenEndpointConfigurer.java",
+    199,
+    "authenticationProvider"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2TokenEndpointConfigurer.java",
+    218,
+    "DelegatingAuthenticationConverter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2ClientAuthenticationConfigurer.java",
+    225,
+    "addAll"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "本分区只是认领链的排队这一半；挨个问、第一个认领的循环在 DelegatingAuthenticationConverter 和 ProviderManager（别的分区）。",
+  "also": [],
+  "refine": "默认清单 + 插队首 + 整表编辑"
+ },
+ {
+  "id": "Z10-03",
+  "name": "框架默认回调与使用者回调按固定先后拼接（andThen）",
+  "what": "发现文档、令牌声明、授权请求校验这些地方，框架自己要写一份，使用者还要能改，启用的功能之间也要能往里添。",
+  "fixed": "框架或其它子配置器的默认回调先执行，使用者的后执行（发现文档：addDefault… 累加后再 andThen 使用者的；令牌声明：默认 customizer 之后调使用者 bean）。授权码请求校验器：使用者的会替换默认校验器，但框架追加的「未启用 OIDC 就拒绝 openid」仍接在后面，替换不掉。",
+  "slot": "使用者给 Consumer 或 OAuth2TokenCustomizer bean；框架内部用 addDefault…Customizer、addProvided…Validator 追加。",
+  "check": "编译器：类型。运行时：追加的校验器对含 openid 的请求抛 invalid_scope。使用者回调覆盖掉默认写入的字段，没有检查。PAR 端点只有在未启用 OIDC 时才拿到校验器，且用的是新建的默认校验器，不是授权端点上使用者替换的那个。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2ConfigurerUtils.java",
+    173,
+    "defaultJwtCustomizer.customize"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2ConfigurerUtils.java",
+    174,
+    "jwtCustomizer.customize"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerMetadataEndpointConfigurer.java",
+    108,
+    "andThen"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationEndpointConfigurer.java",
+    365,
+    "andThen"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+    448,
+    "addDefaultAuthorizationServerMetadataCustomizer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤只有「框架的」和「使用者的」两段，先后写死在装配代码里；靠共享的 builder 或 context 传话，没有撤销和提前结束。",
+  "also": [
+   "X12"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-04",
+  "name": "组件查找与缺省：DSL 显式值 → 共享对象 → bean → 内置默认",
+  "what": "OAuth2、SAML2、一次性令牌的各个配置器都要拿到仓库、服务、解码器等组件，使用者可能在 DSL 里给、给成 bean、或者什么都不给。",
+  "fixed": "依次看 DSL 设过的值、HttpSecurity 的共享对象、应用上下文里的 bean，最后建内置默认（多为内存实现）；OAuth2ClientConfigurerUtils、OAuth2ConfigurerUtils 把结果写回共享对象，让各配置器用同一个实例。客户端仓库、RegisteredClientRepository、AuthorizationServerSettings 没有默认值。",
+  "slot": "声明对应类型的 bean，或在 DSL 上 set。",
+  "check": "启动时（SecurityFilterChain 装配时）：没有默认值的组件缺失则 getBean 抛异常；OAuth2AuthorizedClientRepository / Service 有多个时 OAuth2ClientConfigurerUtils 抛 NoUniqueBeanDefinitionException。但多数走 getIfUnique：同类型有多个且无 @Primary 时不报错，静默落到内置默认（如 InMemoryOAuth2AuthorizationService）。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OAuth2ClientConfigurerUtils.java",
+    48,
+    "getSharedObject"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OAuth2ClientConfigurerUtils.java",
+    82,
+    "NoUniqueBeanDefinitionException"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2ConfigurerUtils.java",
+    76,
+    "InMemoryOAuth2AuthorizationService"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2ConfigurerUtils.java",
+    208,
+    "getIfUnique"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OAuth2LoginConfigurer.java",
+    480,
+    "RestClientAuthorizationCodeTokenResponseClient"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/ott/OneTimeTokenLoginConfigurer.java",
+    386,
+    "InMemoryOneTimeTokenService"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "装配时定一次，运行中不换；没有按名字登记多套实现的表，只是单槽缺省。",
+  "also": [],
+  "refine": "显式值 > 共享对象 > bean > 内置默认"
+ },
+ {
+  "id": "Z10-05",
+  "name": "资源服务器令牌格式二选一与互斥检查（jwt / opaqueToken / resolver）",
+  "what": "一个资源服务器只能按一种方式认 bearer 令牌，配两种或一种不配都要拦下。",
+  "fixed": "init 开头 validateConfiguration：没给 authenticationManagerResolver 时 jwt 和 opaqueToken 必须恰好一个；给了则两个都不许有。之后按选中的子配置器建认证提供者，configure 时装 BearerTokenAuthenticationFilter。",
+  "slot": "jwt(…)、opaqueToken(…) 子配置器，或自己给 AuthenticationManagerResolver（按请求挑认证器）。",
+  "check": "启动时：validateConfiguration 的三条 Assert.state（在 init 里跑）。子配置器里给了 authenticationManager 时，同时设的 decoder、转换器静默不用。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+    301,
+    "validateConfiguration"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+    342,
+    "Assert.state"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+    347,
+    "Assert.state"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+    351,
+    "Assert.state"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/resource/OAuth2ResourceServerConfigurer.java",
+    400,
+    "jwtConfigurer.getAuthenticationProvider"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选固定是两种外加自定义 resolver，不能按名登记；装配时定下，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-06",
+  "name": "OIDC 后端通道注销：按登记的会话逐个扇出，失败的放回",
+  "what": "身份提供方发一个注销令牌，客户端要把它名下的所有本地会话都注销掉。",
+  "fixed": "过滤器把请求转成令牌、认证（验签和声明校验），再交给处理器：从 OidcSessionRegistry 取出并移除匹配的会话记录，对每个会话带会话 Cookie 向本应用注销端点发一次内部 POST；失败的记录放回登记表，整体回 partial_logout。内部请求靠 _spring_security_internal_logout 参数走另一条注销处理器。登录时登记、会话改号时迁移、销毁时删除由 OAuth2LoginConfigurer 装的策略和监听器维护。",
+  "slot": "OidcSessionRegistry bean、logoutUri 或自定义 LogoutHandler。",
+  "check": "运行时：令牌缺 events、iss、aud、iat、jti，sub 与 sid 全空，或带 nonce 时校验失败回 400；jti 只要求存在，本分区代码不查重放。内部注销参数只按是否存在来分路。放回的记录没有自动重试。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+    88,
+    "removeSessionInformation"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+    95,
+    "eachLogout"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutHandler.java",
+    101,
+    "saveSessionInformation"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcBackChannelLogoutFilter.java",
+    114,
+    "logoutHandler.logout"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/client/OidcLogoutConfigurer.java",
+    305,
+    "_spring_security_internal_logout"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「一个外部事件要作废一批关联会话，部分失败怎么办」：没有撤销（不是步骤链），没有持久意图日志和自动恢复（不是 X15），也没有订阅者清单（不是通知链）。",
+  "also": [],
+  "refine": "扇出处理、失败项放回登记表"
+ },
+ {
+  "id": "Z10-07",
+  "name": "授权服务器请求上下文：设入、放行、finally 清除（AuthorizationServerContextFilter）",
+  "what": "端点代码要拿到当前请求的 issuer 和服务器设置，又不能串到下一个请求。",
+  "fixed": "解析 issuer（配置了就用配置值，否则从请求 URL 去掉端点路径推出），建上下文放进 AuthorizationServerContextHolder，走后续过滤器，finally 里 resetContext。过滤器固定装在 SecurityContextHolderFilter 之后。",
+  "slot": "无直接扩展点；后续代码用 AuthorizationServerContextHolder.getContext() 读。",
+  "check": "清除由 finally 保证。链外读取拿不到上下文，本分区没有断言。未配置 issuer 时值来自请求的主机头，这里不校验。",
+  "anchors": [
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+    69,
+    "setContext"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+    70,
+    "doFilter"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/AuthorizationServerContextFilter.java",
+    73,
+    "resetContext"
+   ],
+   [
+    "config/src/main/java/org/springframework/security/config/annotation/web/configurers/oauth2/server/authorization/OAuth2AuthorizationServerConfigurer.java",
+    513,
+    "SecurityContextHolderFilter"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有一样资源，归还写死在过滤器的 finally 里，没有按取得顺序登记归还的清单，也没有扩展点。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-08",
+  "name": "Kotlin DSL 属性收集后一次写入 Java Configurer（含互斥属性）",
+  "what": "让 Kotlin 使用者用赋值写法配置，最后统一转给 Java Configurer。",
+  "fixed": "每个 Dsl 类用可空属性收配置，internal get() 返回一个 lambda，只把赋过值的项转给对应 Configurer。互斥项在 setter 里清掉对方（jwtDecoder / jwkSetUri、introspector / introspectionUri、logoutHandler / logoutUri），会话数量两种写法同时给时 get() 断言。LogoutRequestDsl、LogoutResponseDsl 的 logoutUrl 和仓库带默认值，总是写入。",
+  "slot": "使用者在 DSL 块里赋属性或调方法。",
+  "check": "编译器：各 @DslMarker 注解挡住内层块隐式调用外层成员。启动时：SessionConcurrencyDsl.get() 的 Assert.isTrue。其余互斥项后写覆盖先写，不报错。",
+  "anchors": [
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/oauth2/resourceserver/JwtDsl.kt",
+    62,
+    "get()"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/oauth2/resourceserver/JwtDsl.kt",
+    53,
+    "_jwkSetUri = null"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/session/SessionConcurrencyDsl.kt",
+    56,
+    "Assert.isTrue"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/oauth2/login/OidcBackChannelLogoutDsl.kt",
+    39,
+    "_logoutUri = null"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/headers/HeadersSecurityMarker.kt",
+    25,
+    "DslMarker"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是配置语法的转接层：没有选实现、没有步骤、没有校验后原子生效；互斥属性处理是参数检查，不是上下文契约。",
+  "also": [],
+  "refine": ""
+ }
+]

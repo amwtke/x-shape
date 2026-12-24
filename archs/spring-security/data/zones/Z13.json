@@ -1,0 +1,809 @@
+[
+ {
+  "id": "Z13-01",
+  "name": "预认证过滤器模板（AbstractPreAuthenticatedProcessingFilter）",
+  "what": "身份已由容器、网关或客户端证书认过，框架只需从请求里取出它、补上权限并建立安全上下文。",
+  "fixed": "匹配器判定要不要认证（还没有认证信息，或开了主体变更检查且主体变了，此时默认清上下文并废掉旧会话）→取 principal，为 null 就跳过→取 credentials→建 PreAuthenticatedAuthenticationToken 并附 details→AuthenticationManager.authenticate→可选合并原有权限（MFA）→成功：建上下文、存仓库、发事件、调成功处理器；失败：清上下文、记异常、调失败处理器，按开关决定是否重抛。不重抛时过滤链照常往下走。",
+  "slot": "子类实现 getPreAuthenticatedPrincipal / getPreAuthenticatedCredentials（请求头、请求属性、J2EE、WebSphere、X.509 各一家）；另可换 authenticationDetailsSource、成功/失败处理器、匹配器、上下文仓库。",
+  "check": "编译器：两个抽象方法必须实现。启动时：afterPropertiesSet（bean 初始化时执行）要求设了 AuthenticationManager。运行时：principal 为 null 只记 debug 并放行；请求头/属性缺失默认抛 PreAuthenticatedCredentialsNotFoundException。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/AbstractPreAuthenticatedProcessingFilter.java",
+    200,
+    "doAuthenticate"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/AbstractPreAuthenticatedProcessingFilter.java",
+    421,
+    "getPreAuthenticatedPrincipal"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/AbstractPreAuthenticatedProcessingFilter.java",
+    433,
+    "PreAuthenticatedProcessingRequestMatcher"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/RequestHeaderAuthenticationFilter.java",
+    62,
+    "getPreAuthenticatedPrincipal"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doFilter/doAuthenticate 里，不是登记进来的；子类只填取主体和凭证两处，没有撤销。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "把各家带来的外部身份翻译成同一种内部令牌"
+ },
+ {
+  "id": "Z13-02",
+  "name": "证书主体提取接口（X509PrincipalExtractor）",
+  "what": "从客户端证书里取哪个字段当用户名，各单位规定不一样。",
+  "fixed": "过滤器从请求属性取第一张证书→调 extractPrincipal→结果当 principal 进预认证流程；响应式的 ServerX509AuthenticationConverter 用同一个接口。",
+  "slot": "实现 extractPrincipal；自带 SubjectX500PrincipalExtractor（默认，按 RDN 取 CN 或邮箱）和已废弃的 SubjectDnX509PrincipalExtractor（正则），经 setPrincipalExtractor 换。",
+  "check": "编译器：方法签名。运行时：匹配不到抛 BadCredentialsException；正则分组数不为 1 在提取时才由 Assert.isTrue 报。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/x509/X509AuthenticationFilter.java",
+    40,
+    "extractPrincipal"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/x509/X509PrincipalExtractor.java",
+    27,
+    "X509PrincipalExtractor"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/x509/SubjectX500PrincipalExtractor.java",
+    65,
+    "extractPrincipal"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/preauth/x509/SubjectDnX509PrincipalExtractor.java",
+    72,
+    "groupCount"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有一个字段位置，没有按名字登记多套实现的表，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-03",
+  "name": "记住我服务模板（AbstractRememberMeServices）",
+  "what": "用 cookie 免密登录时，取 cookie、解码、查账户状态、失败清 cookie、登出清 cookie 这些步骤只写一遍。",
+  "fixed": "autoLogin：取 cookie（空串则清掉）→Base64 解码分段→processAutoLoginCookie→userDetailsChecker.check→建 RememberMeAuthenticationToken；CookieTheftException 清 cookie 后重抛，列出的其余认证异常清 cookie 返回 null。loginSuccess 先判是否勾选记住我再调 onLoginSuccess；loginFail、logout 清 cookie。setCookie 固定设 HttpOnly 和 Secure（随请求）。",
+  "slot": "子类实现 processAutoLoginCookie 和 onLoginSuccess，可覆盖 onLoginFail；自带持久化令牌和签名 cookie 两家。cookieCustomizer 可改 cookie。",
+  "check": "编译器：抽象方法。启动时：构造方法和 afterPropertiesSet 要求 key、UserDetailsService 非空。运行时：坏 cookie 只记 debug 并清除。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+    127,
+    "autoLogin"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+    327,
+    "processAutoLoginCookie"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/AbstractRememberMeServices.java",
+    270,
+    "loginSuccess"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/TokenBasedRememberMeServices.java",
+    126,
+    "processAutoLoginCookie"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板加钩子，步骤不是登记进来的；失败处理只有清 cookie，没有逐步撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-04",
+  "name": "持久化记住我令牌仓库接口（PersistentTokenRepository）",
+  "what": "令牌存内存还是存数据库可以换。",
+  "fixed": "PersistentTokenBasedRememberMeServices 只经四个方法读写：登录时 createNewToken，自动登录时 getTokenForSeries、updateToken，登出或发现盗用时 removeUserTokens。",
+  "slot": "实现四个方法，经构造方法传入；自带 InMemoryTokenRepositoryImpl 和 JdbcTokenRepositoryImpl（SQL 写死为常量，可选启动建表）。",
+  "check": "编译器：四个方法都要实现。运行时：series 重复仅内存实现自己抛异常，JDBC 靠建表语句的主键；JDBC 查询出错只记日志返回 null。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+    104,
+    "getTokenForSeries"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenRepository.java",
+    32,
+    "PersistentTokenRepository"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/JdbcTokenRepositoryImpl.java",
+    39,
+    "PersistentTokenRepository"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/InMemoryTokenRepositoryImpl.java",
+    42,
+    "DataIntegrityViolationException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-05",
+  "name": "记住我令牌轮换与盗用检测（series + token）",
+  "what": "长期 cookie 被偷后要能发现：每次使用都换 token，旧 token 再出现就说明有两方在用。",
+  "fixed": "按 series 查记录，查不到拒绝→token 不符：删掉该用户全部令牌并抛 CookieTheftException→按 lastUsed 加有效期判过期→series 不变生成新 token→updateToken 并下发新 cookie→加载用户。登出删该用户全部令牌。",
+  "slot": "使用者只填 PersistentTokenRepository 和有效期；seriesLength、tokenLength 可调，generateSeriesData / generateTokenData 可覆盖。",
+  "check": "运行时：不符即抛异常，由基类清 cookie 后重抛。比对用 String.equals；比对与更新之间没有锁或带条件的更新。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+    110,
+    "equals"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+    113,
+    "removeUserTokens"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+    128,
+    "updateToken"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/PersistentTokenBasedRememberMeServices.java",
+    174,
+    "generateTokenData"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是令牌一次一换与重放检测，不是缓存、重试或状态流转：没有缓存项对版本（X17/S40 比完是重取，这里是判定盗用并吊销），也没有撞车重做（X07/S13）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-06",
+  "name": "无状态签名记住我 cookie（TokenBasedRememberMeServices）",
+  "what": "服务端不存任何东西，也能验证 cookie 没被改、没过期，改密码后自动失效。",
+  "fixed": "签发：用户名、到期时刻、密码、key 拼起来做摘要，cookie 里写用户名、到期时刻、算法名、签名。校验：段数 3 或 4→到期判断→按用户名取当前密码→按 cookie 里的算法名（3 段旧格式用 matchingAlgorithm）重算→恒定时间比较。",
+  "slot": "可选编码算法和旧格式匹配算法；calculateLoginLifetime、retrieveUserName、retrievePassword、isTokenExpired 可覆盖。",
+  "check": "运行时：段数、到期、签名不对抛 InvalidCookieException；算法名无法识别时 valueOf 抛的 IllegalArgumentException 不在 autoLogin 的捕获列表里。启动时只查 key、UserDetailsService、编码算法非空。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/TokenBasedRememberMeServices.java",
+    126,
+    "processAutoLoginCookie"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/TokenBasedRememberMeServices.java",
+    154,
+    "RememberMeTokenAlgorithm"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/TokenBasedRememberMeServices.java",
+    302,
+    "isEqual"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/TokenBasedRememberMeServices.java",
+    238,
+    "makeTokenSignature"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是自校验的签名凭证格式。改密码让旧签名对不上，像 X17/S40 的用时比版本，但这里没有框架持有的缓存表和重取：对不上就拒绝登录。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-07",
+  "name": "记住我过滤器流程（RememberMeAuthenticationFilter）",
+  "what": "还没登录的请求，用记住我 cookie 补建登录状态。",
+  "fixed": "已有认证就直接放行→rememberMeServices.autoLogin→AuthenticationManager 复核→会话认证策略→建上下文→onSuccessfulAuthentication→存仓库→发事件→有成功处理器则处理完返回；认证失败调 loginFail 和 onUnsuccessfulAuthentication 后继续过滤链。",
+  "slot": "RememberMeServices、AuthenticationManager（构造必填）、SessionAuthenticationStrategy、SecurityContextRepository、成功处理器；两个 protected 钩子。",
+  "check": "启动时：构造方法要求两个必填项非空。运行时：AuthenticationException 被捕获，只记 debug。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+    118,
+    "autoLogin"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+    123,
+    "onAuthentication"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+    159,
+    "onSuccessfulAuthentication"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/rememberme/RememberMeAuthenticationFilter.java",
+    147,
+    "loginFail"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 doFilter 里，不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-08",
+  "name": "会话认证策略链（SessionAuthenticationStrategy / CompositeSessionAuthenticationStrategy）",
+  "what": "登录成功后要对会话做几件事（限并发、防固定、登记），按配置顺序挨个做，任何一件可以让这次登录失败。",
+  "fixed": "认证过滤器在认证成功处调 onAuthentication；组合策略按列表顺序挨个调，抛异常即中断，已做的不撤。",
+  "slot": "实现 onAuthentication，放进组合策略的列表；自带并发控制、会话固定保护、会话登记、空实现。",
+  "check": "启动时：组合策略构造时要求列表非空且无 null。顺序对不对不查（无，仅约定）。运行时：SessionAuthenticationException 按认证失败处理。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/CompositeSessionAuthenticationStrategy.java",
+    81,
+    "onAuthentication"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/SessionAuthenticationStrategy.java",
+    34,
+    "SessionAuthenticationStrategy"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/AbstractAuthenticationProcessingFilter.java",
+    276,
+    "onAuthentication"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/RegisterSessionAuthenticationStrategy.java",
+    70,
+    "registerNewSession"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "回调没有裁决返回值，只能靠抛异常否决；多数回调是做事而不是判定；没有倒序收尾。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-09",
+  "name": "并发会话上限（ConcurrentSessionControlAuthenticationStrategy + SessionLimit）",
+  "what": "限制同一账号同时在线的会话数：超了要么拒绝新登录，要么让最久没动的旧会话失效。",
+  "fixed": "取本用户上限（-1 不限）→从 SessionRegistry 取未失效会话→没到上限放行；正好到上限且当前会话已在其中放行→超限处理：开了拒绝则抛异常，否则按最后访问时间排序，对最旧的几个调 expireNow（只打标记，由 ConcurrentSessionFilter 在其下次请求时处理）。",
+  "slot": "SessionLimit（按认证对象给上限）、SessionRegistry；可覆盖 getMaximumSessionsForThisUser、allowableSessionsExceeded。",
+  "check": "运行时：超限抛 SessionAuthenticationException 或置旧会话失效。计数和登记分在两个策略里，中间没有锁。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+    105,
+    "getAllSessions"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+    160,
+    "expireNow"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/ConcurrentSessionControlAuthenticationStrategy.java",
+    136,
+    "sessionLimit"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/SessionLimit.java",
+    31,
+    "SessionLimit"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "限的是同时存在的个数，X13 的层级记账、双水位、约束聚合都不是（X13 别混一节明说还没有规格卡）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-10",
+  "name": "会话固定保护模板（AbstractSessionFixationProtectionStrategy）",
+  "what": "登录前拿到的会话号登录后必须作废，否则可被人预先种下。",
+  "fixed": "没有会话且不强制创建就返回→原有会话且请求的会话号有效时：锁会话互斥量→applySessionFixation→比较新旧会话号，没变只告警→onSessionChange 发 SessionFixationProtectionEvent。",
+  "slot": "applySessionFixation 两家：ChangeSessionIdAuthenticationStrategy 换号；SessionFixationProtectionStrategy 废旧建新并搬属性（不搬时仍保留 SPRING_SECURITY_ 开头的）。extractAttributes、onSessionChange 可覆盖。",
+  "check": "编译器：抽象方法是包内可见，框架外不能新增实现。运行时：容器没换会话号只记 warn。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/AbstractSessionFixationProtectionStrategy.java",
+    89,
+    "applySessionFixation"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/AbstractSessionFixationProtectionStrategy.java",
+    111,
+    "applySessionFixation"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/SessionFixationProtectionStrategy.java",
+    91,
+    "invalidate"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/session/ChangeSessionIdAuthenticationStrategy.java",
+    32,
+    "applySessionFixation"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 onAuthentication 里；主要空位包内可见，使用者只能覆盖局部钩子；没有撤销。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-11",
+  "name": "切换用户与退回（SwitchUserFilter / SwitchUserGrantedAuthority）",
+  "what": "管理员临时以别人身份操作，并能随时退回自己原来的身份。",
+  "fixed": "切换：匹配 POST 切换地址→按用户名加载目标→账户状态检查→建令牌，权限里塞一个带原认证对象的 SwitchUserGrantedAuthority（已在切换中则先取回原身份，不叠套）→发事件→换上下文并存仓库→成功处理器。退回：从权限里找出原认证对象换回。",
+  "slot": "UserDetailsService、UserDetailsChecker、SwitchUserAuthorityChanger（改目标用户权限）、成功/失败处理器、两个匹配器；attemptSwitchUser、requiresSwitchUser 等可覆盖。",
+  "check": "启动时：afterPropertiesSet 要求 userDetailsService，successHandler 与 targetUrl 二选一。运行时：切换失败走失败处理器；退回时没有原身份抛 AuthenticationCredentialsNotFoundException。谁能访问切换地址不在本类检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/switchuser/SwitchUserFilter.java",
+    190,
+    "attemptSwitchUser"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/switchuser/SwitchUserFilter.java",
+    307,
+    "SwitchUserGrantedAuthority"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/switchuser/SwitchUserFilter.java",
+    313,
+    "modifyGrantedAuthorities"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/authentication/switchuser/SwitchUserFilter.java",
+    272,
+    "getSourceAuthentication"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在过滤器里，不是登记进来的；退回原身份靠令牌里带的原对象，是另一个请求触发的，不是框架按清单撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-12",
+  "name": "安全过滤链安装模板（AbstractSecurityWebApplicationInitializer）",
+  "what": "不写 web.xml 时，按固定顺序把安全过滤链装进 Servlet 容器，并让它排在其他过滤器前面。",
+  "fixed": "final 的 onStartup：beforeSpringSecurityFilterChain→有配置类则建根上下文监听器→可选会话事件发布器→设会话跟踪方式→插入 springSecurityFilterChain 代理过滤器→afterSpringSecurityFilterChain。",
+  "slot": "子类覆盖前后两个钩子、是否发会话事件、跟踪方式、派发类型、异步支持、上下文后缀；用 insertFilters / appendFilters 加过滤器。",
+  "check": "启动时：容器调 onStartup 时，过滤器重名（addFilter 返回 null）由 Assert.state 报错，过滤器数组为空或含 null 由 Assert 报错。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/context/AbstractSecurityWebApplicationInitializer.java",
+    105,
+    "onStartup"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/AbstractSecurityWebApplicationInitializer.java",
+    116,
+    "insertSpringSecurityFilterChain"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/AbstractSecurityWebApplicationInitializer.java",
+    267,
+    "beforeSpringSecurityFilterChain"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/AbstractSecurityWebApplicationInitializer.java",
+    196,
+    "Assert"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 final 的 onStartup 里，子类只填钩子；没有撤销。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-13",
+  "name": "安全上下文仓库接口（SecurityContextRepository）",
+  "what": "登录状态在请求之间存哪（HTTP 会话、请求属性、不存）可以换。",
+  "fixed": "过滤器进请求时 loadDeferredContext，认证成功处 saveContext，需要时 containsContext；loadDeferredContext 有默认实现，包一层旧的 loadContext。",
+  "slot": "实现接口，经各过滤器的 setSecurityContextRepository 换；自带 HttpSession（不存瞬态和匿名、空上下文不建会话）、RequestAttribute、Null、Delegating。",
+  "check": "编译器：loadContext、saveContext、containsContext 必须实现。运行时：会话里的对象类型不对只记 warn 当作没有。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+    79,
+    "loadDeferredContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/SecurityContextRepository.java",
+    80,
+    "loadDeferredContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+    145,
+    "loadDeferredContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/RequestAttributeSecurityContextRepository.java",
+    102,
+    "setAttribute"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-14",
+  "name": "多仓库组合读写（DelegatingSecurityContextRepository）",
+  "what": "同时用多种存法：读时按顺序取第一个真有的，写时每个都写。",
+  "fixed": "读：按列表顺序把各家的延迟上下文串起来，前一个不是凭空生成的就用它，否则问下一个，都没有则得到空上下文；写：挨个 saveContext；containsContext 任一为真即真。",
+  "slot": "构造时传入仓库列表，顺序即优先级。",
+  "check": "启动时：构造方法要求列表非空。运行时：都没有不报错，返回生成的空上下文。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/context/DelegatingSecurityContextRepository.java",
+    118,
+    "isGenerated"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/DelegatingSecurityContextRepository.java",
+    90,
+    "saveContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/DelegatingSecurityContextRepository.java",
+    72,
+    "delegates"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "读是认领链，但没有都不认领时的统一报错（给空上下文）；写是全部执行，不属认领。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-15",
+  "name": "请求级安全上下文装载与必清（SecurityContextHolderFilter / SecurityContextPersistenceFilter）",
+  "what": "线程会被复用，进请求时装上下文，出请求时不论成败都要清掉。",
+  "fixed": "打“已执行”标记防重入→从仓库取上下文放进 SecurityContextHolder（新版放延迟提供者）→过滤链→finally 清空并去掉标记；旧版在清空后还把结束时的上下文存回仓库。",
+  "slot": "SecurityContextRepository 和 SecurityContextHolderStrategy。",
+  "check": "运行时：finally 保证清空。过滤器排序不在本类检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+    81,
+    "setDeferredContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+    85,
+    "clearContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/SecurityContextPersistenceFilter.java",
+    123,
+    "saveContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/SecurityContextHolderFilter.java",
+    61,
+    "SecurityContextRepository"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只有上下文一种资源，取和还写死在 try/finally 里，没有边拿边登记的清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-16",
+  "name": "延迟装载的安全上下文（SupplierDeferredSecurityContext）",
+  "what": "很多请求根本不看登录状态，不该每次都读会话。",
+  "fixed": "第一次 get 或 isGenerated 时调 supplier，结果记在字段里；取到 null 就建空上下文并记为“生成的”；之后直接用记下的值。",
+  "slot": "各仓库给 Supplier（读会话、读请求属性、或旧 loadContext）。",
+  "check": "无。字段读写没有同步。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/context/SupplierDeferredSecurityContext.java",
+    71,
+    "supplier"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/SupplierDeferredSecurityContext.java",
+    74,
+    "createEmptyContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+    146,
+    "Supplier"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/RequestAttributeSecurityContextRepository.java",
+    92,
+    "SupplierDeferredSecurityContext"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只缓存一个值、生命周期一次请求，不按键；并发时不保证只填一次；没有失效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-17",
+  "name": "响应提交前保存上下文（SaveContextOnUpdateOrErrorResponseWrapper）",
+  "what": "响应一旦提交就建不了会话，要赶在提交前把上下文存下。",
+  "fixed": "包装响应，在 flush、重定向、sendError 等提交时刻（父类 OnCommittedResponseWrapper）取当前上下文调 saveContext；过滤链结束时再经仓库 saveContext 落到同一个包装器；上下文和认证对象没变就不重写会话；开始异步时停掉提交时保存。",
+  "slot": "子类实现 saveContext；框架内是 SaveToSessionResponseWrapper。",
+  "check": "编译器：抽象方法。运行时：响应已提交导致建不了会话只记 warn。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/context/SaveContextOnUpdateOrErrorResponseWrapper.java",
+    105,
+    "saveContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/SaveContextOnUpdateOrErrorResponseWrapper.java",
+    96,
+    "saveContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+    396,
+    "saveContext"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/context/HttpSessionSecurityContextRepository.java",
+    329,
+    "disableSaveOnResponseCommitted"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现的动作写死为保存上下文一种，不能登记别的事；类已废弃。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-18",
+  "name": "请求防火墙接口（HttpFirewall / FirewalledRequest）",
+  "what": "进安全链之前先把请求和响应过一道安全包装，严格程度可换。",
+  "fixed": "FilterChainProxy：getFirewalledRequest（可直接拒绝）和 getFirewalledResponse→跑安全链→离开安全链时 reset 恢复原始路径。",
+  "slot": "实现 HttpFirewall；自带 StrictHttpFirewall 和 DefaultHttpFirewall（剥路径参数、拒非规范路径）；FirewalledRequest 子类实现 reset。",
+  "check": "编译器：两个方法和 reset 必须实现。运行时：拒绝时抛 RequestRejectedException。两个自带实现共用 FirewalledResponse，拦重定向地址、响应头和 cookie 里的 CR/LF。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+    215,
+    "getFirewalledRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/HttpFirewall.java",
+    38,
+    "getFirewalledRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/DefaultHttpFirewall.java",
+    54,
+    "isNormalized"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/FirewalledRequest.java",
+    49,
+    "reset"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/FirewalledResponse.java",
+    78,
+    "hasCrlf"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-19",
+  "name": "可疑请求默认拒绝（StrictHttpFirewall）",
+  "what": "路径里的编码斜杠、分号等会让鉴权匹配和实际路由看到不同的地址，默认一律拒收。",
+  "fixed": "依次查：HTTP 方法在白名单→编码形态和解码形态的地址各对一张黑名单→主机名→路径已规范化→地址只含可打印 ASCII；请求头、参数在被读取时再逐个校验。",
+  "slot": "用 setAllowXxx 开关从黑名单删项，改允许的方法、主机名和头/参数的 Predicate。",
+  "check": "运行时：任一不过抛 RequestRejectedException。开关之间不做一致性检查。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java",
+    516,
+    "getFirewalledRequest"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java",
+    545,
+    "rejectedBlocklistedUrls"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java",
+    234,
+    "urlBlocklistsRemoveAll"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java",
+    835,
+    "allowedHeaderNames"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是写死的几道输入检查加可调的黑白名单：检查不能登记（非 X12/S22），黑名单只是字符串集合、没有逐行的条件与动作（非 X03/S23），查的是传入值不是调用场合（非 X14）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-20",
+  "name": "拒绝请求的处理器（RequestRejectedHandler）",
+  "what": "防火墙拒绝之后回什么、记什么可以换。",
+  "fixed": "FilterChainProxy 捕获 RequestRejectedException 后调 handle；组合实现按顺序全部调一遍，前一个抛异常后面的不再调。",
+  "slot": "实现 handle：回指定状态码（默认 400）、原样抛出、给观测打错误标记，或用组合实现串起来。",
+  "check": "编译器：方法签名。启动时：组合实现要求列表非空。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/FilterChainProxy.java",
+    204,
+    "requestRejectedHandler"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/RequestRejectedHandler.java",
+    42,
+    "handle"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/HttpStatusRequestRejectedHandler.java",
+    61,
+    "sendError"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/firewall/CompositeRequestRejectedHandler.java",
+    54,
+    "handle"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有一个位置由配置指定，没有按名字登记的表，运行中不换。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-21",
+  "name": "响应头写入器清单（HeaderWriter / HeaderWriterFilter）",
+  "what": "一批安全响应头各写各的，加一种头只加一个写入器。",
+  "fixed": "过滤器按列表顺序调每个 writeHeaders；默认在响应提交时或过滤链返回后写，AtomicBoolean 保证只写一次，include 前强制先写；也可设为先写。自带写入器多数“已有同名头就不覆盖”。CompositeHeaderWriter 一个失败仍跑完其余再抛。",
+  "slot": "实现 HeaderWriter 放进列表；可用 DelegatingRequestMatcherHeaderWriter 按请求条件包一层。CSP 的 {nonce} 由 ContentSecurityPolicyNonceGeneratingFilter 放进请求属性。",
+  "check": "启动时：HeaderWriterFilter 构造时要求列表非空。运行时：CSP 带 {nonce} 而请求里没有 nonce，写头时 Assert.state 报错。不覆盖已有头仅约定。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/header/HeaderWriterFilter.java",
+    100,
+    "writeHeaders"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/header/HeaderWriter.java",
+    37,
+    "writeHeaders"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/header/HeaderWriterFilter.java",
+    135,
+    "compareAndSet"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/header/writers/CompositeHeaderWriter.java",
+    60,
+    "addSuppressed"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/header/writers/ContentSecurityPolicyHeaderWriter.java",
+    166,
+    "state"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "回调能改响应（不是 S20），没有放行/拒绝裁决（不是 S22），拿不到下一层（不是 S41）：框架拿清单挨个就地改同一个响应。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": "就地修改同一个对象的回调清单"
+ },
+ {
+  "id": "Z13-22",
+  "name": "X-Frame-Options 放行来源策略（AllowFromStrategy）",
+  "what": "允许哪个来源把页面嵌进框架，决定办法可以换；拿不准就拒绝。",
+  "fixed": "写头器在 ALLOW_FROM 模式下调 getAllowFromValue，返回 DENY 就写 DENY，否则写 ALLOW-FROM 来源；请求参数版基类：取参数→非空且 allowed 才返回它，否则 DENY。",
+  "slot": "实现接口（固定来源），或继承 AbstractRequestParameterAllowFromStrategy 实现 allowed（正则、白名单）。整套已废弃。",
+  "check": "启动时：写头器构造方法拒绝不带策略的 ALLOW_FROM。运行时：不满足一律 DENY。",
+  "anchors": [
+   [
+    "web/src/main/java/org/springframework/security/web/header/writers/frameoptions/XFrameOptionsHeaderWriter.java",
+    93,
+    "getAllowFromValue"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/header/writers/frameoptions/AllowFromStrategy.java",
+    42,
+    "getAllowFromValue"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/header/writers/frameoptions/AbstractRequestParameterAllowFromStrategy.java",
+    59,
+    "DENY"
+   ],
+   [
+    "web/src/main/java/org/springframework/security/web/header/writers/frameoptions/RegExpAllowFromStrategy.java",
+    51,
+    "allowed"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有一个构造参数位置，没有按名字登记的表，运行中不换。",
+  "also": [],
+  "refine": ""
+ }
+]

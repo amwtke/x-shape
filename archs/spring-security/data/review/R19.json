@@ -1,0 +1,80 @@
+{
+ "shape": "X14",
+ "verdicts": [
+  {
+   "id": "Z05-06",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "贴合",
+   "why": "注解写在业务方法上，AbstractFallbackMethodSecurityMetadataSource.java:55-95 按固定回退顺序取出，PrePostAnnotationSecurityMetadataSource 翻成前后置属性，ExpressionBasedPreInvocationAdvice 在调用前求值、不过就拒。声明在外、框架照它查，和上一批 Z16-18 同判。"
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AbstractSecurityBuilder.java:37-41 用 CAS 挡第二次 build，:50-51 挡未开建就取；AbstractConfiguredSecurityBuilder.java:208-209 建完后再 apply 也抛错。都是方法里手写的状态判断，和上一批 Z22-15 同判。",
+   "gap": "没有注解或类型层面的声明让工具检查，只有运行期标志判断；开建后、建完前 getObject 拿到 null 不拦；getOrBuild 失败只记 debug 返回 null（AbstractConfiguredSecurityBuilder.java:113）。"
+  },
+  {
+   "id": "Z15-04",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "生成过滤器先放请求属性，写出器发现策略含 {nonce} 而属性不在就报错（ContentSecurityPolicyServerHttpHeadersWriter.java:96；Servlet 版 ContentSecurityPolicyHeaderWriter.java:166 同样断言，流程相同并作一条）。顺序前提只在取用处查，和上一批 Z25-41 同判。",
+   "gap": "「生成过滤器必须先跑」没有声明，只在写头时断言；走 DSL 时框架自动插过滤器（HeadersConfigurer.java:284、ServerHttpSecurity.java:2571），手工装配漏了要到请求时才知道。"
+  },
+  {
+   "id": "Z16-11",
+   "verdict": "move",
+   "to": "X05/S09",
+   "why": "主要固定流程是 AuthorizationServerContextFilter 进链前 set、finally 里 resetContext，即绑定后必还，与 Z13-15 请求级安全上下文装载与必清（X05/S09）同型。调用前提几乎没人查：AuthorizationServerContextHolder.getContext() 直接返回可空值，只有 OAuth2TokenContext.java:81 一处间接断言。记为部分：只有一样东西、手写 finally。"
+  },
+  {
+   "id": "Z17-09",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "OAuth2AuthenticationProviderUtils.java:44-54 要求 principal 是已认证的客户端令牌，否则 invalid_client；各授权类型和撤销、内省、PAR、设备授权的 Provider 在开头调它。前提是「调用者已认证」，对得上 X14，但靠每个实现者记得调。",
+   "gap": "手写断言，没有声明给工具查；新 Provider 漏调无任何检查，方法包私有、包外拿不到。"
+  },
+  {
+   "id": "Z23-12",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "OpenSamlInitializationService.java:113 CAS 只放第一次执行库初始化和定制回调，:106-108 的 requireInitialize 晚到就抛异常，即「定制只能在任何使用之前」。一句运行期判断，和其他手写状态断言同尺度。",
+   "gap": "不是可供工具检查的声明；initialize() 晚到静默返回 false；标志在初始化完成前已置位，并发线程不等待，初始化失败后不会重试。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "isSynchronizationActive|GuardedBy|isInNonBlockingThread|holdsLock|must be (called|used|in...)|can only be|cannot be (called|...) after|already (initialized|built|configured)|outside of|AuthenticationCredentialsNotFoundException(（全部 src/main，去注释和 import）：65 行，逐行看过",
+  "RequestContextHolder.get/current|@Transactional|Assert.state(|Propagation.：打开看了 JdbcMutableAclService.java:215/266（插入之后才断言事务同步，只此一类两处，单次 if，不立条）；AbstractRequestMatcherRegistry 与 RequestMatcherDelegatingAuthorizationManager 的 anyRequest 顺序断言已在规则表条目（Z08-14、Z12-08、Z09-04、Z11-03）内；响应式方法拦截器的返回类型断言查的是声明写法不是调用场合；DefaultOAuth2AuthorizedClientManager 对 servletRequest 是非空参数检查",
+  "LDAP 各 Essence 的「只能建一个实例」断言已在 Z06-05；AuthenticationCredentialsNotFoundException 各处在鉴权拦截器和过滤器主流程内，不另立；GuardedBy、线程检查、持锁断言 0 处",
+  "账本 none:UTIL/GLUE/BASE/ALG 文件：同一搜索式覆盖全部正文，没有额外命中"
+ ],
+ "refinements": [
+  {
+   "variant": "S31",
+   "name": "只能做一次、只能在开用前做",
+   "rule": "前提是不是对象或全局的阶段（还没建、还没初始化），由方法里的一次性标志查？",
+   "ids": [
+    "Z08-02",
+    "Z23-12"
+   ]
+  },
+  {
+   "variant": "S31",
+   "name": "前一道关先跑过，取用处断言",
+   "rule": "前提是不是「链上靠前的环节已经做完」（已认证、属性已放好），在用到的地方手写检查？",
+   "ids": [
+    "Z15-04",
+    "Z17-09"
+   ]
+  }
+ ],
+ "notes": [
+  "Z02-09（@PreAuthorize 等注解，主归属 X03/S24）与 Z05-06 讲的是同一种声明（新旧两套引擎、代码各一份，不合并）。散在业务方法上的注解不是总表，建议 Z02-09 也改记 X14/S31，两条尺度一致。"
+ ]
+}

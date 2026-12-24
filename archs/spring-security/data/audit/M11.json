@@ -1,0 +1,134 @@
+{
+ "unit": "M11",
+ "searches": [
+  {
+   "re": "CompletableFuture|DeferredResult|afterCommit|registerSynchronization",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "全框架一个都没有：没有事务提交后回调，也没有返回 future 的请求接口。"
+  },
+  {
+   "re": "TaskScheduler|ScheduledExecutor|new Timer\\b|CronTrigger",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "两个是带安全上下文的包装（Z03-05），一个是一次性令牌的定时清理（Z01-16 内部）。"
+  },
+  {
+   "re": "BlockingQueue|ConcurrentLinked|ArrayDeque|\\.offer\\(|\\.poll\\(",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只有版本号比较算法里的栈，没有任何生产者/消费者队列。"
+  },
+  {
+   "re": "CountDownLatch|Semaphore|\\.cache\\(\\)|\\.subscribe\\(",
+   "uncovered": 4,
+   "looked": 4,
+   "note": "都是响应式 Mono 的结果缓存，没有等待完成信号的地方。"
+  },
+  {
+   "re": "AtomicBoolean|getAndSet\\(",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "建造器只建一次、事件只发一次、清理只许一个线程进；没有事件位加单一消费者循环。"
+  },
+  {
+   "re": "CallbackHandler|onSuccess\\s*\\(.*onFailure",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "命中的是 JAAS/Kerberos 向调用方要用户名口令的同步回调，不是完成回调。"
+  },
+  {
+   "re": "startAsync|AsyncContext|WebAsync|CallableProcessingInterceptor",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "Servlet 异步里只做安全上下文搬运（Z14-14、Z03-05 同类），不管请求完成的结果。"
+  },
+  {
+   "re": "saveException|AUTHENTICATION_EXCEPTION",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "失败原因记进请求或会话，登录页下一次读；没有固定的兑现边界。"
+  },
+  {
+   "re": "cleanup\\w*\\(|cleanUp\\w*\\(|removeExpired",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "过期清理和线程上下文出栈，分别记在 X08、X05/S09。"
+  },
+  {
+   "re": "authorization_pending|slow_down|polling",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "设备码轮询是服务端按状态回答，属 Z17-01 的状态流转。"
+  },
+  {
+   "re": "ProxyGrantingTicket|proxyReceptor",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "CAS 服务端回调本应用，交给外部库的 ProxyGrantingTicketStorage；框架只认地址后转交。"
+  },
+  {
+   "re": "beforeCommit\\(",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "响应式防火墙在提交前补查响应头换行，是 Z15-05 自己的一步。"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2TokenSingleUseRegistry.java",
+    279,
+    "compareAndSet"
+   ],
+   "why_not": "像 S21 的单消费者：抢到标志的线程才清理。但没有事件位、没有别处登记的事、没有消费循环，只是防止重复清理。"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+    190,
+    "schedule"
+   ],
+   "why_not": "按 cron 定时删过期行，没有先记一笔、也没有别人填的处理位置。"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/authentication/SimpleUrlAuthenticationFailureHandler.java",
+    114,
+    "setAttribute"
+   ],
+   "why_not": "把失败原因记下给下一个请求读，像 S19 的记一笔；但没有框架统一兑现的边界，谁读、读不读都随页面。"
+  },
+  {
+   "at": [
+    "core/src/main/java/org/springframework/security/core/context/ListeningSecurityContextHolderStrategy.java",
+    204,
+    "compareAndSet"
+   ],
+   "why_not": "上下文变更事件延到第一次取值时才发且只发一次，是 Z03-03 事件通知里的细节，没有固定边界。"
+  },
+  {
+   "at": [
+    "web/src/main/java/org/springframework/security/web/server/firewall/StrictServerWebExchangeFirewall.java",
+    199,
+    "beforeCommit"
+   ],
+   "why_not": "固定挂在提交前，但只挂这一个写死的校验，没有登记位置。"
+  },
+  {
+   "at": [
+    "cas/src/main/java/org/springframework/security/cas/web/CasAuthenticationFilter.java",
+    254,
+    "readAndRespondToProxyReceptorRequest"
+   ],
+   "why_not": "像 S18 的回调入口，但请求对象、对账和恰好一次都不在本框架。"
+  }
+ ],
+ "empty": {
+  "S18": "搜了 CompletableFuture、DeferredResult、完成回调接口、CountDownLatch、CallbackHandler。最像的是 cas/.../CasAuthenticationFilter.java:252-255 接 CAS 的代理回调，差请求对象、完成回调的扩展点和恰好一次的保证；Delegating*Executor.submit 只是带上安全上下文再原样交给线程池。没有 S18。",
+  "S21": "搜了队列、AtomicBoolean/compareAndSet、TaskScheduler、cleanup。最像的是 OAuth2TokenSingleUseRegistry.java:278-291 的单线程清理（DPoPProofReplayValidator 同样写法），差事件位、别处登记事件和唤醒、消费者循环。没有 S21。"
+ },
+ "out_claim": []
+}

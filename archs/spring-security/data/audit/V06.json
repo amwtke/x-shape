@@ -1,0 +1,388 @@
+{
+ "unit": "V06",
+ "results": [
+  {
+   "id": "Z02-06",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "RoleHierarchyImpl.java:177-195 把行解析成一步表，:206-231 求闭包并在 :221 抛环异常；:179 按 \\s+>\\s+ 切分，没有空格的行整行无效。展开只发生在持有层级的裁决器里（AuthoritiesAuthorizationManager.java:84 等），多因子清单和按用户名追加要求不走它。",
+   "fix": {
+    "what": "“管理员自然有普通用户权限”写一次，接了层级的裁决器（按权限/角色判断、ACL 取主体）都认；因子要求清单（AllRequiredFactorsAuthorizationManager）和按用户名追加要求（RequiredAuthoritiesAuthorizationManager）不展开层级。",
+    "check": "环在构造实例时（fromHierarchy / build）抛异常。静默无效、没人查：不含 > 的行、> 两侧没有空格的行（如 A>B）、写错的角色名；builder 会自动加前缀，再写 ROLE_ 会变成 ROLE_ROLE_。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+     210,
+     230
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+     271,
+     278
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/access/hierarchicalroles/RoleHierarchyImpl.java",
+     213,
+     224
+    ]
+   }
+  },
+  {
+   "id": "Z07-13",
+   "verdict": "ok",
+   "shape": "X03",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ClientRegistrationsBeanDefinitionParser.java:173-186 有 issuer-uri 先走发现，:188-201 预置枚举打底再叠 provider，:125-142 叠注册元素的值后 build；:117-122 两头都没有时报 reader error。CommonOAuth2Provider 是封闭枚举。",
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+     173,
+     201
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/oauth2/client/CommonOAuth2Provider.java",
+     57,
+     72
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/oauth2/client/ClientRegistrationsBeanDefinitionParser.java",
+     114,
+     124
+    ]
+   }
+  },
+  {
+   "id": "Z20-01",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ClientRegistration.java:637-648 的 build 只对 authorization_code 和 client_credentials 两种授权类型查必填项（:689-707），其他授权类型连 registrationId、tokenUri 都不在 build 里查；InMemoryClientRegistrationRepository.java:72 拒绝重复 id，但 :86 的 Map 构造函数不查；查不到时 DefaultOAuth2AuthorizationRequestResolver.java:170 抛异常。",
+   "fix": {
+    "check": "build() 只对 authorization_code、client_credentials 两种授权类型查必填项，其他授权类型（jwt-bearer、token-exchange、自定义）不查任何必填项；scope 非法字符都查（建对象时）。InMemory 仓库的可变参数/列表构造器拒绝重复 registrationId，Map 构造器不查；查不到的 id 要到请求来时才报；SupplierClientRegistrationRepository 把建表推迟到第一次使用。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistration.java",
+     637,
+     648
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/oauth2/client/CommonOAuth2Provider.java",
+     38,
+     55
+    ],
+    "check": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/registration/ClientRegistration.java",
+     689,
+     707
+    ]
+   }
+  },
+  {
+   "id": "Z23-04",
+   "verdict": "ok",
+   "shape": "X03",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "DefaultRelyingPartyRegistrationResolver.java:106-123 按 registrationId 查仓库、查到后展开地址模板；InMemory 仓库 :64 拒重复、:90-91 实体 ID 多条返回 null；接口默认实现 :46-48 拿实体 ID 当 registrationId 查；RelyingPartyRegistration.java:146-163 查必填项和证书用途。",
+   "cite": {
+    "fixed": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/web/DefaultRelyingPartyRegistrationResolver.java",
+     106,
+     124
+    ],
+    "slot": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/InMemoryRelyingPartyRegistrationRepository.java",
+     79,
+     94
+    ],
+    "check": [
+     "saml2/saml2-service-provider/src/main/java/org/springframework/security/saml2/provider/service/registration/RelyingPartyRegistration.java",
+     146,
+     163
+    ]
+   }
+  },
+  {
+   "id": "Z02-05",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "RequiredAuthoritiesAuthorizationManager.java:53-59 按用户名查，空名单放行，否则每次新建 hasAllAuthorities 委托且不设 RoleHierarchy；MapRequiredAuthoritiesRepository.java:39 对空用户名抛异常。框架里没有别处装配它。",
+   "fix": {
+    "fixed": "用当前身份的用户名查仓库；查不到（含 authentication 为 null）直接放行，查到则要求已认证且全部具备；这里不展开角色层级。",
+    "check": "没有拦漏配的检查：用户名对不上（含大小写）就放行，需要和别的规则组合才能拦匿名。内存实现对空用户名抛异常（运行时）。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/RequiredAuthoritiesAuthorizationManager.java",
+     51,
+     68
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/MapRequiredAuthoritiesRepository.java",
+     35,
+     53
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-18",
+   "verdict": "ok",
+   "shape": "X03",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "SecurityJackson2Modules.java:287-299 依次查内置名单、Mixin、Jackson 注解，否则抛异常；:125-127 已设默认类型就不装；SecurityJacksonModules.java:184-193 汇总各模块 allowIfSubType 后开默认类型。名单决定放行，和例外表差在缺省拒绝。",
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/jackson/SecurityJacksonModules.java",
+     179,
+     196
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/jackson/CoreJacksonModule.java",
+     73,
+     99
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/jackson2/SecurityJackson2Modules.java",
+     286,
+     303
+    ]
+   }
+  },
+  {
+   "id": "Z02-04",
+   "verdict": "move",
+   "shape": "X03",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AllRequiredFactorsAuthorizationManager.java:109-113 对清单每一行都查、汇总全部缺项，没有按序首中、没有逐行动作，清单是不可变列表（:83）；S23 的三个条件一个都不成立。:126-127 直接比原始权限名，不展开角色层级。",
+   "fix": {
+    "gap": "一行是一项必须满足的要求（权限名+时限），引擎逐行全查并汇总缺哪些、哪些过期，全过才放行。现有变体没有这种“要求清单”：S23 是按序首条命中出动作且可运行中换，S28 的行是接口入参字段。",
+    "fixed": "对清单逐条查身份里同名权限（原始权限，不展开角色层级；未认证视为一个都没有）：没有记 MISSING；有时限的只认 FactorGrantedAuthority，签发时间加时限晚于当前时钟才算有效，否则记 EXPIRED；没有任何错误才放行。anyOf 可把多张清单按“任一张全过”组合。"
+   },
+   "cite": {
+    "fixed": [
+     "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+     123,
+     148
+    ],
+    "slot": [
+     "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+     225,
+     241
+    ],
+    "check": [
+     "core/src/main/java/org/springframework/security/authorization/AllRequiredFactorsAuthorizationManager.java",
+     237,
+     250
+    ]
+   }
+  },
+  {
+   "id": "Z04-07",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "S23",
+   "fit": "贴合",
+   "why": "DefaultPermissionGrantingStrategy.java:79-111 按权限、主体、条目顺序首中，:113-126 有拒绝返回 false、否则问父 ACL。",
+   "fix": {
+    "fixed": "先查请求的主体是否都已加载；按权限、再按主体、再按条目顺序找掩码完全相等且主体相同的行；允许行立即通过，拒绝行记下第一条并换下一个权限；最后有拒绝返回 false，否则可继承时问父 ACL（传给父级的 administrativeMode 固定为 false），仍无则抛 NotFoundException。命中时按条目开关写审计，管理模式下本级不写。"
+   },
+   "cite": {
+    "fixed": [
+     "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionGrantingStrategy.java",
+     79,
+     111
+    ],
+    "slot": [
+     "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+     145,
+     162
+    ],
+    "check": [
+     "acl/src/main/java/org/springframework/security/acls/domain/AclImpl.java",
+     192,
+     201
+    ]
+   }
+  },
+  {
+   "id": "Z05-09",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "S23",
+   "fit": "部分",
+   "why": "DefaultFilterInvocationSecurityMetadataSource.java:92-103 按插入顺序首中、不中返回空表；表达式版 ExpressionBased…MetadataSource.java:83-88 构造时解析。AbstractSecurityInterceptor.java:167-175 启动时默认核对每个属性有人支持，原说明没写。",
+   "fix": {
+    "check": "启动时：表达式版在构造或工厂方法里解析，语法错即抛；URL 版断言每行恰好一个表达式；拦截器 afterPropertiesSet 默认（validateConfigAttributes=true）核对每个属性有裁决器认。无：前面的宽规则盖住后面的行没人查；不匹配缺省按公开放行（rejectPublicInvocations=false）。"
+   },
+   "cite": {
+    "fixed": [
+     "access/src/main/java/org/springframework/security/web/access/intercept/DefaultFilterInvocationSecurityMetadataSource.java",
+     88,
+     104
+    ],
+    "slot": [
+     "access/src/main/java/org/springframework/security/messaging/access/expression/ExpressionBasedMessageSecurityMetadataSourceFactory.java",
+     115,
+     127
+    ],
+    "check": [
+     "access/src/main/java/org/springframework/security/web/access/expression/ExpressionBasedFilterInvocationSecurityMetadataSource.java",
+     75,
+     95
+    ]
+   }
+  },
+  {
+   "id": "Z07-05",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "S23",
+   "fit": "部分",
+   "why": "PointcutDelegatingAuthorizationManager.java:43-50 首中否则拒绝；但 MethodSecurityBeanDefinitionParser.java:189-194 给 protect-pointcut 的拦截器只挂各切点的并集，没列到的方法根本不拦；InterceptMethodsBeanDefinitionDecorator 用 Pointcut.TRUE，没列到的才被拒。",
+   "fix": {
+    "fixed": "按 Map 顺序遍历，类过滤器和方法匹配器都过就交给该项的 AuthorizationManager 并返回；一项都不匹配返回拒绝。注意两种装配拦截范围不同：<intercept-methods> 拦这个 bean 的全部方法，没列到的被拒绝；<protect-pointcut> 只拦匹配到切点的方法，没匹配到的不经过裁决、直接执行。",
+    "check": "启动时：protect-pointcut 的表达式在 XML 解析时构造 AspectJMethodMatcher，语法错当场抛；两行重叠时后一行被静默遮住，无检查；切点写窄了漏掉的方法不受保护，无检查。"
+   },
+   "cite": {
+    "fixed": [
+     "config/src/main/java/org/springframework/security/config/method/PointcutDelegatingAuthorizationManager.java",
+     40,
+     51
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/method/MethodSecurityBeanDefinitionParser.java",
+     184,
+     198
+    ],
+    "check": [
+     "config/src/main/java/org/springframework/security/config/method/AspectJMethodMatcher.java",
+     46,
+     58
+    ]
+   }
+  },
+  {
+   "id": "Z12-08",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "S23",
+   "fit": "部分",
+   "why": "RequestMatcherDelegatingAuthorizationManager.java:72-89 首中否则 DENY，:120/:149 只挡 anyRequest 之后再配。MessageMatcher 版 :75 返回 null（靠 AuthorizationChannelInterceptor.java:72 拒绝）且 Builder 无顺序检查，RSocket 与响应式 Builder 本身也无；AuthorizationFilter.java:98 对命中行返回的 null 放行。并入六条都是首中加兜底拒绝，同一流程。",
+   "fix": {
+    "fixed": "按登记顺序找第一个匹配的行，带上路径变量交给该行的裁决器；没有任何匹配返回拒绝（消息版返回 null，由 AuthorizationChannelInterceptor 当拒绝处理）。命中行的裁决器弃权时各版不同：Servlet 过滤器收到 null 会放行；响应式版（Web、RSocket）收到空 Mono 会继续试后面的行，最后拒绝。",
+    "check": "启动时：Servlet 的 Builder/登记器断言 anyRequest 之后不能再配、不能配两次，响应式 Web 的 AuthorizeExchangeSpec 断言 anyExchange 之后不能再配、匹配器必须跟规则；Servlet、消息、RSocket 的裁决器断言表非空。消息 Builder 和 RSocket DSL 不查兜底行之后的行（静默不可达）。各版都不查行间互相遮挡。"
+   },
+   "cite": {
+    "fixed": [
+     "web/src/main/java/org/springframework/security/web/access/intercept/RequestMatcherDelegatingAuthorizationManager.java",
+     72,
+     90
+    ],
+    "slot": [
+     "config/src/main/java/org/springframework/security/config/annotation/web/configurers/AuthorizeHttpRequestsConfigurer.java",
+     169,
+     181
+    ],
+    "check": [
+     "web/src/main/java/org/springframework/security/web/access/intercept/RequestMatcherDelegatingAuthorizationManager.java",
+     148,
+     163
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z21-03",
+   "verdict": "ok",
+   "shape": "X03",
+   "variant": "S28",
+   "fit": "部分",
+   "why": "ClaimTypeConverter.java:55-65 复制后只处理表里且存在的声明，结果非 null 才覆盖；:45-46 构造时查表非空、无 null 转换器；缺省表在 OidcIdTokenDecoderFactory.java:105-124。行里只有类型。",
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/converter/ClaimTypeConverter.java",
+     50,
+     66
+    ],
+    "slot": [
+     "oauth2/oauth2-client/src/main/java/org/springframework/security/oauth2/client/oidc/authentication/OidcIdTokenDecoderFactory.java",
+     105,
+     124
+    ],
+    "check": [
+     "oauth2/oauth2-core/src/main/java/org/springframework/security/oauth2/core/converter/ClaimTypeConverter.java",
+     44,
+     51
+    ]
+   }
+  },
+  {
+   "id": "Z22-11",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "S28",
+   "fit": "部分",
+   "why": "MappedJwtClaimSetConverter.java:155-163 对表里每一项都调用转换器，声明缺失时传 null，结果用 compute 写回（null 即删掉该声明），和 ClaimTypeConverter 保留原值不同；:164-168 补 iat。",
+   "fix": {
+    "fixed": "缺省给 aud/exp/iat/iss/jti/nbf/sub 各一个转换器，按名字可覆盖；convert 对表里每一项都调用转换器（声明不存在时传入 null，因此可补默认值），结果写回，返回 null 即删掉该声明；有 exp 没 iat 时补 exp 减 1 秒。"
+   },
+   "cite": {
+    "fixed": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/MappedJwtClaimSetConverter.java",
+     151,
+     170
+    ],
+    "slot": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/MappedJwtClaimSetConverter.java",
+     101,
+     117
+    ],
+    "check": [
+     "oauth2/oauth2-jose/src/main/java/org/springframework/security/oauth2/jwt/MappedJwtClaimSetConverter.java",
+     123,
+     130
+    ]
+   }
+  },
+  {
+   "id": "Z04-08",
+   "verdict": "fix",
+   "shape": "X03",
+   "variant": "S30",
+   "fit": "部分",
+   "why": "DefaultPermissionFactory.java:80-93 反射扫静态字段并吞掉所有异常，:102-105 的重复断言因此在扫描路径上被吃掉；只有 Map 构造器（:65-69）会抛出。",
+   "fix": {
+    "check": "掩码或名字重复：传 Map 的构造器在启动时断言失败；按类扫描静态字段的两个构造器把异常吞掉，后来者静默丢失。运行时：掩码里有没登记的位或名字不认识时抛异常。",
+    "gap": "重复项要能被拦下这一条在扫描路径上不成立（静默丢弃）；从这份清单只生成按掩码、按名字两张查找表。"
+   },
+   "cite": {
+    "fixed": [
+     "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionFactory.java",
+     78,
+     94
+    ],
+    "slot": [
+     "acl/src/main/java/org/springframework/security/acls/domain/BasePermission.java",
+     31,
+     49
+    ],
+    "check": [
+     "acl/src/main/java/org/springframework/security/acls/domain/DefaultPermissionFactory.java",
+     96,
+     110
+    ]
+   }
+  }
+ ]
+}

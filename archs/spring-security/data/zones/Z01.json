@@ -1,0 +1,653 @@
+[
+ {
+  "id": "Z01-01",
+  "name": "认证提供者认领链 ProviderManager / AuthenticationProvider",
+  "what": "一次认证请求可能由口令、记住我、匿名、一次性令牌、JAAS 等不同办法处理，调用方只面对一个 AuthenticationManager。",
+  "fixed": "按列表顺序挨个问 supports，认领者调 authenticate，返回非 null 即停；返回 null 或抛一般 AuthenticationException 记下后问下一个；AccountStatusException、InternalAuthenticationServiceException 立即上抛；本层没结果再问 parent；成功后擦凭据并发成功事件；全部失败抛最后一个异常，没人认领抛 ProviderNotFoundException。",
+  "slot": "实现 AuthenticationProvider 的 supports 与 authenticate，放进 ProviderManager 的列表；可另给一个 parent。",
+  "check": "启动时：构造器和 afterPropertiesSet 调 checkState，列表为空且无 parent、或列表含 null 就抛错。运行时：没有提供者认领抛 ProviderNotFoundException。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    175,
+    "supports"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    183,
+    "authenticate"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    248,
+    "ProviderNotFoundException"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AuthenticationProvider.java",
+    65,
+    "supports"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    140,
+    "isTrue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领之外还能「认领了但弃权（返回 null）」和逐级回退到 parent"
+ },
+ {
+  "id": "Z01-02",
+  "name": "响应式认证管理器顺序组合 DelegatingReactiveAuthenticationManager",
+  "what": "响应式一侧同时支持几种认证管理器时，按顺序取第一个给出结果的。",
+  "fixed": "按列表顺序 concatMap 逐个调 authenticate，取第一个发出的结果；返回空 Mono 就轮到下一个；出错默认立即终止，continueOnError 打开后把错误延后、继续问下一个。",
+  "slot": "实现 ReactiveAuthenticationManager（不处理的请求返回空），按顺序交给构造器。",
+  "check": "启动时：构造器 Assert.notEmpty 拒绝空列表。全部返回空时结果就是空，本类不报错。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/DelegatingReactiveAuthenticationManager.java",
+    64,
+    "concatMap"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/DelegatingReactiveAuthenticationManager.java",
+    54,
+    "notEmpty"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ReactiveAuthenticationManager.java",
+    39,
+    "authenticate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "没有单独的认领判断（靠返回空表示不归我），全部不认领时只返回空 Mono，没有统一错误。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-03",
+  "name": "用户名口令认证模板 AbstractUserDetailsAuthenticationProvider（含响应式版）",
+  "what": "按用户名口令认证时，取用户、查账号状态、核对口令、造结果的顺序固定，子类只决定怎么取人、怎么核对。",
+  "fixed": "命令式：查缓存→retrieveUser→前置状态检查→additionalAuthenticationChecks（缓存里的旧数据没过就重取一次）→后置检查→放缓存→createSuccessAuthentication。响应式：retrieveUser→前置检查→口令比对→泄露检查→升级哈希→后置检查→造令牌。",
+  "slot": "子类实现 retrieveUser、additionalAuthenticationChecks（响应式只有 retrieveUser）；另可换 UserCache、前后置 UserDetailsChecker、PasswordEncoder。",
+  "check": "编译器：抽象方法不实现编不过。启动时：命令式 afterPropertiesSet 查缓存、检查器非空（响应式版没有）。运行时：retrieveUser 返回 null 被 Assert.notNull 拦下。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    145,
+    "retrieveUser"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    289,
+    "retrieveUser"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    122,
+    "additionalAuthenticationChecks"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+    112,
+    "retrieveUser"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    102,
+    "retrieveUser"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 authenticate 一个方法里，不是登记进来的，子类只能填其中几步；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-04",
+  "name": "账号状态检查点 UserDetailsChecker（认证前、认证后）",
+  "what": "锁定、停用、过期这类账号状态要在认证的固定位置否决登录，而且规则可以整个换掉。",
+  "fixed": "口令认证在核对口令前调 preAuthenticationChecks、通过后调 postAuthenticationChecks；一次性令牌认证在载入用户后调 userDetailsChecker；检查器抛 AuthenticationException 即拒绝。",
+  "slot": "实现 UserDetailsChecker.check，用 set 方法替换默认检查器；框架自带 AccountStatusUserDetailsChecker 和两个内部默认实现。",
+  "check": "运行时：检查器抛异常否决。一次性令牌两个认证器的默认检查器是空实现，不设就不查账号状态。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    184,
+    "check"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    171,
+    "postAuthenticationChecks"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/UserDetailsChecker.java",
+    41,
+    "check"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AccountStatusUserDetailsChecker.java",
+    43,
+    "check"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ott/OneTimeTokenAuthenticationProvider.java",
+    52,
+    "userDetailsChecker"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "每个检查点只能放一个检查器（set 是整体替换），没有多个登记与按序表决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-05",
+  "name": "防用户枚举：查无此人也做一次口令比对、异常归一",
+  "what": "让「用户不存在」「账号被锁」和「口令错误」在响应时间和报错内容上难以区分。",
+  "fixed": "取人前先备好一个固定口令的哈希；查无此人时拿提交的口令和它比一次再抛；默认把 UsernameNotFoundException 换成 BadCredentialsException；前置状态检查失败时也照样比一次口令再抛原异常（命令式受 alwaysPerformAdditionalChecksOnUser 开关控制）。",
+  "slot": "没有专门接口；自写 retrieveUser 或认证器的人要照做。可调 hideUserNotFoundExceptions、alwaysPerformAdditionalChecksOnUser。",
+  "check": "无，仅约定：框架内置实现自己做到了，子类另写取人逻辑时没有任何检查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    114,
+    "mitigateAgainstTimingAttack"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    156,
+    "matches"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    154,
+    "BadCredentialsException"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+    156,
+    "matches"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    191,
+    "additionalAuthenticationChecks"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是让不同失败路径表现一致的安全写法，不是选实现、步骤撤销、钩子、缓存等任何一个构形要回答的问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-06",
+  "name": "登录成功后顺手升级口令哈希 UserDetailsPasswordService",
+  "what": "旧算法或旧强度存的口令照样能验，只有登录成功时手里有明文，趁此改用新算法重存。",
+  "fixed": "认证成功后问 PasswordEncoder.upgradeEncoding，需要就用明文重新 encode，交给 UserDetailsPasswordService.updatePassword 存回，并用返回的用户对象继续。",
+  "slot": "实现 UserDetailsPasswordService（或 Reactive 版）的 updatePassword；内存、JDBC、Map 用户库已实现（JDBC 版默认关闭，要 setEnableUpdatePassword）。",
+  "check": "无：不设时用 NOOP，不升级也不提示；JDBC 版开关没开时原样返回。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    138,
+    "upgradeEncoding"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    141,
+    "updatePassword"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+    173,
+    "updatePassword"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/UserDetailsPasswordService.java",
+    39,
+    "updatePassword"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+    655,
+    "enableUpdatePassword"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是存量数据在使用时顺带迁到新格式，没有对应构形（不是重试升级，也不是缓存失效）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-07",
+  "name": "用户来源接口 UserDetailsService / UserDetails（含响应式与管理扩展）",
+  "what": "用户存在哪里由使用者决定，认证流程只按用户名要一个 UserDetails。",
+  "fixed": "认证器调 loadUserByUsername / findByUsername；查无此人抛 UsernameNotFoundException，返回 null 或其他异常被包成 InternalAuthenticationServiceException；账号状态从 UserDetails 读取。",
+  "slot": "实现 UserDetailsService 或 ReactiveUserDetailsService；UserDetails 的四个状态方法不实现就默认正常；需要增删改时实现 UserDetailsManager。",
+  "check": "编译器：必选方法不实现编不过。运行时：DaoAuthenticationProvider 把返回 null 判为违反契约；启动时 doAfterPropertiesSet 查 userDetailsService 非空。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    106,
+    "loadUserByUsername"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    107,
+    "loadedUser"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/UserDetailsService.java",
+    47,
+    "loadUserByUsername"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/UserDetails.java",
+    73,
+    "isAccountNonExpired"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/provisioning/InMemoryUserDetailsManager.java",
+    170,
+    "loadUserByUsername"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-08",
+  "name": "JDBC 用户装载模板 JdbcDaoImpl",
+  "what": "从库里装用户的步骤固定，但 SQL、行映射和额外权限因项目而异。",
+  "fixed": "loadUserByUsername：查用户行，查不到抛异常→按开关查个人权限、组权限并去重→addCustomAuthorities→没有任何权限视为查无此人→createUserDetails。",
+  "slot": "子类覆盖 loadUsersByUsername、loadUserAuthorities、loadGroupAuthorities、addCustomAuthorities、createUserDetails；也可只换 SQL。",
+  "check": "启动时：initDao 要求权限与组至少开一个。运行时：查无此人或无权限抛 UsernameNotFoundException。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/jdbc/JdbcDaoImpl.java",
+    186,
+    "loadUsersByUsername"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/jdbc/JdbcDaoImpl.java",
+    201,
+    "addCustomAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/jdbc/JdbcDaoImpl.java",
+    171,
+    "addCustomAuthorities"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+    228,
+    "loadUsersByUsername"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，子类只能覆盖钩子，不是登记进来的步骤链。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-09",
+  "name": "用户对象缓存 UserCache 的未命中装载",
+  "what": "无状态应用每个请求都认证，不想每次都查用户库。",
+  "fixed": "先按用户名查 UserCache，没有才调用户源装载再放回；认证模板里若缓存来的用户没通过前置检查或口令核对，重新装载一次再判。",
+  "slot": "实现 UserCache 三个方法（自带 NullUserCache、SpringCacheBasedUserCache）；用 CachingUserDetailsService 包住任意 UserDetailsService，或给认证器 setUserCache。",
+  "check": "运行时：装载返回 null 时 Assert.notNull 报契约违反。默认是 NullUserCache，不设就等于不缓存且不提示。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/CachingUserDetailsService.java",
+    76,
+    "getUserFromCache"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/CachingUserDetailsService.java",
+    82,
+    "putUserInCache"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/AbstractUserDetailsAuthenticationProvider.java",
+    168,
+    "retrieveUser"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/UserCache.java",
+    48,
+    "getUserFromCache"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/cache/SpringCacheBasedUserCache.java",
+    48,
+    "get"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "先查后放，同一用户并发未命中会装载多次；不记「查无此人」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-10",
+  "name": "改用户时清缓存（用户管理写操作 → removeUserFromCache）",
+  "what": "口令、权限改了以后，缓存里的旧用户对象要作废。",
+  "fixed": "JdbcUserDetailsManager 的 updateUser、deleteUser、changePassword、addUserToGroup、removeUserFromGroup 写库后调 removeUserFromCache，只删不重建。",
+  "slot": "用 setUserCache 接入与认证器同一个 UserCache；新增的写操作要自己调删除。",
+  "check": "无，仅约定：漏调没有任何检查。自己写时，按组改权限也要找出组里所有人一起清。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+    291,
+    "removeUserFromCache"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+    428,
+    "removeUserFromCache"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/provisioning/JdbcUserDetailsManager.java",
+    469,
+    "addGroupAuthority"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/UserCache.java",
+    67,
+    "removeUserFromCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "只有写操作里手写的一次删除，缓存持有者不登记依赖，只能挂一个缓存。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-11",
+  "name": "认证成败事件与异常到事件类型的映射 AuthenticationEventPublisher",
+  "what": "审计、锁定、告警等模块要知道登录成败，而认证流程不认识它们。",
+  "fixed": "ProviderManager 在成败处调发布器（父管理器成功过的不重复发成功事件）；失败时按异常类名查表取事件构造器，查不到用缺省构造器，再经 ApplicationEventPublisher 同步发布。JAAS 认证器另发自己的成败事件。",
+  "slot": "写 Spring 的 ApplicationListener 订阅事件；用 setAdditionalExceptionMappings、setDefaultAuthenticationFailureEvent 给自定义异常登记事件类型。",
+  "check": "启动时（装配发布器、调设置方法时）：事件类缺 (Authentication, AuthenticationException) 构造器就抛 RuntimeException。运行时：异常查不到映射且没设缺省时只记 debug 日志。ProviderManager 默认是什么都不发的 NullEventPublisher。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    240,
+    "publishAuthenticationSuccess"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    271,
+    "publishAuthenticationFailure"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/DefaultAuthenticationEventPublisher.java",
+    119,
+    "publishEvent"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/DefaultAuthenticationEventPublisher.java",
+    209,
+    "exceptionMappings"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/event/LoggerListener.java",
+    44,
+    "onApplicationEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-12",
+  "name": "认证成功后级联擦除凭据 CredentialsContainer",
+  "what": "口令等敏感数据认证完不该继续留在内存和会话里。",
+  "fixed": "ProviderManager 在返回结果前调 eraseCredentials；AbstractAuthenticationToken 再级联到 credentials、principal、details 里同样实现该接口的对象，User 把 password 置空。",
+  "slot": "装有秘密的对象实现 CredentialsContainer；可用 setEraseCredentialsAfterAuthentication 关掉。",
+  "check": "无，仅约定：没实现接口的秘密原样留着。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/ProviderManager.java",
+    233,
+    "eraseCredentials"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AbstractAuthenticationToken.java",
+    122,
+    "eraseCredentials"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AbstractAuthenticationToken.java",
+    129,
+    "CredentialsContainer"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/core/userdetails/User.java",
+    156,
+    "eraseCredentials"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是「敏感数据用完即清」的级联约定：不是按序归还登记的资源（S09），也不是钩子裁决或事件通知。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-13",
+  "name": "已认证状态只能经带权限的构造进入（UsernamePasswordAuthenticationToken）",
+  "what": "防止任意代码把一个未核验的令牌直接标成已认证。",
+  "fixed": "两参构造得到未认证令牌；带权限的构造（authenticated 工厂）才是已认证；setAuthenticated(true) 一律抛异常。",
+  "slot": "认证器核验通过后用 authenticated(...) 造新令牌返回，子类（JaasAuthenticationToken）沿用同样两个构造。",
+  "check": "运行时：setAuthenticated(true) 被 Assert.isTrue 拒绝。只有这一个令牌类型及其子类有此限制，AbstractAuthenticationToken 本身放行。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/UsernamePasswordAuthenticationToken.java",
+    122,
+    "isTrue"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/UsernamePasswordAuthenticationToken.java",
+    105,
+    "authenticated"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/UsernamePasswordAuthenticationToken.java",
+    56,
+    "setAuthenticated"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是对象可信状态的构造约束；不是按事件流转的状态图（P02），也不是对调用场合的声明（S31）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-14",
+  "name": "泄露口令检查点 CompromisedPasswordChecker",
+  "what": "口令本身正确但已在泄露库里时要拒绝登录。",
+  "fixed": "口令核对通过后（响应式在比对之后、命令式在造成功结果时）调检查器，判为泄露就抛 CompromisedPasswordException。",
+  "slot": "实现 CompromisedPasswordChecker 或响应式版的 check，用 setCompromisedPasswordChecker 接入。",
+  "check": "无：默认不设即不检查；接入后由检查结果在运行时否决。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/dao/DaoAuthenticationProvider.java",
+    131,
+    "check"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AbstractUserDetailsReactiveAuthenticationManager.java",
+    131,
+    "check"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/password/CompromisedPasswordChecker.java",
+    36,
+    "check"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "只能挂一个检查器，没有多个登记与按序表决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-15",
+  "name": "JAAS 认证模板 AbstractJaasAuthenticationProvider",
+  "what": "把 JAAS LoginModule 接成一个认证提供者，并把 JAAS 主体翻成授予的权限。",
+  "fixed": "createLoginContext→login（回调由全部 CallbackHandler 逐个处理）→取 principals→每个 principal 过全部 AuthorityGranter 合并权限→造带 LoginContext 的令牌→发事件；LoginException 经 LoginExceptionResolver 翻译；会话销毁事件到来时对 LoginContext 调 logout。",
+  "slot": "子类实现 createLoginContext（自带读资源文件和读 Configuration 两种）；配置 AuthorityGranter、JaasAuthenticationCallbackHandler、LoginExceptionResolver。",
+  "check": "编译器：createLoginContext 必须实现。启动时：基类 afterPropertiesSet 要求至少一个 AuthorityGranter；JaasAuthenticationProvider 覆盖了它且没调 super，只查 loginContextName 与 loginConfig，因此也不会补上默认的回调处理器，要自己配。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/jaas/AbstractJaasAuthenticationProvider.java",
+    174,
+    "createLoginContext"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/jaas/AbstractJaasAuthenticationProvider.java",
+    206,
+    "grant"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/jaas/AbstractJaasAuthenticationProvider.java",
+    390,
+    "handle"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/jaas/AbstractJaasAuthenticationProvider.java",
+    227,
+    "createLoginContext"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/jaas/JaasAuthenticationProvider.java",
+    166,
+    "createLoginContext"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 authenticate 里，子类和插件只填其中几处；没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z01-16",
+  "name": "一次性令牌签发与一次性消费 OneTimeTokenService",
+  "what": "邮件链接等登录令牌只能用一次且有有效期。",
+  "fixed": "generate 生成随机值和过期时刻存下；consume 先把令牌移除（内存版 remove；JDBC 版先查再删，删到 0 行视为已被别人用掉），再判过期，过期或不存在返回 null；认证器拿到用户名后载入用户造认证结果。过期残留由内存版在签发时顺带清、JDBC 版按 cron 清。",
+  "slot": "实现 OneTimeTokenService 或响应式版的 generate、consume；自带内存和 JDBC 两种。",
+  "check": "运行时：consume 返回 null 时认证器抛 InvalidOneTimeTokenException。「只能消费一次」靠实现自己保证，接口处没有检查。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/ott/OneTimeTokenAuthenticationProvider.java",
+    66,
+    "consume"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ott/JdbcOneTimeTokenService.java",
+    156,
+    "deleteOneTimeToken"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ott/InMemoryOneTimeTokenService.java",
+    56,
+    "remove"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ott/OneTimeTokenService.java",
+    43,
+    "consume"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ott/reactive/OneTimeTokenReactiveAuthenticationManager.java",
+    62,
+    "consume"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "核心是凭据原子地「取走即作废」防重放：不是乐观重试（撞车不重做）、不是缓存、不是期限回调（过期在使用时才判）。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "一次性消费（取走即作废）可考虑作为新变体"
+ },
+ {
+  "id": "Z01-17",
+  "name": "认证管理器观测套层 ObservationAuthenticationManager（含响应式）",
+  "what": "给任意认证管理器加指标与链路追踪，调用方无感。",
+  "fixed": "建观测上下文记录请求类型与被包类→在观测里调下一层 authenticate→记录结果；响应式在成功、取消、出错时停止观测。",
+  "slot": "被包的 AuthenticationManager 作为构造参数传入；命名和标签换 ObservationConvention。",
+  "check": "启动时：命令式构造器与 setObservationConvention 用 Assert.notNull 拒绝空值（响应式构造器不查）。",
+  "anchors": [
+   [
+    "core/src/main/java/org/springframework/security/authentication/ObservationAuthenticationManager.java",
+    55,
+    "authenticate"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ObservationAuthenticationManager.java",
+    67,
+    "setObservationConvention"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/ObservationReactiveAuthenticationManager.java",
+    58,
+    "authenticate"
+   ],
+   [
+    "core/src/main/java/org/springframework/security/authentication/AuthenticationObservationConvention.java",
+    34,
+    "ObservationConvention"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只是单独一层包装，本分区没有多层叠加的登记与定序。",
+  "also": [],
+  "refine": ""
+ }
+]

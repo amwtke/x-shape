@@ -1,0 +1,101 @@
+[
+ {
+  "name": "进行中授权记录的定长缓冲（InMemoryOAuth2AuthorizationService.MaxSizeHashMap）",
+  "what": "还没发访问令牌的授权记录随请求增长，内存实现给它设上限，免得被大量半途放弃的授权撑满内存。",
+  "fixed": "save 时记录里没有访问令牌就放进按插入顺序的定长映射；放完若超过 100 条，自动删掉最早插入的那条，不报错、不记日志。发了访问令牌的记录进另一个不限量的映射。",
+  "slot": "没有扩展点：上限固定 100，带上限参数的构造器是包私有、只给测试用；要换只能整个换 OAuth2AuthorizationService 实现。",
+  "check": "无。超限静默丢弃；被丢的记录之后按授权码、state 查不到，表现和无效授权一样。",
+  "anchors": [
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    115,
+    "initializedAuthorizations"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    239,
+    "removeEldestEntry"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    71,
+    "maxInitializedAuthorizations"
+   ],
+   [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    52,
+    "100"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "满了腾掉最早放进来的再放新的；现有三个变体没有淘汰这种处置。使用者连容量数都改不了。记录发了令牌后并不从定长映射里删，仍占名额。",
+  "also": [],
+  "why": "上一批 Z30-16（上下文缓存容量淘汰）记 X13/NEW，本框架另两处内存实现的容量上限（R18+1、Z22-05）也各自立条；第一遍因为没有扩展点把它并在 Z16-03 里。它和「存取接口」是两件事。",
+  "cite": {
+   "fixed": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    108,
+    128
+   ],
+   "slot": [
+    "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/InMemoryOAuth2AuthorizationService.java",
+    71,
+    82
+   ],
+   "check": null
+  },
+  "id": "M13+1",
+  "kind": "found",
+  "from": "M13",
+  "question": "第一遍因为「使用者改不了上限、没有扩展点」没立条；找漏的人认为可以比照上一批 Z30-16、本框架 R18+1 立条。回源码看：上限到底有没有留给使用者改的位置？没有扩展点还该不该算一条机制？"
+ },
+ {
+  "name": "Kotlin DSL 作用域标注（@DslMarker：SecurityMarker 等）",
+  "what": "嵌套的配置块里能隐式调到外层块的方法，写错层级也照样编译通过；用标注声明哪些接收者属于同一套 DSL，由编译器拦下。",
+  "fixed": "Kotlin 编译器对带 @DslMarker 标注的类生效：同一种标注的隐式接收者嵌套时，内层块里只能直接调最近那个的成员，调外层的要显式写 this@。框架的 DSL 入口都以「接收者.() -> Unit」形式接收配置块。",
+  "slot": "每个 DSL 类标上所属的标注；框架按区域定义了 SecurityMarker、ServerSecurityMarker、HeadersSecurityMarker 等多种。",
+  "check": "编译器：同一标注的嵌套块里隐式调外层成员编不过。不同标注之间不互相屏蔽（HeadersDsl 标 SecurityMarker，里面的 FrameOptionsDsl 标 HeadersSecurityMarker，frameOptions 块里仍能隐式调到 HeadersDsl 的方法）；新 DSL 类漏标没人发现。",
+  "anchors": [
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/SecurityMarker.kt",
+    25,
+    "DslMarker"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+    81,
+    "SecurityMarker"
+   ],
+   [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/headers/FrameOptionsDsl.kt",
+    32,
+    "HeadersSecurityMarker"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "声明和编译期检查都有，但只约束「配置块里能隐式调到谁」这一件事，不涉及事务、锁、线程这类场合；标注种类不一致时不起作用。",
+  "also": [],
+  "why": "标注类文件在账本里挂在 DSL 装配条目（Z08-15、Z10-08）名下，那些条目只写「先暂存再翻成 Java 调用」，没提这条编译期约束。",
+  "cite": {
+   "fixed": [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/HttpSecurityDsl.kt",
+    81,
+    90
+   ],
+   "slot": [
+    "config/src/main/kotlin/org/springframework/security/config/annotation/web/headers/XssProtectionConfigDsl.kt",
+    32,
+    43
+   ],
+   "check": null
+  },
+  "id": "M14+1",
+  "kind": "found",
+  "from": "M14",
+  "question": "找漏的人认为 Kotlin DSL 的 @DslMarker 标注是 X14/S31（编译器检查调用场合）。回源码看：标注打在哪些类上、谁来检查、使用者自己写 DSL 时能不能用；是框架的机制，还是只用了语言特性。对照上一批 Spring Framework 有没有同样处理（arch_audit.py who spring DslMarker）。"
+ }
+]

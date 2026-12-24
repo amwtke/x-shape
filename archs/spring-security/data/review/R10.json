@@ -1,0 +1,41 @@
+{
+ "shape": "X06",
+ "verdicts": [
+  {
+   "id": "Z06-05",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "LdapUserDetailsImpl.java:216-224 只做几项非空断言就把构造器里的对象交出、引用置空；没有现有状态被替换，也没有「全部生效或全不生效」的问题，是普通的生成器。与同框架 Z16-09（build 时检查的唯一构造关口，记 OUT）同样判。上一批 Z19-01（先可变后冻结）记 X10/S15，若主持人认为应对齐它则改记 X10/S15 部分。"
+  },
+  {
+   "id": "Z17-02",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "OAuth2AuthorizationCodeAuthenticationProvider.java:309 从现有授权开副本，逐个生成令牌，任一失败即抛错，:390 作废授权码，:394 一次 save；:230-235 失败释放认领。DeviceCode（:296-338）、RefreshToken（:322-389）同一写法。",
+   "gap": "只有「备好再一次保存」，没有对整个新状态的校验；save 不比较版本，原子性看存储实现；三个 Provider 各写一份私有方法。保存之后发现重放还要另行撤销（:237 之后 invalidateIssuedTokens）。"
+  },
+  {
+   "id": "Z20-14",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "OidcAuthorizedClientRefreshedEventListener.java:132-133 解码并逐项比对 iss/sub/iat/aud/auth_time/nonce，全过才重新加载用户、组新认证对象，:145 发事件；任一项抛异常则原身份不动。事件发布器为空时 :94 起直接返回。",
+   "gap": "比对项写死，不能增减；替换由 config 的 OidcUserRefreshedEventListener 接事件后先设上下文再存仓库，两步写入不是一次原子替换。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "src/main 搜 \\bcommit\\b|commitXxx(|prepare(|abort(：4 个文件；SecurityContextLoginModule 是 JDK JAAS 两段提交接口的实现（协调者在 JDK，记 ext），其余是响应提交。没有框架自己协调的 S10。",
+  "volatile|AtomicReference<|compareAndSet|getAndSet：16 个文件，逐个看去向；整体换引用的只有 JWK 缓存、构建一次的开关、惰性初始化，分别归 X17、X14，不是校验后提交。",
+  "@Transactional|TransactionTemplate|setRollbackOnly：4 个文件，都是装配注解或集成测试，框架自身不开事务。",
+  "validateAll|allMatch|staged|pending：36 个文件，看去向无新的「先全部校验再一次生效」。",
+  "synchronized (：17 个文件；\\.clear()|\\.putAll(：52 个文件，看去向，清空重填的都属缓存或属性合并。",
+  "人工核对：LdapUserDetailsManager 改用户和组、授权服务器 ClientCredentials/TokenExchange 的单次 save（只有一个令牌，没有要一起生效的多处改动）不立条。"
+ ],
+ "refinements": [],
+ "notes": [
+  "Z19-08（X05/P01，also X06/S11）：RefreshOidcUserReactiveOAuth2AuthorizationSuccessHandler 与 Z20-14 是同一段「比对新 ID Token 通过后换登录态」流程（响应式版直接存仓库、不发事件），应按尺度第 2 条并入 Z20-14。",
+  "Z18-05 的 also X06/S11 不成立：占用失败归还不是副本上校验后一次提交。"
+ ]
+}
