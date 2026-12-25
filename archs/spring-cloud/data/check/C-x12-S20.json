@@ -1,0 +1,71 @@
+{
+ "pages": [
+  {
+   "page": "x12/S20-send-result.md",
+   "claims": 24,
+   "wrong": [
+    {
+     "was": "建生产绑定时按次序收齐监听者",
+     "now": "建生产绑定时，从绑定器所用的容器里按次序收齐监听者；补：上线前发试验消息确认被调到",
+     "proof": "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java:298"
+    },
+    {
+     "was": "监听者抛错只记警告",
+     "now": "监听者抛错只记警告（Error 除外）",
+     "proof": "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/SendResultDispatcher.java:63"
+    }
+   ],
+   "skel": [
+    "原来在支付事务提交后才插发件记录，提交后崩溃就没记录可补；改为和订单同一事务插入、提交后发送（规则 1、10）",
+    "send 当场抛错时直接把状态改为失败，不依赖可能丢弃的通知队列（规则 6）",
+    "claim 的注释写明状态和次数没变才改，防止把已发记录改回发送中"
+   ],
+   "unsure": [
+    "发送当场发现的错是否一定不走 onError，只有框架文档的说法，处理在仓库外；骨架两种情况都能处理"
+   ]
+  },
+  {
+   "page": "x12/S20-task-lifecycle.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "没收到过「开始」的监听者同样会收到",
+     "now": "同样可能收到（前面的监听者抛错时收不到）",
+     "proof": "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java:339"
+    },
+    {
+     "was": "一个实例都没挑到时，用 DISCARD 收尾",
+     "now": "挑实例返回空时，用 DISCARD 收尾",
+     "proof": "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java:74"
+    }
+   ],
+   "skel": [
+    "失败路径收尾只接 RuntimeException，结束回调抛 Error 会顶掉任务原异常（违反规则 6）；改接 Throwable 挂到 suppressed"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "支付后发消息给履约，发没发成要知道 → 异步结果，对",
+   "每晚对账任务开始结束记审计、失败告警 → 开始结束成对，对",
+   "限流和权重配置改了各自更新 → 原来落到事务里发事件那行（错），新加按键更新行后对",
+   "审计写不进去这单不算成 → 一起失败，对",
+   "支付成功后积分短信互不影响 → 各做各的，对",
+   "从注册中心注销前插一段 → 原来两行信号重叠，归到分阶段行后唯一"
+  ],
+  "moved": [
+   "Z01-09：开始结束成对 → 启动分阶段",
+   "Z13-10、Z16-11、Z12-09、Z03-09、Z01-06：一起失败 → 新行「按键更新自己那份设置」",
+   "Z09-03、Z28-01：一起失败 → 各做各的"
+  ],
+  "reworded": [
+   "分阶段行 signal/when/not/ids",
+   "开始结束行 signal/when/not",
+   "异步行 not",
+   "一起失败行 signal/when/not",
+   "各做各的行 signal/when",
+   "go 加一条指向 x17"
+  ]
+ }
+}

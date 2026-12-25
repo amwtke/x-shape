@@ -1,0 +1,485 @@
+[
+ {
+  "id": "Z25-01",
+  "name": "主题按期望创建与补齐（KafkaTopicProvisioner）",
+  "what": "绑定生产者或消费者之前，让中间件上的主题（含死信主题）达到配置要求的分区数和主题参数。",
+  "fixed": "校验主题名 → 列出现有主题 → 已存在：开了 autoAlterTopics 就只改不一致的参数，分区不够时按开关补分区、容忍或抛错；不存在：按副本数或副本指派创建，撞上「已存在」当成功；开了死信再对死信主题走一遍。流程在 ProvisioningProvider 的两个供给方法里触发。",
+  "slot": "使用方填数据：绑定器属性 autoCreateTopics、autoAlterTopics、autoAddPartitions、minPartitionCount、replicationFactor，每个绑定的 KafkaTopicProperties。没有要写的代码。",
+  "check": "启动时（绑定时）：主题名有非法字符抛 IllegalArgumentException；分区不够又不许补、不容忍时抛 ProvisioningException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    461,
+    "createTopicAndPartitions"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    469,
+    "contains"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    547,
+    "TopicExistsException"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    399,
+    "createTopicAndPartitions"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/properties/KafkaTopicProperties.java",
+    30,
+    "KafkaTopicProperties"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S35",
+  "fit": "部分",
+  "gap": "只在绑定时跑一次，没有按变化或周期再触发；只补不减（建主题、加分区、改参数）；期望状态是配置数据，没有让别人写同步函数的位置。",
+  "also": [],
+  "refine": "「声明资源、启动时对齐」可作为期望状态对账的一次性写法。"
+ },
+ {
+  "id": "Z25-02",
+  "name": "分区元数据查询重试与分区数核对（getPartitionsForTopic、metadataRetryOperations）",
+  "what": "启动绑定时中间件或主题元数据可能暂时拿不到，有限次重试后仍不行就让绑定失败；拿到后核对分区数够不够。",
+  "fixed": "重试器里执行调用方给的查询 → 结果为空就用管理客户端再查一次主题是否存在，然后抛错触发重试 → 分区数少于要求时按标志告警放行或抛错 → 重试耗尽包成 BinderException。建主题和取主题描述也用同一个重试器。缺省重试 10 次、指数退避。",
+  "slot": "Callable 查询由调用处给（生产端用 Producer、消费端用 Consumer）；setMetadataRetryOperations 可换整个重试策略，不换时 afterPropertiesSet 建缺省的。",
+  "check": "启动时：重试耗尽抛 BinderException；取主题描述耗尽抛 ProvisioningException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    672,
+    "getPartitionsForTopic"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    676,
+    "metadataRetryOperations"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    740,
+    "BinderException"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    209,
+    "setMetadataRetryOperations"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    216,
+    "RetryPolicy"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    655,
+    "getPartitionsForTopic"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S13、S12 都不同：不是和别人撞车，也没有升级手段，只是对方暂时不可用时隔一会儿再做同一个只读或可重做的动作，次数有限、间隔递增，耗尽即启动失败。",
+  "also": [],
+  "refine": "有限次退避重试（暂时不可用）。"
+ },
+ {
+  "id": "Z25-03",
+  "name": "客户端配置层层合并与定制器（createConsumerConfigs、ConsumerConfigCustomizer、ClientFactoryCustomizer 等）",
+  "what": "生产者、消费者、管理客户端的配置来自多层，还要允许应用用代码改，最后建出客户端工厂。",
+  "fixed": "绑定器缺省值 → Spring Boot 的 spring.kafka 配置 → 绑定器级 configuration 和 consumer/producerProperties → 单个绑定的 configuration → 按 bean 次序调配置定制器改 Map → 建工厂 → 按次序调 ClientFactoryCustomizer 改工厂对象。管理客户端走同样的「Boot 属性 → 绑定器覆盖 → AdminClientConfigCustomizer」。",
+  "slot": "声明 ConsumerConfigCustomizer、ProducerConfigCustomizer、AdminClientConfigCustomizer、ClientFactoryCustomizer 类型的 bean；装配类按 orderedStream 收集。绑定器自带一个挂 Micrometer 监听器的 ClientFactoryCustomizer。",
+  "check": "启动时：单个绑定里写 bootstrap.servers 抛 IllegalStateException；绑定器级 configuration 里写 bootstrap.servers 也抛错；绑定器级的 group.id 和 enable.auto.commit=true 告警后丢弃。定制器改出来的值由客户端库在建客户端时校验。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/utils/BindingUtils.java",
+    142,
+    "createConsumerConfigs"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/properties/KafkaBinderConfigurationProperties.java",
+    405,
+    "mergedConsumerConfiguration"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1596,
+    "consumerConfigCustomizers"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    596,
+    "clientFactoryCustomizers"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/support/ConsumerConfigCustomizer.java",
+    31,
+    "configure"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/config/KafkaBinderConfiguration.java",
+    150,
+    "addClientFactoryCustomizer"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java",
+    185,
+    "adminClientConfigCustomizers"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "定制器跑完后绑定器不再统一补齐和校验，直接建工厂；分层里的前几层是配置数据不是回调。",
+  "also": [],
+  "refine": "「多层配置按固定优先级合并，末层开放代码定制」。"
+ },
+ {
+  "id": "Z25-04",
+  "name": "消费端监听容器的建造与定制（createConsumerEndpoint、KafkaListenerContainerCustomizer）",
+  "what": "按绑定属性建出 Kafka 监听容器，同时让应用能在启动前改容器上的任何设置。",
+  "fixed": "建消费工厂 → 定分区和订阅方式 → 建 ContainerProperties，先套 spring.kafka.listener 的值，再套绑定级的值 → 建容器和通道适配器 → 装错误处理 → 最后按定制器实现的接口类型挑一个 configure 签名调用。",
+  "slot": "声明一个定制器 bean：ListenerContainerCustomizer（核心模块接口）、KafkaListenerContainerCustomizer（多给扩展消费属性）或 ListenerContainerWithDlqAndRetryCustomizer（多给死信目的地解析和退避）。按需轮询的消费端另用 MessageSourceCustomizer。",
+  "check": "编译器管签名；启动时 Assert 拦掉几种矛盾配置（匿名组开死信、主题模式加 multiplex、手工分区却没有分区）。定制器改了什么没有检查。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    618,
+    "createConsumerEndpointCaptureHelper"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    849,
+    "KafkaListenerContainerCustomizer"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    846,
+    "configure"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaListenerContainerCustomizer.java",
+    55,
+    "configure"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    862,
+    "getAckMode"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "只有一个定制器 bean，没有多方按次序叠加；改完不做统一校验。",
+  "also": [],
+  "refine": "回调按接口子类型给不同的额外参数。"
+ },
+ {
+  "id": "Z25-05",
+  "name": "消费失败的重试与恢复路径选择（RetryTemplate、AfterRollbackProcessor、CommonErrorHandler）",
+  "what": "记录处理失败后由谁重试、试几次、耗尽后交给谁，随批量、事务和配置而不同。",
+  "fixed": "单条且无事务且 maxAttempts>1：适配器上装重试模板，耗尽走错误基础设施的 recoverer；有事务且单条：装回滚后处理器，按退避重投，超限把记录发到错误通道；其他：只接错误通道。之后指定了 commonErrorHandlerBeanName 就用那个 bean 覆盖容器的错误处理器。重试循环本身在 Spring Kafka 和重试库里，流程在仓库外。",
+  "slot": "绑定属性 maxAttempts、backOff*、retryableExceptions；commonErrorHandlerBeanName 指向自定义处理器；定制器的 retryAndDlqInBinding 返回 false 可整个接管重试和死信。",
+  "check": "启动时：事务场景下 retryableExceptions 里放非 Exception 类型抛 IllegalArgumentException；指定的处理器 bean 不存在时取 bean 抛错。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    764,
+    "isBatchMode"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    770,
+    "setRetryTemplate"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    828,
+    "setAfterRollbackProcessor"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    837,
+    "setCommonErrorHandler"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/ListenerContainerWithDlqAndRetryCustomizer.java",
+    98,
+    "retryAndDlqInBinding"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    974,
+    "createBackOff"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "阶梯只有两级（原地重试、交给恢复处置），级不是登记进来的；循环由仓库外的库持有，本分区只做装配和选择。",
+  "also": [],
+  "refine": "按事务与否、批量与否选重试的持有者。"
+ },
+ {
+  "id": "Z25-06",
+  "name": "死信投递（getErrorMessageHandler、DlqSender、DlqDestinationResolver、DlqPartitionFunction）",
+  "what": "重试用尽的记录带着出处和异常信息发到死信主题，发成功才算处理掉。",
+  "fixed": "取原始记录 → 按 headerMode 把原主题、分区、位点、时间戳、异常类名和堆栈写进消息头 → 定死信主题（解析器 bean > dlqName > error.主题.组）→ 定分区 → 有绑定器事务就包在事务里 → 发送并限时等结果，失败或超时抛异常 → 手工确认模式下发成功后才确认。原生解码时先检查死信生产者配了序列化器。",
+  "slot": "可选 bean：DlqDestinationResolver、DlqPartitionFunction（自带 ORIGINAL_PARTITION、PARTITION_ZERO 两个实现）；绑定属性 dlqName、dlqPartitions、dlqProducerProperties。",
+  "check": "启动时：匿名组开死信、主题模式开死信抛错。运行时：缺序列化器抛 IllegalArgumentException；发送失败抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1247,
+    "getErrorMessageHandler"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1334,
+    "handleRecordForDlq"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1455,
+    "dlqDestinationResolver"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1829,
+    "acknowledge"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/utils/DlqPartitionFunction.java",
+    63,
+    "determineFallbackFunction"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/utils/DlqDestinationResolver.java",
+    33,
+    "DlqDestinationResolver"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1811,
+    "sendTimeout"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "只是重试耗尽后的收场一步：自身不再重试，也不升级；解析器和分区函数各只认一个 bean。S12、S13 都没有讲「耗尽后转存并保留出处」。",
+  "also": [],
+  "refine": "重试耗尽后的转存（死信）。"
+ },
+ {
+  "id": "Z25-07",
+  "name": "再均衡回调与首次分配时重置位点（KafkaBindingRebalanceListener）",
+  "what": "分区被分配或收回时让应用插手（如自己定位位点）；不插手时可按 resetOffsets 在第一次分到分区时回到头或尾。",
+  "fixed": "有监听器 bean：容器的再均衡回调转成带绑定名的三个调用（提交前收回、提交后收回、分配），分配时带 initial 标志；没有且开了 resetOffsets：每个分区只在第一次分配时 seek。两者互斥。",
+  "slot": "声明一个 KafkaBindingRebalanceListener bean，三个方法都有空的缺省实现。",
+  "check": "启动时：既有监听器又开 resetOffsets 抛错；起始偏移策略不是 earliest/latest 时只告警不重置。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1001,
+    "setConsumerRebalanceListener"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1029,
+    "onPartitionsAssigned"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    995,
+    "isResetOffsets"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaBindingRebalanceListener.java",
+    69,
+    "onPartitionsAssigned"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1077,
+    "sought"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "只认一个监听器（getIfUnique），不是登记多个的通知链；回调拿到消费者对象，可以改消费位置，不只是知情。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-08",
+  "name": "事务开关与事务管理器按名选取（transactionManager(beanName)）",
+  "what": "配了事务前缀后生产、消费、死信三条路统一改走事务；单个绑定可以点名另一个事务管理器。",
+  "fixed": "onInit 见 transactionIdPrefix 非空就建绑定器事务管理器和事务模板；之后生产端、消费端、死信端都调 transactionManager(名字)：给了名字从容器取，没给用绑定器的。有事务时生产端复用事务生产者工厂、消费端换回滚后处理器。",
+  "slot": "绑定属性 transactionManager 填 KafkaAwareTransactionManager 的 bean 名；绑定器属性 transaction.* 配事务生产者。",
+  "check": "启动时：名字找不到或类型不对时 getBean 抛错。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    317,
+    "KafkaTransactionManager"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1501,
+    "transactionManager"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1503,
+    "getBean"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    432,
+    "transactionManager"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    684,
+    "setKafkaAwareTransactionManager"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "登记表就是容器的 bean 名，钥匙由配置给定，没有匹配规则；只有一个可替换实现类型，事务本身的流程在仓库外。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-09",
+  "name": "绑定器健康检查模板（AbstractKafkaBinderHealthIndicator、KafkaBinderHealth）",
+  "what": "两种 Kafka 绑定器共用一套健康检查：查在用主题的分区有没有主，再并上各自的运行状态。",
+  "fixed": "专用线程上限时查主题元数据 → 超时、中断、异常一律记 DOWN，同样的失败日志限频 → 调子类给运行时细节 → 按状态聚合器合并两部分。",
+  "slot": "子类实现 getTopicsInUse、buildBinderSpecificHealthDetails、createHealthBinderExecutorService（本分区一个，Kafka Streams 绑定器另有）；应用声明 KafkaBinderHealth 类型的 bean 可整个替换自带指示器。",
+  "check": "编译器：三个抽象方法必须实现；构造时 Assert 执行器非空。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/AbstractKafkaBinderHealthIndicator.java",
+    105,
+    "doHealthCheck"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/AbstractKafkaBinderHealthIndicator.java",
+    114,
+    "timeout"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/AbstractKafkaBinderHealthIndicator.java",
+    84,
+    "getTopicsInUse"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaBinderHealthIndicator.java",
+    70,
+    "buildBinderSpecificHealthDetails"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/config/KafkaBinderHealthIndicatorConfiguration.java",
+    52,
+    "KafkaBinderHealth"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板方法加钩子，步骤不是登记进来的。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-10",
+  "name": "消息头双向映射与按名替换（BinderHeaderMapper、kafkaBinderHeaderMapper）",
+  "what": "Kafka 的字节头和消息头对象互转，保住类型，兼容旧版本发来的 MimeType，并拦住不该外发的内部头。",
+  "fixed": "外发：按模式匹配过滤 → 字符串直接写字节，其余写 JSON → 另写一个类型清单头。接收：读类型清单 → 类型所在包受信才反序列化，否则原样包成 NonTrustedHeaderType。用户自带映射器时外发后仍删掉固定的内部头。",
+  "slot": "headerMapperBeanName 或名为 kafkaBinderHeaderMapper 的 bean 整个替换；绑定属性 headerPatterns、trustedPackages。",
+  "check": "运行时：类型不受信不反序列化；解码失败记日志并保留原字节。指定的 bean 名不存在时启动抛错。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/BinderHeaderMapper.java",
+    251,
+    "fromHeaders"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/BinderHeaderMapper.java",
+    314,
+    "trusted"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/BinderHeaderMapper.java",
+    339,
+    "NonTrustedHeaderType"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/utils/BindingUtils.java",
+    123,
+    "kafkaBinderHeaderMapper"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    531,
+    "removeNeverHeaders"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只有一种外部格式、一个翻译器，可替换但不按来源登记多个。",
+  "also": [],
+  "refine": "跨进程带类型清单的序列化，接收方按白名单决定还原还是原样透传。"
+ },
+ {
+  "id": "Z25-11",
+  "name": "死信生产者的登记与归还（DlqErrorMessageHandler）",
+  "what": "每个死信处理器自建的生产者工厂要在解绑或绑定器销毁时关掉。",
+  "fixed": "建处理器时无事务就记下自建的生产者工厂并按目的地登记 → 解绑后或绑定器 destroy 时按目的地取出整组销毁 → 销毁只做一次并从登记表摘掉。事务工厂归事务管理器，不在这里关。",
+  "slot": "没有给别人填的位置；规矩是：这里建的资源必须进登记表。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1304,
+    "add"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1314,
+    "destroyDlqErrorMessageHandlers"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1330,
+    "destroy"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1877,
+    "compareAndSet"
+   ],
+   [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1888,
+    "ownedProducerFactory"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管一类资源，归还不讲反序，别人没法往表里登记自己的资源。",
+  "also": [],
+  "refine": ""
+ }
+]

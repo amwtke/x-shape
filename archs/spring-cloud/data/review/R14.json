@@ -1,0 +1,113 @@
+{
+ "shape": "X10",
+ "verdicts": [
+  {
+   "id": "Z01-08",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractAutoServiceRegistration 收到端口就绪事件才 start，register（154 行附近）之后置 running；stop 在 293 行 CAS 后 deregister 再 close。Consul、ZooKeeper 只是继承照填，没有另记条目。",
+   "gap": "端口就绪后才对外露面、下线先注销登记都有；注销挂在 @PreDestroy 上，本类不等在途请求做完，也不等调用方看到摘牌，没有排空这一步。"
+  },
+  {
+   "id": "Z03-05",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "贴合",
+   "why": "GenericScope.destroy(name) 先把实例从缓存摘掉，再拿该名字的写锁（155-163 行）跑销毁回调；代理上的每次调用在 478-479 行持读锁。关闸、等在途、改、放开都在本类，使用者用 @RefreshScope 接入。"
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "move",
+   "to": "X17/S39",
+   "why": "ConfigurationPropertiesRebinder 204-205 行的锁只让同一个 bean 的两次重绑串行，源码注释自己写明不挡读者；没有进入、关闸、等在途任何一步，对不上 S16。实际流程是初始化前登记持有者（ConfigurationPropertiesBeans 77 行）、环境变化事件到了逐个刷新派生值，归改动时失效（这里是当场重建而不是只作废）。"
+  },
+  {
+   "id": "Z11-06",
+   "verdict": "drop",
+   "why": "三个适配器各自在构造器或首次 getInstance 里把容器起一次再取 bean（AWS FunctionInvoker 101-162 行、GCP 95-109 行、Azure Injector 86-99 行）。只是各写各的启动装配：没有下线流程，也没有别人先尝试进入的关口；构造完才能用是语言本身保证的。带关口的那种冷启动已记在 Z11-07。"
+  },
+  {
+   "id": "Z11-07",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ServerlessMVC 117-134 行在后台线程起容器并在 finally 放开闭锁；212-220 行 assertContextReady 限时等待并把启动失败抛给来者；Azure Web 适配器经 getServletContext、service 进入。",
+   "gap": "只有“没建好不放进来、建失败让来者看到原因”；stop() 只转调 context.stop()，没有摘牌、排空和释放。"
+  },
+  {
+   "id": "Z20-04",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "KubernetesClientDiscoveryClientUtils 65-86 行启动 informer 后限时轮询 hasSynced，超时按 waitCacheReady 抛错或放行；fabric8 版同一流程；两边 @PreDestroy 停掉或关闭 informer。",
+   "gap": "建好才提供查询、停机关掉都对得上；不等正在进行的查询做完；waitCacheReady=false 时不完整的缓存也会露面。"
+  },
+  {
+   "id": "Z21-01",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "Eureka 没继承 commons 的基类：EurekaAutoServiceRegistration 86-92 行自己做发事件、register、置 running；EurekaServiceRegistry.deregister 只把状态设成 DOWN。另有自己的生命周期和状态写入，与 Z01-08 各留各的。",
+   "gap": "端口就绪后才宣告、关闭时改 DOWN 摘牌；不等在途请求；心跳与真正注销在 Netflix EurekaClient（仓库外），调用方多久看到不由本仓库决定；失败时没有撤销。"
+  },
+  {
+   "id": "Z21-07",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "EurekaServerBootstrap 111-112 行固定先 registry.syncUp 再 openForTraffic，initEurekaServerContext 是 protected 可覆盖；EurekaServerInitializerConfiguration 的 start 成功后才置 running。同步和放流量的实现在 Netflix 库。",
+   "gap": "只有“先抄好登记表、最后放开流量”这一半，且这两步的实现在仓库外；关闭时直接拆服务端上下文，没有摘牌和等用完；启动在独立线程里，失败只记日志。"
+  },
+  {
+   "id": "Z23-13",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "DefaultBinding 188-192 行 unbind 固定先 stop 再 afterUnbind，方法都加 synchronized；82 行按组名决定能否再起；暂停只对 Pausable 生效。停、起、暂停的流程全在这里，控制器（Z24-05）只是转发。",
+   "gap": "下线是先停端点再拆资源，这一层不等在途消息处理完（交给底下容器）；建的一侧没有单独的发布步骤；运行中的停与起没有排空。"
+  },
+  {
+   "id": "Z24-05",
+   "verdict": "merge",
+   "into": "Z23-13",
+   "why": "BindingsLifecycleController 268-283 行按名字找到 Binding 后按 State 调 start、stop、pause、resume，自己没有另外的流程和关口；这四个动作的实现就是 Z23-13 的 DefaultBinding。"
+  },
+  {
+   "id": "Z26-05",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "StreamsBuilderFactoryManager 101-108 行先 start 工厂再 registerKafkaStreams；KStreamBinder 147-155 行停下后 unregister；KafkaStreamsRegistry 45-53 行读时只给 isRunning 的实例。",
+   "gap": "上线是启动后才登记；下线是先停再从登记表摘掉（整体停机时不摘，靠读时按 isRunning 过滤），次序和 S15 相反，也不等正在查询的人用完。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "清点范围 2,219 个文件里搜 SmartLifecycle|implements…Lifecycle|DisposableBean|@PreDestroy|ContextClosedEvent|AutoCloseable|Closeable|destroyMethod：91 行。按文件对照已有条目（含别的构形），打开看了 RefreshScopeLifecycle、RestartEndpoint 相关、FunctionEndpointInitializer 的停机、GrpcServer、MessageHandlingHelper 的 stop：都是单个生命周期接入点，或已由别的条目记录。",
+  "排空和让位：awaitTermination|graceful|drain|in-flight|refCount|relinquish|shutdownNow|OUT_OF_SERVICE|addShutdownHook 等：40 行。打开看了 StreamBridge.destroy 与刷新时解绑（属 Z24-06）、JsonToGrpc 通道换新与销毁（属 Z14-13）、ConfigServerBootstrapOverrides 的阶段顺序、AbstractScmAccessor 的关停钩子、LeaderInitiator 与 Fabric8LeaderElectionInitiator 的停机让位（属 X16 的选主条目）：没有独立的关闸排空机制。",
+  "负载均衡在途计数：loadbalancer 模块只有 MicrometerStatsLoadBalancerLifecycle 做指标计数，没有按在途数排空或等待。网关两个 server 模块里没有停机排空代码。",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 110 个文件，正文搜 Lifecycle|DisposableBean|@PreDestroy|destroy/close/stop/shutdown/unbind|AtomicInteger|writeLock：命中 2 个（InetUtils、GrpcUtils），都打开看了，只是工具类关自己的线程池和通道。名字可疑的 LifecycleMvcEndpointAutoConfiguration、LazilyInstantiate、AccessTokenContextRelay、BinderAwareRouter 打开看正文：分别是装配一个环境管理 bean、通用惰性单例、空类、设置路由解析器，都不是发布下线。"
+ ],
+ "refinements": [
+  {
+   "variant": "S15",
+   "name": "向外部宣告型",
+   "rule": "露面和摘牌是往别的进程能查到的登记处写一条状态吗（摘牌后调用方不一定立刻看到）？",
+   "ids": [
+    "Z01-08",
+    "Z21-01"
+   ]
+  },
+  {
+   "variant": "S15",
+   "name": "本进程先备好再放行型",
+   "rule": "使用者是本进程的调用方，框架要等本地的东西备好（限时等待或启动次序）才让它被用到吗？",
+   "ids": [
+    "Z11-07",
+    "Z20-04",
+    "Z21-07"
+   ]
+  }
+ ]
+}

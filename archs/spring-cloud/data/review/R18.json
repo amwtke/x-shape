@@ -1,0 +1,298 @@
+{
+ "shape": "X12",
+ "verdicts": [
+  {
+   "id": "Z02-03",
+   "verdict": "merge",
+   "into": "Z04-09",
+   "why": "Customizer.java:29-31 只是 commons 里的回调接口（42-51 行的 once 是配套的去重包装），收清单、建工厂、挨个调的流程全在 circuitbreaker 各自动装配里（如 FrameworkRetryAutoConfiguration.java:45-47），和 Z04-09 是同一段。"
+  },
+  {
+   "id": "Z02-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "BlockingLoadBalancerRequest.java:49-55 和 ExchangeFilterFunctionUtils.java:51-68：框架先改好目标地址，再按列表接力，每个回调返回下一个要发的请求，之后立刻发出。回调接手的是在途请求、返回新值，不是启用前改一份备好的配置。",
+   "gap": "回调签名是「收一个请求、还一个请求」，每次请求现场跑，下一个接着上一个的结果改；S20 只通知，S22 只交结论，S41 要自己调下一步，S43 改的是启用前备好的对象。"
+  },
+  {
+   "id": "Z03-02",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "PropertySourceBootstrapConfiguration.java:117-137 按序向每个 locator 要一份属性源，回调看不到也改不了框架的对象；138-150 和 184-210 由框架收齐后决定插在环境的哪里。",
+   "gap": "各家各交一份、框架收齐再按覆盖开关合并；没有共享的缺省对象可改（不是 S43），也没有裁决。"
+  },
+  {
+   "id": "Z04-09",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "Resilience4JAutoConfiguration.java:73-75、91-93 等：先 new 出带缺省配置的工厂或舱壁供给器，再把注入的 Customizer 清单按序作用在同一个对象上，之后才作为 bean 交出。改完没有整体校验。"
+  },
+  {
+   "id": "Z04-10",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "Resilience4JCircuitBreakerFactory.java:158-160 每个 id 一个槽位、后登记顶掉先登记；Resilience4JCircuitBreaker.java:103 和 SpringRetryCircuitBreaker.java:59-60 在每次执行时调，前者改的是注册表里同一个断路器。",
+   "gap": "每个 id 只有一个回调，没有清单和次序；断路器的回调每次执行都对同一对象重跑，不是启用前跑一遍。"
+  },
+  {
+   "id": "Z06-14",
+   "verdict": "merge",
+   "into": "Z07-08",
+   "why": "同一个 HttpClient4BuilderCustomizer：清单在 HttpClient4Support.java:92 被调用，Z06 记的是接口和使用方，流程就是 Z07-08 那段。"
+  },
+  {
+   "id": "Z07-08",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "HttpClient4Support.java:57-93 先按属性设证书、代理、关重定向、超时，92 行按注入清单改同一个 builder，之后才交给 HttpClientConfigurableHttpConnectionFactory.java:88 存用。改完没有复核。"
+  },
+  {
+   "id": "Z08-06",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "ConsulAutoRegistration.java:83-102 填好 NewService 和健康检查，106-112 按清单改同一个登记对象后返回；管理端口那条 143-162 同样。没有整体校验。"
+  },
+  {
+   "id": "Z09-06",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "CuratorFactory.java:49-58 按配置填 builder，60-63 按 orderedStream（ZookeeperAutoConfiguration.java:66）挨个改，65 行才 build、start。"
+  },
+  {
+   "id": "Z09-07",
+   "verdict": "move",
+   "to": "X01/S01",
+   "why": "CuratorServiceDiscoveryAutoConfiguration.java:64-65 只调唯一一个 ServiceDiscoveryCustomizer，传的是空 builder，客户端、根路径、序列化器和 build 全在缺省实现里（DefaultServiceDiscoveryCustomizer.java:50-55），使用者声明自己的就整个顶掉：这是换实现，不是在备好的对象上改几项。"
+  },
+  {
+   "id": "Z10-14",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "CloudEventsFunctionInvocationHelper.java:157-169 框架先填 id、source、type，交给唯一的 enrich，再 build；CloudEventMessageBuilder.java:201-222 补缺省并断言合法。",
+   "gap": "只有一个回调槽位，没有多方清单和次序；返回的 builder 可以整个换掉。"
+  },
+  {
+   "id": "Z13-16",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "GatewayMetricsFilter.java:51 把各 provider 用 and 串起来，GatewayTagsProvider.java:31-35 每家各返回一份 Tags 再相加：回调之间不改同一个对象。",
+   "gap": "各家各出一份、框架合并使用；没有备好的缺省对象可改（不是 S43），也没有裁决。"
+  },
+  {
+   "id": "Z15-03",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "HttpClientFactory.java:80-110 按属性依次配好连接池、超时、代理、TLS，108、117-124 行按次序调全部定制器后才作为单例交出。HttpClient 不可变、回调返回新副本，规格卡明说仍归本变体；改完无校验。"
+  },
+  {
+   "id": "Z16-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ProxyExchangeHandlerFunction.java:84-87 按 orderedStream 取清单，128-141 逐个把上一个返回的 HttpHeaders 交给下一个；请求侧的起点（103-104 行）是来访请求的头，不是框架填的缺省值。",
+   "gap": "回调接过一个值、返回下一个值，每个请求、响应现场跑；不是改备好的缺省对象（S43），不裁决（S22），拿不到下一步（S41）。"
+  },
+  {
+   "id": "Z17-07",
+   "verdict": "merge",
+   "into": "Z16-04",
+   "why": "同一段代码：ProxyExchangeHandlerFunction.java:84-87 取清单、128-141 接力，Z17 从处理器一侧、Z16 从接口一侧各记了一次。"
+  },
+  {
+   "id": "Z21-04",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "DefaultEurekaClientHttpRequestFactorySupplier.java:109-117 先设缺省超时再挨个改同一个 RequestConfig.Builder；清单是按 Set 注入的（DiscoveryClientOptionalArgsConfiguration.java:145）。",
+   "gap": "次序没有地方定：Set 注入不按 @Order 排；改完无校验。"
+  },
+  {
+   "id": "Z21-09",
+   "verdict": "drop",
+   "why": "EurekaServerAutoConfiguration.java:485-487 只是把一个集合里的 Jersey 过滤器挂到客户端上；该集合由唯一一个 bean 持有（184-187 缺省是空集），没有回调改对象、没有多方清单，过滤器链由 Jersey 执行。里面随配置变化重算节点的部分是环境变更事件的一个订阅方，不为它另立机制。"
+  },
+  {
+   "id": "Z22-02",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "FeignClientFactoryBean.java:179-205 按固定次序叠配置类 bean 和配置属性到同一个 Feign.Builder，166-176 最后跑排好序的 FeignBuilderCustomizer 和追加的定制器，之后才交给 Targeter 生成代理。"
+  },
+  {
+   "id": "Z22-07",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "FeignHttpMessageConverters.java:52-69 加锁建一次：registerDefaults、Boot 定制器清单改 builder、build 成列表、本仓库定制器清单改同一个列表，最后才赋给字段发布。改完无校验。"
+  },
+  {
+   "id": "Z22-11",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "FeignBlockingLoadBalancerClient.java:119-127 改好地址后按列表接力，每个改写器返回下一个 Request，随即发出；重试版 199 行附近是同样的循环。和 Z02-08 同一写法、各有各的代码。",
+   "gap": "回调接过在途请求、返回新请求交给下一个，每次请求现场跑；现有四个变体都装不下（理由同 Z02-08）。"
+  },
+  {
+   "id": "Z22-12",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "HttpClient5FeignConfiguration.java:74-91、99-112 和 Http2ClientFeignConfiguration.java:76-78：按属性填 builder，清单按序改同一个 builder，再 build。改完无校验。"
+  },
+  {
+   "id": "Z23-14",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "DefaultBinderFactory.java:216-218 和 AbstractMessageChannelBinder.java:510、629 在启用前把框架造好的对象交给定制器，但每种定制器只有一个字段（129-137 行），缺省是空实现（172-175 行）。",
+   "gap": "每种回调只有一个槽位，框架不收清单（Rabbit 绑定器自己在装配里串了两种清单）；改完无校验。"
+  },
+  {
+   "id": "Z24-13",
+   "verdict": "merge",
+   "into": "Z23-14",
+   "why": "讲的是同一组单槽定制器：接口在 config 包，持有和调用在 AbstractMessageChannelBinder.java:129-175、510、629；多出的 NewDestinationBindingCallback（StreamBridge.java:332）同样是单个 bean。"
+  },
+  {
+   "id": "Z24-10",
+   "verdict": "drop",
+   "why": "BinderFactoryAutoConfiguration.java:241-245 把清单写死为唯一的 MessageConverterConfigurer，CompositeMessageChannelConfigurer 只是转发；别人登记不进来，没有第二个实现，是绑定流程里的固定一步，够不上机制。"
+  },
+  {
+   "id": "Z25-03",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "BindingUtils.java:142-183 填缺省再叠各层属性，KafkaMessageChannelBinder.java:1596-1600 按 orderedStream 清单（KafkaBinderConfiguration.java:150-152）改同一个 Map、建工厂、再改工厂对象。改完绑定器不做整体校验。"
+  },
+  {
+   "id": "Z25-04",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "KafkaMessageChannelBinder.java:762 取唯一的 containerCustomizer，839-855 按它实现的接口挑一个 configure 签名调一次，容器随后才启动。",
+   "gap": "只有一个定制器槽位，没有多方清单；改完无校验。"
+  },
+  {
+   "id": "Z26-04",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "AbstractKafkaStreamsBinderProcessor.java:340-361 用合并好的配置建工厂、关自动启动、登记，再按 orderedStream 清单（KafkaStreamsBinderSupportAutoConfiguration.java:403）改同一个对象。改完无校验。"
+  },
+  {
+   "id": "Z27-03",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "RabbitExchangeQueueProvisioner.java:540-545、708-712、751-755：框架按属性建好队列、交换机、绑定，按注入清单挨个处理（返回值替换原对象），之后才向 broker 声明。改完无校验。"
+  },
+  {
+   "id": "Z30-04",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "PropertySourceLocatorConfigurationFactory.java:54-63：只有没登记任何 VaultConfigurer 时才打开缺省开关（DefaultSecretBackendConfigurer 两个开关初值为 false），有则由它们往同一个收集器里加；VaultBootstrapPropertySourceConfiguration.java:102-103 取 bean 的 values()，不排序。",
+   "gap": "一登记回调缺省项就不再预先打开，要回调自己开；bean 路径的次序没有按 @Order 定；改完无整体校验。"
+  },
+  {
+   "id": "Z30-10",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "VaultAutoConfiguration.java:104-111 收齐并排序各清单，VaultConfiguration.java:159-167、VaultReactiveConfiguration.java:82-90、VaultAutoConfiguration.java:183-186 先填端点和命名空间，按序改 builder 再 build。改完无校验。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "cat archs/spring-cloud/data/files/Z*.txt（2219 个）| xargs grep -lE \"Customizer|Configurer|customize\\(|[Ee]nricher|PostProcessor\"：命中 220 个文件，只对下面三条搜出的声明、清单、调用点逐项对照已有条目。",
+  "同一范围 grep \"(List|Set|ObjectProvider|Collection|Stream)<…(Customizer|Configurer|Enricher|Transformer|Enhancer|Contributor)>\" 以及类型声明 \"(interface|class) *(Customizer|Configurer|Enricher|Enhancer)\"、调用式 \"(customizers?|configurers?|enrichers?)…(forEach|customize|configure|accept|apply|orderedStream)\" 和 for 循环：逐行看过全部命中，清单型调用点都能对上本单元条目或别的构形条目。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 110 个文件里按同样痕迹搜正文，命中 6 个（OAuth2LoadBalancerClientAutoConfiguration、AwsClientBuilderConfigurer、FunctionFlowBuilder、ErrorHandlerRegistrar、两个 Vault 引导配置类），都是装配或静态缺省，没有登记进来的定制器清单。",
+  "TransportConfigCallback / Consumer<…> 清单：config-server 的 TransportConfigCallbackFactory 是挑一个回调（已记在别的构形）；没有新的定制链。",
+  "没补的几处：Rabbit 绑定器的 RabbitConfiguration.java:74-106 收 Boot 的 ConnectionFactoryCustomizer 和重试设置定制器、gateway 的 BodyInserterContext.java:53 套 Boot 的 CodecCustomizer，都是别处扩展点的接入点；LoadBalancerAutoConfiguration.java:71-80 的 RestTemplateCustomizer 循环已在 Z02-07；InteractiveQueryService 的单个 StoreQueryParametersCustomizer 已在 Z26-11；RestClientBuilderCustomizer、reactive/WebClientCustomizer 两个接口在清点范围内没有调用处。"
+ ],
+ "refinements": [
+  {
+   "variant": "S43",
+   "name": "框架建好构建器或对象，自动装配收齐清单依次改",
+   "rule": "框架自己按属性填好一个对象，再把同一个对象交给任意多个定制器（有次序），改完才 build 或交出？",
+   "ids": [
+    "Z04-09",
+    "Z07-08",
+    "Z08-06",
+    "Z09-06",
+    "Z22-07",
+    "Z22-12",
+    "Z26-04",
+    "Z30-10"
+   ]
+  },
+  {
+   "variant": "S43",
+   "name": "配置属性先分层合并，最后交给代码定制器",
+   "rule": "定制器跑之前，是否还有几层配置数据（全局段、单个客户端或绑定段）按固定优先级叠到同一个对象上？",
+   "ids": [
+    "Z22-02",
+    "Z25-03"
+   ]
+  },
+  {
+   "variant": "S43",
+   "name": "按名字或编号给每个客户端各一套定制",
+   "rule": "定制器是按客户端名、实例 id 查到的，而不是对所有对象一视同仁？",
+   "ids": [
+    "Z22-02",
+    "Z04-10"
+   ]
+  },
+  {
+   "variant": "S43",
+   "name": "回调返回改过的副本或替换品",
+   "rule": "启用前的回调签名是不是返回对象、由框架用返回值接着走？",
+   "ids": [
+    "Z15-03",
+    "Z27-03"
+   ]
+  },
+  {
+   "variant": "S43",
+   "name": "只留一个定制器槽位",
+   "rule": "框架备好对象后是否只认一个定制器 bean，想叠多个得使用者自己组合？",
+   "ids": [
+    "Z10-14",
+    "Z23-14",
+    "Z25-04"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "前一个改完交给下一个接着改（在途请求或头）",
+   "rule": "回调接过正在发送途中的值、返回下一个要用的值，每个请求跑一遍？",
+   "ids": [
+    "Z02-08",
+    "Z16-04",
+    "Z22-11"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "各家各出一份，框架收齐再合并使用",
+   "rule": "回调互相看不到对方的结果，只交数据，由框架决定怎么合并？",
+   "ids": [
+    "Z03-02",
+    "Z13-16"
+   ]
+  }
+ ]
+}

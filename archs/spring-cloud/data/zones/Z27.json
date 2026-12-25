@@ -1,0 +1,269 @@
+[
+ {
+  "id": "Z27-01",
+  "name": "从绑定配置推导交换机、队列、死信队列和绑定（RabbitExchangeQueueProvisioner）",
+  "what": "把目的地名、消费组、分区号和扩展属性换算成 RabbitMQ 的交换机、队列、死信队列和绑定。",
+  "fixed": "名字按固定规则拼：前缀＋目的地名.组名，分区加 -序号，死信队列加 .dlq；匿名组用随机名的自动删除队列、不分区、不建死信队列；非持久订阅的队列不持久且自动删除；开了 autoBindDlq 就给原队列加 x-dead-letter-* 参数并声明死信交换机、队列、绑定；按交换机类型决定绑定写法，分区配 fanout 直接拒绝；流类型加 x-queue-type=stream，超级流另走一条声明路径。",
+  "slot": "使用者只填绑定的扩展属性（交换机类型、路由键、TTL、长度上限、quorum、死信各项等），不写代码。",
+  "check": "启动绑定时：分区配 fanout 或认不出的交换机类型抛 ProvisioningException；部分数值属性有 @Min/@Range；队列参数与 broker 上已有队列冲突由 broker 拒绝，框架只记日志推后（见 Z27-02）。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    196,
+    "provisionConsumerDestination"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    364,
+    "groupedName"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    479,
+    "autoBindDLQ"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    405,
+    "ProvisioningException"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是把配置换算成 broker 对象的命名与绑定算法：没有别人填代码的位置；各行不是由通用引擎解释的表，也不是多家实现选一家，17 个构形都对不上。它本身是 ProvisioningProvider（stream 核心）的一个实现。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-02",
+  "name": "声明即登记：拓扑进 autoDeclareContext，重连后由 RabbitAdmin 重新声明",
+  "what": "让声明过的交换机、队列、绑定在连接当时不可用或之后断开重连时仍能补齐，解绑时不再补。",
+  "fixed": "每个对象先经定制器，再向 broker 声明；连不上只记日志；只要异常没被抛出，不论成败都以固定的 bean 名登记进内部上下文；解绑时按同样的命名规则把对应登记删掉。重连后的重新声明流程在仓库外（Spring AMQP 的 RabbitAdmin）。",
+  "slot": "使用者不填代码；要登记什么由绑定配置决定（Z27-01），可经 DeclarableCustomizer 改写（Z27-03）。",
+  "check": "运行时：连不上或声明异常多数只记 debug 日志推后；删除登记靠拼回同样的名字，拼错无人检查。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    546,
+    "declareQueue"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    564,
+    "addToAutoDeclareContext"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    739,
+    "registerSingleton"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    777,
+    "cleanAutoDeclareContext"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S35",
+  "fit": "部分",
+  "gap": "只保存“应该有什么”在内存里，比对与补齐由 RabbitAdmin 重跑幂等声明和 broker 完成，都在仓库外；进程重启后靠配置重新推导，不读任何持久记录；解绑只删登记、不删 broker 上的对象。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-03",
+  "name": "DeclarableCustomizer：声明前逐个改写交换机、队列、绑定",
+  "what": "让应用在不改绑定器的情况下给框架推导出的声明对象补参数或替换。",
+  "fixed": "框架按配置建好对象，declareQueue、customizeAndDeclare、declareBinding 三处在声明前按列表次序调用每个定制器，用返回值替换原对象，然后声明并登记。",
+  "slot": "注册 DeclarableCustomizer（Spring AMQP 接口）类型的 bean，绑定器配置把全部收成列表交给供给器。",
+  "check": "无：返回类型不对时在强制转换处运行时抛 ClassCastException；内容不对只有 broker 拒绝。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    543,
+    "apply"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    710,
+    "apply"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+    753,
+    "apply"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/config/RabbitMessageChannelBinderConfiguration.java",
+    91,
+    "DeclarableCustomizer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "改完之后框架不做统一补齐和校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-04",
+  "name": "Rabbit 消费失败的收场：重试用尽后转发死信并带原因头，或拒绝不重投",
+  "what": "消费一直失败时决定消息去哪：带着异常信息重新发布到死信交换机，或拒绝后交给 broker 死信，或走默认处理。",
+  "fixed": "按配置三选一：republishToDlq 时跳过要求立即确认的异常，写异常栈、原交换机、原路由键头并累加重试次数，发布后按连接工厂能力等确认（10 秒、nack 或退回算失败），MANUAL 模式再确认原消息；否则 maxAttempts>1 时抛 AmqpRejectAndDontRequeueException；否则用基类处理。拉取式消费另按 requeueRejected 决定重投或拒绝。进程内重试循环在核心与 Spring Integration。",
+  "slot": "消费者扩展属性 republishToDlq、deadLetterExchange、deadLetterRoutingKey、requeueRejected 和核心的 maxAttempts；无代码扩展点（绑定器内部用 MessageBatchRecoverer 实现处理整批）。",
+  "check": "运行时：发布未确认或被退回抛异常使原消息不被确认；配置组合本身无启动检查。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    709,
+    "isRepublishToDlq"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    764,
+    "shouldRepublish"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    855,
+    "AmqpRejectAndDontRequeueException"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    920,
+    "getMaxAttempts"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    542,
+    "setRetryTemplate"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/BatchCapableRejectAndDontRequeueRecoverer.java",
+    52,
+    "recover"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "只有“重试→死信”两级，走哪条由配置在绑定时定死，没有可登记的级别；重试循环本身在本分区之外。",
+  "also": [],
+  "refine": "末级是“转存到别处”时，要先确认转存成功才能确认原消息"
+ },
+ {
+  "id": "Z27-05",
+  "name": "发布确认与退回回到通道（errorChannel、confirmAckChannel、useConfirmHeader）",
+  "what": "异步发送之后，让 nack、退回和确认各回到指定的通道，发送方知道结果。",
+  "fixed": "有错误通道时给 RabbitTemplate 开 mandatory，端点接退回通道和 nack 通道，ack 通道缺省为空通道、名字不存在就现场登记一个；useConfirmHeader 时不接 nack、ack 通道（确认结果按消息头里带的关联对象处理，在仓库外），且不许再配 confirmAckChannel；流生产者接发送失败、成功通道。回调流程在仓库外（Spring AMQP、Spring Integration）。Pulsar 绑定器不接这套。",
+  "slot": "生产者绑定配置 errorChannelEnabled、confirmAckChannel、useConfirmHeader，应用订阅相应通道。",
+  "check": "启动时：useConfirmHeader 同时配 confirmAckChannel 断言失败；运行时：连接工厂没开 confirms/returns 只打日志，通道收不到消息。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    409,
+    "setReturnChannel"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    411,
+    "setConfirmNackChannel"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    426,
+    "Assert"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/StreamUtils.java",
+    177,
+    "setSendFailureChannel"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    480,
+    "isPublisherConfirms"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "恰好回调一次由仓库外保证，本分区只做接线；结果经通道广播而不是回给某个请求对象，除非使用 useConfirmHeader。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z27-06",
+  "name": "Pulsar 生产者、消费者配置的分层合并（PulsarBinderUtils）",
+  "what": "把库缺省、绑定器级和单个绑定级的客户端配置合成一份。",
+  "fixed": "三层分别转成键值表，只取与库缺省不同的键，绑定级盖住绑定器级；扩展属性再补齐缺省值；生产者经 loadConf 加几个对象型键单独设置，消费者整表放进容器属性。",
+  "slot": "使用者在 spring.cloud.stream.pulsar.binder.* 与各绑定下填属性。",
+  "check": "无：与缺省值相等的绑定级设置会被当成没填；键名错误交给客户端库；死信策略的重投次数非正数时断言失败。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/pulsar-binder/spring-cloud-stream-binder-pulsar/src/main/java/org/springframework/cloud/stream/binder/pulsar/PulsarBinderUtils.java",
+    147,
+    "mergePropertiesWithPrecedence"
+   ],
+   [
+    "spring-cloud-stream/binders/pulsar-binder/spring-cloud-stream-binder-pulsar/src/main/java/org/springframework/cloud/stream/binder/pulsar/PulsarBinderUtils.java",
+    174,
+    "equals"
+   ],
+   [
+    "spring-cloud-stream/binders/pulsar-binder/spring-cloud-stream-binder-pulsar/src/main/java/org/springframework/cloud/stream/binder/pulsar/PulsarMessageChannelBinder.java",
+    110,
+    "mergeModifiedProducerProperties"
+   ],
+   [
+    "spring-cloud-stream/binders/pulsar-binder/spring-cloud-stream-binder-pulsar/src/main/java/org/springframework/cloud/stream/binder/pulsar/PulsarMessageChannelBinder.java",
+    161,
+    "mergeModifiedConsumerProperties"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "固定的三层覆盖合并：没有回调（不是 S43），不是取最严（不是 S25），不是一行一个业务元素（不是 X03），只是一个配置合并算法加一条优先级规则。",
+  "also": [],
+  "refine": "分层默认值合并（缺省<全局<单个）是否值得单列"
+ },
+ {
+  "id": "Z27-07",
+  "name": "RabbitBindingCleaner：先全部查过再删队列和交换机",
+  "what": "清掉某个流或作业在 broker 上留下的队列和交换机，避免删掉还有人用的。",
+  "fixed": "经管理接口先列出名字前缀匹配的队列并逐个查无消费者，再查匹配的交换机没有外来绑定、不是别人的目的地；任一项不过抛异常、一个都不删；全过后先删队列再删交换机。",
+  "slot": "实现核心的 BindingCleaner 接口；调用方传管理地址、账号、vhost、前缀、实体名。本仓库内没有调用方。",
+  "check": "运行时：有消费者或外来绑定抛 RabbitAdminException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/admin/RabbitBindingCleaner.java",
+    49,
+    "BindingCleaner"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/admin/RabbitBindingCleaner.java",
+    172,
+    "RabbitAdminException"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/admin/RabbitBindingCleaner.java",
+    193,
+    "RabbitAdminException"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/admin/RabbitBindingCleaner.java",
+    94,
+    "deleteQueue"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "只有“删之前全部查完”，删除本身是多次独立请求、不原子，检查和删除之间的变化不防；没有别人填检查或步骤的位置。",
+  "also": [],
+  "refine": ""
+ }
+]

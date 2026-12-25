@@ -1,0 +1,85 @@
+{
+ "pages": [
+  {
+   "page": "x16/S36-timeout-per-route.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "熔断器没配 TimeLimiterConfig：用库的缺省值……印象中是 1 秒",
+     "now": "按 id、组名查不到时用默认配置（可被 configureDefault 改过），记一条日志；删掉 1 秒",
+     "proof": "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java:184-198"
+    },
+    {
+     "was": "熔断器接入按 id、组名挑时限（未分版本）",
+     "now": "注明代码是响应式版，阻塞版在提交线程池时用 TimeLimiter 限时；补 Flux 上是元素间隔",
+     "proof": "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreaker.java:125-132"
+    }
+   ],
+   "skel": [
+    "原来超时后对结果 future 直接 cancel，迟到响应被丢弃，规则 5 做不到；改成 Transport 返回 result 与 abort 两个口子"
+   ],
+   "unsure": [
+    "响应时限只管到响应头：本仓库代码支持，依赖 Reactor Netty 在返回响应对象后即结束该流，仍标推断"
+   ]
+  },
+  {
+   "page": "x16/S37-active-probe.md",
+   "claims": 20,
+   "wrong": [
+    {
+     "was": "最晚约「间隔乘次数加超时」才摘掉",
+     "now": "次数乘（间隔加超时）",
+     "proof": "页内骨架：固定延迟调度，每轮等全部探测结束"
+    }
+   ],
+   "skel": [
+    "名单含 null 时原来不一定整轮作废，加 requireNonNull",
+    "探针接口注明只发起、立即返回"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x16/S37-register-and-renew.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "选主：给得到、失去、换了领导者三个回调",
+     "now": "回调由框架写好，应用监听事件",
+     "proof": "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/LeaderElectionCallbacks.java:54-85"
+    },
+    {
+     "was": "占锁一方的外壳（未分客户端）",
+     "now": "注明是官方客户端版",
+     "proof": "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/election/Fabric8LeaderElectionInitiator.java"
+    },
+    {
+     "was": "启动时只校验比例在 0.1 到 0.9",
+     "now": "补：要类路径上有校验实现",
+     "proof": "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/HeartbeatProperties.java:38-52"
+    }
+   ],
+   "skel": [
+    "Dispatcher 原来丢掉传入的续约间隔，改为照用",
+    "SingleRunner 持有者号原来写死，改为每实例唯一；补装配和调用入口",
+    "补 Z30-07 的源码块和一条边界情况"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "调支付渠道超过 5 秒掐断、答处理中 → 调下游挂时限，对",
+   "提交后银行稍后回调，10 分钟没回就查单 → 到点主动出面，对",
+   "发布时等新服务就绪，最多 2 分钟 → 隔一会儿问一次，对",
+   "对账节点向中心登记，不续就不派单 → 登记后续约，对",
+   "审批认领 90 秒没动静释放 → 定时巡检，对",
+   "挂掉的渠道节点别再发扣款 → 定时探活，对",
+   "网关大文件下载超过 30 秒掐断 → 原来会以为配 response-timeout 就够，已在 not 里说明",
+   "连着失败就先不调走备用 → 原来可能停在第一行，not 里指向 x7"
+  ],
+  "moved": [],
+  "reworded": [
+   "调下游挂时限一行的 not"
+  ]
+ }
+}

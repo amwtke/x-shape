@@ -1,0 +1,536 @@
+[
+ {
+  "id": "Z30-01",
+  "name": "秘密后端取值器工厂认领（SecretBackendFactories / SecretBackendMetadataFactory）",
+  "what": "每种秘密后端（aws、consul、数据库、rabbitmq）有一份配置描述对象；框架挨个问登记的工厂谁认得它，由认领者造出取值器（SecretBackendMetadata）。",
+  "fixed": "跳过未启用的描述；对每个描述按工厂清单顺序调 supports()，第一个返回 true 的调 createMetadata() 并停止；没有工厂认领时记一条警告、跳过该后端，不中断启动。",
+  "slot": "实现 SecretBackendMetadataFactory<T>（supports + createMetadata）和对应的描述类 VaultSecretBackendDescriptor；配置数据方式经 spring.factories 登记，引导方式注册为 bean。",
+  "check": "泛型接口由编译器检查；没人认领在启动时只记 warn；supports() 与泛型 T 不一致时没有启动检查，强转失败在运行期抛出。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/SecretBackendFactories.java",
+    72,
+    "supports"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/SecretBackendFactories.java",
+    73,
+    "createMetadata"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/SecretBackendFactories.java",
+    55,
+    "warn"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/SecretBackendMetadataFactory.java",
+    67,
+    "supports"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config-databases/src/main/java/org/springframework/cloud/vault/config/databases/VaultConfigDatabaseBootstrapConfiguration.java",
+    119,
+    "DatabaseSecretProperties"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": "认领条件只是描述对象的类型（instanceof）时，可细分为「按类型认领」：可直接换成按类型查表。"
+ },
+ {
+  "id": "Z30-02",
+  "name": "秘密后端描述的就地登记与收集（VaultSecretBackendDescriptor / DescriptorFactory）",
+  "what": "后端模块不改主模块：在自己的 spring.factories 里声明描述类（或能批量产出描述的工厂），框架收集成清单；一个工厂可以按配置产出任意多个同类后端（spring.cloud.vault.databases.*）。",
+  "fixed": "配置数据方式：用 SpringFactoriesLoader 读出两类声明，按类上 @ConfigurationProperties 的前缀绑定配置，工厂再调 create() 展开；引导方式：从容器取两类 bean，同样展开后合成一份清单。",
+  "slot": "实现 VaultSecretBackendDescriptor（getBackend、isEnabled）或 VaultSecretBackendDescriptorFactory（create），在模块的 META-INF/spring.factories 里列出（引导方式靠 @EnableConfigurationProperties 成为 bean）。",
+  "check": "启动时：缺 @ConfigurationProperties 或两个接口都没实现时抛 IllegalStateException（仅配置数据方式）；漏写 spring.factories 没有任何检查，该后端静默不出现。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLocationResolver.java",
+    212,
+    "loadFactories"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLocationResolver.java",
+    230,
+    "create"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLocationResolver.java",
+    243,
+    "@ConfigurationProperties"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultBootstrapPropertySourceConfiguration.java",
+    106,
+    "create"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultSecretBackendDescriptorFactory.java",
+    34,
+    "create"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config-databases/src/main/java/org/springframework/cloud/vault/config/databases/VaultDatabasesProperties.java",
+    49,
+    "create"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "部件在自己模块里声明、框架收集，这两样有；声明不带级别，收集后没有按级别或依赖统一初始化这一步。两套入口的收集来源不同（spring.factories 对 bean）。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-03",
+  "name": "秘密取值器接口表与登记前后钩子（SecretBackendMetadata / LeasingSecretBackendMetadata）",
+  "what": "一个后端怎么读、叫什么、返回的键改成什么名字、租约怎么管，全部由取值器对象回答；框架读属性源时只通过这张表调用。",
+  "fixed": "框架取 getName/getPath/getPropertyTransformer 读秘密并改写键名；租约模式下对可租约的实现固定调 beforeRegistration → 建 LeaseAwareVaultPropertySource（向租约容器登记）→ afterRegistration。",
+  "slot": "实现 SecretBackendMetadata（4 个方法必填）；要管租约的实现 LeasingSecretBackendMetadata：getLeaseMode 必填，两个钩子默认空；键名改写用 PropertyNameTransformer 等 Spring Vault 的 PropertyTransformer。",
+  "check": "编译器查必填方法；钩子默认什么都不做；键名映射写错没人检查，只是属性取不到。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/SecretBackendMetadata.java",
+    46,
+    "getPath"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/LeasingSecretBackendMetadata.java",
+    50,
+    "beforeRegistration"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    297,
+    "beforeRegistration"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    304,
+    "afterRegistration"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigTemplate.java",
+    90,
+    "transformProperties"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config-consul/src/main/java/org/springframework/cloud/vault/config/consul/ConsulBackendMetadata.java",
+    91,
+    "afterRegistration"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07",
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-04",
+  "name": "秘密后端清单的定制（VaultConfigurer / SecretBackendConfigurer）",
+  "what": "应用代码决定要读哪些秘密路径：可以手工增加路径、取值器或指定租约模式的请求，也可以选择是否带上缺省的键值后端和自动发现的后端。",
+  "fixed": "框架新建一个收集器；没有任何 VaultConfigurer 时打开两个缺省开关，有则按顺序调每个 addSecretBackends；然后按开关展开缺省后端追加进去；以路径为键存放，同一路径后加的覆盖先加的。",
+  "slot": "实现 VaultConfigurer.addSecretBackends；引导方式注册为 bean，配置数据方式用 VaultBootstrapper.fromConfigurer 放进引导注册表。",
+  "check": "启动时：空路径、null 由 Assert 拒绝；配了定制器却没开缺省开关，缺省后端不加载，无提示。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/PropertySourceLocatorConfigurationFactory.java",
+    61,
+    "addSecretBackends"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/PropertySourceLocatorConfigurationFactory.java",
+    55,
+    "registerDefaultKeyValueSecretBackends"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/DefaultSecretBackendConfigurer.java",
+    71,
+    "put"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigurer.java",
+    47,
+    "addSecretBackends"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultBootstrapper.java",
+    44,
+    "register"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "一旦登记了定制器，缺省项就不再先填好，要定制器自己打开开关；收口处不做整体校验。配置数据方式只取引导注册表里的一个定制器。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-05",
+  "name": "客户端认证方式的选择与登录参数拼装（ClientAuthenticationFactory）",
+  "what": "十几种认证方式（token、approle、k8s、云厂商身份、证书等）由一个配置项选定一种；每种在框架里把配置拼成 Spring Vault 的认证对象。响应式路径再把认证对象适配成令牌供应者。",
+  "fixed": "按 spring.cloud.vault.authentication 走 switch，各分支先断言必填项再建 ClientAuthentication；NONE 时整套认证和会话组件不建；响应式路径优先用 AuthenticationStepsFactory bean，其次认证对象本身，只接受 token 认证或可给出登录步骤的实现。",
+  "slot": "用户改配置选方式；要自定义则自己声明 ClientAuthentication（或 AuthenticationStepsFactory、vaultTokenSupplier）bean 顶掉缺省。新增一种内置方式要改枚举和 switch。",
+  "check": "启动时：枚举绑定拒绝拼错的值；各分支用 Assert 或异常查必填项和依赖库；响应式路径不支持的认证对象抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/ClientAuthenticationFactory.java",
+    106,
+    "switch"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/ClientAuthenticationFactory.java",
+    119,
+    "UnsupportedOperationException"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultAutoConfiguration.java",
+    258,
+    "@ConditionalOnMissingBean"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/ConditionalOnAuthentication.java",
+    38,
+    "NONE"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultReactiveConfiguration.java",
+    142,
+    "AuthenticationStepsFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "配置指定、全局只有一种生效，这点对得上；但各方式不是登记进来的，是封闭的枚举加 switch，运行中不能换。认证接口本身在 Spring Vault（仓库外）。",
+  "also": [],
+  "refine": "「整个换掉」走声明同类型 bean，「选内置的一种」走枚举：两级覆盖。"
+ },
+ {
+  "id": "Z30-06",
+  "name": "秘密路径展开成组合属性源的模板（VaultPropertySourceLocatorSupport）",
+  "what": "把一组取值器变成一个按优先级排好的组合属性源。键值后端按默认上下文、应用名、profile 展开成多条路径并倒序，具体的排在通用的前面。",
+  "fixed": "locate() 固定为：取取值器清单 → 按 @Order 排序 → 逐个建属性源 → 放进组合属性源 → initialize；靠前的属性源优先。配置数据方式不走这个模板，但用同一套上下文展开，排好后倒序成多个位置。",
+  "slot": "子类实现 createVaultPropertySource（普通读取、带租约读取两种），可覆盖 initialize、doCreateKeyValuePropertySources、doCreateCompositePropertySource。",
+  "check": "编译器查抽象方法；步骤顺序写在模板里；读失败由各实现按 failFast 处理。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultPropertySourceLocatorSupport.java",
+    70,
+    "locate"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultPropertySourceLocatorSupport.java",
+    117,
+    "sort"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultPropertySourceLocatorSupport.java",
+    165,
+    "createVaultPropertySource"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultPropertySourceLocator.java",
+    81,
+    "createVaultPropertySource"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/LeasingVaultPropertySourceLocator.java",
+    75,
+    "createVaultPropertySource"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/KeyValueSecretBackendMetadata.java",
+    121,
+    "reverse"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里、子类只覆盖几步，不是登记进来的。PropertySourceLocator 接口和调用方在 spring-cloud-commons（Z03）。两个子类和引导装配在本版本已标 @Deprecated 或只供引导方式。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-07",
+  "name": "秘密租约的登记、续期与轮换接线（SecretLeaseContainer 装配）",
+  "what": "动态凭据有租期。框架按取值器声明的模式向租约容器登记请求，容器续期或到期换新后回写属性源。续期、到期、轮换的流程在仓库外（Spring Vault），本仓库只配置和接事件。",
+  "fixed": "开启生命周期时：建容器（阈值、最小续期间隔、租约端点、出错策略从配置填入），挂上会话的认证事件监听，启动，注册关闭钩子；每个取值器按模式登记：可租约的用自己声明的模式，键值后端用 rotating，其余 renewable。",
+  "slot": "取值器实现 getLeaseMode；配置 spring.cloud.vault.config.lifecycle.*；出错策略在 DropOnError、RetainOnError、RetainOnIoError 里选；可整个声明 SecretLeaseContainer bean。",
+  "check": "启动时枚举绑定查策略名；动态凭据模式选错（该轮换却写成只续期）没人检查。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    346,
+    "getLeaseMode"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    350,
+    "rotating"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+    208,
+    "addAuthenticationListener"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+    244,
+    "dropOnError"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultBootstrapPropertySourceConfiguration.java",
+    123,
+    "start"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config-aws/src/main/java/org/springframework/cloud/vault/config/aws/VaultConfigAwsBootstrapConfiguration.java",
+    159,
+    "ROTATE"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "本仓库是续约的一方；计时、周期续租、过期换新都在 Spring Vault，仓库里只有模式声明和参数。轮换后除属性源更新外，没有通知连接池换新的通用步骤（只有 Consul 自己发重绑事件）。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-08",
+  "name": "登录令牌的会话管理方式选择（SessionManager / ReactiveSessionManager 装配）",
+  "what": "登录得到的令牌要缓存和续期。框架按配置决定用带生命周期的会话管理器还是只登录一次缓存的简单版，并把响应式会话适配给阻塞接口用。续期流程在仓库外（Spring Vault）。",
+  "fixed": "session.lifecycle.enabled 为真时建 LifecycleAware 版，用固定超时触发器（到期前提前量、过期阈值）和共享调度器；否则建简单版；响应式存在时阻塞版由响应式适配而来，事件广播能力一并透传。",
+  "slot": "配置 spring.cloud.vault.session.lifecycle.*；可声明自己的 SessionManager、ReactiveSessionManager bean 顶掉。",
+  "check": "无专门检查；自定义 bean 存在时缺省装配退让。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+    193,
+    "LifecycleAwareSessionManager"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+    197,
+    "SimpleSessionManager"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultReactiveConfiguration.java",
+    175,
+    "ReactiveLifecycleAwareSessionManager"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultReactiveConfiguration.java",
+    162,
+    "AuthenticationEventMulticaster"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "仓库里只有实现选择和参数；续期计时与到期处置在 Spring Vault。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-09",
+  "name": "Vault 托管证书包的声明与登记（VaultSslBundleRegistrar / VaultSslBundleRegistry）",
+  "what": "应用声明「哪个名字的 SSL 包由 Vault 签发或取信任锚」，框架统一向证书容器登记，签到后注册成 Boot 的 SSL 包，轮换后原名更新。",
+  "fixed": "按顺序调全部登记者往注册表里填（同名后者覆盖）；对每一项向 CertificateContainer 登记：第一次拿到证书 registerBundle，以后 updateBundle；第一次失败抛异常，轮换失败只记错误、保留旧证书。",
+  "slot": "实现 VaultSslBundleRegistrar.register，用 trustAnchor(issuer) 或 issueCertificate(role) 二选一描述；配置文件里的 spring.cloud.vault.ssl.bundle / trust-bundle 由内置登记者转成同样的调用。",
+  "check": "类型化构建器由编译器查；配置项没写角色名时记 warn 跳过；首次签发失败在启动时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/ssl/VaultSslBundleAutoConfiguration.java",
+    106,
+    "register"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/ssl/DefaultVaultSslBundleRegistry.java",
+    137,
+    "RequestedCertificate"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/ssl/VaultCertificateContainerSslBundleRegistrar.java",
+    73,
+    "updateBundle"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/ssl/VaultCertificateContainerSslBundleRegistrar.java",
+    77,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/ssl/PropertiesVaultSslBundlesRegistrar.java",
+    58,
+    "register"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/ssl/VaultSslBundleRegistrar.java",
+    36,
+    "register"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "各部件声明、框架收集后统一处理，这两样有；声明没有级别或依赖顺序的含义，收集的是容器里的 bean。证书的到期检测和续签在 Spring Vault（仓库外）。",
+  "also": [
+   "X17/S39",
+   "X16/S37"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z30-10",
+  "name": "Vault HTTP 客户端的定制器链（VaultClientCustomizer / RestTemplateCustomizer / WebClientCustomizer 等）",
+  "what": "框架备好连到 Vault 的客户端构建器，应用和本仓库的观测模块在交付前改其中几项（拦截器、观测、请求头）。",
+  "fixed": "先收集各类定制器并按 @Order 排序；建构建器时填端点、命名空间等缺省值，再依次调定制器，最后 build。",
+  "slot": "声明对应接口的 bean（接口来自 Spring Vault、Spring Boot）；本仓库的观测自动装配就是这样挂进去的。",
+  "check": "编译器查接口；定制结果不做校验。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultAutoConfiguration.java",
+    111,
+    "sort"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+    166,
+    "customize"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+    167,
+    "build"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultReactiveConfiguration.java",
+    89,
+    "customize"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultObservationAutoConfiguration.java",
+    45,
+    "observationVaultRestTemplateCustomizer"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/DefaultRestTemplateFactory.java",
+    53,
+    "accept"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "缺省值先填、回调按固定次序改同一个构建器，这两样有；没有统一的收口校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z30-11",
+  "name": "引导期组件移交给应用容器（VaultConfigDataLoader.registerIfAbsent）",
+  "what": "配置数据阶段容器还没起来，客户端、认证、会话、租约容器先放在引导注册表里，容器就绪时原样移交，避免重复登录和重复申请租约。",
+  "fixed": "登记时放进引导注册表（已有则不建）；同时挂关闭监听：引导上下文关闭时若应用容器没有同名定义，就先做定制、把实例注册为单例，可销毁的登记销毁回调和依赖顺序。",
+  "slot": "调用方给 bean 名、类型、供应函数、容器定制动作和依赖它的组件名；方法是包内静态方法，只供本仓库使用。",
+  "check": "无；同名 bean 已存在时静默放弃移交；依赖名写漏只影响销毁顺序，没人检查。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    380,
+    "addCloseListener"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    393,
+    "registerSingleton"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    401,
+    "registerDependentBean"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    476,
+    "registerIfAbsent"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    282,
+    "vaultTaskScheduler"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X10/S15",
+   "X05/S09"
+  ],
+  "refine": "「先在临时容器里建好，边界处移交所有权和销毁责任」可作为 S19 的一种：移交而不是执行动作。"
+ },
+ {
+  "id": "Z30-12",
+  "name": "读不到秘密时失败即停或放过（failFast）",
+  "what": "同一个开关管住所有读取路径：开着就让启动失败，关着就记日志、少掉这一份属性继续。",
+  "fixed": "普通读取：VaultConfigTemplate 和 VaultPropertySource 捕获异常后按开关抛出或记录；租约读取：开着时临时挂一个按请求过滤的错误监听器，登记完摘下，有错就抛 VaultException。",
+  "slot": "只填配置 spring.cloud.vault.fail-fast；新增读取路径的人要自己照做。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigTemplate.java",
+    96,
+    "isFailFast"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultPropertySource.java",
+    82,
+    "failFast"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+    322,
+    "addErrorListener"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/LeasingVaultPropertySourceLocator.java",
+    120,
+    "addErrorListener"
+   ],
+   [
+    "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/LeasingVaultPropertySourceLocator.java",
+    132,
+    "VaultException"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是一条贯穿各读取路径的失败处置规则和「把异步错误回调转成同步异常」的做法：不重试（非 X07），没有先验后提交两段，没有检查者登记（非 X12），17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ }
+]

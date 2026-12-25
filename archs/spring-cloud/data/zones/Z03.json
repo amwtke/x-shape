@@ -1,0 +1,490 @@
+[
+ {
+  "id": "Z03-01",
+  "name": "引导上下文：按 spring.factories 收集 BootstrapConfiguration（BootstrapApplicationListener、BootstrapImportSelector）",
+  "what": "主应用启动前先起一个独立的父上下文，让各模块不改任何总清单就能把“启动早期要用的部件”（远程配置来源、解密等）塞进来。",
+  "fixed": "环境就绪事件里判断是否启用引导；收集各 jar 在 spring.factories 里登记的类名和 spring.cloud.bootstrap.sources，按 @Order 排序后导入引导上下文；再把其中的 ApplicationContextInitializer 按序挂到主应用上，并把引导上下文设为父上下文；主应用启动失败时关掉它。",
+  "slot": "各模块在自己的 spring.factories 里写 org.springframework.cloud.bootstrap.BootstrapConfiguration=类名（config、consul、zookeeper、kubernetes、vault、eureka 等仓库都这样接）；或用属性 spring.cloud.bootstrap.sources 追加。总开关是 spring.cloud.bootstrap.enabled 或引入 starter-bootstrap 里的 Marker 类。",
+  "check": "多数无人拦：类的元数据读不到时 IOException 分支直接跳过；能读到但装配不起来的在引导上下文启动时抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/BootstrapImportSelector.java",
+    68,
+    "loadFactoryNames"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/BootstrapImportSelector.java",
+    84,
+    "sort"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/BootstrapApplicationListener.java",
+    308,
+    "ApplicationContextInitializer"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/resources/META-INF/spring.factories",
+    7,
+    "BootstrapConfiguration"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": "清单收集完先进一个隔离的早期容器，容器里的部件再反过来改主应用"
+ },
+ {
+  "id": "Z03-02",
+  "name": "远程配置来源：PropertySourceLocator 依次定位并按覆盖开关插入环境",
+  "what": "启动早期从配置中心等处取回属性源，放到本地环境的合适优先级上。",
+  "fixed": "把所有 locator 按 @Order 排序逐个调用 locateCollection，空结果跳过，逐个包上 bootstrapProperties- 前缀；先删掉上次插入的同前缀属性源，再按取回内容里的 allowOverride、overrideNone、overrideSystemProperties 决定插在最前、系统环境前后或最后；随后重新初始化日志、设日志级别、处理 profile。",
+  "slot": "实现 PropertySourceLocator.locate 并注册成引导上下文里的 bean。实现在别的仓库：config 的 ConfigServicePropertySourceLocator 与 config-server 的 EnvironmentRepositoryPropertySourceLocator、consul 的 ConsulPropertySourceLocator、zookeeper 的 ZookeeperPropertySourceLocator、kubernetes 的 CommonPropertySourceLocator、vault 的 VaultPropertySourceLocatorSupport。",
+  "check": "编译器查方法签名；locator 抛异常会让启动失败（接口注释约定：除非想阻止启动，否则不要抛）。优先级写错无人拦。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/config/PropertySourceBootstrapConfiguration.java",
+    121,
+    "locateCollection"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/config/PropertySourceBootstrapConfiguration.java",
+    197,
+    "isAllowOverride"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/config/PropertySourceLocator.java",
+    43,
+    "locate"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/config/PropertySourceLocator.java",
+    36,
+    "PropertySourceLocator"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "回调不改框架备好的对象，而是各自返回属性源，由框架决定插在哪；先跑的优先级高而不是后跑的盖住先跑的；收齐后没有统一校验。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "各方只交数据、由框架按来源自带的覆盖开关决定优先级"
+ },
+ {
+  "id": "Z03-03",
+  "name": "{cipher} 属性解密覆盖层（AbstractEnvironmentDecrypt、TextEncryptorBindHandler）",
+  "what": "配置里写密文，读取方拿到明文，原属性源不动。",
+  "fixed": "遍历可枚举的属性源，同名键只认第一个（优先级最高的），带下标的集合键整组一起处理；以 {cipher} 开头的交给 TextEncryptor 解开，结果放进一个优先级更高的 decrypted 属性源；引导前、引导后、ConfigData 绑定时三个入口共用这套规则。",
+  "slot": "使用者写 {cipher} 前缀的值；解密器是 TextEncryptor（Spring Security 的接口，选哪个见 Z03-04）；encrypt.fail-on-error 决定解不开时的处置。三个入口：DecryptEnvironmentPostProcessor、EnvironmentDecryptApplicationInitializer、TextEncryptorBindHandler。",
+  "check": "运行时（启动中）：解不开默认抛 IllegalStateException；fail-on-error 关掉则记告警并置空串；没配密钥时用 FailsafeTextEncryptor，一解就抛。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/encrypt/AbstractEnvironmentDecrypt.java",
+    71,
+    "propertySources"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/encrypt/AbstractEnvironmentDecrypt.java",
+    155,
+    "ENCRYPTED_PROPERTY_PREFIX"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/encrypt/DecryptEnvironmentPostProcessor.java",
+    67,
+    "addFirst"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/TextEncryptorBindHandler.java",
+    56,
+    "ENCRYPTED_PROPERTY_PREFIX"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的问题是“按值上的前缀标记做读时变换，结果叠一层盖住原值”：没有选实现、没有步骤撤销，也不是别人登记回调；可替换的只有一个解密器（归 Z03-04）。绑定期那个入口形似套一层，但被套的接口是 Boot 的 BindHandler，层序不在这里定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-04",
+  "name": "加密器选型与缺省拒绝（TextEncryptorUtils、EncryptorFactory、FailsafeTextEncryptor）",
+  "what": "按配了什么密钥决定用哪种加解密实现；什么都没配时给一个一用就报错的占位实现，避免密文被当明文。",
+  "fixed": "配了 keystore 位置加口令或配了 encrypt.key 才建真加密器：有 keystore 用 RSA；key 内容是 RSA 私钥用 RSA，是公钥直接拒绝，其余用对称加密；否则给 FailsafeTextEncryptor。使用者已有 TextEncryptor bean 时不另建。",
+  "slot": "配置 encrypt.* 与 encrypt.rsa.*；或自己提供 TextEncryptor bean。",
+  "check": "启动时：keystore 位置不存在抛 IllegalStateException，公钥当密钥抛 KeyFormatException；没配密钥要到第一次加解密时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/encrypt/TextEncryptorUtils.java",
+    59,
+    "keysConfigured"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/encrypt/TextEncryptorUtils.java",
+    69,
+    "FailsafeTextEncryptor"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/encrypt/EncryptorFactory.java",
+    41,
+    "RSA PRIVATE KEY"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/encrypt/EncryptionBootstrapConfiguration.java",
+    89,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "候选实现写死在 if 分支里，不登记成册；启动时定一次，运行中不能换；接口 TextEncryptor 在框架外。",
+  "also": [],
+  "refine": "缺省是一个拒绝一切的实现，而不是空或直通"
+ },
+ {
+  "id": "Z03-05",
+  "name": "可刷新作用域：实例缓存、读写锁关闸换新（GenericScope、RefreshScope）",
+  "what": "运行中丢弃一批已建好的 bean，下次访问时按新配置重建，持有代理的调用方不用改。",
+  "fixed": "作用域内 bean 包成带锁的代理；实例首次访问时建并缓存；每次方法调用持读锁；刷新时从缓存摘掉，再拿写锁等在途调用做完后执行销毁回调；下次访问重建；建失败记进 errors。容器刷新后默认提前建好非 lazy 的。",
+  "slot": "给 bean 标 @RefreshScope（或 @Scope(\"refresh\")），提供销毁回调；触发方调 refresh(name) 或 refreshAll()。ThreadScope 复用同一基类。",
+  "check": "无编译期检查；建实例失败在运行时抛给调用方，同时记入 errors，RefreshScopeHealthIndicator 报 DOWN。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+    172,
+    "get"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+    157,
+    "writeLock"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+    478,
+    "readLock"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/refresh/RefreshScope.java",
+    168,
+    "destroy"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/config/annotation/RefreshScope.java",
+    41,
+    "refresh"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41",
+   "X10/S15"
+  ],
+  "refine": "关闸排空按单个对象加读写锁，改的办法是丢掉重建而不是原地改"
+ },
+ {
+  "id": "Z03-06",
+  "name": "作用域缓存接口 ScopeCache",
+  "what": "作用域里的实例按什么范围保存（全局一份还是每线程一份）可以换。",
+  "fixed": "GenericScope 只通过 remove、clear、get、put 四个方法存取实例包装，并按 requiresLocking 决定代理调用时要不要加读锁。",
+  "slot": "实现 ScopeCache，经 setScopeCache 换入；自带 StandardScopeCache（全局）和 ThreadLocalScopeCache（每线程，不加锁），ThreadScope 用后者。",
+  "check": "编译器查方法；put 要“已有则返回旧值”、实现要线程安全，只写在约定和注释里，无人查。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+    469,
+    "requiresProxyLocking"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/ScopeCache.java",
+    70,
+    "requiresLocking"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/thread/ThreadLocalScopeCache.java",
+    62,
+    "requiresLocking"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/StandardScopeCache.java",
+    53,
+    "putIfAbsent"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-07",
+  "name": "按名单把现成 bean 挪进刷新作用域（RefreshScopeBeanDefinitionEnhancer、spring.cloud.refresh.refreshable）",
+  "what": "bean 定义不归自己管（如自动配置来的）时，也能让它可刷新。",
+  "fixed": "定义注册阶段扫全部 bean 定义，名字或类名在名单里且还不是 refresh 作用域的，改成 refresh 作用域并补一个作用域代理。",
+  "slot": "在配置 spring.cloud.refresh.refreshable / extra-refreshable 里写 bean 名或类名。",
+  "check": "无：名单里写错名字就什么也不发生。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/autoconfigure/RefreshAutoConfiguration.java",
+    217,
+    "isApplicable"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/autoconfigure/RefreshAutoConfiguration.java",
+    220,
+    "setScope"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/autoconfigure/RefreshAutoConfiguration.java",
+    235,
+    "refreshables"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-08",
+  "name": "运行中刷新环境（ContextRefresher 模板：快照、重载、比对、发事件、丢弃实例）",
+  "what": "不重启应用就把外部配置重新读一遍并让变化生效。",
+  "fixed": "synchronized 里先抽取当前非系统属性快照；子类在只保留少数属性源的副本环境上重新加载，再把结果换进或插进现用环境；比出变化的键发 EnvironmentChangeEvent；refresh() 再让刷新作用域全部失效。",
+  "slot": "子类实现 updateEnvironment：ConfigDataContextRefresher 重跑全部 EnvironmentPostProcessor，LegacyContextRefresher 起一个临时应用读配置，按引导开关二选一。触发方：RefreshEvent（consul 的 ConfigWatch、zookeeper 的 ConfigWatcher 发）、refresh 端点、RefreshScopeLifecycle、bus 的 RefreshListener。应用就绪前到的 RefreshEvent 被忽略。",
+  "check": "编译器要求实现 updateEnvironment；重载抛异常时异常上抛，且此时还没动现用环境。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ContextRefresher.java",
+    105,
+    "updateEnvironment"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ContextRefresher.java",
+    115,
+    "updateEnvironment"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ConfigDataContextRefresher.java",
+    83,
+    "postProcessEnvironment"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/LegacyContextRefresher.java",
+    95,
+    "replace"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/endpoint/event/RefreshEventListener.java",
+    70,
+    "ready"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "只有“重新加载”这一段是在副本上做的；换进现用环境是逐个属性源替换，不是一次切换；除加载成功外没有校验，后面的重绑和失效出错也不退回。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-09",
+  "name": "环境变化与作用域失效的通知事件（EnvironmentChangeEvent、RefreshScopeRefreshedEvent）",
+  "what": "谁改了配置不必认识谁要跟着变。",
+  "fixed": "改环境的一方发带变化键集合的事件，作用域丢完实例后另发一个刷新完成事件；订阅方各自处理。",
+  "slot": "实现 ApplicationListener：本分区有 ConfigurationPropertiesRebinder、LoggingRebinder；别处有 eureka-server、eureka-client、gateway 的 RouteRefreshListener。发布方还有 EnvironmentManager（POST /env）和引导期解密。",
+  "check": "无，仅约定：订阅方要自己核对事件来源是不是本上下文（重绑器查了）。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ContextRefresher.java",
+    107,
+    "EnvironmentChangeEvent"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/environment/EnvironmentManager.java",
+    106,
+    "EnvironmentChangeEvent"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/logging/LoggingRebinder.java",
+    58,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+    629,
+    "getSource"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/refresh/RefreshScope.java",
+    159,
+    "RefreshScopeRefreshedEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-10",
+  "name": "@ConfigurationProperties 原地重绑（ConfigurationPropertiesBeans、ConfigurationPropertiesRebinder）",
+  "what": "环境变了以后让已经注入出去的配置对象换上新值，引用不变。",
+  "fixed": "BeanPostProcessor 在初始化前登记所有不在刷新作用域里的配置 bean（含父上下文的）；收到本上下文的变化事件后按名逐个加锁：跳过 never-refreshable，先绑出一个全新缺省实例，销毁原对象，把属性退回缺省，再重新装配和初始化；代理对象改为换目标；失败记进 errors。",
+  "slot": "使用者只写 @ConfigurationProperties 和销毁、初始化回调；例外名单 spring.cloud.refresh.never-refreshable、never-reset-nested-types。",
+  "check": "运行时：重绑抛异常记入 errors 并上抛，健康检查报 DOWN；退不回缺省的属性只告警一次。没有无参构造器的跳过复位，只记 debug。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+    204,
+    "lock"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+    225,
+    "getNeverRefreshable"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+    252,
+    "initializeBean"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesBeans.java",
+    77,
+    "put"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S16",
+  "fit": "部分",
+  "gap": "只有按 bean 名的锁把重绑串行化，读的一方不经过这把锁，没有关闸也没有排空；改法是在原对象上销毁、复位、再初始化。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": "原地换值且保持引用不变：先复位到缺省再重新绑定"
+ },
+ {
+  "id": "Z03-11",
+  "name": "按名字懒建的子上下文（NamedContextFactory）",
+  "what": "每个客户端（服务名）要一套各自独立、可单独覆盖的部件。",
+  "fixed": "第一次用某名字时加锁建子上下文：注入带该名字的属性，挂到父上下文，先注册该名字专属的配置类，再注册 default. 开头的公共配置和缺省配置类，refresh 后缓存；工厂销毁时全部关闭。有 AOT 初始化器时改用初始化器。",
+  "slot": "子类给缺省配置类和属性名；使用者提供 Specification（名字加配置类）。子类在别处：LoadBalancerClientFactory（commons 的 loadbalancer）、FeignClientFactory（openfeign）。",
+  "check": "编译器查泛型约束；配置类有错在首次用到该名字时的运行期才抛；取不到类型返回 null。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/named/NamedContextFactory.java",
+    125,
+    "createContext"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/named/NamedContextFactory.java",
+    154,
+    "default."
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/named/NamedContextFactory.java",
+    272,
+    "getConfiguration"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/support/LoadBalancerClientFactory.java",
+    48,
+    "NamedContextFactory"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S17",
+  "fit": "部分",
+  "gap": "钥匙是客户端名而不是租户；首次使用才建，名字不必事先登记；只能随工厂整体销毁，没有单个撤下。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-12",
+  "name": "暂停、恢复与重启（PauseHandler、RestartEndpoint）",
+  "what": "运维要让应用暂时停止接活、恢复，或在进程内整个重启。",
+  "fixed": "重启或启动后按顺序收集全部 PauseHandler；pause 按正序逐个调用，resume 按倒序；重启时先停 Integration 活动组件（有超时），逐级关闭上下文，用记下的参数重跑应用，再重新收集清单。",
+  "slot": "实现 PauseHandler 注册成 bean：本分区有包着 Pausable 的 IntegrationPauseHandler，netflix 仓库有 EurekaPauseHandler（从注册表摘掉实例）。重启所需的应用与参数由 RestartListener 启动时记下。",
+  "check": "编译器查方法；某个 handler 抛异常就中断循环，已暂停的不会自动恢复；重启失败只记日志。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/restart/RestartEndpoint.java",
+    185,
+    "pause"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/restart/RestartEndpoint.java",
+    196,
+    "resume"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/restart/PauseHandler.java",
+    22,
+    "PauseHandler"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/restart/RestartEndpoint.java",
+    155,
+    "run"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S08",
+  "fit": "部分",
+  "gap": "有正做和倒着撤两张对称的表，但做到一半失败不会自动倒退。",
+  "also": [
+   "X10/S16"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-13",
+  "name": "引导模式的配置文件加载（BootstrapConfigFileApplicationListener）",
+  "what": "引导开启时按旧规则读 application/bootstrap 文件，支持 profile 叠加。",
+  "fixed": "按搜索位置、文件名、profile 三层循环；目录位置逐个试每个 PropertySourceLoader 声明的扩展名，明确的文件按扩展名挑第一个认领的；文档里新激活的 profile 插进队列继续处理；最后按优先级并进环境。",
+  "slot": "PropertySourceLoader（Boot 的接口）经 spring.factories 登记；位置和文件名由 spring.config.* 属性指定。",
+  "check": "启动时：明确指定的文件没有加载器认扩展名抛 IllegalStateException；解析失败同样抛出；文件不存在静默跳过。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/BootstrapConfigFileApplicationListener.java",
+    324,
+    "loadFactories"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/BootstrapConfigFileApplicationListener.java",
+    456,
+    "canLoadFileExtension"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/bootstrap/BootstrapConfigFileApplicationListener.java",
+    461,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "只有明确指定文件时才按扩展名挑一家；扫目录时是每一家都试。整段是 Boot 旧版加载器的搬用，接口在框架外。",
+  "also": [],
+  "refine": ""
+ }
+]

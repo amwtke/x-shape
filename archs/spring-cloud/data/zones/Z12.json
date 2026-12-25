@@ -1,0 +1,500 @@
+[
+ {
+  "id": "Z12-01",
+  "name": "路由谓词工厂：按名字登记、配置绑定后造匹配条件（RoutePredicateFactory）",
+  "what": "路由的匹配条件写成“名字加参数”的数据；每个名字对应一个工厂，把参数变成对请求的判断。内置时间、路径、主机、头、查询、来源地址、权重、请求体、版本等。",
+  "fixed": "启动时按 factory.name() 收进一张表（重名记警告、后者盖前者）；转换路由时按名字取工厂，把参数绑定到工厂的 Config 类，调 applyAsync，同一路由的多个条件依次做与运算；没写条件的路由恒为真。",
+  "slot": "实现 RoutePredicateFactory（一般继承 AbstractRoutePredicateFactory），给出 Config 类和 apply（异步的覆盖 applyAsync），用 shortcutFieldOrder/shortcutType 声明简写参数顺序，登记为 Bean。组合用 AsyncPredicate/GatewayPredicate 的 and、or、negate。",
+  "check": "运行时（加载路由时）：名字查不到抛 IllegalArgumentException；是整批失败还是跳过该条由 failOnRouteDefinitionError 决定（缺省整批失败）。Config 上的校验注解在有 Validator Bean 时由绑定过程检查（support/ConfigurationService.java）。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    88,
+    "put"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    213,
+    "predicates"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/RoutePredicateFactory.java",
+    34,
+    "RoutePredicateFactory"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/RoutePredicateFactory.java",
+    68,
+    "apply"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/PathRoutePredicateFactory.java",
+    86,
+    "apply"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S28"
+  ],
+  "refine": "名字由类名推出、参数另绑到各自的配置类：可细分出“按名字查到的是工厂，每条数据行各造一个实例”"
+ },
+ {
+  "id": "Z12-02",
+  "name": "过滤器工厂按名查找，装配成一条路由的过滤器表（GatewayFilterFactory 的使用端）",
+  "what": "路由定义里的过滤器也是“名字加参数”；这里把缺省过滤器和本路由过滤器逐个造出来并定好顺序。工厂接口和各实现在 filter/factory 包（Z14）。",
+  "fixed": "按名字取工厂（取不到抛错）；绑定配置并发布 FilterArgsEvent；HasRouteId 的配置填入路由 id；apply 出过滤器，自身不带 Ordered 的按在各自清单里的下标加一给序号；缺省过滤器与路由过滤器合并后整体排序。",
+  "slot": "实现 filter/factory/GatewayFilterFactory 并登记为 Bean；在路由定义或 default-filters 里按名字引用。",
+  "check": "运行时（加载路由时）：名字查不到抛 IllegalArgumentException，路由没有 id 抛空指针；failOnRouteDefinitionError=false 时改为跳过该路由并记警告。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    77,
+    "put"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    143,
+    "gatewayFilterFactories"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    169,
+    "apply"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    195,
+    "sort"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/GatewayFilterFactory.java",
+    33,
+    "GatewayFilterFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-03",
+  "name": "请求认领路由：按顺序取第一条条件成立的（RoutePredicateHandlerMapping）",
+  "what": "请求进来时决定走哪条路由，都不成立就不归网关处理。",
+  "fixed": "管理端口单独时直接放过；对缓存里按 order 排好的路由求条件，取结果中第一条为真的；命中后调 validateRoute，把路由放进请求属性并交给 FilteringWebHandler；没有命中则清掉缓存的请求体、返回空，由后面的处理器映射接手。",
+  "slot": "每条路由自带 AsyncPredicate 和 order；子类可覆盖 lookupRoute、validateRoute。",
+  "check": "运行时：条件直接抛出的异常被记录并当作不匹配；都不匹配返回空（通常最终是 404）。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java",
+    132,
+    "filterWhen"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java",
+    143,
+    "next"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java",
+    136,
+    "apply"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java",
+    169,
+    "validateRoute"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+    65,
+    "sort"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-04",
+  "name": "路由来源汇总：多处来源各自翻译成 RouteDefinition / Route（RouteDefinitionLocator、RouteLocator）",
+  "what": "路由可以来自配置文件、内存或 Redis 仓库、服务发现、Java 代码；核心只认 RouteDefinition 和 Route。",
+  "fixed": "CompositeRouteDefinitionLocator 按来源顺序拼接所有定义，缺 id 的补随机 id；RouteDefinitionRouteLocator 把定义转成 Route；CompositeRouteLocator 再把它和其它 RouteLocator 的结果拼在一起。Route.build 要求 id、uri、条件非空，并给没写端口的 http/https 补端口。",
+  "slot": "实现 RouteDefinitionLocator 或 RouteLocator 并登记为 Bean，装配类（config/GatewayAutoConfiguration.java，Z15）按 List 全部收进来。配置文件来源在 config/PropertiesRouteDefinitionLocator.java。",
+  "check": "编译器管接口签名；运行时 Route 构造器查空值和协议名。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CompositeRouteDefinitionLocator.java",
+    52,
+    "flatMapSequential"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CompositeRouteDefinitionLocator.java",
+    54,
+    "getId"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CompositeRouteLocator.java",
+    36,
+    "flatMapSequential"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionLocator.java",
+    26,
+    "getRouteDefinitions"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteLocator.java",
+    31,
+    "getRoutes"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    135,
+    "async"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-05",
+  "name": "路由定义仓库：可换的存取接口（RouteDefinitionRepository）",
+  "what": "运行中增删的路由存在哪里可以替换：缺省进程内存，另有 Redis 实现。",
+  "fixed": "接口合并读（RouteDefinitionLocator）和写（RouteDefinitionWriter 的 save、delete）两面；读的一面进来源汇总，写的一面由管理端点调用。",
+  "slot": "实现 RouteDefinitionRepository 并登记为 Bean；没有任何实现时装配类才放进内存版。",
+  "check": "编译器管三个方法；运行时内存版拒绝空 id、删不存在的报 NotFoundException。这两条行为只是实现间的约定，接口不检查。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRepository.java",
+    22,
+    "RouteDefinitionRepository"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionWriter.java",
+    26,
+    "save"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/InMemoryRouteDefinitionRepository.java",
+    55,
+    "NotFoundException"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RedisRouteDefinitionRepository.java",
+    67,
+    "save"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    248,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-06",
+  "name": "路由表快照：缺了就取，收到刷新事件后台重建整体换上（CachingRouteLocator）",
+  "what": "每个请求都要遍历路由表，不能每次现造；来源变了又要换成新的。",
+  "fixed": "读时缓存没有才向下游取并按 order 排序；收到 RefreshRoutesEvent 后先在旁边取齐新列表，成功才写进缓存并发 RefreshRoutesResultEvent，全量取失败则记错、保留旧表、发带异常的结果事件。带元数据的事件只重取匹配的路由，与其余旧路由合并。",
+  "slot": "被缓存的下游是任意 RouteLocator；改了来源的一方发布 RefreshRoutesEvent（可带元数据限定范围）；订阅结果事件得知成败。CachingRouteDefinitionLocator 是定义层的同类写法。",
+  "check": "无，仅约定：改了来源不发事件，旧表一直用；重建失败只能从日志和结果事件看到。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+    61,
+    "onCacheMissResume"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+    100,
+    "updateCache"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+    115,
+    "put"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+    87,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteDefinitionLocator.java",
+    68,
+    "put"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "S39 要求回调只作废、下次用到再填；这里收到通知就主动重建，成功后整体替换，失败保留旧份。改来源也没有强制走统一入口。",
+  "also": [
+   "X06/S11",
+   "X10/S15"
+  ],
+  "refine": "S39 下可分“通知后作废”和“通知后后台重建再换”两种"
+ },
+ {
+  "id": "Z12-07",
+  "name": "网关过滤器链：全局与路由过滤器合并排序后逐层调用（FilteringWebHandler）",
+  "what": "一次转发要做的事由一串过滤器完成，每层决定是否继续往下。",
+  "fixed": "全局过滤器适配成 GatewayFilter 并取 Ordered 或 @Order 的序号；与路由过滤器合并按序排序；DefaultGatewayFilterChain 按下标逐个调用，到头返回空。",
+  "slot": "实现 GlobalFilter（对所有路由生效）或经过滤器工厂给某条路由加 GatewayFilter；接口和链接口在 filter 包（Z13）。",
+  "check": "编译器管签名；顺序靠 Ordered/@Order 约定；某层不调 chain.filter 后面就都不执行，框架不检查。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+    123,
+    "sort"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+    153,
+    "filter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+    76,
+    "GatewayFilterAdapter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/GlobalFilter.java",
+    44,
+    "filter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-08",
+  "name": "每条路由的合并过滤器表缓存（FilteringWebHandler.routeFilterMap）",
+  "what": "合并和排序不必每个请求做一次。",
+  "fixed": "以 Route 为键 computeIfAbsent；收到 RefreshRoutesEvent 整表清空；由 routeFilterCacheEnabled 开关控制。",
+  "slot": "使用方不用填东西；子类可覆盖 getAllFilters 改变填充内容；改路由的一方靠发刷新事件让它作废。",
+  "check": "无，仅约定：靠刷新事件清空，没有别的检查。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+    112,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+    94,
+    "clear"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+    119,
+    "getAllFilters"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "填充函数是框架自己的，几乎没有给别人填的位置；失效靠广播事件，没有按键登记依赖。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-09",
+  "name": "网关事件：路由和配置的变化在固定点广播（event 包）",
+  "what": "路由刷新、删除、权重定义、配置绑定完成、需要缓存请求体这些事，要让限流器、权重计算、CORS、度量等知道，而发布方不认识它们。",
+  "fixed": "框架在固定位置发布固定类型的事件；RouteRefreshListener 把上下文刷新、刷新作用域、实例注册、心跳值变化统一换成 RefreshRoutesEvent。",
+  "slot": "实现 ApplicationListener 订阅对应事件；想触发重载就发布 RefreshRoutesEvent。订阅方多在 filter 包（Z13）。",
+  "check": "编译器只管事件类型；没人订阅不会报错。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteRefreshListener.java",
+    76,
+    "publishEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/event/RefreshRoutesEvent.java",
+    27,
+    "RefreshRoutesEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/AbstractGatewayControllerEndpoint.java",
+    320,
+    "RouteDeletedEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/WeightRoutePredicateFactory.java",
+    81,
+    "WeightDefinedEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionMetrics.java",
+    62,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java",
+    160,
+    "handle"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-10",
+  "name": "服务发现生成路由：按表达式模板把服务实例翻译成路由定义（DiscoveryClientRouteDefinitionLocator）",
+  "what": "注册中心里每个服务自动得到一条路由，不用逐个手写。",
+  "fixed": "取各服务实例，按 includeExpression 过滤，每个服务只留一个实例；用 urlExpression 得出 uri，id 加前缀；把模板里的谓词和过滤器参数逐个当 SpEL 求值后填进定义。",
+  "slot": "用 DiscoveryLocatorProperties 配表达式和谓词、过滤器模板；装配类先填一组缺省模板（按服务名匹配路径并重写路径）。",
+  "check": "运行时：表达式用只读数据绑定的求值环境，解析或求值失败抛出；开关 discovery.locator.enabled 不开就不装配。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/discovery/DiscoveryClientRouteDefinitionLocator.java",
+    104,
+    "filter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/discovery/DiscoveryClientRouteDefinitionLocator.java",
+    119,
+    "getValueFromExpr"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/discovery/DiscoveryClientRouteDefinitionLocator.java",
+    78,
+    "forReadOnlyDataBinding"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/discovery/DiscoveryLocatorProperties.java",
+    59,
+    "predicates"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/discovery/GatewayDiscoveryClientAutoConfiguration.java",
+    84,
+    "setPredicates"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-11",
+  "name": "经管理端点改路由：先校验、写进仓库，发刷新后才生效（AbstractGatewayControllerEndpoint）",
+  "what": "运行中增删路由而不重启。",
+  "fixed": "写入前查过滤器名和谓词名是否都在已登记的工厂里、uri 是否带协议；批量写入先把整批查完（含必须带 id）再逐条存；生效要另调 /refresh 发事件；删除后发 RouteDeletedEvent。端点缺省不可访问。",
+  "slot": "换 RouteDefinitionWriter 决定存哪里；两个子类给出不同的查询输出；端点开放与否由 actuator 配置定。",
+  "check": "运行时：名字不认识或 uri 不合格返回 400，删不存在的返回 404；参数内容要到刷新时绑定工厂配置才查出来。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/AbstractGatewayControllerEndpoint.java",
+    245,
+    "validateRouteDefinition"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/AbstractGatewayControllerEndpoint.java",
+    250,
+    "save"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/AbstractGatewayControllerEndpoint.java",
+    171,
+    "publishRefreshEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/AbstractGatewayControllerEndpoint.java",
+    229,
+    "save"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/GatewayControllerEndpoint.java",
+    47,
+    "RestControllerEndpoint"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "写入和生效分成两步、写前校验名字和 uri，但没有一份整体校验过的副本：批量逐条落库不是原子的，参数错要到刷新时才发现。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-12",
+  "name": "Java/Kotlin 路由 DSL：分阶段的构造器（RouteLocatorBuilder 与各 Spec）",
+  "what": "用代码声明路由，阶段由返回类型引导：先给条件，再接与或非或过滤器，最后给 uri。",
+  "fixed": "route(...) 依次经过 RouteSpec、PredicateSpec、BooleanSpec、GatewayFilterSpec、UriSpec，最后得到 Buildable<Route>；build() 返回的 RouteLocator 订阅时逐个构造 Route。条件方法从容器取对应工厂 Bean；过滤器没带序号的补 0。",
+  "slot": "传入配置路由的函数；用 predicate/asyncPredicate、filter、customize 插入自己的条件、过滤器和属性。",
+  "check": "编译器按返回类型限制能接哪些方法；缺条件直接写 uri 仍能编译，运行时构造时报空值；取不到工厂 Bean 时报错。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/RouteLocatorBuilder.java",
+    92,
+    "build"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/PredicateSpec.java",
+    70,
+    "BooleanSpec"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/BooleanSpec.java",
+    75,
+    "filters"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/UriSpec.java",
+    41,
+    "customize"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/GatewayFilterSpec.java",
+    145,
+    "OrderedGatewayFilter"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是给使用者写声明用的链式接口；与 X14 的调用场合契约不是同一个问题（阶段类型只引导写法，缺项仍到运行时才报），其它构形也对不上。",
+  "also": [],
+  "refine": ""
+ }
+]

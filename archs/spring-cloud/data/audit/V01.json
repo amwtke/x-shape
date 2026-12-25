@@ -1,0 +1,485 @@
+{
+ "unit": "V01",
+ "results": [
+  {
+   "id": "R01+1",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "ResourceController.java:166 和 :251 两条路都只经 findOne 取 Resource，但只有文本路在 :188-190 解析占位符，二进制路 :258-259 原样返回字节；缺省装配见 ResourceRepositoryConfiguration.java:32-38。",
+   "fix": {
+    "fixed": "ResourceController 的文本和二进制两条路都只调 findOne 拿 Resource；文本路按需解析占位符（开了开关还会解密）后返回，二进制路不解析，原样返回字节。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/ResourceController.java",
+     158,
+     172
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/GenericResourceRepository.java",
+     64,
+     96
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/GenericResourceRepository.java",
+     83,
+     96
+    ]
+   }
+  },
+  {
+   "id": "Z01-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "DiscoveryClient.java:32-77 定接口，probe 和 getOrder 有缺省；阻塞和响应式各有多家实现，CompositeDiscoveryClient.java:50-61 按 order 取第一个非空结果。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/discovery/composite/CompositeDiscoveryClient.java",
+     50,
+     75
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/discovery/simple/SimpleDiscoveryClient.java",
+     46,
+     59
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z01-07",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "ServiceRegistry.java:35-64 五个方法均无缺省；AbstractAutoServiceRegistration.java:262、:279、:309 调 register、deregister、close，端点 :57、:67 调状态方法；consul、zookeeper、eureka 三家实现。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+     150,
+     169
+    ],
+    "slot": [
+     "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulServiceRegistry.java",
+     62,
+     77
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z02-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "CircuitBreaker.java:31-37 给缺省降级，三家工厂实现 create；ObservedCircuitBreaker 只在 Resilience4JCircuitBreakerFactory.java:155 一类实现里套上，FrameworkRetryCircuitBreakerFactory.java:46-49 直接返回裸实现。",
+   "fix": {
+    "fixed": "调用方按 id（可带分组名）向工厂要熔断器，再调 run(任务, 降级)。不给降级时用缺省降级，抛 NoFallbackAvailableException。带分组的 create 缺省忽略分组。可观测靠同接口的 ObservedCircuitBreaker 套在外面，套不套由各家工厂自己决定（如 Resilience4J 的工厂会套，FrameworkRetry 的工厂不套）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/CircuitBreaker.java",
+     29,
+     39
+    ],
+    "slot": [
+     "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryCircuitBreakerFactory.java",
+     35,
+     50
+    ],
+    "check": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/CircuitBreaker.java",
+     31,
+     38
+    ]
+   }
+  },
+  {
+   "id": "Z02-05",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "LoadBalancerInterceptor.java:52-55 只依赖接口，全仓主代码只有 BlockingLoadBalancerClient 一家实现；LoadBalancerAutoConfiguration.java:59 是 ConditionalOnBean，缺 bean 时静默不装配，启动并不报错。",
+   "fix": {
+    "check": "编译器：接口方法必须实现。启动时不拦：没有这个 bean，LoadBalancerAutoConfiguration 整个静默不装配，@LoadBalanced 的 RestTemplate 就没有拦截器。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerInterceptor.java",
+     49,
+     56
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+     67,
+     81
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-06",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "ScopeCache.java:38-72 定四个方法加缺省的 requiresLocking；GenericScope.java:469 按它决定加不加读锁；StandardScopeCache 和 ThreadLocalScopeCache 两家实现，ThreadScope.java:34 换入后者。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+     468,
+     495
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/thread/ThreadLocalScopeCache.java",
+     47,
+     64
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z05-08",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "ConfigServerInstanceProvider.java:62-70 调 Function 并拒绝空列表；退回 DiscoveryClient 只在 DiscoveryClientConfigServiceBootstrapConfiguration.java:49-57，config data 路径的 ConfigServerConfigDataLocationResolver.java:292-293 直接取登记的 Function，没有退路。",
+   "fix": {
+    "slot": "实现 ConfigServerInstanceProvider.Function 注册进引导注册表或声明为 bean。传统 bootstrap 方式下不给就用 DiscoveryClient.getInstances；spring.config.import 方式直接从引导注册表取 Function，没有这条退路。其它仓库的实现：ConsulConfigServerBootstrapper、ZookeeperConfigServerBootstrapper、EurekaConfigServerBootstrapper、KubernetesConfigServerBootstrapper 的子类（fabric8、官方客户端、ConfigServerBootstrapper.KubernetesFunction）。",
+    "check": "启动时：bootstrap 方式下没有 Function 也没有 DiscoveryClient 抛 IllegalStateException；运行时：查不到实例抛异常，非 fail-fast 时只记 warn、沿用原地址。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceMonitor.java",
+     99,
+     134
+    ],
+    "slot": [
+     "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/configclient/ConsulConfigServerBootstrapper.java",
+     88,
+     95
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceProvider.java",
+     61,
+     70
+    ]
+   }
+  },
+  {
+   "id": "Z06-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "EnvironmentRepository.java:27-31 只有 findOne 和带缺省的重载；EnvironmentController.java:171 调它、:429-432 把 RepositoryException 转 404；DefaultRepositoryConfiguration 在 EnvironmentRepositoryConfiguration.java:432 让位。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentController.java",
+     164,
+     176
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentRepository.java",
+     25,
+     33
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "SearchPathCompositeEnvironmentRepository.java:64-81 逐成员 instanceof 判断并剥观测包装；OnSearchPathLocatorPresent.java:54-63 按类型决定装哪种组合，属于接口表里的可选能力。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/SearchPathCompositeEnvironmentRepository.java",
+     61,
+     84
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AwsS3EnvironmentRepository.java",
+     495,
+     506
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-10",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "AbstractVaultEnvironmentRepository.java:108、:154-159 把请求头状态交给 watch；ConsulEnvironmentWatch.java:112 只接 HttpStatusCodeException（404 不记日志），别的异常不接，getWatchState 也只接 IllegalStateException。",
+   "fix": {
+    "check": "编译器。Consul 实现只接住 HTTP 错误状态码并返回 null（404 不记日志，其它记 error）；连接失败等其它异常不在它的捕获范围内。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AbstractVaultEnvironmentRepository.java",
+     154,
+     167
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/ConsulEnvironmentWatch.java",
+     98,
+     121
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-11",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "SpringVaultClientConfiguration.java:194-196 只有没配认证方式时才用 ConfigTokenProviderAuthentication，:224-229 调 getToken 并拒绝空值；VaultConfiguration.java:48-50 和 SpringVaultTemplateBuilder.java:47-48 换实现。",
+   "fix": {
+    "fixed": "只在没配 Vault 认证方式时，认证对象登录时调 getToken（配了认证方式就走对应的认证提供者，不问它）。默认取当前请求头；配了 vault.token 时改用读配置项的实现，静态令牌且没选认证方式时直接用属性值。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/vault/SpringVaultClientConfiguration.java",
+     215,
+     232
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/HttpRequestConfigTokenProvider.java",
+     36,
+     50
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/HttpRequestConfigTokenProvider.java",
+     38,
+     47
+    ]
+   }
+  },
+  {
+   "id": "Z09-07",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "CuratorServiceDiscoveryAutoConfiguration.java:62-65 把 builder 交给唯一的定制器并用其返回值，缺省 bean 在 :47 让位；整个构建被替换而不是在缺省对象上改几项，所以不是 S43。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/support/CuratorServiceDiscoveryAutoConfiguration.java",
+     60,
+     67
+    ],
+    "slot": [
+     "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/support/DefaultServiceDiscoveryCustomizer.java",
+     46,
+     56
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z12-05",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "RouteDefinitionRepository.java:22 合并读写两面；内存版 InMemoryRouteDefinitionRepository.java:38-57 和 Redis 版两家实现，GatewayAutoConfiguration.java:248 缺时才放内存版，端点经 Writer 写。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+     247,
+     257
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/InMemoryRouteDefinitionRepository.java",
+     37,
+     57
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/InMemoryRouteDefinitionRepository.java",
+     48,
+     57
+    ]
+   }
+  },
+  {
+   "id": "Z13-08",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "RemoteAddrRoutePredicateFactory.java:76 只经 resolve 取地址；RemoteAddressResolver.java:28-30 缺省取对端，XForwardedRemoteAddressResolver.java:110-117 另一家，:98 断言跳数大于 0。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/RemoteAddrRoutePredicateFactory.java",
+     75,
+     92
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ipresolver/XForwardedRemoteAddressResolver.java",
+     110,
+     117
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-14",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "ShortcutConfigurable.java:100-114 三个缺省方法由部件覆盖，:141-190 按枚举归一并断言字段个数；归一在 ConfigurationService.java:138-145 每次绑定时做，路由刷新也会走到，不只是启动时。各行只有字段名没有类型和范围，不算 S28。",
+   "fix": {
+    "check": "绑定时（启动建路由和之后每次重建路由）：两种列表方式用断言查字段顺序个数；按位置方式下多出的值保留生成键名，绑定时无人报错。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ConfigurationService.java",
+     138,
+     154
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/RemoteAddrRoutePredicateFactory.java",
+     50,
+     58
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+     143,
+     157
+    ]
+   }
+  },
+  {
+   "id": "Z17-08",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "ProxyExchange.java:35-39 只有 exchange 要实现；RestClientProxyExchange.java:43-97 和 ClientHttpRequestFactoryProxyExchange.java:44-82 两家走同一套，GatewayServerMvcAutoConfiguration.java:119 让位。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/ProxyExchangeHandlerFunction.java",
+     115,
+     126
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/RestClientProxyExchange.java",
+     43,
+     52
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z18-08",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "PodUtils.java 只有 currentPod、isInsideKubernetes，三家实现；使用处是健康、信息端点、发现自动装配和 ProfileEnvironmentPostProcessor，选主用的是另一个类 PodReadyRunner，不经它。",
+   "fix": {
+    "what": "健康检查、信息端点、服务发现和按环境激活 profile 要知道自己在不在集群里、自己是哪个 Pod，但不绑定某个客户端库。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-autoconfig/src/main/java/org/springframework/cloud/kubernetes/fabric8/Fabric8HealthIndicator.java",
+     46,
+     66
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-autoconfig/src/main/java/org/springframework/cloud/kubernetes/fabric8/Fabric8PodUtils.java",
+     61,
+     69
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z21-06",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "EurekaClientAutoConfiguration.java:196-216 调 get 并分两支写入，缺省 bean 在 :140 让位；DefaultManagementMetadataProvider.java:42-47 返回 null，:122 抛 IllegalStateException；主代码只此一家。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaClientAutoConfiguration.java",
+     196,
+     216
+    ],
+    "slot": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/metadata/DefaultManagementMetadataProvider.java",
+     40,
+     60
+    ],
+    "check": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/metadata/DefaultManagementMetadataProvider.java",
+     110,
+     124
+    ]
+   }
+  },
+  {
+   "id": "Z21-10",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "EurekaInstanceMonitor.java:74-93 事件触发后分组计数并整体覆盖 MultiGauge，分组函数是 tagProvider（:85）；缺省 bean 在 EurekaInstanceMetricsAutoConfiguration.java:52 让位，只带一家。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/EurekaInstanceMonitor.java",
+     73,
+     93
+    ],
+    "slot": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/DefaultEurekaInstanceTagsProvider.java",
+     29,
+     37
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "AbstractBinder.java:140-156 两个 final 入口加分区组名断言，转给 doBindXxx；onInit 是 :124-127 的 afterPropertiesSet 调的，是本 bean 属性装好时，不是上下文就绪后。",
+   "fix": {
+    "fixed": "接口只有 bindConsumer / bindProducer 两个必须实现的方法，getBinderIdentity 有缺省；AbstractBinder 把两个入口写成 final：分区消费必须给组名，再转给 doBindXxx；它作为 bean 初始化时（afterPropertiesSet）回调 onInit。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractBinder.java",
+     139,
+     159
+    ],
+    "slot": [
+     "spring-cloud-consul/spring-cloud-consul-binder/src/main/java/org/springframework/cloud/consul/binder/ConsulBinder.java",
+     54,
+     70
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractBinder.java",
+     139,
+     147
+    ]
+   }
+  }
+ ]
+}

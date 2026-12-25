@@ -1,0 +1,246 @@
+{
+ "shape": "X12",
+ "verdicts": [
+  {
+   "id": "Z01-05",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "AbstractAutoServiceRegistration.java:151、167 在 register 前后固定发两个事件；两个健康指示器（DiscoveryClientHealthIndicator.java:57）和 zookeeper 的 DefaultDependencyWatcher.java:70 订阅。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；发布处没有接监听者异常，也没写明出错怎么办；EurekaAutoServiceRegistration.java:87、91 要自己照发。"
+  },
+  {
+   "id": "Z01-06",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "HeartbeatEvent.java:40 带一个不透明状态值，HeartbeatMonitor.java:35-41 不等且 CAS 成功才算变了；consul、zookeeper、netflix、kubernetes 发，RouteRefreshListener.java:64-72 等订阅。订阅方是收到通知时比对，不是每次用缓存前比对，不按 S40 归。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；监听者出错没有统一约定（各发布方处理不一）；状态值要随目录变化，没有检查。"
+  },
+  {
+   "id": "Z01-09",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "AbstractAutoServiceRegistration.java:71、106-108 自己持有回调清单，152-164、295-307 在固定点 forEach 调用；接口见 RegistrationLifecycle.java:27。",
+   "gap": "回调拿到可改的登记对象，抛异常会打断登记，没有隔离；接口继承 Ordered 但本类不排序；仓库里没有现成实现。"
+  },
+  {
+   "id": "Z02-09",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "LoadBalancerLifecycleValidator.java:44-47 按 supports 取出监听者，ReactorLoadBalancerExchangeFilterFunction.java:88-119 依次 onStart、onStartRequest、onComplete；重试过滤器、阻塞客户端、网关两版、openfeign 走同一套。回调返回 void。",
+   "gap": "监听者收进 Set（LoadBalancerLifecycleValidator.java:47），没有通知次序；调用处不接监听者的异常，一个抛错会打断请求和后面的监听者。"
+  },
+  {
+   "id": "Z03-09",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ContextRefresher.java:107、EnvironmentManager.java:118 发 EnvironmentChangeEvent，RefreshScope.java:159、169 发 RefreshScopeRefreshedEvent；LoggingRebinder.java:58、ConfigurationPropertiesRebinder 订阅。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；监听者出错怎么办没有写明；订阅方要自己核对事件是不是本上下文发的。"
+  },
+  {
+   "id": "Z04-04",
+   "verdict": "merge",
+   "into": "Z04-02",
+   "why": "RoundRobinLoadBalancer.java:93-94 只对最外层供给器做一次 instanceof 回调，DelegatingServiceInstanceListSupplier.java:52-56 逐层往里传：没有订阅清单，是供给链套层接口上顺带的一个方法，和 Z04-02 是同一套层。"
+  },
+  {
+   "id": "Z04-08",
+   "verdict": "merge",
+   "into": "Z02-09",
+   "why": "BlockingLoadBalancerClient.java:72-123、141-144 调的是 spring-cloud-commons 的同一个 LoadBalancerLifecycle 和同一个筛选器，次序和三种结局相同。"
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "PropertyPathEndpoint.java:62、144-146 自己持有 PropertyPathNotifier 清单并挨个调用，143 行先让 Git 刷新间隔过期；两个实现 HttpPropertyPathNotifier.java:53、BusPropertyPathNotifier.java:36。",
+   "gap": "清单里是投递通道而不是业务订阅方，默认按条件只装一个；端点循环不接异常，一个实现抛错后面的不执行。"
+  },
+  {
+   "id": "Z09-03",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "DependencyStateChangeListenerRegistry.java:40、67-70 自己持有监听者清单并循环 stateChanged，返回 void；DefaultDependencyWatcher.java:90 把它挂到每个依赖的 ServiceCache 上。",
+   "gap": "循环里不接监听者异常，一个抛错后面的收不到；仓库里没有现成的监听者实现。"
+  },
+  {
+   "id": "Z12-09",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "RouteRefreshListener.java:46-76 把多种上游事件换成 RefreshRoutesEvent；AbstractGatewayControllerEndpoint.java:320、WeightRoutePredicateFactory.java:81、CachingRouteLocator.java:117 在固定点发各自类型的事件，仓库内有监听者。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；监听者出错怎么办没有统一写明。"
+  },
+  {
+   "id": "Z13-10",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "RouteDefinitionRouteLocator.java:154-157 绑定完参数就发 FilterArgsEvent，AbstractRateLimiter.java:52-68 只认自己前缀的键、按路由号存表；权重和请求体缓存同样靠订阅（AdaptCachedBodyGlobalFilter.java:42）。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；监听者出错怎么办没有写明；前缀对不上的事件静默忽略。"
+  },
+  {
+   "id": "Z14-03",
+   "verdict": "merge",
+   "into": "Z13-10",
+   "why": "AbstractGatewayFilterFactory.java:49-54 只发一个 EnableBodyCachingEvent，唯一订阅者 AdaptCachedBodyGlobalFilter.java:42-44 按路由号记下；Z13-10 已把它列为按路由事件建设置表的一家。"
+  },
+  {
+   "id": "Z16-09",
+   "verdict": "merge",
+   "into": "Z02-09",
+   "why": "LoadBalancerFilterFunctions.java:87-125 按同样次序调 commons 的 LoadBalancerLifecycle（onStart、DISCARD、onStartRequest、SUCCESS/FAILED），接口和筛选器在 commons。"
+  },
+  {
+   "id": "Z16-11",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ArgumentSupplierBeanPostProcessor.java:49-65 在 RouterFunction bean 初始化前遍历谓词并发事件，WeightCalculatorFilter 按事件类型接收。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；监听者出错怎么办没有写明；载荷要靠订阅方按类型过滤。"
+  },
+  {
+   "id": "Z19-02",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "LeadershipController.java:94-108 新旧相同直接返回，115-135 先经 LeaderEventPublisher 发授予或撤销事件，再调 Candidate 回调。",
+   "gap": "回调只有一个候选者，没有自己维护的监听者清单；事件发布器是 Spring Integration 的接口，分发在仓库外；只接住授予回调的 InterruptedException（123-126 行）。"
+  },
+  {
+   "id": "Z19-04",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "LeaderElectionCallbacks.java:54-85 用 final 的 bean 方法固定三个回调并发三种事件；ConfigurationWatcherHACoordinator.java:62 订阅。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；发布处不接监听者异常，也没写明出错怎么办；publishEvents 关掉时不发。"
+  },
+  {
+   "id": "Z20-06",
+   "verdict": "merge",
+   "into": "Z01-06",
+   "why": "KubernetesClientCatalogWatch.java:72-81、Fabric8CatalogWatch.java:72-81 比出变化后只是发 commons 的 HeartbeatEvent，是 Z01-06 的发布端（consul、zookeeper、netflix 同理）；定时比快照不是事件通知链的一部分，也没有用时校验。"
+  },
+  {
+   "id": "Z21-08",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "InstanceRegistry.java:82-91、111-117 先调父类完成登记或下线再发事件，147-149 只是 publishEvent；EurekaInstanceMonitor.java:61-68 订阅三种事件。",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；监听者抛异常时怎么办没有约定。"
+  },
+  {
+   "id": "Z23-10",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "AbstractMessageChannelBinder.java:955 起按固定次序订阅错误处理函数、绑定器处理器、全局桥；BinderErrorChannel.java:46-64 保证兜底订阅者只有一个且排最后。",
+   "gap": "订阅者是固定几类，按固定次序接线，不是任意登记；分发在 Spring Integration 的通道。"
+  },
+  {
+   "id": "Z23-15",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AbstractMessageChannelBinder.java:297-300 按次序收集监听者，SendResultDispatcher.java:50、59-84 自己持有清单、循环通知、逐个接住异常记日志；KafkaMessageChannelBinder.java:478 接入。"
+  },
+  {
+   "id": "Z25-07",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "KafkaBinderConfiguration.java:143 用 getIfUnique 只取一个监听器；KafkaMessageChannelBinder.java:1001-1039 把容器的再均衡回调转成带绑定名的三个调用。",
+   "gap": "只认一个监听器，没有监听者清单；回调拿到消费者可以改位点，不只是知情；出错不接住，再均衡的分发在 Spring Kafka。"
+  },
+  {
+   "id": "Z26-10",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "AbstractKafkaStreamsBinderProcessor.java:487-507 按次序取全部拦截器，在处理节点里逐条循环调用，返回 void。",
+   "gap": "循环里不接拦截器异常；仓库里没有现成实现；只接在 KStream 入参上。"
+  },
+  {
+   "id": "Z28-01",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "RemoteApplicationEventListener.java:40-46 只把本机发起的事件送上总线，BusConsumer.java:55-93 按来源和目的地过滤后本地再发布、回执、追踪；自带 RefreshListener 等订阅。",
+   "gap": "本地通知分发在 Spring Framework，本仓库固定的是跨进程转发和过滤；本地监听者出错怎么办没有写明（只有回执发送失败记警告）。"
+  },
+  {
+   "id": "Z29-02",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "TaskLifecycleListener.java:310-385 自己持有清单，开始时倒序、结束和失败时正序循环；开始阶段抛错让任务失败（321-326），结束、失败阶段接住并记到任务记录；回调只拿到副本（387-394）。"
+  },
+  {
+   "id": "Z29-11",
+   "verdict": "drop",
+   "why": "TaskBatchEventListenerBeanPostProcessor.java:112-190 只是按固定 bean 名把本仓库的监听器挂到 Spring Batch 的登记口上，钩子点和分发都在 Spring Batch，EventEmittingJobExecutionListener.java:57 只做转发：是别处钩子的接入点（ext:），和只 publishEvent 的同样处理。"
+  }
+ ],
+ "added": [
+  {
+   "name": "绑定建成事件 BindingCreatedEvent（AbstractMessageChannelBinder.doPublishEvent）",
+   "what": "生产端或消费端绑定建成后通知别的模块（如让 Kafka 绑定器指标补登记新主题）。",
+   "fixed": "三条建绑定路径在返回前发 BindingCreatedEvent；统一经 doPublishEvent，监听者抛错只记警告，不影响建绑定。",
+   "slot": "实现 ApplicationListener<BindingCreatedEvent>；自带 KafkaBinderMetrics 一个订阅者。",
+   "check": "编译器查事件类型；监听者出错运行时记警告；没有发布器时静默不发。",
+   "anchors": [
+    [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     462,
+     "BindingCreatedEvent"
+    ],
+    [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     1208,
+     "publishEvent"
+    ],
+    [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaBinderMetrics.java",
+     298,
+     "onApplicationEvent"
+    ]
+   ],
+   "variant": "S20",
+   "fit": "部分",
+   "gap": "分发在 Spring Framework 的 ApplicationEventPublisher，本仓库只 publishEvent；这里另外固定了监听者出错只记警告。"
+  }
+ ],
+ "searches": [
+  "publishEvent(|multicastEvent( 在清点范围 2219 个文件：53 处命中，逐处对照条目（按文件名和行号），可疑的看了正文。BindingCreatedEvent（AbstractMessageChannelBinder.java:462、691、801）只在 Z23-05 里当作一步，补为新条目。其余不补：RefreshEvent 归 Z03-08 的触发方；Eureka 服务端两个启动事件归 Z21-07，仓库里没有订阅者；RebindConsulEvent（ConsulBackendMetadata.java:98）是一发一收的内部信号；DefaultBinderFactory.java:507、635 是子上下文向父转发；TaskJobLauncherApplicationRunner.java:152 归 Z29-10/Z29-09 一线。",
+  "监听者清单循环（for (XxxListener/Callback/... : )、listeners/lifecycles/notifiers/interceptors.forEach）：50 行命中。LoadBalancerLifecycle 的各调用点归 Z02-09；DefaultBinderFactory.java:423 的 Listener 是 Z23-04 子上下文建好后的接入点（该条已写明），不另立；BindingsLifecycleController 是启停清单（Z24-05）；ServerlessAsyncContext、ServerlessWebApplication 是照搬 Servlet/Spring Boot 的监听接口（ext:）；KafkaMessageChannelBinder.java:455 是设分区数；FluxFirstNonEmptyEmitting 是响应式算子。",
+  "interface *(Listener|Callback|Observer|Hook|Subscriber|Watcher) 与 addListener/addXxxListener/List<Runnable|Consumer>：接口 11 个逐个对过；addCloseListener、addShutdownHook、Curator 与 Vault 租约监听是登记到外部框架，不补；MessageRoutingCallback、NewDestinationBindingCallback 是单个可替换回调不是通知链；LeaderRecordWatcher、PodReadinessWatcher 是监视器接口。",
+  "ApplicationListener|@EventListener 61 行、extends ApplicationEvent 的事件类型逐个对到发布点；RetryListener（LoadBalancedRetryFactory.java:48）交给 Spring Retry 分发，不补；PostProcessingFunction 只回调函数自己，不补。",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的 110 个文件在正文里搜 publishEvent、listener、callback、notify、observer、subscri：24 行命中、3 个文件（GrpcUtils、FunctionFlowBuilder、ProxyExchange），都是 gRPC、响应式、Servlet 的回调接口，没有漏的。"
+ ],
+ "refinements": [
+  {
+   "variant": "S20",
+   "name": "开始与结束成对、结束带结局",
+   "rule": "同一批监听者是不是在事前和事后各调一次，事后那次带成败结局？",
+   "ids": [
+    "Z02-09",
+    "Z29-02"
+   ]
+  },
+  {
+   "variant": "S20",
+   "name": "用事件把配置派给各部件自建设置表",
+   "rule": "事件载荷是不是一份要订阅方按键存下来、以后请求时再取的配置？",
+   "ids": [
+    "Z13-10",
+    "Z16-11"
+   ]
+  }
+ ]
+}

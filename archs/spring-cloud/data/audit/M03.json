@@ -1,0 +1,231 @@
+{
+ "unit": "M03",
+ "searches": [
+  {
+   "re": "static final (Map|Set|List)<[^=]*= (Map|Set|List)\\.of",
+   "uncovered": 15,
+   "looked": 15,
+   "note": "看命中处上下文：扩展名清单、AOT 提示表、禁缓存指令、固定状态码，都是类内常量，没有使用者填的位置"
+  },
+  {
+   "re": "static \\{|EnumMap",
+   "uncovered": 14,
+   "looked": 14,
+   "note": "EnumMap 是按来源类型挑读取策略（已归 X01）；其余是静态初始化和固定的头名、协议名对照"
+  },
+  {
+   "re": "@(Read|Write|Delete)Operation|@(RestController)?(Web|Controller)?Endpoint\\(",
+   "uncovered": 16,
+   "looked": 16,
+   "note": "管理端点由 Boot 按注解分发，本仓库没有自己的操作总表和行内权限列"
+  },
+  {
+   "re": "(requiredPermission|requiredRole|requiredAuthority|hasAuthority|hasRole|PreAuthorize|Secured\\()",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "全框架没有按操作声明权限的写法"
+  },
+  {
+   "re": "Map<\\s*(String|HttpMethod|[A-Z]\\w*Type)\\s*,\\s*(Bi)?(Function|Consumer|Supplier)\\b",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "唯一命中是 Kafka 消费者实例的缓存，不是分发表"
+  },
+  {
+   "re": "Map<\\s*[\\w<>?]+\\s*,\\s*\\w*(Handler|Command|Action|Operation|Processor)(<[^>]*>)?\\s*>",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "唯一命中是 Feign 的方法到处理器表，由接口反射生成，不是人填的操作表"
+  },
+  {
+   "re": "(GatewayEndpointInfo|EndpointInfo|OperationInfo|ActionInfo|CommandInfo|OperationDefinition)\\b",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "网关端点清单是反射扫映射注解算出来给人看的，不参与分发"
+  },
+  {
+   "re": "switch\\s*\\(",
+   "uncovered": 20,
+   "looked": 20,
+   "note": "版本号、枚举到实现或动作的固定 switch，加一项要改代码"
+  },
+  {
+   "re": "Map<\\s*String\\s*,\\s*(\\w+\\.)?\\w*(Properties|Config|Configuration|Options|Settings)\\s*>",
+   "uncovered": 24,
+   "looked": 24,
+   "note": "按服务、按绑定的配置表，多数已归别处；Feign 按客户端叠加缺省段见 also_add"
+  },
+  {
+   "re": "\\.get\\(\\s*(serviceId|routeId|clientName|contextId|groupName|binderName|bindingName|functionName|functionDefinition)\\s*\\)",
+   "uncovered": 27,
+   "looked": 27,
+   "note": "按服务名取单个值（hint、数据中心、查询标签）或取缓存对象；单值查找不单列"
+  },
+  {
+   "re": "(IGNORED|EXCLUDED|DEFAULT_\\w*|SENSITIVE|SUPPORTED|RESERVED)\\w*\\s*=\\s*(new (HashSet|ArrayList|LinkedHashSet)|Arrays\\.asList|List\\.of|Set\\.of|new String\\[\\])",
+   "uncovered": 13,
+   "looked": 13,
+   "note": "发现 ProxyExchange 的敏感头、跳过头名单没记过"
+  },
+  {
+   "re": "excluded\\w*\\.contains|skipped\\w*\\.contains|ignored\\w*\\.contains|[Ss]ensitive\\w*\\.contains",
+   "uncovered": 4,
+   "looked": 4,
+   "note": "两套 ProxyExchange 在转发前按名单剔头"
+  },
+  {
+   "re": "PatternMatchUtils\\.simpleMatch|AntPathMatcher|PathPatternParser",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "仓库模式认领、总线寻址、文件监听排除，已归别处或只是匹配调用"
+  },
+  {
+   "re": "\\.matcher\\(.*\\)\\.(matches|find)\\(\\)",
+   "uncovered": 16,
+   "looked": 16,
+   "note": "单个正则判断，没有规则行"
+  },
+  {
+   "re": "@(Get|Post|Put|Delete|Patch|Request)Mapping",
+   "uncovered": 15,
+   "looked": 15,
+   "note": "普通 MVC 控制器，各方法自己写逻辑，没有统一分发器按行做检查"
+  },
+  {
+   "re": "RouterFunctions?\\.|route\\(\\)\\s*\\.|RequestPredicates\\.",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "函数式路由的登记、访问者和方法清单，已归别处"
+  },
+  {
+   "re": "\\.getMetadata\\(\\)\\.(get|containsKey)\\(",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "路由元数据覆盖超时已记在 X16；其余是读实例元数据的单个键"
+  },
+  {
+   "re": "implements (\\w+\\.)*Validator\\b|extends (\\w+\\.)*Validator\\b",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "没有另一套按字段表校验的引擎"
+  }
+ ],
+ "found": [
+  {
+   "name": "代理转发前按名单剔掉请求头（ProxyExchange 的 sensitive / skipped / excluded）",
+   "what": "在控制器里手写代理时，cookie、authorization 这类敏感头和 host、content-length 不能原样带给下游，名单要能按应用改。",
+   "fixed": "装配时把 sensitive 和 skipped 两份名单并成一份交给参数解析器，解析器交给每个 ProxyExchange；发请求时凡是要带过去的头都先按小写名对照名单，命中的不发。webmvc 和 webflux 各有一份同样的实现。",
+   "slot": "写配置属性 spring.cloud.gateway.proxy-exchange.webmvc（或 webflux）的 sensitive、skipped，缺省是 cookie、authorization 和 content-length、host；单次调用可用 excluded(...) 整份替换。",
+   "check": "无，仅约定。名单写什么都接受；excluded(...) 是整份替换而不是追加。",
+   "anchors": [
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/ProxyExchange.java",
+     445,
+     "excludedHeaders"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/config/ProxyExchangeWebMvcProperties.java",
+     48,
+     "DEFAULT_SENSITIVE"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/config/ProxyResponseAutoConfiguration.java",
+     82,
+     "getSensitive"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webflux/src/main/java/org/springframework/cloud/gateway/webflux/ProxyExchange.java",
+     413,
+     "excludedHeaders"
+    ]
+   ],
+   "shape": "X03",
+   "variant": "S05",
+   "fit": "部分",
+   "gap": "表里只有头名一列，动作只有「不转发」一种，没有具名标志；单次调用的覆盖是整份替换；没有任何检查。",
+   "also": [],
+   "why": "和已记的 HTTP 头过滤表（Z11-02）同类：固定的转发路径上按一份可改的名单做微调。第一遍把 ProxyExchange 记成胶水、属性类记成值对象，名单没人记。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/ProxyExchange.java",
+     426,
+     447
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/config/ProxyResponseAutoConfiguration.java",
+     78,
+     89
+    ],
+    "check": null
+   }
+  }
+ ],
+ "also_add": [
+  {
+   "id": "Z12-03",
+   "shape": "X03",
+   "variant": "S23",
+   "why": "路由是一行行「条件到去向」的数据（RouteDefinition.java:47-50），RoutePredicateHandlerMapping.java:131-143 按顺序取第一条成立的，刷新时整表换；webmvc 那套路由表已按 S23 记（Z17-01）。"
+  },
+  {
+   "id": "Z22-02",
+   "shape": "X03",
+   "variant": "S05",
+   "why": "FeignClientFactoryBean.java:189-199 固定先套 default 段、再套本客户端段，一个客户端的特例是配置表里的一行；和已记的按 id 回退（Z04-11）同形。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/AbstractGatewayControllerEndpoint.java",
+    109,
+    "getEndpoints"
+   ],
+   "why_not": "差一点像 S24：有一份「地址加方法」的清单，但它是反射扫注解事后算出来展示的，没有分发器按行做权限和参数检查"
+  },
+  {
+   "at": [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/MessageHeaderUtils.java",
+    46,
+    "IGNORED"
+   ],
+   "why_not": "固定的忽略头清单写在静态块里；可传入的忽略列表在唯一调用处给的是空表，没有留给使用者的位置"
+  },
+  {
+   "at": [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/ConsulDiscoveryProperties.java",
+    250,
+    "serverListQueryTags"
+   ],
+   "why_not": "按服务名取一个查询标签、缺了用缺省值，只是单个属性的取值，没有流程"
+  },
+  {
+   "at": [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerUriTools.java",
+    51,
+    "INSECURE_SCHEME_MAPPINGS"
+   ],
+   "why_not": "协议名到安全协议名的两行固定对照，别人加不了行"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/VaultKvAccessStrategyFactory.java",
+    48,
+    "version"
+   ],
+   "why_not": "版本号的 switch 挑实现，加版本要改代码"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/ssh/SshUriPropertyProcessor.java",
+    64,
+    "sshUriPropertyMap"
+   ],
+   "why_not": "把各仓库配置按主机名整理成表供 SSH 认证取用，是已记的 SSH 会话工厂的取数步骤"
+  }
+ ],
+ "empty": {
+  "S24": "搜了管理端点的读写注解、各 @*Mapping 控制器、按操作声明权限的写法（0 处）、Map 到处理器/函数的分发表、EndpointInfo/OperationInfo 类名、按名字挂路由的 RouterFunctions。最像的两处：网关端点清单（AbstractGatewayControllerEndpoint.java:109）只用于展示；网关路由行（route/RouteDefinition.java:47 起，一行带条件、过滤器和元数据）是按条件顺序匹配的，已按 S23 一类看待。差的是：按操作码或名字直接取行、行内声明权限与参数规格、唯一分发器按行检查后才调用处理函数。没有 S24。"
+ },
+ "out_claim": []
+}

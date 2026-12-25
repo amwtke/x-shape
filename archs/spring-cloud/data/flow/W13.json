@@ -1,0 +1,1152 @@
+{
+ "unit": "W13",
+ "results": [
+  {
+   "id": "R16+1",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方实现 ApplicationListener<BindingCreatedEvent> 并成为 bean。自带的这个收到后重新绑一遍指标，注释说明重复绑定无害。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaBinderMetrics.java",
+      297,
+      303
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "生产端绑定：挂上伴随的生命周期对象之后、返回绑定之前发事件。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      460,
+      463
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "消费端绑定：匿名绑定对象建好后，返回前同样发一次。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      691,
+      692
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "轮询式消费端是第三条路径，也在返回前发。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      801,
+      802
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "三条路径都走这里：没有发布器就静默不发；监听者抛出的 Exception 被接住，记一条警告，绑定照常返回。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      1205,
+      1217
+     ]
+    }
+   ],
+   "outside": "监听者由 Spring Framework 的事件广播器逐个调用；排序、同步还是异步都在那边决定，本仓库只调 publishEvent。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-05",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方之一：健康指示器实现 ApplicationListener，收到第一个「已登记」事件就翻开关；翻开之前 health() 一直报 UNKNOWN。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/discovery/health/DiscoveryClientHealthIndicator.java",
+      56,
+      61
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "通用自动登记：在任何登记回调和 register() 之前先发 PreRegistered。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      150,
+      151
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "本机和管理端都登记完后发 Registered，之后才把 running 置为真。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      167,
+      168
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "Eureka 不走上面那个基类，自己在 register 前后各发一次；端口为 0 或已在运行时什么都不做。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+      86,
+      93
+     ]
+    }
+   ],
+   "outside": "监听者由 Spring Framework 的事件广播器逐个调用；排序、同步还是异步都在那边决定，本仓库只调 publishEvent。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "发布处没有 try，本仓库也没有为这个事件另设错误处理；抛出后怎么走由 Spring Framework 的广播器决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-06",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方示例（配置中心实例监视）：声明只收上下文刷新和心跳两种事件，再分派到各自的方法。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceMonitor.java",
+      57,
+      71
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "订阅方用的去重工具：值非空、和上次 equals 不等且 CAS 换上才返回 true，调用方据此决定要不要重做事。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/discovery/event/HeartbeatMonitor.java",
+      35,
+      41
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "Consul 版发布方：定时做阻塞查询，每次返回都带着 consul 索引发一次心跳，值没变也发；异常只记错误日志。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/ConsulCatalogWatch.java",
+      119,
+      143
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "Eureka 版发布方：本地缓存每刷新一次，把计数加一当作状态值发出去。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/CloudEurekaClient.java",
+      113,
+      124
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "没有统一约定，看各发布方。这一个把发布放在 try 里：监听者同步抛错就记日志，且没走到保存状态那行，下一轮会再发。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-discovery/src/main/java/org/springframework/cloud/kubernetes/discovery/KubernetesCatalogWatch.java",
+      65,
+      80
+     ]
+    }
+   ],
+   "outside": "监听者由 Spring Framework 的事件广播器逐个调用；排序、同步还是异步都在那边决定，本仓库只调 publishEvent。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-09",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "回调靠这两个方法（或子类构造器传列表）接进来，按加入先后排在列表里；接口虽继承 Ordered，本类不排序。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      102,
+      108
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "触发点：Web 服务器起好后（管理端口那个上下文除外）记下端口并调 start()。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      114,
+      124
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "start()：register 前后、管理端登记前后，各按列表顺序 forEach 调一遍；回调拿到登记对象，没有返回值。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      150,
+      169
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "stop()：注销前后用同样的办法再调一遍，全部走完才 close 注册器。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      293,
+      310
+     ]
+    }
+   ],
+   "outside": "start 由 Web 服务器初始化事件驱动，这个事件由 Spring Boot 发出。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "四处和停止时的 forEach 都没有 try，回调抛出的异常直接打断登记或注销流程。"
+    }
+   ]
+  },
+  {
+   "id": "Z02-09",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "从全部 LoadBalancerLifecycle bean 里用 supports 按三个类型过滤，收进 Set，所以没有确定的调用次序。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerLifecycleValidator.java",
+      38,
+      48
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "每次请求按服务名从该服务的子容器里取 bean，再交给上面的过滤。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+      141,
+      145
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "阻塞客户端：挑实例之前调 onStart；一个实例都没有就发 DISCARD 的 onComplete 然后抛异常。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+      68,
+      81
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "选到实例后 forEach 调 onStartRequest，发请求，成功则带响应调 onComplete(SUCCESS)；都没有返回值。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+      100,
+      111
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "请求抛异常时改为带异常调 onComplete(FAILED)，再把异常抛出去。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+      113,
+      122
+     ]
+    }
+   ],
+   "outside": "同样的调用点在重试拦截器、响应式过滤器、openfeign 和 gateway 里各有一份，这里只贴阻塞客户端。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "forEach 里没有给单个监听者套异常处理，一个抛错，它后面的不再调，异常沿请求调用链往外走。"
+    }
+   ]
+  },
+  {
+   "id": "Z03-09",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方示例：实现 ApplicationListener<EnvironmentChangeEvent>，收到就按当前环境重设日志级别。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/logging/LoggingRebinder.java",
+      57,
+      64
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "属性重绑器收同一事件，先核对来源是不是本上下文（或旧写法的键集合），对得上才重绑。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+      627,
+      634
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "刷新时比较前后属性，把变化的键装进事件发出；键集合为空也发。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ContextRefresher.java",
+      103,
+      109
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "另一个发布方：运行时改单个属性，值确实变了才发，只带这一个键。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/environment/EnvironmentManager.java",
+      104,
+      107
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "作用域里某个实例确实销毁掉了，才发「刷新完成」事件。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/refresh/RefreshScope.java",
+      158,
+      162
+     ]
+    }
+   ],
+   "outside": "监听者由 Spring Framework 的事件广播器逐个调用；排序、同步还是异步都在那边决定，本仓库只调 publishEvent。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "发布处没有 try，本仓库也没有为这个事件另设错误处理；抛出后怎么走由 Spring Framework 的广播器决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z05-03",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "端点收下容器里全部 PropertyPathNotifier，一个都没有就启动失败。默认装哪个实现由同一文件里的装配条件决定。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/EnvironmentMonitorAutoConfiguration.java",
+      112,
+      120
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "收到推送并猜出服务名后，先让匹配的 Git 仓库刷新间隔过期，再去通知。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+      139,
+      143
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "按列表顺序对每个 notifier 传同一组服务名；循环里不接异常。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+      144,
+      148
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "总线实现：每个服务名发一个远程刷新事件，跨进程传递交给 spring-cloud-bus。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/BusPropertyPathNotifier.java",
+      36,
+      41
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "直连实现：逐实例 POST 刷新端点，单个实例失败只记 warn 继续下一个；取实例列表不在这个 try 里。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/HttpPropertyPathNotifier.java",
+      53,
+      70
+     ]
+    }
+   ],
+   "outside": "总线事件的传输和接收在 spring-cloud-bus。",
+   "missing": []
+  },
+  {
+   "id": "Z09-03",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "容器里所有 DependencyWatcherListener 收成列表，交给默认监视器；整套监视器可用自己的 bean 换掉。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DependencyWatcherAutoConfiguration.java",
+      62,
+      71
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "本实例登记完成后，为每个依赖建 ServiceCache、启动、做在场检查，再挂上带着监听者列表的缓存监听。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DefaultDependencyWatcher.java",
+      76,
+      92
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "缓存一变就回调这里：实例列表空算断开，否则算连上；不和上次状态比较，记日志后通知。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DependencyStateChangeListenerRegistry.java",
+      55,
+      60
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "按列表顺序逐个调 stateChanged，传依赖名和状态。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DependencyStateChangeListenerRegistry.java",
+      67,
+      71
+     ]
+    }
+   ],
+   "outside": "缓存变化的监听和回调线程在 Apache Curator 里。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "循环里没有 try，一个监听者抛错，后面的收不到这次通知；异常回到 Curator 的回调线程。"
+    }
+   ]
+  },
+  {
+   "id": "Z12-09",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方示例：路由度量实现 ApplicationListener，收到刷新事件后重新数一遍路由定义。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionMetrics.java",
+      61,
+      69
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "汇总点：上下文刷新（跳过管理端和负载均衡子上下文）、作用域刷新、实例登记、心跳事件都归到这里。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteRefreshListener.java",
+      46,
+      67
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "心跳类事件只有值变了才算；归口的结果是发一个 RefreshRoutesEvent。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteRefreshListener.java",
+      69,
+      77
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "另一个固定点：应用权重谓词的配置前发 WeightDefinedEvent。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/WeightRoutePredicateFactory.java",
+      78,
+      83
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "管理端点删路由成功后才发 RouteDeletedEvent；路由不存在返回 404，不发。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/actuate/AbstractGatewayControllerEndpoint.java",
+      317,
+      323
+     ]
+    }
+   ],
+   "outside": "监听者由 Spring Framework 的事件广播器逐个调用；排序、同步还是异步都在那边决定，本仓库只调 publishEvent。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "发布处没有 try，本仓库也没有为这个事件另设错误处理；抛出后怎么走由 Spring Framework 的广播器决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z13-10",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "限流器基类实现 ApplicationListener<FilterArgsEvent>：参数里没有自己前缀的键就静默返回，否则新建配置、绑定、按路由号存表。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/AbstractRateLimiter.java",
+      51,
+      69
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "权重过滤器同样只认带权重前缀的谓词参数，绑成配置后并进分组表。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java",
+      160,
+      172
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "请求体缓存过滤器订阅另一种事件，只记下哪条路由要缓存。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/AdaptCachedBodyGlobalFilter.java",
+      41,
+      44
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "通用发布点：参数绑定完成后，用调用方给的函数造事件并发布；没给函数或没有发布器就不发。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ConfigurationService.java",
+      245,
+      252
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "路由定位器给过滤器绑参数时传入的造事件函数：带上路由号和参数表。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+      154,
+      160
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "请求体缓存事件不走绑定，由过滤器工厂调这个方法发出。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/AbstractGatewayFilterFactory.java",
+      49,
+      54
+     ]
+    }
+   ],
+   "outside": "监听者由 Spring Framework 的事件广播器逐个调用；排序、同步还是异步都在那边决定，本仓库只调 publishEvent。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "发布处没有 try，本仓库也没有为这个事件另设错误处理；抛出后怎么走由 Spring Framework 的广播器决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z16-11",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方示例：权重过滤器按参数类型过滤，配置里没有路由号时从路由属性里补上。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java",
+      108,
+      123
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "谓词这一侧：accept 里调 visitor.unknown(this) 才会被看到，并负责给出事件对象。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/predicate/GatewayRequestPredicates.java",
+      595,
+      603
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "访问器碰到 ArgumentSupplier 就记下。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/ArgumentSupplierBeanPostProcessor.java",
+      115,
+      122
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "每个 RouterFunction bean 初始化前遍历一次，有供给者才发事件；有路由属性时再包一层带上。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/ArgumentSupplierBeanPostProcessor.java",
+      50,
+      66
+     ]
+    }
+   ],
+   "outside": "监听者由 Spring Framework 的事件广播器逐个调用；排序、同步还是异步都在那边决定，本仓库只调 publishEvent。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "发布处没有 try，本仓库也没有为这个事件另设错误处理；抛出后怎么走由 Spring Framework 的广播器决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z19-02",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "没有监听者清单：唯一的 Candidate 和事件发布器在构造时定下。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+      55,
+      60
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "新旧领导者相同就返回；原来是自己就走撤销，否则新的是自己才走授予，与自己无关的变化不通知。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+      94,
+      113
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "撤销：先发事件，再调唯一候选者的 onRevoked。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+      129,
+      135
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "授予：同样先发事件再回调，只接住 InterruptedException 并恢复中断标志；撤销那边什么都不接。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+      115,
+      127
+     ]
+    }
+   ],
+   "outside": "事件发布器和 Candidate 接口来自 Spring Integration；发出的事件由它和 Spring Framework 分发。",
+   "missing": []
+  },
+  {
+   "id": "Z19-04",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方示例（配置监视器高可用）：实现 ApplicationListener，当上领导启动两个监视器，卸任时停。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/ha/ConfigurationWatcherHACoordinator.java",
+      62,
+      69
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "装配时先查 publishEvents：关着就永远收不到事件，所以直接让启动失败。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/ha/ConfigurationWatcherHAAutoConfiguration.java",
+      77,
+      81
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "三个回调交给客户端库的选举器，之后由库在相应时刻调用。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-leader/src/main/java/org/springframework/cloud/kubernetes/client/leader/election/KubernetesClientLeaderElectionInitiator.java",
+      163,
+      164
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "开始当领导：记日志，publishEvents 打开才发事件。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/LeaderElectionCallbacks.java",
+      55,
+      63
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "卸任时发 StopLeadingEvent，同样受开关控制。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/LeaderElectionCallbacks.java",
+      66,
+      74
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "换了新领导时发 NewLeaderEvent，事件里是新领导的标识。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/LeaderElectionCallbacks.java",
+      77,
+      85
+     ]
+    }
+   ],
+   "outside": "选举循环在 Kubernetes 客户端库里（另一套是 fabric8），监听者分发在 Spring Framework。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "发布处没有 try，本仓库也没有为这个事件另设错误处理；抛出后怎么走由 Spring Framework 的广播器决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z21-08",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方示例：实例指标只认取消、登记、续约三类事件，收到后丢给执行器重新统计，不在发布线程上算。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/EurekaInstanceMonitor.java",
+      64,
+      78
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "登记：先调父类写进登记表，回来后无条件发事件。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+      80,
+      84
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "续约：父类返回成功才继续；内部取消走同样的写法。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+      101,
+      108
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "续约事件发出前要能查到应用和实例，查不到就静默不发。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+      130,
+      139
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "所有事件经同一个私有方法交给 ApplicationContext。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+      147,
+      149
+     ]
+    }
+   ],
+   "outside": "登记表本身和父类里对这些方法的调用在 Netflix Eureka 库里；监听者分发在 Spring Framework。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "发布处没有 try，本仓库也没有为这个事件另设错误处理；抛出后怎么走由 Spring Framework 的广播器决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z23-10",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "先接用户的错误处理函数：配了定义且查得到才订阅；查不到只记警告，当没配。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      921,
+      943
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "用户函数没接上时才接绑定器给的处理器（没给就用重抛异常的缺省）；通道已不能再订阅时只记警告。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      1003,
+      1020
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "再桥接到全局 errorChannel，每条绑定只建一次。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      1023,
+      1032
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "绑定器错误通道保证「最后订阅者」只有一个：新订阅者进来时先摘掉它，订完再挂回末尾。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/BinderErrorChannel.java",
+      45,
+      65
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "缺省的最后订阅者：把错误消息里的异常重新抛给调用方。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/FinalRethrowingErrorMessageHandler.java",
+      37,
+      46
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "发送点：建一个指向这条错误通道的 recoverer，绑定器处理失败时经它把异常包成消息发进来。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      989,
+      994
+     ]
+    }
+   ],
+   "outside": "投递循环在 Spring Integration 的通道里；何时调 recoverer 由重试和适配器一侧决定。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "按订阅顺序逐个投递由 Spring Integration 的 PublishSubscribeChannel 做，本仓库只管接线顺序。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "本仓库没有为某个订阅者抛错另设处理，通道按父类默认行为投递。"
+    }
+   ]
+  },
+  {
+   "id": "Z23-15",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "建生产绑定时按 bean 次序收集监听者；一个都没有返回 null，不建分发器。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      297,
+      301
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "Kafka 绑定器接入点：有分发器就换上包了一层的成功、失败通道，原有的错误通道和元数据通道照样转发。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      482,
+      486
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "失败侧：从错误消息里取出原消息和原因，先通知监听者，再转给原错误通道。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1565,
+      1577
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "成功侧：去掉元数据头还原消息再通知，元数据单独作为 result 传入。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1579,
+      1587
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "按收集顺序逐个调 onSuccess，每个调用单独套 try。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/SendResultDispatcher.java",
+      58,
+      68
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "失败回调同样：某个监听者抛 Exception 只记警告，后面的照常调用，Error 不在捕获范围。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/SendResultDispatcher.java",
+      75,
+      85
+     ]
+    }
+   ],
+   "outside": "确认结果由 Kafka 客户端线程得知，经 spring-kafka 和 Spring Integration 的处理器送进这两个通道。",
+   "missing": []
+  },
+  {
+   "id": "Z25-07",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "有监听器 bean 才接上，只有一个，不是清单。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      686,
+      688
+     ]
+    },
+    {
+     "ring": "登记和次序",
+     "say": "接入前断言没开 resetOffsets，两者不能同时用。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      995,
+      999
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "收回分区时，提交位点前后各转调一次，补上绑定名。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1006,
+      1019
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "分配分区时带 initial 标志：按线程记，首次为真；finally 保证回调抛错也翻成假。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1022,
+      1035
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "没有监听器且开了 resetOffsets 走另一套：每个分区只在第一次分到时跳到头或尾。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1071,
+      1090
+     ]
+    }
+   ],
+   "outside": "再均衡回调由 Spring Kafka 的监听容器和 Kafka 客户端触发。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "只认一个监听器 bean，没有清单可遍历。"
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "why": "转调处没有 catch，回调抛出的异常交给 Spring Kafka 的消费线程处理。"
+    }
+   ]
+  },
+  {
+   "id": "Z26-10",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "按 Order 收集全部拦截器 bean；一个都没有就不往拓扑里加节点。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      487,
+      489
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "按目的地（正则或名单）建好 KStream 后马上挂拦截节点，在事件类型路由和用户函数之前。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      446,
+      458
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "每条记录到达时，带上绑定名和记录元数据，按顺序逐个调 intercept；没有返回值。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      500,
+      507
+     ]
+    }
+   ],
+   "outside": "拓扑节点的调度和异常处理在 Kafka Streams 里。",
+   "missing": [
+    {
+     "ring": "监听者出错怎么办",
+     "why": "循环里没有 try，拦截器抛出的异常直接进 Kafka Streams 的处理线程。"
+    }
+   ]
+  },
+  {
+   "id": "Z28-01",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "订阅方示例：实现 ApplicationListener，先问目的地是不是自己，是才刷新，否则只记日志。",
+     "cite": [
+      "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/event/RefreshListener.java",
+      45,
+      55
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "本地发起：总线端点造好事件后直接 publishEvent。",
+     "cite": [
+      "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/endpoint/AbstractBusEndpoint.java",
+      53,
+      55
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "转发监听器：只有本机发起且不是回执的远程事件才经 BusBridge 送上总线，避免收到的又发回去。",
+     "cite": [
+      "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/RemoteApplicationEventListener.java",
+      39,
+      48
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "接收端：回执只在开了追踪且非本机时本地发布；其他事件发给本机、且不是自己发的，才再发布。",
+     "cite": [
+      "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusConsumer.java",
+      56,
+      72
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "开了追踪时，不论目的地是不是本机，都另发一条 SentApplicationEvent。",
+     "cite": [
+      "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusConsumer.java",
+      88,
+      93
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "只有发回执这一步接了异常：记警告，免得事件被重投、执行两次。前面的本地发布没有 try。",
+     "cite": [
+      "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusConsumer.java",
+      73,
+      86
+     ]
+    }
+   ],
+   "outside": "跨进程传输在 Spring Cloud Stream 的绑定器和中间件里；本地监听者分发在 Spring Framework。",
+   "missing": [
+    {
+     "ring": "逐个调用",
+     "why": "本仓库不遍历监听者，只调 publishEvent，逐个调用在 Spring Framework 里。"
+    }
+   ]
+  },
+  {
+   "id": "Z29-02",
+   "steps": [
+    {
+     "ring": "登记和次序",
+     "say": "任务开始时拼清单：容器里的监听器在前，执行注解方法的适配器排最后。",
+     "cite": [
+      "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+      260,
+      265
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "任务记录建好后通知开始；抛出的任何异常记为启动失败，走结束流程后再抛出。",
+     "cite": [
+      "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+      300,
+      307
+     ]
+    },
+    {
+     "ring": "在哪个点发",
+     "say": "结束时：有启动失败才先通知失败，再通知结束，只取回退出消息，然后落库。",
+     "cite": [
+      "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+      200,
+      208
+     ]
+    },
+    {
+     "ring": "逐个调用",
+     "say": "开始阶段倒序逐个调，传同一份记录副本；抛错记下并原样上抛，后面的不再调。",
+     "cite": [
+      "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+      310,
+      330
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "结束阶段正序调；try 包在整个循环外，一个抛错后面的都跳过，只记日志，不往外抛。",
+     "cite": [
+      "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+      336,
+      354
+     ]
+    },
+    {
+     "ring": "监听者出错怎么办",
+     "say": "失败阶段同样把 try 放在循环外，接住后只改副本并记日志。",
+     "cite": [
+      "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+      363,
+      381
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

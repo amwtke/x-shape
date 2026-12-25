@@ -1,0 +1,949 @@
+{
+ "unit": "W11",
+ "results": [
+  {
+   "id": "Z02-10",
+   "steps": [
+    {
+     "ring": "从最便宜的一级开始",
+     "say": "上下文里已有实例就沿用它（这是便宜的一级：原地重试）；没有才新挑一个记进上下文，并把上一个实例带给选择器。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/RetryLoadBalancerInterceptor.java",
+      92,
+      110
+     ]
+    },
+    {
+     "ring": "判断成没成",
+     "say": "发请求拿到状态码，策略认定可重试的，先读出响应体、关掉响应，再抛异常让模板进入下一轮；其余直接返回。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/RetryLoadBalancerInterceptor.java",
+      124,
+      134
+     ]
+    },
+    {
+     "ring": "升到下一级",
+     "say": "每轮之前问能不能再试：异常类型不在可重试范围直接否；首次放行，之后只看换实例的次数有没有超。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/InterceptorRetryPolicy.java",
+      56,
+      67
+     ]
+    },
+    {
+     "ring": "升到下一级",
+     "say": "记失败时决定档位：同实例次数用完就清零、换实例次数加一，把上下文里的实例置空，下一轮会重新挑；换实例也超限就标记耗尽。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/retry/BlockingLoadBalancedRetryPolicy.java",
+      68,
+      87
+     ]
+    },
+    {
+     "ring": "最后一级或放弃",
+     "say": "次数用尽走恢复回调：最后一次是可重试状态码就把那个响应交回调用方，是别的异常就原样抛出。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancedRecoveryCallback.java",
+      47,
+      59
+     ]
+    }
+   ],
+   "outside": "重试的循环、退避等待和「问策略、调回调」的次序在 Spring Retry 的 RetryTemplate 里，不在本仓库。",
+   "missing": []
+  },
+  {
+   "id": "Z02-11",
+   "steps": [
+    {
+     "ring": "从最便宜的一级开始",
+     "say": "进过滤函数时建两份重试规格：内层用同实例次数，外层用换实例次数。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableLoadBalancerExchangeFilterFunction.java",
+      94,
+      98
+     ]
+    },
+    {
+     "ring": "判断成没成",
+     "say": "发请求后在内层判断：状态码可重试、方法允许、同实例次数没用完，就抛异常触发内层重订阅。内层重订阅也会再走一次 choose，挑到谁由选择器决定。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableLoadBalancerExchangeFilterFunction.java",
+      133,
+      151
+     ]
+    },
+    {
+     "ring": "升到下一级",
+     "say": "内层放过来的响应再按换实例条件判一次：可重试就计数、把同实例计数清零，再抛异常交给外层。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableLoadBalancerExchangeFilterFunction.java",
+      196,
+      206
+     ]
+    },
+    {
+     "ring": "升到下一级",
+     "say": "两层用同一个过滤条件认异常：内层「重试耗尽」也算可重试，所以异常类失败在内层用完后会升到外层。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableLoadBalancerExchangeFilterFunction.java",
+      208,
+      212
+     ]
+    },
+    {
+     "ring": "最后一级或放弃",
+     "say": "次数上限写在这里，没开重试时是 0。状态码类失败次数用完后判断返回否，最后的响应直接交回；异常类失败则由 Reactor 抛给调用方。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableLoadBalancerExchangeFilterFunction.java",
+      165,
+      183
+     ]
+    }
+   ],
+   "outside": "订阅、计次、退避和耗尽时抛什么异常都在 Reactor 的 retryWhen 里。",
+   "missing": []
+  },
+  {
+   "id": "Z22-10",
+   "steps": [
+    {
+     "ring": "从最便宜的一级开始",
+     "say": "先装好模板：没开重试或工厂没给策略时用 NeverRetryPolicy，只试一次；否则用 InterceptorRetryPolicy 包住负载均衡的重试策略。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+      205,
+      219
+     ]
+    },
+    {
+     "ring": "从最便宜的一级开始",
+     "say": "每一轮先看上下文里有没有实例：有就沿用（原地重试），没有才带着上一个实例重新挑。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+      118,
+      133
+     ]
+    },
+    {
+     "ring": "判断成没成",
+     "say": "状态码在可重试名单里就读出响应体、关闭响应、抛异常进入下一轮；否则返回。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+      160,
+      171
+     ]
+    },
+    {
+     "ring": "升到下一级",
+     "say": "默认策略的换档处：同实例次数用完后清零、换实例次数加一，把实例置空让下一轮重挑；超限则标记耗尽。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/retry/BlockingLoadBalancedRetryPolicy.java",
+      68,
+      87
+     ]
+    },
+    {
+     "ring": "最后一级或放弃",
+     "say": "耗尽后走恢复回调：可重试状态码的情形交回最后那个响应，其它异常原样抛出。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancedRecoveryCallback.java",
+      47,
+      59
+     ]
+    }
+   ],
+   "outside": "循环和退避在 Spring Retry 的 RetryTemplate 里；换档用的默认策略在 spring-cloud-commons 的 loadbalancer 模块。",
+   "missing": []
+  },
+  {
+   "id": "Z04-14",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "只有关、开、半开三个状态，存在一个原子引用里，初始为关。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+      52,
+      69
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "业务调用都走 run：先问 canRetry，不让过就直接回退；放行后执行，成功记 recordSuccess，抛异常记 recordFailure 再回退。另有公开的 reset() 可直接置回关。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryCircuitBreaker.java",
+      53,
+      83
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "放行前顺带做时间触发的转移：先看距上次失败是否超过 resetTimeout（开转关），仍是开再看是否超过 openTimeout（开转半开）。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+      111,
+      141
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "成功时：半开转关并清掉失败记录；本来是关就只清记录；开着时什么都不做。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+      146,
+      161
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "没有转移表，靠 compareAndSet 带着预期的原状态：原状态已被别人改掉就静默不转。失败时只认「半开转开」和「关转开」。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+      168,
+      185
+     ]
+    }
+   ],
+   "outside": "单次调用内部的重试由 RetryTemplate 按使用者给的 RetryPolicy 做，它来自 Spring Framework。",
+   "missing": []
+  },
+  {
+   "id": "Z26-02",
+   "steps": [
+    {
+     "ring": "并行和背压",
+     "say": "并行度只做一件事：某条绑定显式写了 concurrency 且不小于 1，才把它设成 Kafka Streams 的线程数。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      399,
+      409
+     ]
+    },
+    {
+     "ring": "图怎么声明",
+     "say": "图的入口：按绑定的目的地（可逗号分隔多个主题）在 StreamsBuilder 上声明源节点。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      453,
+      456
+     ]
+    },
+    {
+     "ring": "图怎么声明",
+     "say": "启动时调用一次用户函数，节点和连线就是函数体里写的算子；组合或柯里化的函数在这里逐层套用。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsFunctionProcessor.java",
+      304,
+      315
+     ]
+    },
+    {
+     "ring": "数据怎么在节点间传",
+     "say": "交给应用的绑定目标是代理，装进真正的 KStream 后把调用转给它；没装就调用会断言失败。节点间的数据不经过本框架。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KStreamBoundElementFactory.java",
+      131,
+      149
+     ]
+    },
+    {
+     "ring": "数据怎么在节点间传",
+     "say": "出口：返回的流用 to 接到输出主题；不用原生编码时先由框架做序列化，空值记录单独原样写出。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KStreamBinder.java",
+      255,
+      268
+     ]
+    },
+    {
+     "ring": "结束和失败",
+     "say": "按绑定配置选反序列化出错时的处理：停掉、记日志继续、发死信主题或跳过。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      316,
+      339
+     ]
+    },
+    {
+     "ring": "结束和失败",
+     "say": "启动各实例前设未捕获异常处理：流线程抛出未处理异常时关掉该 KafkaStreams 客户端。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/StreamsBuilderFactoryManager.java",
+      97,
+      98
+     ]
+    }
+   ],
+   "outside": "拓扑的内部表示、节点间缓冲、背压、提交位点和执行都在 Kafka Streams 库里。函数装配阶段抛出的异常被包成 BeanInitializationException，见同类文件 385 到 387 行。",
+   "missing": []
+  },
+  {
+   "id": "Z01-08",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "应用自己的 Web 服务器起好之后才往下走（管理端口的那次忽略），记下端口再 start。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      114,
+      124
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "开关关着就不做；否则依次发事件、跑钩子、register，需要时再登记管理端口，发完成事件，最后才置 running。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      140,
+      171
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "以 Consul 为例的真正发布：调代理接口登记。出错时只有开了 failFast 才抛出，否则记警告继续；TTL 检查在此挂上心跳。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulServiceRegistry.java",
+      62,
+      80
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "销毁时 CAS 掉 running，跑钩子、注销本体和管理端那份，最后 close。register 抛异常时这里没有对应的回退。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+      292,
+      311
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "Consul 的注销：先停 TTL 心跳，再向代理注销实例。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulServiceRegistry.java",
+      83,
+      91
+     ]
+    }
+   ],
+   "outside": "触发 destroy 的是容器的 @PreDestroy；登记信息保存和分发在注册中心。",
+   "missing": [
+    {
+     "ring": "使用者怎么拿到",
+     "why": "本实例只负责把自己登记出去，取用方是别的应用经注册中心查询，这里没有取用的代码。"
+    }
+   ]
+  },
+  {
+   "id": "Z11-07",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "后台线程里跑 SpringApplication，拿到 DispatcherServlet 并挂好根上下文；拿不到就断言失败。此时请求还不能用它。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+      136,
+      147
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "另起线程做初始化；成败都在 finally 里放开闭锁，这一刻起等待者才能往下走。失败原因先记下来。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+      117,
+      134
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "常用入口先过这道门：限时等闭锁，超时报错；启动失败就带原因抛出。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+      212,
+      222
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "请求入口：过门之后交给三参数的 service 走过滤器链和 DispatcherServlet。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+      170,
+      173
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停机只是等就绪后调 context.stop()，没有摘牌和排空。建失败时不清理，原因留给之后的来者。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+      159,
+      162
+     ]
+    }
+   ],
+   "outside": "等待上限的默认值 20000 毫秒在构造器里读取；进程退出和函数实例回收由 Serverless 平台决定。",
+   "missing": []
+  },
+  {
+   "id": "Z20-04",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "按每个命名空间向 SharedInformerFactory 要一个 Service 的 informer，这里只创建，还没开始监听。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientInformerAutoConfiguration.java",
+      113,
+      129
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "先启动全部 informer，再每秒查一次是否同步完，限时等。超时按 waitCacheReady 决定抛错，还是只告警就放行（缓存可能不全）。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientDiscoveryClientUtils.java",
+      63,
+      86
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "上面那段由 @PostConstruct 调用，所以它返回之后这个客户端 bean 才交给别人用。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientBlockingAbstractInformerDiscoveryClient.java",
+      164,
+      167
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "查询只读本地 Lister 里的缓存，不访问 API 服务器取 Service 列表。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientBlockingAbstractInformerDiscoveryClient.java",
+      108,
+      118
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "销毁 bean 时停掉全部 informer，不等正在进行的查询。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientBlockingAbstractInformerDiscoveryClient.java",
+      169,
+      172
+     ]
+    }
+   ],
+   "outside": "监听、缓存更新和同步判定在 Kubernetes 官方客户端的 informer 里。fabric8 版建 informer 时就已启动，之后的限时等待相同。",
+   "missing": []
+  },
+  {
+   "id": "Z21-01",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "建实例信息时先定状态：没开「启动即启用」就设为 STARTING，避免流量过早进来。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/InstanceInfoFactory.java",
+      69,
+      82
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "应用自己的 Web 端口确定后（管理端口除外），且端口还没记过，记下并 start。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+      144,
+      155
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "非安全端口大于 0 且未在运行才登记：发事件、register、发完成事件，置 running。端口不满足时静默跳过。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+      72,
+      94
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "初始化 Eureka 客户端（可放到单独线程），把实例状态改成配置的初始状态，有健康检查处理器就挂上。这一步之后别人才可能把它当可用。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaServiceRegistry.java",
+      51,
+      78
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "自己的上下文关闭时才停。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+      157,
+      161
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "撤下只是把状态改成 DOWN，不等在途请求；登记失败时没有专门的撤销代码。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaServiceRegistry.java",
+      87,
+      101
+     ]
+    }
+   ],
+   "outside": "向服务端发送登记、心跳续约和注销请求由 Netflix EurekaClient 完成。",
+   "missing": [
+    {
+     "ring": "使用者怎么拿到",
+     "why": "取用方是别的应用经 Netflix 客户端拉取登记表，这个实例里只有发布和撤下。"
+    }
+   ]
+  },
+  {
+   "id": "Z21-07",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "SmartLifecycle.start 另起线程做初始化，成功后发两个事件并置 running；异常只记日志，running 保持 false。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerInitializerConfiguration.java",
+      63,
+      79
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "先注册编解码转换器、按需启动 AWS 绑定、初始化上下文持有者，这时登记表还是空的。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+      95,
+      108
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "先从对等节点抄登记表，再放开流量，之后注册监控。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+      111,
+      115
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "放开流量时，抄到的条数为 0 就用默认条数。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+      75,
+      78
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "别人访问登记表走这个 Jersey 过滤器，它随 Web 装配注册，不在上面的启动线程里。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerAutoConfiguration.java",
+      244,
+      253
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停止时置 running 为假并调 contextDestroyed。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerInitializerConfiguration.java",
+      89,
+      93
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "依次关监控、AWS 绑定、服务端上下文；没有先摘牌、等用完这一步。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+      123,
+      131
+     ]
+    }
+   ],
+   "outside": "syncUp、openForTraffic 的实现和请求是否放行在 Netflix Eureka 库里。",
+   "missing": []
+  },
+  {
+   "id": "Z26-05",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "逐个工厂先挂监听器、设异常处理、查消费绑定是否都允许自动启动，再做初始化；此时还没有登记。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/StreamsBuilderFactoryManager.java",
+      91,
+      104
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "全部消费绑定都允许自动启动的工厂才启动，启动之后才写进登记表。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/StreamsBuilderFactoryManager.java",
+      105,
+      108
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "健康检查等读取方从登记表取实例，只返回工厂仍在运行的那些。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsRegistry.java",
+      45,
+      54
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "整体停机：摘监听器、停工厂、销毁死信生产者，不从登记表摘除，靠读时过滤。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/StreamsBuilderFactoryManager.java",
+      127,
+      133
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "单个绑定停止：先停工厂，再从登记表摘掉、关死信生产者，并把停掉的实例另记一份。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KStreamBinder.java",
+      149,
+      160
+     ]
+    }
+   ],
+   "outside": "KafkaStreams 实例的实际启动和关闭由 Spring Kafka 的 StreamsBuilderFactoryBean 做。",
+   "missing": []
+  },
+  {
+   "id": "Z03-05",
+   "steps": [
+    {
+     "ring": "进入和计数",
+     "say": "代理的每次方法调用先拿这个 bean 的读锁，持锁期间取当前目标并执行，结束时放锁。读锁数就是在途数。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      467,
+      498
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "刷新一个 bean：先把实例从缓存摘掉，再去拿它的写锁。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      154,
+      169
+     ]
+    },
+    {
+     "ring": "等在途的做完",
+     "say": "全部刷新时逐个拿写锁：拿得到说明读锁都放完了，这里没有时限。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      130,
+      137
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "持写锁时执行销毁回调并丢掉实例；没有登记回调的直接返回。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      381,
+      393
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "开闸后下一次访问把包装放回缓存并建实例，建失败记进 errors 再抛给调用方。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      172,
+      182
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "实例为空才建，双重检查保证同一个包装只建一次。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      370,
+      379
+     ]
+    }
+   ],
+   "outside": "读写锁的排队和放行语义来自 JDK 的 ReentrantReadWriteLock。",
+   "missing": []
+  },
+  {
+   "id": "Z23-13",
+   "steps": [
+    {
+     "ring": "关闸",
+     "say": "外部按绑定名发起状态变更，只对找到的绑定逐个调用；找不到就什么也不做。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/BindingsLifecycleController.java",
+      268,
+      280
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "停：加锁后停伴生组件和底下端点，目标是带属性的直连通道时顺带销毁。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+      148,
+      160
+     ]
+    },
+    {
+     "ring": "关闸",
+     "say": "暂停：只对实现 Pausable 的端点生效，否则只记警告。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+      162,
+      173
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "重新开闸：没在运行且可重启才启动端点；匿名组的消费绑定只记一条警告。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+      133,
+      146
+     ]
+    },
+    {
+     "ring": "改动或开闸",
+     "say": "恢复暂停，同样只对 Pausable 生效。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+      175,
+      186
+     ]
+    }
+   ],
+   "outside": "端点停止时是否等手头消息处理完，由底下的监听容器决定。",
+   "missing": [
+    {
+     "ring": "进入和计数",
+     "why": "绑定对象不记录有多少消息或调用在途。"
+    },
+    {
+     "ring": "等在途的做完",
+     "why": "这一层调用端点的 stop 或 pause 后立即返回给调用方，没有自己的等待或排空时限。"
+    }
+   ]
+  },
+  {
+   "id": "Z27-05",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "建出站端点时，有错误通道或用确认消息头就给模板打开 mandatory，让路由不到的消息能退回。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+      355,
+      357
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "有错误通道才接线：退回走错误通道；没用确认消息头时，nack 也走错误通道，ack 走指定通道（缺省空通道，不存在就现登记），关联数据是整条消息。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+      407,
+      430
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "流生产者另一套接法：发送失败接错误通道，配了确认通道名就接成功通道。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/StreamUtils.java",
+      176,
+      182
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "连接工厂没开 confirms 或 returns 时只记日志，不让启动失败，对应的结果到不了通道。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+      472,
+      496
+     ]
+    }
+   ],
+   "outside": "挂起的发送、确认匹配和回调都在 Spring AMQP、Spring Integration（以及 RabbitMQ 流客户端）里。",
+   "missing": [
+    {
+     "ring": "交给等的人，只交一次",
+     "why": "本仓库不持有等待中的请求；结果以消息发到通道上，去重和只回调一次由上述库负责。"
+    }
+   ]
+  },
+  {
+   "id": "Z10-15",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "函数实现了 PostProcessingFunction 时，调用后、输出转换前把结果包成消息存进线程变量。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      911,
+      916
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "供给型函数的边界：消息在通道上发送之后触发 postProcess。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/FunctionConfiguration.java",
+      264,
+      266
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "处理型函数的边界：按几条路之一把结果发出之后，最后一句调 postProcess；前面发送抛异常就走不到。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/FunctionConfiguration.java",
+      744,
+      757
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "有后处理函数才取本线程存的结果，取到了才继续。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      588,
+      591
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "交给函数的 postProcess；它抛异常只记警告，最后清掉线程变量。没存到结果就什么也不做。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      592,
+      601
+     ]
+    }
+   ],
+   "outside": "发送本身由 Spring Integration 通道完成。",
+   "missing": []
+  },
+  {
+   "id": "Z17-09",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "拿到下游响应后只把响应体输入流和响应对象记进请求属性，不读。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/RestClientProxyExchange.java",
+      68,
+      71
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "返回途中的过滤器可以改写记下的东西：把处理过的字节做成新流放回属性，并改内容类型、去掉长度头。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BodyFilterFunctions.java",
+      178,
+      184
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "过滤器链返回后框架调 writeTo：先写状态和头，安全方法命中条件请求就到此为止，否则写响应体。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/AbstractGatewayServerResponse.java",
+      82,
+      103
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "边界到了才执行的写函数：取属性里当前的流拷给客户端，无论拷贝成败，最后关闭下游响应。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/RestClientProxyExchange.java",
+      72,
+      93
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "写出中抛异常：先找匹配的错误处理器给替代响应，没有就按原类型抛出。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/GatewayErrorHandlingServerResponse.java",
+      58,
+      74
+     ]
+    }
+   ],
+   "outside": "writeTo 由 Spring Web MVC 在处理链返回后调用。",
+   "missing": []
+  },
+  {
+   "id": "Z30-11",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "登记：把供应函数放进引导注册表，同类型已有就不覆盖。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+      374,
+      378
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "同时挂一个关闭监听：引导上下文关闭、应用容器已可用时触发，拿到容器的 bean 工厂。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+      380,
+      384
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "应用容器里已有同名单例或定义时静默返回，不移交。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+      386,
+      388
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "先做容器定制，再取出同一个实例注册为单例；可销毁的登记销毁回调和依赖顺序。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+      390,
+      405
+     ]
+    }
+   ],
+   "outside": "引导注册表和关闭事件是 Spring Boot 的，监听的触发时机由 Spring Boot 决定。",
+   "missing": []
+  }
+ ]
+}

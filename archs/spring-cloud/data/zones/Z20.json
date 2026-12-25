@@ -1,0 +1,402 @@
+[
+ {
+  "id": "Z20-01",
+  "name": "配置来源按类型查策略表（*ConfigMapPropertySource / *SecretsPropertySource 的 STRATEGIES）",
+  "what": "ConfigMap、Secret 各有“按名字”和“按标签”两种取法，按归一化来源的类型查表，得到把上下文变成 SourceData 的函数。官方客户端和 fabric8 各一套（client-config、fabric8-config 的 config 包）。",
+  "fixed": "属性源构造时取 context.normalizedSource().type()，查静态 EnumMap，调对应函数；函数内部套 commons 的 NamedSourceData / LabeledSourceData 模板。读法按 ReadType 分整批读和逐个读。",
+  "slot": "每种类型写一个 Supplier<…ContextToSourceData> 实现（覆盖 dataSupplier，按名字的还可覆盖 generateSourceName），再在属性源的静态块里 put 一行。",
+  "check": "运行时：查不到类型抛 IllegalArgumentException(\"no strategy found for : …\")；强转来源类型错了抛 ClassCastException。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientConfigMapPropertySource.java",
+    46,
+    "STRATEGIES"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientConfigMapPropertySource.java",
+    36,
+    "NAMED_CONFIG_MAP"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-config/src/main/java/org/springframework/cloud/kubernetes/fabric8/config/Fabric8SecretsPropertySource.java",
+    39,
+    "NAMED_SECRET"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/NamedConfigMapContextToSourceDataProvider.java",
+    58,
+    "dataSupplier"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientContextToSourceData.java",
+    29,
+    "KubernetesClientContextToSourceData"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表是私有静态 EnumMap，钥匙限于 commons 的枚举，外部模块登记不进来；加一种要改框架源码。",
+  "also": [],
+  "refine": "按枚举钥匙、在静态块里写死的封闭匹配表"
+ },
+ {
+  "id": "Z20-02",
+  "name": "一次加载内按命名空间整批读一次、读完清空（*SourcesBatchRead）",
+  "what": "多个配置来源落在同一命名空间时，整批模式只向 API 服务器列一次，后面的来源复用；本轮加载结束就丢掉，下次重新读。官方客户端和 fabric8 各一份（…SourcesBatchRead）。",
+  "fixed": "strippedConfigMaps / strippedSecrets 用 ConcurrentHashMap.computeIfAbsent 按命名空间填充，同一键只填一次；PropertySourceLocator 覆盖 locate，在 super.locate 返回后调 discardConfigMaps / discardSecrets。",
+  "slot": "框架内部：填充函数就是各客户端的 list 调用（存进去前转成 StrippedSourceContainer）；使用者只能用 ReadType 选整批或逐个读。",
+  "check": "无，仅约定：新写的定位器要自己记得在 locate 之后清缓存，没有地方检查。取数失败时抛 RuntimeException，不写入缓存。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientSourcesBatchRead.java",
+    67,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientSourcesBatchRead.java",
+    63,
+    "clear"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientConfigMapPropertySourceLocator.java",
+    55,
+    "discardConfigMaps"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-config/src/main/java/org/springframework/cloud/kubernetes/fabric8/config/Fabric8SourcesBatchRead.java",
+    65,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-config/src/main/java/org/springframework/cloud/kubernetes/fabric8/config/Fabric8SecretsPropertySourceLocator.java",
+    60,
+    "discardSecrets"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充函数写死在各自的类里，不是留给别人填的位置；缓存只活一轮加载，靠调用方显式清空。",
+  "also": [],
+  "refine": "只在一次批处理内有效的填充缓存（用完整表丢弃）"
+ },
+ {
+  "id": "Z20-03",
+  "name": "事件方式的配置变更监听与重载（*EventBasedChangeDetector）",
+  "what": "监听 ConfigMap / Secret 的增改删，确认内容真的变了才触发重载。官方客户端用 SharedInformerFactory（client-config 的 config/reload），fabric8 用 inform()（fabric8-config 的 config/reload）。",
+  "fixed": "按命名空间各起一个带标签过滤的 informer → 更新事件里数据没变就丢掉 → 重新读一遍属性源和环境里现有的比（ConfigReloadUtil.reload）→ 不同才 reloadProperties 走更新策略 → 停机时停掉 informer。",
+  "slot": "子类按资源类型写监听启动；用配置开关监控哪类资源、命名空间和标签；重载动作由 commons 的 ConfigurationUpdateStrategy 提供。自动装配按检测模式在事件式和 commons 的轮询式之间选一套。",
+  "check": "启动时：命名空间解析不出抛 NamespaceResolutionFailedException；条件装配决定是否创建监听器。运行时事件处理没有另外的校验。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/reload/KubernetesClientEventBasedChangeDetector.java",
+    84,
+    "reload"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/reload/KubernetesClientEventBasedConfigMapChangeDetector.java",
+    103,
+    "addEventHandler"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/reload/KubernetesResourceEventHandler.java",
+    61,
+    "configMapDataEquals"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-config/src/main/java/org/springframework/cloud/kubernetes/fabric8/config/reload/Fabric8EventBasedConfigMapChangeDetector.java",
+    80,
+    "inform"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-config/src/main/java/org/springframework/cloud/kubernetes/fabric8/config/reload/Fabric8ResourceEventHandler.java",
+    62,
+    "dataEquals"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-config/src/main/java/org/springframework/cloud/kubernetes/fabric8/config/reload/Fabric8ConfigReloadAutoConfiguration.java",
+    124,
+    "EventReloadDetectionMode"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "改源头的是集群外部，不走框架的统一入口；没有按依赖登记，任何一处变化都交给一个全局更新策略；回调里要先重读比对，不是只作废。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "收到外部变更通知后先重读比对、确有差异才作废"
+ },
+ {
+  "id": "Z20-04",
+  "name": "服务发现的本地缓存：启动 informer 并限时等同步，好了才提供查询（*DiscoveryClient.postConstruct）",
+  "what": "发现客户端查的是本地 informer 缓存。构造后先启动监听、限时等全部同步完，查询才可用；停机时关掉。官方客户端（client-discovery）和 fabric8（fabric8-discovery）同一流程。",
+  "fixed": "按选定的命名空间建 informer 和 Lister → @PostConstruct 每秒查一次 hasSynced，最长 cacheLoadingTimeoutSeconds → 超时按 waitCacheReady 决定抛错还是只告警 → 查询走 Lister → @PreDestroy 停止/关闭 informer。",
+  "slot": "用配置给超时、是否必须等到、命名空间和标签；informer、Lister 的 bean 可整组替换（ConditionalOnMissingBean）。",
+  "check": "启动时：超时且 waitCacheReady=true 抛 IllegalStateException；否则只记警告继续。手工 new 客户端的装配要自己调 afterPropertiesSet，无检查。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientDiscoveryClientUtils.java",
+    68,
+    "poll"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientDiscoveryClientUtils.java",
+    72,
+    "waitCacheReady"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientBlockingAbstractInformerDiscoveryClient.java",
+    166,
+    "postConstruct"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-discovery/src/main/java/org/springframework/cloud/kubernetes/fabric8/discovery/Fabric8DiscoveryClientUtils.java",
+    62,
+    "poll"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-discovery/src/main/java/org/springframework/cloud/kubernetes/fabric8/discovery/Fabric8AbstractBlockingDiscoveryClient.java",
+    175,
+    "close"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientInformerAutoConfiguration.java",
+    99,
+    "SharedInformerFactory"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "“建好才露面、停机时关掉”对得上；停机时不等正在进行的查询做完；不必等到时会带着不完整的缓存露面。",
+  "also": [
+   "X02/S14",
+   "X16/S36"
+  ],
+  "refine": "限时等本地副本首次同步完才对外服务，超时后失败或放行可配"
+ },
+ {
+  "id": "Z20-05",
+  "name": "发现结果的服务过滤条件（Predicate<Service> / Predicate<V1Service>，SpEL）",
+  "what": "哪些 Service 算进发现结果由一个判定函数决定：默认全收，配置了 SpEL 表达式就按表达式。两套实现各有一个 *DiscoveryClientSpelAutoConfiguration。",
+  "fixed": "getServices 和 getInstances 在取实例前用同一个 Predicate 过滤；表达式启动时解析一次，在只读数据绑定的 SimpleEvaluationContext 里求值，结果为 null 当作不收。",
+  "slot": "配 spring.cloud.kubernetes.discovery.filter，或自己提供 Predicate bean 顶掉默认的。",
+  "check": "启动时：表达式语法错在解析时抛错；运行时：求值出错直接抛给查询方。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientDiscoveryClientSpelAutoConfiguration.java",
+    50,
+    "predicate"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-discovery/src/main/java/org/springframework/cloud/kubernetes/fabric8/discovery/Fabric8DiscoveryClientSpelAutoConfiguration.java",
+    60,
+    "parseExpression"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientBlockingAbstractInformerDiscoveryClient.java",
+    131,
+    "predicate"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-discovery/src/main/java/org/springframework/cloud/kubernetes/fabric8/discovery/Fabric8AbstractBlockingDiscoveryClient.java",
+    125,
+    "predicate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "同一时刻一个判定生效、由配置或 bean 指定，对得上；但启动时定死，运行中换不了，也没有登记多套按名字选。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-06",
+  "name": "服务目录监视：定时取快照，变了才发心跳事件（*CatalogWatch）",
+  "what": "定时列出集群里的端点，得到排好序的（名字, 命名空间）清单，和上次不同才发 HeartbeatEvent，让订阅方刷新。官方客户端和 fabric8 各一套。",
+  "fixed": "@Scheduled 调状态生成函数 → 与上次结果比 → 不同就 publishEvent → 记下本次；整段异常只记日志，等下一轮。启动时按 useEndpointSlices 选端点版或 EndpointSlice 版生成函数。",
+  "slot": "状态生成是 Function<…CatalogWatchContext, List<EndpointNameAndNamespace>>，框架自带两种；订阅方监听 Spring 的 HeartbeatEvent。",
+  "check": "启动时：开了 EndpointSlice 而集群不支持抛 IllegalArgumentException；运行时异常被捕获记录。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientCatalogWatch.java",
+    72,
+    "equals"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientCatalogWatch.java",
+    74,
+    "publishEvent"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientCatalogWatch.java",
+    106,
+    "KubernetesClientEndpointSlicesCatalogWatch"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-discovery/src/main/java/org/springframework/cloud/kubernetes/fabric8/discovery/Fabric8CatalogWatch.java",
+    66,
+    "catalogServicesWatch"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-discovery/src/main/java/org/springframework/cloud/kubernetes/fabric8/discovery/Fabric8EndpointsCatalogWatch.java",
+    48,
+    "apply"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "“只管宣布变化、谁听不管”对得上；订阅和分发用的是 Spring 事件，本分区只出发布端，比出差异靠轮询。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-07",
+  "name": "ConfigMap 记名选主，跟着监听事件重新判断（Fabric8LeadershipController，仅 fabric8）",
+  "what": "旧版选主：当前领导记在一个 ConfigMap 里。领导 Pod 不就绪或记录变了，各候选者重新判断并抢占或让位。",
+  "fixed": "监听 ConfigMap 和本 Pod 就绪状态 → 触发 update（加锁）→ 现任就绪就只处理换届通知；否则自己是现任则撤销、不是则抢 → 本 Pod 就绪才抢 → 写回时带 resourceVersion，冲突就放弃 → 监听异常关闭则重建。",
+  "slot": "配置角色、ConfigMap 名、是否自动创建；事件经 LeaderEventPublisher 发给应用（可替换 bean）。上层 LeadershipController、LeaderInitiator 在 commons。",
+  "check": "运行时：写冲突或失败抛 KubernetesClientException，记日志并发“抢锁失败”通知；ConfigMap 不存在且不许创建也发该通知。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/Fabric8LeadershipController.java",
+    68,
+    "isPodReady"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/Fabric8LeadershipController.java",
+    192,
+    "lockResourceVersion"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/Fabric8LeaderRecordWatcher.java",
+    88,
+    "update"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/Fabric8PodReadinessWatcher.java",
+    97,
+    "update"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/Fabric8LeaderRecordWatcher.java",
+    93,
+    "onClose"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/Fabric8LeaderAutoConfiguration.java",
+    59,
+    "defaultLeaderEventPublisher"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "没有续约和过期时间，拿 Pod 就绪状态当“还活着”；靠监听事件发现，不做周期检查；就绪的现任不会被过期收回。",
+  "also": [
+   "X15/S35"
+  ],
+  "refine": "存活信号借用外部平台的就绪状态，而不是自己的续约期限"
+ },
+ {
+  "id": "Z20-08",
+  "name": "租约选主的启动、重新参选和停机（*LeaderElectionInitiator）",
+  "what": "选主本身交给客户端库的 LeaderElector，框架固定它外面的一圈：就绪后才参选、结束后重选、停机时取消；并决定用 Lease 还是 ConfigMap 当锁。官方客户端（client-leader 的 leader/election）和 fabric8（fabric8-leader 的 leader/election）各一套。",
+  "fixed": "@PostConstruct 在单线程执行器里：可选地等 Pod 就绪 → 启动 LeaderElector → 正常结束则重新参选（出错时官方版启动即失败就停，fabric8 版看 restartOnFailure）→ @PreDestroy 取消就绪等待和选举。",
+  "slot": "应用提供开始领导、停止领导、换领导三个回调（commons 的 LeaderElectionCallbacks）；租期、续约期限、重试间隔用配置；Lock、LeaderElectionConfig bean 可替换。",
+  "check": "启动时：回调和锁缺失装配失败；参选过程的异常只记日志。时限之间的关系由客户端库检查。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-leader/src/main/java/org/springframework/cloud/kubernetes/client/leader/election/KubernetesClientLeaderElectionInitiator.java",
+    103,
+    "podReady"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-leader/src/main/java/org/springframework/cloud/kubernetes/client/leader/election/KubernetesClientLeaderElectionInitiator.java",
+    163,
+    "run"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-leader/src/main/java/org/springframework/cloud/kubernetes/client/leader/election/KubernetesClientLeaderElectionInitiator.java",
+    189,
+    "startLeaderElection"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/election/Fabric8LeaderElectionInitiator.java",
+    154,
+    "leaderElector"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/election/Fabric8LeaderElectionInitiator.java",
+    167,
+    "restartOnFailure"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/election/Fabric8LeaderElectionAutoConfiguration.java",
+    133,
+    "Fabric8ReleaseOnCancelLock"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-leader/src/main/java/org/springframework/cloud/kubernetes/client/leader/election/KubernetesClientLeaderElectionCallbacks.java",
+    24,
+    "onStartLeadingCallback"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "续约和过期由客户端库做，框架只管何时参选、退出后再来和停机取消，回调通知应用得失领导权。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "租约交给外部库时，框架固定的“就绪后参选、掉了重选、停机退出”外壳"
+ },
+ {
+  "id": "Z20-09",
+  "name": "查哪些命名空间：三档取值的统一做法（getApplicationNamespace、SelectiveNamespaces）",
+  "what": "发现、目录监视、负载均衡、配置读取和重载都要先定命名空间：可以是全部、配置的名单、或本应用所在的一个；单个命名空间按“显式值→提供者→（fabric8 再问客户端）”取，都没有就报错。",
+  "fixed": "各处先问全部 / 名单 / 本命名空间，本命名空间统一走 getApplicationNamespace；解析不出抛 NamespaceResolutionFailedException。",
+  "slot": "没有可插的实现：使用者只给配置值（all-namespaces、namespaces、namespace），KubernetesNamespaceProvider bean 来自 commons。",
+  "check": "运行时 / 启动时：解析不出抛 NamespaceResolutionFailedException。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-autoconfig/src/main/java/org/springframework/cloud/kubernetes/client/KubernetesClientUtils.java",
+    99,
+    "getApplicationNamespace"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-autoconfig/src/main/java/org/springframework/cloud/kubernetes/client/KubernetesClientUtils.java",
+    114,
+    "NamespaceResolutionFailedException"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-autoconfig/src/main/java/org/springframework/cloud/kubernetes/fabric8/Fabric8Utils.java",
+    91,
+    "getNamespace"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientInformerAutoConfiguration.java",
+    82,
+    "allNamespaces"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-client-loadbalancer/src/main/java/org/springframework/cloud/kubernetes/client/loadbalancer/KubernetesClientServicesListSupplier.java",
+    69,
+    "namespaces"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是配置项的取值次序和范围选择：没有登记的实现、没有钥匙查表，各调用点手写 if；最接近认领链（S04），但链条写死、无人可加。",
+  "also": [],
+  "refine": ""
+ }
+]

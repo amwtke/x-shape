@@ -1,0 +1,178 @@
+[
+ {
+  "name": "代理转发前按名单剔掉请求头（ProxyExchange 的 sensitive / skipped / excluded）",
+  "what": "在控制器里手写代理时，cookie、authorization 这类敏感头和 host、content-length 不能原样带给下游，名单要能按应用改。",
+  "fixed": "装配时把 sensitive 和 skipped 两份名单并成一份交给参数解析器，解析器交给每个 ProxyExchange；发请求时凡是要带过去的头都先按小写名对照名单，命中的不发。webmvc 和 webflux 各有一份同样的实现。",
+  "slot": "写配置属性 spring.cloud.gateway.proxy-exchange.webmvc（或 webflux）的 sensitive、skipped，缺省是 cookie、authorization 和 content-length、host；单次调用可用 excluded(...) 整份替换。",
+  "check": "无，仅约定。名单写什么都接受；excluded(...) 是整份替换而不是追加。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/ProxyExchange.java",
+    445,
+    "excludedHeaders"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/config/ProxyExchangeWebMvcProperties.java",
+    48,
+    "DEFAULT_SENSITIVE"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/config/ProxyResponseAutoConfiguration.java",
+    82,
+    "getSensitive"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webflux/src/main/java/org/springframework/cloud/gateway/webflux/ProxyExchange.java",
+    413,
+    "excludedHeaders"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "表里只有头名一列，动作只有「不转发」一种，没有具名标志；单次调用的覆盖是整份替换；没有任何检查。",
+  "also": [],
+  "why": "和已记的 HTTP 头过滤表（Z11-02）同类：固定的转发路径上按一份可改的名单做微调。第一遍把 ProxyExchange 记成胶水、属性类记成值对象，名单没人记。",
+  "cite": {
+   "fixed": [
+    "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/ProxyExchange.java",
+    426,
+    447
+   ],
+   "slot": [
+    "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/config/ProxyResponseAutoConfiguration.java",
+    78,
+    89
+   ],
+   "check": null
+  },
+  "id": "M03+1",
+  "kind": "found",
+  "from": "M03",
+  "question": "M03 说第一遍把 ProxyExchange 记成胶水、属性类记成值对象，这份「不转发的头名单」没人记；它自己也拿不准：只有一份头名名单，动作只有「不转发」一种，够不够立条？先用 who 查 ProxyExchange、sensitive 有没有人记过，再回源码看名单在哪合并、在哪对照。够不上就 drop。"
+ },
+ {
+  "name": "负载均衡的请求中立表示（RequestData / ResponseData / RequestDataContext）",
+  "what": "RestTemplate/RestClient、WebClient、两种网关、Feign 的请求对象各不相同，按提示值、会话保持、接口版本挑实例和打指标标签的代码只写一遍。",
+  "fixed": "每个客户端接入点先把自家请求译成 RequestData（方法、URL、头、cookie、属性），包进 RequestDataContext，再调生命周期回调和挑实例；下游只读 RequestData。",
+  "slot": "接一种新客户端就写一段翻译：RequestData 的三个构造器（ClientRequest、HttpRequest、ServerHttpRequest）或自己拼全参构造器（Feign 的 buildRequestData、WebMVC 网关过滤器）。",
+  "check": "无：下游用 instanceof RequestDataContext 判断，没翻译就跳过按请求内容的筛选；cookie 等字段填空也不报错。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/RequestData.java",
+    66,
+    "RequestData"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/LoadBalancerUtils.java",
+    80,
+    "buildRequestData"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/HintBasedServiceInstanceListSupplier.java",
+    68,
+    "RequestDataContext"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "没有登记的翻译器接口，各接入点自己构造；翻译不了或漏字段时不拒绝，只是少筛一步。",
+  "also": [],
+  "why": "账本把这几个类记在 Z02-06（并入挑实例算法）和 Z02-09（生命周期回调）下，两条讲的都不是抹平客户端差异这件事。",
+  "cite": {
+   "fixed": [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ReactorLoadBalancerExchangeFilterFunction.java",
+    82,
+    93
+   ],
+   "slot": [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/LoadBalancerUtils.java",
+    73,
+    85
+   ],
+   "check": null
+  },
+  "id": "M04+1",
+  "kind": "found",
+  "from": "M04",
+  "question": "M04 说五类 HTTP 客户端的请求先译成 RequestData 再挑实例，是抹平差异（X04/S07 部分）；账本把这几个类记在挑实例算法和生命周期回调两条下面。先用 who 查 RequestData、RequestDataContext，再回源码看：各接入点是不是都先翻译、下游是不是只读这一个中立表示。只是一个值对象、没有固定流程就 drop。"
+ },
+ {
+  "name": "服务模式负载均衡：平台 Service 映射成服务实例（KubernetesServiceInstanceMapper）",
+  "what": "负载均衡按 Service 而不是按 Pod 时，把平台的 Service 对象变成一个指向集群内域名的实例。",
+  "fixed": "抽象供给者固定服务名取自负载均衡上下文、持有映射器；子类查出 Service 后逐个调 mapper.map；主机名固定拼成「服务名.命名空间.svc.集群域名」。按名字还是按标签查，由属性和条件注解在启动时选定。",
+  "slot": "实现 KubernetesServiceInstanceMapper<T> 和 KubernetesServicesListSupplier.get（官方客户端与 fabric8 各一套，Z20）；用 ConditionalOnServiceMatchingStrategyCondition 标两种查法。",
+  "check": "编译器：接口签名。启动时：只有与属性值一致的那套供给者被装上。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/KubernetesServiceInstanceMapper.java",
+    29,
+    "map"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/KubernetesServiceInstanceMapper.java",
+    31,
+    "createHost"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/KubernetesServicesListSupplier.java",
+    56,
+    "get"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/OnServiceMatchingStrategyCondition.java",
+    45,
+    "fromAnnotation"
+   ]
+  ],
+  "gap": "本分区只固定接口、主机名拼法和查法开关；查询再逐个映射的流程在各实现里。",
+  "id": "Z19-06",
+  "kind": "claim",
+  "current": "已删除",
+  "proposed": "X04/S07 部分",
+  "question": "这条在第一遍被删了，理由是：接口只有 map(service) 一个转换方法和一个拼主机名的静态方法，两个实现各自选端口，查询再映射的流程也在各实现里，只是一个转换函数。V17 认为该恢复为 X04/S07 部分：单方法接口有两套框架自带实现，两库的供给者基类在循环里调它。请回源码裁定：有没有一段不随实现变的固定流程在调这个接口？两个实现是在抹平两套客户端库的差异，还是各写各的？restore = 恢复，drop = 维持删除。",
+  "from": "V17"
+ },
+ {
+  "name": "按配置拼出读写单步作业（SingleStepJobAutoConfiguration 和各读写器配置）",
+  "what": "不写代码，只用配置选一种读、一种写，得到一个单步批处理作业。",
+  "fixed": "校验作业名、步骤名、块大小 → 取容器里的读取器、写出器和可选处理器 → 建一个按块提交的步骤和作业。各读写器配置类按自己的配置项决定是否生效，条目统一是字符串到对象的映射。块的读写循环在 Spring Batch（流程在仓库外）。",
+  "slot": "用配置项启用平面文件、JDBC、Kafka、AMQP 之一做读和写；也可自己声明读取器、写出器、ItemProcessor、行映射等 bean 顶替默认。",
+  "check": "启动时：缺作业名、步骤名、块大小断言失败；写平面文件时分隔和格式化同开报错；Kafka 读写缺主题等报错；读写器缺失或重复由容器注入报错。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/SingleStepJobAutoConfiguration.java",
+    70,
+    "validateProperties"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/SingleStepJobAutoConfiguration.java",
+    80,
+    "job"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/flatfile/FlatFileItemReaderAutoConfiguration.java",
+    68,
+    "ConditionalOnProperty"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/kafka/KafkaItemWriterAutoConfiguration.java",
+    59,
+    "ConditionalOnProperty"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/jdbc/JdbcCursorItemReaderAutoConfiguration.java",
+    75,
+    "itemReader"
+   ]
+  ],
+  "gap": "选哪种读写在启动时由配置项决定，运行中不能换；几个开关同时打开时没有统一的选择规则，靠容器注入报错。",
+  "id": "Z29-12",
+  "kind": "claim",
+  "current": "已删除",
+  "proposed": "X01/S03 部分",
+  "question": "这条在第一遍被删了，理由是：SingleStepJobAutoConfiguration 只把容器里的读、处理、写三个 Bean 装成一个步骤，选哪种靠各配置类的 @ConditionalOnProperty，读写器接口和块循环都在 Spring Batch，本仓库没有自己的选择规则。V17 认为该恢复为 X01/S03 部分：装配类按配置项决定用哪套读写器，并给使用者留了位置。请回源码裁定：本仓库里有没有「同一个决策几套做法、按配置选一套」的固定流程，还是只是一组各自带条件的自动装配？restore = 恢复，drop = 维持删除。",
+  "from": "V17"
+ }
+]

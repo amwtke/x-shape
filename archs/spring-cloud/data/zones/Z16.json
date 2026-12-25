@@ -1,0 +1,499 @@
+[
+ {
+  "id": "Z16-01",
+  "name": "按方法名登记过滤器：FilterSupplier 与 AbstractGatewayDiscoverer",
+  "what": "让 YAML 里写的过滤器名字找到对应的静态工厂方法，别的模块能加自己的过滤器。",
+  "fixed": "收集器取全部 FilterSupplier（Bean 按次序，或 spring.factories），把交来的方法里返回类型对得上的按方法名记进一张多值表；建路由时按名字和参数挑一个调用（挑选在 config/RouterFunctionHolderFactory）。",
+  "slot": "实现 FilterSupplier（多用 SimpleFilterSupplier 指一个类）并注册成 Bean；自带的各组由 FilterAutoConfiguration 按类路径条件注册。",
+  "check": "启动建路由时：名字或参数对不上抛 IllegalArgumentException；返回类型不对的方法被静默跳过；缺依赖类的 Supplier 只记调试日志。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/AbstractGatewayDiscoverer.java",
+    41,
+    "doDiscover"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/AbstractGatewayDiscoverer.java",
+    72,
+    "add"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/FilterSupplier.java",
+    23,
+    "FilterSupplier"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/FilterBeanFactoryDiscoverer.java",
+    31,
+    "doDiscover"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/config/RouterFunctionHolderFactory.java",
+    331,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-02",
+  "name": "快捷写法与配置对象的声明：@Shortcut、@Configurable",
+  "what": "同一个工厂方法既能收按位置写的短参数，也能收按名字写的长参数或整个配置对象。",
+  "fixed": "带生成键（_genkey_n）的参数按注解给的字段顺序换成参数名；标了 @Configurable 且只有一个参数的方法，把参数表绑定成配置对象再调用（实现在 config 包）。",
+  "slot": "在过滤器工厂方法上标 @Shortcut（字段顺序、类型）或 @Configurable（配置类型）。",
+  "check": "启动建路由时：LIST 型字段顺序不是 1 个时断言失败；参数名和个数对不上则找不到操作而抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/Shortcut.java",
+    32,
+    "Shortcut"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/Configurable.java",
+    31,
+    "Configurable"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/NameUtils.java",
+    30,
+    "generateName"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/config/NormalizedOperationMethod.java",
+    78,
+    "Shortcut"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/config/RouterFunctionHolderFactory.java",
+    388,
+    "Bindable"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只是把两种配置写法归成一张「参数名→值」表，翻译器不能另加，写法的种类固定在一个 switch 里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-03",
+  "name": "过滤器函数库：改请求、改响应、环绕三种写法",
+  "what": "改头、改路径、改参数、限大小、重定向、令牌中继等现成过滤器，串在路由上。",
+  "fixed": "只改请求的写成 ServerRequest→ServerRequest，只改响应的写成 (请求,响应)→响应，由 FilterFunctions 用 ofRequestProcessor/ofResponseProcessor 包成 HandlerFilterFunction；要决定是否往下走的直接写环绕函数。过滤器之间用请求属性传地址、路由号等（MvcUtils）。套层次序在建路由处固定：处理器自带的前置、配置里写的、处理器自带的后置。",
+  "slot": "写返回 HandlerFilterFunction 的静态方法。",
+  "check": "编译器管签名；请求对象不可改，改动要用 ServerRequest.from 重建（仅约定）；个别参数启动时断言（如大小必须大于 0、状态码必须 3xx）。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/FilterFunctions.java",
+    47,
+    "ofRequestProcessor"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/FilterFunctions.java",
+    71,
+    "ofResponseProcessor"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/config/RouterFunctionHolderFactory.java",
+    290,
+    "lowerPrecedenceFilters"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/config/RouterFunctionHolderFactory.java",
+    304,
+    "higherPrecedenceFilters"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/TokenRelayFilterFunctions.java",
+    67,
+    "handle"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/MvcUtils.java",
+    235,
+    "putAttribute"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "套层接口和执行链是 Spring 的 HandlerFilterFunction，网关只固定装配次序和两种包装；请求与响应处理器本身不能决定是否往下传。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-04",
+  "name": "请求头与响应头的过滤链：HttpHeadersFilter",
+  "what": "转发前后统一处理头：去逐跳头、补或删 Forwarded 与 X-Forwarded、去多余长度头。",
+  "fixed": "代理处理器在上下文刷新后按次序取全部 RequestHttpHeadersFilter 和 ResponseHttpHeadersFilter，上一个的结果喂给下一个；请求链跑完后再处理 Host。WebSocket 代理复用请求链。可信代理配置决定装「补头」还是「删头」那个实现。",
+  "slot": "实现两个子接口之一并注册成 Bean，用 Ordered 排位；内置项多数可用属性关掉。",
+  "check": "编译器管签名；结果不再校验，过滤器应返回新的 HttpHeaders 而不改入参（仅约定）。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/ProxyExchangeHandlerFunction.java",
+    85,
+    "orderedStream"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/ProxyExchangeHandlerFunction.java",
+    137,
+    "apply"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/HttpHeadersFilter.java",
+    25,
+    "HttpHeadersFilter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/RemoveHopByHopRequestHeadersFilter.java",
+    51,
+    "apply"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/TrustedProxies.java",
+    52,
+    "isTrusted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/websocket/WebSocketProxyHandlerFunction.java",
+    128,
+    "apply"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "回调返回新对象往下传，不是改同一个缺省对象；跑完没有统一校验。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-05",
+  "name": "请求体与响应体的缓存、读取和改写：BodyFilterFunctions",
+  "what": "请求体只能读一次，改写和重试要能再读；改写函数只面对类型化对象。",
+  "fixed": "把请求体整段读进内存存为属性，用消息转换器读成入类型，调改写函数，再挑能写出类型的转换器写回，去掉 Content-Length 并换掉请求对象；响应侧从属性里取上游输入流，改写后放回属性，由代理交换器写出时再取。",
+  "slot": "提供 RewriteFunction 或 RewriteResponseFunction 和出入类型。",
+  "check": "运行时；找不到合适的转换器时原样放行，不报错。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/MvcUtils.java",
+    145,
+    "copyToByteArray"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BodyFilterFunctions.java",
+    107,
+    "cacheAndReadBody"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BodyFilterFunctions.java",
+    116,
+    "canWrite"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BodyFilterFunctions.java",
+    166,
+    "rewriteFunction"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BodyFilterFunctions.java",
+    244,
+    "RewriteFunction"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译器是 Spring 的消息转换器，框架只固定「读成对象→改→写回」这一段；挑不到转换器时静默不改。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-06",
+  "name": "重试过滤器：RetryFilterFunctions 与两套引擎",
+  "what": "上游返回指定状态系列或抛指定异常时，隔一会儿把同一请求再发一次。",
+  "fixed": "循环归重试模板：每次先按需缓存请求体、关掉上一次的响应，再调下游；状态和方法命中就抛 RetryException；次数和退避由策略决定。按类路径和开关在 Spring Retry 与 Spring Framework 两套实现间选一套。",
+  "slot": "填 RetryConfig：次数、状态系列、异常类、方法（默认只有 GET）、退避、是否缓存请求体。",
+  "check": "启动时校验退避参数；运行时重试耗尽由重试模板抛异常；请求体能否重读、操作是否可重做没有检查。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/FrameworkRetryFilterFunctions.java",
+    69,
+    "execute"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/FrameworkRetryFilterFunctions.java",
+    143,
+    "shouldRetry"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/GatewayRetryFilterFunctions.java",
+    80,
+    "execute"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/RetryFilterFunctions.java",
+    105,
+    "RetryConfig"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/RetryFilterFunctions.java",
+    86,
+    "useSpringRetry"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S13 是被别人改了马上重读重做、S12 是换更重手段；这里是对方暂时不行、隔一会儿原样重发。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": "暂时性失败的原样重发：按方法和结果判定可否重发"
+ },
+ {
+  "id": "Z16-07",
+  "name": "熔断与回退过滤器：CircuitBreakerFilterFunctions",
+  "what": "下游不健康时快速失败，或把请求转到本地回退路径。",
+  "fixed": "按 id 向 CircuitBreakerFactory 要熔断器，在里面跑下游调用，指定状态码当失败抛出；失败后没有回退路径就按异常类别回 504、503、500（或配置为 200 空响应），有则把异常存进请求属性并 forward 到回退路径。",
+  "slot": "配置 id、回退路径（只许 forward:）、算失败的状态码；熔断器实现由类路径上的工厂给；回退端点可用 fallbackHeaders 读异常。",
+  "check": "启动时断言回退地址协议为 forward；缺工厂 Bean 要到请求时才报错。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/CircuitBreakerFilterFunctions.java",
+    86,
+    "run"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/CircuitBreakerFilterFunctions.java",
+    91,
+    "CircuitBreakerStatusCodeException"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/CircuitBreakerFilterFunctions.java",
+    126,
+    "CIRCUITBREAKER_EXECUTION_EXCEPTION_ATTR"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/CircuitBreakerFilterFunctions.java",
+    137,
+    "forward"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/CircuitBreakerFilterFunctions.java",
+    179,
+    "isTrue"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "只有「正常调用→回退」两级，没有逐级的次数和时限；熔断状态本身在外部库里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-08",
+  "name": "限流过滤器：Bucket4jFilterFunctions",
+  "what": "按业务给的键限制请求速率，超了直接拒绝。",
+  "fixed": "解析键（空键回 403），向 AsyncProxyManager 取该键的令牌桶，扣令牌并等结果（可设超时）；扣到就放行并回写余量头，扣不到回 429。",
+  "slot": "给容量、周期、键解析函数；可换整个 BucketConfiguration 构造器、状态码、头名、每次令牌数。",
+  "check": "启动时断言令牌数大于 0；缺 AsyncProxyManager Bean 或超时到请求时才抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/Bucket4jFilterFunctions.java",
+    78,
+    "getKeyResolver"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/Bucket4jFilterFunctions.java",
+    88,
+    "tryConsumeAndReturnRemaining"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/Bucket4jFilterFunctions.java",
+    99,
+    "handle"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/Bucket4jFilterFunctions.java",
+    134,
+    "setConfigurationBuilder"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S26 是层级记账且归还、S27 让上游等、S25 取最严约束；令牌桶是按时间回填的速率额度，不归还。",
+  "also": [],
+  "refine": "按键的速率限制（令牌桶）"
+ },
+ {
+  "id": "Z16-09",
+  "name": "负载均衡过滤器里的生命周期通知",
+  "what": "把 lb 路由的服务名换成一个实例地址，并让观察者看到选择与调用的始末。",
+  "fixed": "取该服务的 LoadBalancerLifecycle 和客户端；onStart→选实例（选不到发 DISCARD 并回 503）→改请求地址→onStartRequest→调下游→onComplete（SUCCESS 或 FAILED 后原样抛出）。接口在 spring-cloud-commons。",
+  "slot": "注册 LoadBalancerLifecycle Bean；可传自定义的地址重构函数。",
+  "check": "编译器管签名；生命周期实现按泛型类型过滤，对不上的不调用。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/LoadBalancerFilterFunctions.java",
+    87,
+    "onStart"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/LoadBalancerFilterFunctions.java",
+    88,
+    "choose"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/LoadBalancerFilterFunctions.java",
+    115,
+    "onStartRequest"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/LoadBalancerFilterFunctions.java",
+    126,
+    "FAILED"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/LoadBalancerFilterFunctions.java",
+    75,
+    "getSupportedLifecycleProcessors"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-10",
+  "name": "本地响应缓存过滤器：ResponseCacheFilterFunctions",
+  "what": "GET 的可缓存响应留在本机，下次直接回。",
+  "fixed": "判请求可缓存→按两级键（先查 Vary 头清单，再算含地址、授权、Cookie、Vary 头的键）查；未中则调下游，写出响应时旁路抄一份，写完整且状态可缓存才入库；命中时改写 max-age。靠 TTL 过期，可按字节限重。",
+  "slot": "只给存活时间和大小上限；下游处理器就是填充函数。",
+  "check": "运行时按 Cache-Control、Vary、状态码、写出是否完整决定不缓存；缓存读写异常只记日志。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+    145,
+    "handle"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+    232,
+    "generateKey"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+    580,
+    "cacheCapturedResponse"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+    110,
+    "expireAfterWrite"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "同一键并发未中会各自访问下游，没有单飞；失效只靠 TTL；不记「没有」。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-11",
+  "name": "启动时把谓词参数广播出去：ArgumentSupplier",
+  "what": "某个组件要在第一个请求前知道所有路由里写的某类参数（如权重）。",
+  "fixed": "后处理器见到 RouterFunction Bean 就用访问器遍历谓词，碰到实现 ArgumentSupplier 的取出参数事件（附上路由属性）发布出去。",
+  "slot": "谓词实现 ArgumentSupplier 并在 accept 里调 visitor.unknown；需要者监听事件按类型过滤。",
+  "check": "无，仅约定；每个 RouterFunction 只保留最后碰到的一个供给者。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/ArgumentSupplierBeanPostProcessor.java",
+    62,
+    "publishEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/ArgumentSupplierBeanPostProcessor.java",
+    118,
+    "ArgumentSupplier"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/ArgumentSupplier.java",
+    19,
+    "ArgumentSupplier"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java",
+    110,
+    "ArgumentSuppliedEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-12",
+  "name": "按权重分流：WeightCalculatorFilter",
+  "what": "同组多条路由按权重分请求。",
+  "fixed": "收到权重事件就复制该组配置、重算区间、整体换进表；每个请求在路由匹配前对每组抽一次签，把中选路由号放进请求属性，权重谓词只比对。",
+  "slot": "路由上写权重谓词（组名、权重）；测试时可换随机数来源。",
+  "check": "启动时缺路由号抛空指针；组名、权重上的校验注解在此路径上没有看到调用，仅约定。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java",
+    141,
+    "put"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java",
+    180,
+    "put"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java",
+    222,
+    "get"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/WeightConfig.java",
+    45,
+    "WeightConfig"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/predicate/GatewayRequestPredicates.java",
+    602,
+    "WeightConfig"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有变体没有「一行是一份流量份额、引擎按比例抽签选一行」；S23 是按条件顺序求值。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": "份额表：按比例在多行间分流"
+ }
+]

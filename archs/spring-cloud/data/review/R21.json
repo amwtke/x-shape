@@ -1,0 +1,33 @@
+{
+ "shape": "X15",
+ "verdicts": [
+  {
+   "id": "Z25-01",
+   "verdict": "keep",
+   "variant": "S35",
+   "fit": "部分",
+   "gap": "只在绑定供给时对一次账，没有按变化或周期再触发；只补不减（建主题、加分区、改参数）；期望状态是配置数据，同步函数是框架写死的，没有让别人写的位置。",
+   "why": "KafkaTopicProvisioner.java:461-559 先 listTopics 读现状：存在则只改不一致的参数、不够才加分区，不存在才建并把 TopicExistsException 当成功，重跑无害，差额逻辑都在本仓库。"
+  },
+  {
+   "id": "Z27-02",
+   "verdict": "keep",
+   "variant": "S35",
+   "fit": "部分",
+   "gap": "本仓库只把应有的队列、交换机、绑定登记在内存上下文里，解绑时删登记；连接恢复后按登记重新声明的流程在 Spring AMQP 的 RabbitAdmin（仓库外），现状比对由 broker 的幂等声明完成。进程重启靠配置重新推导。",
+   "why": "RabbitExchangeQueueProvisioner.java:540-565 声明失败不抛时仍 addToAutoDeclareContext，:735-747 登记，:119-122 把该上下文交给 RabbitAdmin；仓库里没有重连后的重声明代码。登记即为重放准备期望清单，扩展点只有声明前的定制器。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围：data/files/Z*.txt 的 2219 个文件，去掉注释行和 import 行。",
+  "重新登记：'re-?regist|registerAgain' 31 行 10 文件。Consul TtlScheduler.java:155-186 心跳失败后重登记，已记为 Z08-01；EurekaDiscoveryClientConfiguration 配置刷新后重登记已记为 Z21-01/Z21-02；Zookeeper 会话重登记在 Curator（仓库外），DependencyStateChangeListenerRegistry.stateChanged(ConnectionState) 是空的。",
+  "监听和重连：'reconnect|ConnectionState|onClose(..Watcher|WatcherException' 14 行 5 文件。Fabric8LeaderRecordWatcher.java:93、Fabric8PodReadinessWatcher.java:104 watch 断了重开，已记为 Z20-07（also X15/S35）。",
+  "对账：'reconcil|desired|repair|resync' 只有响应缓存的 Cache-Control 合并，无关。'createIfNot|*IfNecessary|IfNotExists|IfNeedBe|initializeSchema|checkExists' 12 行 5 文件，即 Kafka 主题（Z25-01）和独立绑定创建，无新项。配置监视与目录监视已记为 Z18-06、Z19-08、Z19-09（X17/X01），租约选主已记为 Z20-07、Z20-08。",
+  "残留与本地副本：'leftover|stale|orphan|unfinished|incomplete|index.lock|corrupt' 31 行 8 文件，'deleteBaseDir|deleteRecursively|.delete()'：JGit 残锁删除、脏副本 reset --hard、删 .git/index 重置、克隆失败清目录，已记为 Z06-05、Z06-06（also X15/S35）。",
+  "失败后接着做：'reschedul|bindingRetryInterval|LateBinding' 绑定失败后台重试已记为 Z24-04（X07）。'recover|resume' 54 行 18 文件，都是消费失败的处置回调和暂停恢复端点，不涉及进程没了。",
+  "S33：'findRunningTaskExecutions|END_TIME IS NULL|completeTaskExecution(|outbox|journal' ：最像的是任务执行记录（开始写一行、结束补结束时间，Z29-01），但启动时没有代码扫未完成的记录来重做，只供查询；没有 S33。",
+  "S34：没有“动手前打待办标记、启动扫标记重做”的代码；最像的是 JGit 残留 index.lock（Z06-06），只删锁不重做。单实例任务锁残留靠锁的有效期过期（Spring Integration）。"
+ ],
+ "refinements": []
+}

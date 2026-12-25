@@ -1,0 +1,471 @@
+{
+ "unit": "V15",
+ "results": [
+  {
+   "id": "Z04-06",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CachingServiceInstanceListSupplier.java:54-79 订阅时查缓存，空缺才 delegate.get().take(1) 并 put；没有按键占位，并发未命中各自往下取。ServiceInstanceListSupplierBuilder.java:306-319 决定是否套这一层。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/CachingServiceInstanceListSupplier.java",
+     54,
+     79
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/cache/DefaultLoadBalancerCacheManager.java",
+     64,
+     81
+    ],
+    "check": [
+     "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/ServiceInstanceListSupplierBuilder.java",
+     306,
+     320
+    ]
+   }
+  },
+  {
+   "id": "Z10-05",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry.java:255-260 锁内查、锁外 compose，:402-405 仅单例放回；:140-147 按访问顺序的 LinkedHashMap 超上限淘汰；:264-265 要输出类型时另复制。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     253,
+     276
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     376,
+     411
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-18",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CacheFlux.java:96-105 get 为空就订阅来源、materialize 成信号列表后 put 再 dematerialize，无占位无过期；CachingRouteLocator.java:61 和 CachingRouteDefinitionLocator.java:45 两处使用。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/CacheFlux.java",
+     94,
+     121
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+     59,
+     70
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/CacheFlux.java",
+     106,
+     120
+    ]
+   }
+  },
+  {
+   "id": "Z14-10",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "流程与 ResponseCacheGatewayFilter.java:52-121、ResponseCacheManager.java:122-204 一致。但 LocalResponseCacheGatewayFilterFactory.java:97-105 的路由参数只有 timeToLive 和 size，noCacheStrategy 来自构造器传入的全局 requestOptions（:78、:93），路由不能覆盖。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheGatewayFilter.java",
+     67,
+     90
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/LocalResponseCacheGatewayFilterFactory.java",
+     84,
+     95
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+     189,
+     204
+    ]
+   },
+   "fix": {
+    "slot": "配置 TTL、大小（全局缺省，路由参数可覆盖）和 noCacheStrategy（只有全局一份）；缓存实现是 Spring Cache/Caffeine。"
+   }
+  },
+  {
+   "id": "Z16-10",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ResponseCacheFilterFunctions.java:132-156 查缓存、未中调下游、旁路抄写；:146-154 异步响应和流式媒体类型直接返回、不入缓存，原说明没有提。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+     132,
+     156
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+     101,
+     115
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+     256,
+     270
+    ]
+   },
+   "fix": {
+    "check": "运行时按 Cache-Control、Vary、状态码、写出是否完整决定不缓存；异步响应和流式媒体类型直接跳过；缓存读写异常只记日志。"
+   }
+  },
+  {
+   "id": "Z20-02",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "KubernetesClientSourcesBatchRead.java:66-86 按命名空间 computeIfAbsent；KubernetesClientConfigMapPropertySourceLocator.java:53-56 在 super.locate 之后清空；fabric8 一份同写法（Fabric8SourcesBatchRead.java:64-72）。填充函数写死，没有使用者扩展点。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientSourcesBatchRead.java",
+     58,
+     75
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientConfigMapPropertySourceLocator.java",
+     53,
+     69
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-06",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "StreamBridge.java:304-347 在全局锁内查 channelCache、缺了才建通道并 bindProducer；:159-176 超上限淘汰并解绑；:396-400 刷新事件清空；:211-220 sendToBinding 对不存在的名字抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/StreamBridge.java",
+     306,
+     341
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/StreamBridge.java",
+     327,
+     337
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/StreamBridge.java",
+     211,
+     221
+    ]
+   }
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "ConfigurationPropertiesRebinder.java:203-269 加锁、复位、销毁再初始化，事件入口 :628-633。:379-382 跳过复位的条件是“声明的构造器不是唯一一个无参的”，有无参构造器但另有其他构造器的类也会跳过。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+     219,
+     255
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesBeans.java",
+     69,
+     80
+    ],
+    "check": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+     257,
+     269
+    ]
+   },
+   "fix": {
+    "check": "运行时：重绑抛异常记入 errors 并上抛，健康检查报 DOWN；退不回缺省的属性只告警一次。声明的构造器不是唯一一个无参构造器的跳过复位，只记 debug。"
+   }
+  },
+  {
+   "id": "Z06-07",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "PropertyPathEndpoint.java:168-193 对每个 Git 仓库调 expireRefreshRate；JGitEnvironmentRepository.java:930-936 按归一后的键匹配后只把 lastRefresh 清零；MultipleJGitEnvironmentRepository.java:128-136 扇出到子仓库。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+     168,
+     194
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+     128,
+     137
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+     930,
+     937
+    ]
+   }
+  },
+  {
+   "id": "Z09-05",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "ConfigWatcher.java:75-96 每个上下文建 TreeCache 挂监听，:113-118 增删改发 RefreshEvent，:102 原子标志关一次；ZookeeperConfigAutoConfiguration.java:48-63 开关与两种上下文来源。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ConfigWatcher.java",
+     74,
+     98
+    ],
+    "slot": [
+     "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ZookeeperConfigAutoConfiguration.java",
+     51,
+     64
+    ],
+    "check": [
+     "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ConfigWatcher.java",
+     82,
+     95
+    ]
+   }
+  },
+  {
+   "id": "Z12-06",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "CachingRouteLocator.java:87-105 收到事件先取齐，:115-117 才 put 并发结果事件；:99-100 全量失败走 :125-130，旧表不动；:89-96 限定范围时与未匹配的旧路由合并。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+     86,
+     112
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteDefinitionLocator.java",
+     43,
+     69
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z12-08",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "FilteringWebHandler.java:92-96 刷新事件整表清空，:110-116 开关打开时 computeIfAbsent。GatewayProperties.java:74 这个开关缺省为 false，原说明没说缺省不缓存。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+     91,
+     117
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+     110,
+     125
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "开关 route-filter-cache-enabled 打开时（缺省关闭）以 Route 为键 computeIfAbsent；收到 RefreshRoutesEvent 整表清空。"
+   }
+  },
+  {
+   "id": "Z13-12",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "CorsGatewayFilterApplicationListener.java:86-104 结果事件后重建总表并 setCorsConfigurations；:126-130 带 cors 元数据但没有路径谓词的路由按 /** 登记，原说明漏了。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+     86,
+     105
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+     113,
+     131
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+     134,
+     157
+    ]
+   },
+   "fix": {
+    "fixed": "收到路由刷新结果事件后取全部路由，把带 cors 元数据的按其路径谓词的第一个模式登记（没有路径谓词的按 /** 登记），再补上全局配置里没被覆盖的路径，整表一次交给处理器映射。"
+   }
+  },
+  {
+   "id": "Z01-11",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "RemoteResourceRefresher.java:55-58 给每个资源挂固定延迟任务；DiscoveredResource.java:90-119 没链接就发现、有链接就 HEAD、失败置空；:79-81 getLink 不校验。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/hypermedia/DiscoveredResource.java",
+     90,
+     119
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/hypermedia/DynamicServiceInstanceProvider.java",
+     47,
+     59
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z05-09",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ConfigClientWatch.java:63-72 定时比 config.client.state 与记下的旧值，不同就记新值并 refresh；ConfigServerConfigDataLoader.java:345-346 把状态放进请求头。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientWatch.java",
+     60,
+     77
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientStateHolder.java",
+     28,
+     44
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-06",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "JGitEnvironmentRepository.java:324-343 打开或克隆、按 shouldPull 决定 fetch、检出合并、返回 HEAD；:505-508 按期限判断；:590-594 fetch 失败只告警；:313、:315 启动时断言与克隆。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+     324,
+     343
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+     502,
+     533
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+     344,
+     355
+    ]
+   }
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ConfigWatch.java:179-222 带 index 长轮询，号变了按 :297-301 判断是否发 RefreshEvent 并记新号；ConsulConfigAutoConfiguration.java:62-67 取不到调度器时抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+     183,
+     222
+    ],
+    "slot": [
+     "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulConfigIndexes.java",
+     23,
+     31
+    ],
+    "check": [
+     "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulConfigAutoConfiguration.java",
+     62,
+     69
+    ]
+   }
+  },
+  {
+   "id": "Z14-13",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "JsonToGrpcGatewayFilterFactory.java:148-157 按路由号 compute，主机端口一致才复用。:154 对旧通道只调 shutdown()（在途调用仍可做完），只是不等终止；原话“不等在途调用”容易读成在途调用被掐断。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+     144,
+     159
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+     161,
+     169
+    ],
+    "check": null
+   },
+   "fix": {
+    "check": "无：被换掉的通道只调 shutdown()，不等它终止；路由删掉后通道留到工厂销毁。"
+   }
+  },
+  {
+   "id": "Z18-06",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ConfigReloadUtil.java:59-80 找现有源、重读、比较；:156-167 个数不同只告警返回 false；PollingConfigMapChangeDetector.java:83-88 有变化才 reloadProperties。并入的事件检测器在 KubernetesClientEventBasedChangeDetector.java:83-88 走同一段。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadUtil.java",
+     59,
+     81
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/PollingConfigMapChangeDetector.java",
+     70,
+     89
+    ],
+    "check": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadUtil.java",
+     154,
+     167
+    ]
+   },
+   "merged_ok": true
+  }
+ ]
+}

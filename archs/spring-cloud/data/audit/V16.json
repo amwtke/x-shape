@@ -1,0 +1,132 @@
+{
+ "unit": "V16",
+ "results": [
+  {
+   "id": "Z01-12",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "ConfigDataMissingEnvironmentPostProcessor.java:76-88 是取导入声明、缺了就抛的固定检查，子类只给 :72 的开关和 :74 的前缀。最接近 X05/P01 固定模板加钩子，但没有有名字、有先后的步骤；X14 管代码在什么场合可调，这里查的是使用者的配置。"
+  },
+  {
+   "id": "Z03-03",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "AbstractEnvironmentDecrypt.java:67-105 是解密覆盖，但 TextEncryptorBindHandler.java:36-84 不继承它，在绑定结果上自带一份解密逻辑，不生成 decrypted 属性源。最接近 X12/S41 套层和 X04/S07，可这里既不是同接口套层，也不是多家格式归一。",
+   "fix": {
+    "fixed": "属性源路径（AbstractEnvironmentDecrypt）：遍历可枚举的属性源，同名键只认第一个（优先级最高的），带下标的集合键整组一起处理；以 {cipher} 开头的交给 TextEncryptor 解开，结果放进优先级更高的解密属性源，用不用引导上下文的两个入口共用。ConfigData 绑定时走 TextEncryptorBindHandler：对绑定出的字符串值当场解密返回，不建属性源，解密逻辑另写一份。",
+    "slot": "使用者写 {cipher} 前缀的值；解密器是 TextEncryptor（Spring Security 的接口，选哪个见 Z03-04）；encrypt.fail-on-error 决定解不开时的处置。入口：DecryptEnvironmentPostProcessor、EnvironmentDecryptApplicationInitializer（共用基类），TextEncryptorBindHandler（独立实现）。"
+   }
+  },
+  {
+   "id": "Z07-09",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "ResourceController.java:204-209、:247 在入口判定；GenericResourceRepository.java:81 先查相对路径、:82 才拼文件、:84 再查 checkResource，原文把顺序写成拼完再查路径；profile 检查还受 validateProfiles 开关控制。最接近 X12/S22，但没有登记的检查者，只是各入口自己调静态方法。",
+   "fix": {
+    "fixed": "入口先调 isInvalidEncodedLocation（应用名等请求片段），validate-profiles 开着时（缺省开）再调 isInvalidProfiles，拒绝就抛 InvalidEnvironmentRequestException；GenericResourceRepository 先丢掉判定不过的搜索位置，拼文件之前用 isInvalidPath、isInvalidEncodedPath 查相对路径，拼出之后用 checkResource 确认结果仍在允许的目录下。"
+   }
+  },
+  {
+   "id": "Z11-10",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "SupplierExporter.java:99-115 合并各流后整体 retryWhen，:158-167 逐元素解析目的地再 POST；FunctionExporterAutoConfiguration.java:87-91 只有 DestinationResolver 带 ConditionalOnMissingBean，:77-85 的 RequestBuilder 没有。X07 的重试次数写死在 Reactor 算子里，X09 没有可声明的节点连线，问题只是把产出转发到端点。",
+   "fix": {
+    "slot": "使用者提供 Supplier Bean，配 spring.cloud.function.web.export.sink.url / source.url；声明自己的 DestinationResolver Bean 即替换缺省；RequestBuilder 缺省 Bean 没有让位条件，另声明一个时要自己指定优先注入哪个。"
+   }
+  },
+  {
+   "id": "Z12-12",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "RouteLocatorBuilder.java:69-73 从 RouteSpec 直接得到 PredicateSpec；BooleanSpec.java:75 的 filters 是可选一步，PredicateSpec 继承 UriSpec 可直接写 uri。最接近 X14（用类型限定调用次序），但它只引导链式写法，缺条件要到 Route.java:257 运行时才报。",
+   "fix": {
+    "fixed": "route(...) 给出 PredicateSpec；写了条件得到 BooleanSpec，可继续与或非，可选经 filters 进入 GatewayFilterSpec，最后 uri 得到 Buildable<Route>；build() 返回的 RouteLocator 订阅时逐个构造 Route。内置条件方法从容器取对应工厂 Bean；用 filter/filters 加进来又没带序号的过滤器补 0。"
+   }
+  },
+  {
+   "id": "Z13-11",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "WeightCalculatorWebFilter.java:178-230 在收到权重配置时重算区间，:251-277 每个请求抽签写进 exchange 属性；原文“权重变化时重算”说得过宽。最接近 X01/S03，但被选的是路由数据，固定部分是一段加权抽签。",
+   "fix": {
+    "fixed": "收到权重定义或带权重参数的事件时，重算该组的累计区间；请求在路由匹配前由 WebFilter 为每个权重组抽一个随机数，落在哪个区间就把那条路由号记到 exchange；权重谓词（Z12）只匹配被记下的那条。"
+   }
+  },
+  {
+   "id": "Z16-12",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "WeightCalculatorFilter.java:108-123 收事件、:126-181 归一成区间、:188-233 每请求抽签；GatewayRequestPredicates.java:578-580 只比对中选路由。没有按行解释的规则引擎，也没有多家实现可选，17 个构形都对不上；和 Z13-11 是 webmvc/webflux 两套同流程实现。"
+  },
+  {
+   "id": "Z20-09",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "KubernetesClientUtils.java:99-115 和 Fabric8Utils.java:75-97 是取值回退链，KubernetesClientServicesListSupplier.java:64-82 自己写三分支。是各处照守的约定，没有填写位置；X01、X03 的问题都对不上。"
+  },
+  {
+   "id": "Z24-08",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "FunctionConfiguration.java:512 按签名分响应式与命令式两条接线，:416 去掉改投头，:604-607、:717-741 按头改投，:808-821 断言。最接近 X04（抹平各种签名），但两条路分开接线，没有归一成一种表示，使用者除函数本身没有可插的接法。"
+  },
+  {
+   "id": "Z27-01",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "RabbitExchangeQueueProvisioner.java:236-315 按属性推导队列和绑定，:308 只有持久订阅才走 autoBindDLQ，:404-415 拒绝 fanout 分区。X04/S07、X03 都要有翻译器或行引擎，这里是一家绑定器内部的推导规则，使用者只填属性。",
+   "fix": {
+    "fixed": "名字按固定规则拼：前缀＋目的地名.组名（可配成只用组名），分区加 -序号，死信队列缺省加 .dlq；匿名组用随机名的自动删除队列、不分区；非持久订阅的队列不持久且自动删除；开了 autoBindDlq 就给原队列加 x-dead-letter-* 参数，并声明死信队列和绑定（消费端只在持久订阅时声明）；按交换机类型决定绑定写法，分区配 fanout 直接拒绝；流类型加 x-queue-type=stream，超级流另走一条声明路径。",
+    "check": "启动绑定时：分区配 fanout 或认不出的交换机类型抛 ProvisioningException；队列参数与 broker 上已有队列冲突由 broker 拒绝，框架只记日志推后（见 Z27-02）。"
+   }
+  },
+  {
+   "id": "Z28-03",
+   "verdict": "fix",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "PathServiceMatcher.java:58-73、PathDestinationFactory.java:23-39 是寻址匹配；缺省工厂对 null 和短串都补出非空模式，RemoteApplicationEvent.java:68-70 的断言在缺省装配下碰不到空串。最接近 X01/S01（可换接口），但各接口框架只带一个实现，不按请求选家。",
+   "fix": {
+    "check": "运行时：匹配不上就不处理，监听器记一条日志；事件构造时断言目的地对象和目的地串非空，缺省工厂总会补出非空串，这条只约束换上的工厂和直接传入的 Destination。"
+   }
+  },
+  {
+   "id": "Z28-13",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "ServerController.java:81-117 加锁、校验、查旧记录、相同返回否则版本加一，:167 和 :184 查删除开关。X08/S42 第二次要拒绝，这里是返回原结果；X06 没有先备后换的副本；格式校验器只是其中按格式取的一步。"
+  },
+  {
+   "id": "Z30-12",
+   "verdict": "ok",
+   "shape": "OUT",
+   "variant": "",
+   "fit": "",
+   "why": "VaultConfigTemplate.java:94-102、VaultPropertySource.java:77-86 按开关抛或记日志；VaultConfigDataLoader.java:310-338 与 LeasingVaultPropertySourceLocator.java:108-136 临时挂监听器。是各读取路径各自照做的规矩，没有填写位置，17 个构形的问题都对不上。"
+  }
+ ]
+}

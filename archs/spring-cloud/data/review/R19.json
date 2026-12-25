@@ -1,0 +1,167 @@
+{
+ "shape": "X13",
+ "verdicts": [
+  {
+   "id": "Z04-13",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "限同时在跑的个数，三个现有变体都不是。本仓库做的是按组名取配置、在信号量和线程池两种舱壁里选一种、取或建舱壁对象、把调用套进去；占名额、等待、满了拒绝、归还的流程在 Resilience4j（仓库外）。",
+   "why": "Resilience4jBulkheadProvider.java:166-183 只有取配置、选种类、bulkheadRegistry.bulkhead 和 decorateCallable，没有任何计数或拒绝代码；响应式版同样只套 BulkheadOperator。"
+  },
+  {
+   "id": "Z13-09",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "gap": "按键限单位时间请求数，额度随时间补充、不归还、没有层级和水位；S26、S27、S25 都不是。",
+   "why": "固定流程在 RequestRateLimiterGatewayFilterFactory.java:119-149（取键、空键处置、问 isAllowed、写头、429），扩展点是 KeyResolver 与 RateLimiter.java:30-32；Redis 版的补充和扣减脚本在本仓库 request_rate_limiter.lua，RedisRateLimiter.Config 有 @Min 和断言。"
+  },
+  {
+   "id": "Z14-09",
+   "verdict": "merge",
+   "into": "Z13-09",
+   "why": "同一段流程：这个工厂（RequestRateLimiterGatewayFilterFactory.java:119-149）就是调用 Z13-09 接口的那段固定流程，Z13-09 的说明已把它和两个实现都写全。"
+  },
+  {
+   "id": "Z16-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "gap": "同样是按键限速，算法和计数在 Bucket4j（仓库外）；本仓库固定的是取键、扣令牌、放行或回 429 这段门。与 WebFlux 版各有各的代码，不合并。",
+   "why": "Bucket4jFilterFunctions.java:76-106 自己写了空键回 403、按键建桶、扣令牌（可限时等结果）、回写余量头、429；扩展点是 keyResolver、configurationBuilder（:111、:134），setTokens 断言大于 0（:190）。"
+  },
+  {
+   "id": "Z29-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "按任务名限“同时只有一个”，后来的直接失败；三个现有变体都不是。锁的占用、续期、到期在 Spring Integration（仓库外）；本仓库固定开始时竞选、没拿到就让任务失败、结束和失败时释放，没有给使用者替换判定的位置。",
+   "why": "SingleInstanceTaskListener.java:102-141 是竞选、轮询等事件、抛 TaskExecutionException、两处 destroy；锁注册表由 SingleTaskConfiguration.java:52-59 固定选定，使用者只能开关和调时间。"
+  }
+ ],
+ "added": [
+  {
+   "name": "网关请求大小上限过滤器（WebFlux：RequestSize / RequestHeaderSize）",
+   "what": "转发前拒掉过大的请求体或请求头，别让单个请求占掉后端和网关的资源。",
+   "fixed": "进过滤器先量这一个请求的大小，和本路由配置的上限比；超了直接回 413（请求体）或 431（请求头），附错误说明头，不再往下游转；没超才放行。",
+   "slot": "在路由上挂过滤器并给 maxSize（请求体缺省 5000000 字节，请求头缺省 16000 字节）；请求头版可改错误头名。没有要写的代码。",
+   "check": "启动时（装载路由）：请求体版断言 maxSize 大于 0；漏挂过滤器没有人发现。",
+   "anchors": [
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestSizeGatewayFilterFactory.java",
+     77,
+     "getMaxSize"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestSizeGatewayFilterFactory.java",
+     117,
+     "Assert.isTrue"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestHeaderSizeGatewayFilterFactory.java",
+     80,
+     "getMaxSize"
+    ]
+   ],
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "单个请求自己的死上限，不跨请求记账、不归还，三个现有变体都不是；能填的只有数值。两个类另由 Z14-01 作为过滤器工厂的实现记过，上限这条规矩没人记。"
+  },
+  {
+   "name": "网关请求大小上限函数（MVC：requestSize / requestHeaderSize）",
+   "what": "与 WebFlux 版同一需求，MVC 版另写了一份请求前处理函数。",
+   "fixed": "请求交给下游前量大小和上限比，超了抛 ResponseStatusException（413 或 431，带错误说明头），没超原样放行。",
+   "slot": "在路由上加 requestSize、requestHeaderSize 并给上限（可改请求头版的错误头名）。没有要写的代码。",
+   "check": "启动时（建路由时）断言上限大于 0；漏加没有人发现。",
+   "anchors": [
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BeforeFilterFunctions.java",
+     309,
+     "contentLength > maxSize"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BeforeFilterFunctions.java",
+     305,
+     "Assert.isTrue"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BeforeFilterFunctions.java",
+     258,
+     "headerSizeInBytes"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/FilterFunctions.java",
+     268,
+     "requestSize"
+    ]
+   ],
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "单次请求死上限，只有数值可填；与 WebFlux 版只是相似、代码各一份，不合并。"
+  },
+  {
+   "name": "函数入参的 JSON 集合元素个数上限（CollectionLimitModule）",
+   "what": "外部传来的超长数组在反序列化成集合时中途拒绝，免得撑爆内存。",
+   "fixed": "建 Jackson 映射器时装上一个模块，给集合反序列化器统一套一层；遇到数组开头就换成计数解析器，只数第一层元素，超过上限立刻抛 DatabindException。",
+   "slot": "配置 spring.cloud.function.json.max-collection-size（缺省 1000，0 或负数表示不限）。函数作者不写代码。",
+   "check": "运行时：超限抛异常，消息里带配置项名。",
+   "anchors": [
+    [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+     319,
+     "CollectionLimitModule"
+    ],
+    [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+     434,
+     "maxItems"
+    ],
+    [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+     460,
+     "modifyCollectionDeserializer"
+    ],
+    [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+     127,
+     "DEFAULT_MAX_COLLECTION_SIZE"
+    ]
+   ],
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "单次反序列化的死上限，不记账不归还；只有一个数值可填。"
+  }
+ ],
+ "searches": [
+  "范围：data/files/Z*.txt 的 2219 个文件，去掉注释行和 import 行。",
+  "并发名额：'Semaphore|[Bb]ulkhead*(|tryAcquire|Concurrency*(Limit|Max)|maxConcurren' 82 行 9 文件：circuitbreaker 的已是 Z04-13；Rabbit maxConcurrency（RabbitMessageChannelBinder.java:634-660）只把配置交给监听容器，不收。",
+  "锁：'LockRegistry|.tryLock(|LockRepository' 18 行 2 文件，即 Z29-04。'compareAndSet' 逐行看过，都是启停或一次性标志，不是名额。",
+  "大小上限：'maxInMemorySize|max*(Size|Bytes|Length|Buffer|Payload|Request)*|DataSize' 226 行 29 文件。打开 RequestSize、RequestHeaderSize、BeforeFilterFunctions、GzipMessageBodyResolver、DefaultConfigResourceClient、ContextFunctionCatalogAutoConfiguration：前三处和集合上限补进 added；GzipMessageBodyResolver.java:71（解压字节上限，属 Z14-07 一个解码实现里的一处判断）和 DefaultConfigResourceClient.java:223-249（客户端读单个文件的上限，一个私有方法里的判断）按“一次性的 if 不算”不收。Rabbit x-max-length、WebSocket 帧和消息上限、HTTP 头长度、Pulsar 队列上限只是把配置交给中间件或库，不收。PropertyPathEndpoint.java:135、217 是一个端点自己的判断，不收。",
+  "连接池和线程池：'maxConnections|ConnectionProvider.|setMaxConnTotal|MaxTotal|PoolSize|QueueCapacity' 84 行 18 文件，'ThreadPool*|boundedElastic' 48 行 28 文件：都是建池时传配置，池满怎么办在 Reactor Netty、HttpClient5、JDK，不收。",
+  "队列和缓冲：'BlockingQueue|ArrayDeque|Sinks.many|onBackpressure|request(n)|capacity' 127 行 52 文件。InMemoryTraceRepository 满了丢最旧，已记为 Z28-05（X01）；AWSCustomRuntime 在 test 包里的容量 3 队列是测试运行时，不收；LoadBalancer 缓存容量归缓存（X17）；GrpcUtils、MessageHandlingHelper 的按需放行已记为 Z11-13（also X13）；WebSocketProxyBridge.java:106 套 ConcurrentWebSocketSessionDecorator，慢接收方处置在 Spring Framework，不收。",
+  "水位和约束合并（S27、S25）：'isReady()|setOnReadyHandler|disableAutoInboundFlowControl|highWater|lowWater' 22 行 13 文件，只有 gRPC 两处是流控（Z11-13，按就绪放行，没有高低两条线）；'Math.min|Math.max|mergeMin|strictest|limiter' 未见多方登记要求、取最严、撤销重算的代码，最像的是 KafkaTopicProvisioner.java 取 minPartitionCount 与需求分区数的较大值（一次计算）。没有 S27、S25。",
+  "层级记账（S26）：'quota|rateLimit|throttl|AtomicInteger|LongAdder|inFlight|activeRequests' 145 行 29 文件，计数都是指标、轮询下标或 Eureka 服务端的配置项；没有逐层记账退回的代码。最像的是网关限流器，只有一层、不归还。Eureka 服务端限流参数在 EurekaServerConfigBean，过滤器在 Netflix 库里，不收。",
+  "另查 'maxWorkers|currentWorkers' 0 命中（仓库里没有远程分区的工人上限）。"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "按键限速：单位时间最多几次",
+   "rule": "额度是不是按时间自己补回来、请求结束不归还？",
+   "ids": [
+    "Z13-09",
+    "Z16-08"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "限同时在跑几个",
+   "rule": "名额是不是占一个、跑完还一个？",
+   "ids": [
+    "Z04-13",
+    "Z29-04"
+   ]
+  }
+ ]
+}

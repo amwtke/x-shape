@@ -1,0 +1,190 @@
+{
+ "unit": "V07",
+ "results": [
+  {
+   "id": "Z23-16",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S06",
+   "fit": "部分",
+   "why": "AbstractMessageChannelBinder.java:624-627、737-739、825-832 按 headerMode 插拦截器，:1333-1357 发送端嵌头，是中间件缺消息头时框架兜底；但没有能力声明。:179-189 的 headersToEmbed 只在 Kafka 死信改写处（KafkaMessageChannelBinder.java:1431）调用，构造参数的合并在各绑定器里做。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     1333,
+     1357
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+     324,
+     343
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     825,
+     833
+    ]
+   },
+   "fix": {
+    "slot": "绑定属性 headerMode 选是否启用；要带的头名单由各绑定器经构造参数 headersToEmbed 传给基类，例如 Kafka 绑定器的 headersToMap 把 STANDARD_HEADERS 和配置的头名合在一起。",
+    "check": "运行时：头序列化失败抛 IllegalStateException；解码失败只记 debug 日志并原样放行；消费端输入通道不是 InterceptableChannel 时绑定抛 IllegalStateException；RabbitMQ 绑定器用 Assert.state 拒绝 embeddedHeaders。"
+   }
+  },
+  {
+   "id": "Z05-10",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "ConfigServerConfigDataLoader.java:130-156 只认 Environment，逐个属性源转成 PropertySource；生产侧如 RedisEnvironmentRepository.java:54-62、JdbcEnvironmentRepository.java:124-137 各自产出同一结构；读不懂的响应在 :372-379 轮换或抛出。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+     130,
+     156
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/RedisEnvironmentRepository.java",
+     53,
+     63
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+     372,
+     380
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z10-13",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "CloudEventMessageUtils.java:335-364 把三种前缀收成 ce-，CloudEventMessageBuilder.java:161-183 出去时换回；但 :199-212 缺必填属性时补缺省值，CloudEventsFunctionInvocationHelper.java:84-91 入口归一抛异常只记 debug 并原样放行；时间和 URI 的解析异常在读属性的方法里，不在归一流程中。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageUtils.java",
+     335,
+     364
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionInvocationHelper.java",
+     81,
+     93
+    ],
+    "check": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageBuilder.java",
+     161,
+     169
+    ]
+   },
+   "fix": {
+    "check": "运行时：build(前缀) 用 Assert 只接受 ce-、ce_、AMQP 三种前缀；缺 specversion、id、type、source 时 build 自动补缺省值；进来时归一抛异常只记 debug 日志、消息原样放行；时间、URI 格式不对要到读该属性时才抛 IllegalArgumentException。"
+   }
+  },
+  {
+   "id": "Z11-12",
+   "verdict": "ok",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "贴合",
+   "why": "MessageHandlingHelper.java:325-333、359-367 进出两个方向挨个问转换器，全不认领抛 IllegalStateException；AbstractGrpcMessageConverter.java:32-45 先 supports 再 do；框架自带 GrpcSpringMessageConverter 和 CloudEventMessageConverter 两个实现，函数侧只见 Spring Message。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+     358,
+     367
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc-cloudevent-ext/src/main/java/org/springframework/cloud/function/grpc/ce/CloudEventMessageConverter.java",
+     80,
+     95
+    ],
+    "check": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+     325,
+     333
+    ]
+   }
+  },
+  {
+   "id": "Z18-03",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "ConfigUtils.java:177-219、264-290 只认 StrippedSourceContainer；Base64 解码由 decode 参数决定（:196、:281），Fabric8ConfigUtils.java:119、:169 的密钥传 true，官方客户端传 false，在 KubernetesClientConfigUtils.java:175-180 剥离时就转成了字符串。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigUtils.java",
+     190,
+     216
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-config/src/main/java/org/springframework/cloud/kubernetes/fabric8/config/Fabric8ConfigUtils.java",
+     172,
+     184
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "接入方先把对象转成 StrippedSourceContainer（标签、名字、字符串数据）；公共模块的 processNamedData、processLabeledData 只认它：按名字或标签过滤（按名字时再按激活的 profile 筛），调用方要求时做 Base64 解码（fabric8 的密钥要，官方客户端的密钥在剥离时已转成字符串），再交给条目处理器摊平。"
+   }
+  },
+  {
+   "id": "Z19-05",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "DiscoveryClientUtils.java:64-96、98-139、141-165 是公共方法，两个 discovery 客户端依次调用；但 Fabric8ServiceInstanceMapper.java:74-119 这类 loadbalancer 映射器只共用元数据拼装和加密判断，端口按自己的规则选、实例自己构造。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/discovery/DiscoveryClientUtils.java",
+     141,
+     165
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientDiscoveryClientUtils.java",
+     88,
+     104
+    ],
+    "check": null
+   },
+   "fix": {
+    "slot": "两个 discovery 模块提供「服务→ServiceMetadata」的翻译、端口表、取实例标识与地址的 Supplier、按 Pod 名取标签注解的 Function；两个 loadbalancer 模块只用其中的 ServiceMetadata、元数据拼装和 ServicePortSecureResolver。开关由 KubernetesDiscoveryProperties 配。",
+    "gap": "没有登记的翻译器接口：各库自己依次调这些静态方法，漏一步没人发现；loadbalancer 映射器不走公共的端口选择和实例构造。"
+   }
+  },
+  {
+   "id": "Z28-09",
+   "verdict": "fix",
+   "shape": "X04",
+   "variant": "S29",
+   "fit": "部分",
+   "why": "AvroSchemaRegistryClientMessageConverter.java:305-306 把主题和版本写进内容类型，:312-328 按引用取写入方模式、解不出退用读取方模式；兼容性只有 AvroSchemaValidator.compatibilityCheck 这个方法，没见调用方。可替换的还有 :214 的 SubjectNamingStrategy 和 SchemaRegistryClient 实现。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+     312,
+     329
+    ],
+    "slot": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/DefaultSchemaRegistryClient.java",
+     64,
+     80
+    ],
+    "check": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+     347,
+     359
+    ]
+   },
+   "fix": {
+    "slot": "配置模式文件、读取方模式、内容类型前缀；可换主题命名策略 SubjectNamingStrategy 和服务端客户端 SchemaRegistryClient（框架自带默认和 Confluent 两个实现）。"
+   }
+  }
+ ]
+}

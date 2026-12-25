@@ -1,0 +1,491 @@
+[
+ {
+  "id": "Z29-01",
+  "name": "任务执行的起止记录与退出码判定（TaskLifecycleListener）",
+  "what": "把一次短命应用的运行记成一条任务执行记录：开始时建档，结束或启动失败时算出退出码、写结束时间和消息。",
+  "fixed": "容器启动阶段建记录（给了 executionid 就认领已有记录，要求存在且未结束）→ 调开始监听器；收到就绪、启动失败事件或容器停止时结束：定结束时间和错误信息 → 算退出码（ExitCodeEvent 优先，其次异常是 ExitCodeGenerator 就用它的值，否则 1）→ 调失败、结束监听器 → 写库 → 按配置关容器。结束只做一次。开始阶段抛错也走一遍结束再抛出。",
+  "slot": "在配置类上标 @EnableTask；通过 TaskExecutionListener 挂回调，通过 TaskRepository、TaskNameResolver 换存储和任务名，通过 ExitCodeGenerator 异常定退出码。步骤本身不能增减。",
+  "check": "启动时：构造器断言依赖非空；指定的 executionid 不存在或已结束时断言失败。运行时：没开始就收到结束事件只记错误日志。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+    192,
+    "doTaskEnd"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+    228,
+    "calcExitStatus"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+    257,
+    "doTaskStart"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+    246,
+    "ExitCodeGenerator"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/EnableTask.java",
+    57,
+    "TaskLifecycleConfiguration"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在监听器的两个方法里，不是登记进来的；步骤之间不靠上下文传话，外部只能在开始、结束、失败三个点插回调。",
+  "also": [],
+  "refine": "只有开头和结尾两段的「执行登记」：开头建记录，结尾补结果，中途进程没了记录就停在未结束。"
+ },
+ {
+  "id": "Z29-02",
+  "name": "任务监听器在开始、结束、失败三个点的回调（TaskExecutionListener）",
+  "what": "让别的模块在任务开始、结束、失败时做事，并能补一句退出消息。",
+  "fixed": "监听器是容器里全部 TaskExecutionListener 加一个执行注解方法的适配器；开始按清单倒序调，结束和失败按正序调；每个点传同一份任务记录副本（参数列表只读），框架只从副本取回退出消息。开始阶段有监听器抛错就让任务失败；结束、失败阶段的抛错在循环外接住，不再往外抛。",
+  "slot": "声明一个 TaskExecutionListener bean，三个方法都有空默认实现，只覆盖要的。框架自带批处理关联监听器和往消息通道发任务事件的监听器。",
+  "check": "编译器查方法签名；运行时开始回调抛错中止任务。监听器之间的次序只按收集顺序，约定。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+    310,
+    "invokeOnTaskStartup"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+    316,
+    "reverse"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+    364,
+    "taskExecutionListener"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskExecutionListener.java",
+    27,
+    "TaskExecutionListener"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-stream/src/main/java/org/springframework/cloud/task/listener/TaskEventAutoConfiguration.java",
+    60,
+    "taskEventEmitter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "开始点抛错等于否决任务，可再分出「开始点能否决的通知」。"
+ },
+ {
+  "id": "Z29-03",
+  "name": "注解监听方法的扫描收集（@BeforeTask、@AfterTask、@FailedTask）",
+  "what": "不实现接口，在任意 bean 的方法上打注解就成为任务监听器。",
+  "fixed": "任务开始时遍历全部 bean 定义（跳过作用域代理的目标），按目标类找带这三种注解的方法，按方法分组记下 bean 实例，包成一个 TaskListenerExecutor，反射调用。没有相关注解的类记下来不再扫。",
+  "slot": "在公开方法上标 @BeforeTask、@AfterTask（参数一个 TaskExecution）或 @FailedTask（再加一个 Throwable）。",
+  "check": "运行时：方法不公开、参数对不上或方法抛错，都包成 TaskExecutionException；扫描出错抛 BeanInitializationException。没有编译期检查。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskListenerExecutorObjectFactory.java",
+    79,
+    "initializeExecutor"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskListenerExecutorObjectFactory.java",
+    158,
+    "selectMethods"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/annotation/TaskListenerExecutor.java",
+    86,
+    "invoke"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/annotation/BeforeTask.java",
+    48,
+    "BeforeTask"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/SingleInstanceTaskListener.java",
+    102,
+    "BeforeTask"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "有就地声明和统一收集，但没有级别或次序：方法之间的调用顺序没有声明的地方。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-04",
+  "name": "同名任务只许跑一个的锁（SingleInstanceTaskListener）",
+  "what": "打开开关后，同一个任务名同时只允许一个执行，后来的直接失败。",
+  "fixed": "作为监听器在开始点用任务名当角色去竞选锁，循环等「拿到」或「没拿到」事件；没拿到就抛错让任务失败；结束和失败两个点都释放。锁的持有、续期、到期在 Spring Integration 里（流程在仓库外）。",
+  "slot": "配置 spring.cloud.task.single-instance-enabled=true；锁注册表按有无数据源选实现（有数据源时用 JDBC 锁表）；锁有效期和检查间隔可配。",
+  "check": "运行时：拿锁失败抛 TaskExecutionException。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/SingleInstanceTaskListener.java",
+    103,
+    "lockTask"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/SingleInstanceTaskListener.java",
+    128,
+    "TaskExecutionException"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/SingleInstanceTaskListener.java",
+    160,
+    "JdbcLockRegistry"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/SingleTaskConfiguration.java",
+    54,
+    "SingleInstanceTaskListener"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有三个变体管记账配额、水位、多方约束；这里是按名字限「同时只有一个」，到了上限直接拒绝，名额带有效期。扩展点只有配置项和数据源，没有可替换的判定。",
+  "also": [
+   "X16/S37",
+   "X12/S22"
+  ],
+  "refine": "X13 下缺「按键限并发数」这一种，数为 1 时就是互斥。"
+ },
+ {
+  "id": "Z29-05",
+  "name": "任务组件的统一提供者（TaskConfigurer）",
+  "what": "一处决定任务功能用哪套仓库、查询器、事务管理器、数据源和任务名解析器。",
+  "fixed": "自动配置先查容器里有几个 TaskConfigurer：没有就按数据源个数造默认的并登记为单例；一个就用它；多于一个报错。随后把它给出的组件注册成 bean。",
+  "slot": "实现 TaskConfigurer 的五个取值方法并声明成 bean；默认实现按有没有数据源选数据库或内存仓库和对应事务管理器。",
+  "check": "启动时：多个 TaskConfigurer，或没有自定义配置器而数据源多于一个，抛 IllegalStateException；接口方法由编译器查。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/SimpleTaskAutoConfiguration.java",
+    146,
+    "getDefaultConfigurer"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/SimpleTaskAutoConfiguration.java",
+    168,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/TaskConfigurer.java",
+    33,
+    "TaskConfigurer"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/DefaultTaskConfigurer.java",
+    55,
+    "DefaultTaskConfigurer"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/jdbc/JDBCSingleStepDataSourceAutoConfiguration.java",
+    45,
+    "DefaultTaskConfigurer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一张表、只选一家且启动时定死；五个方法全部必填，没有登记和按键选择。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-06",
+  "name": "任务执行记录的仓库：内存和数据库两种（TaskRepository、TaskExecutionDao）",
+  "what": "任务执行记录的写入和查询，有没有数据库都能用。",
+  "fixed": "SimpleTaskRepository 固定先取 DAO、校验（开始时间非空、任务名长度、退出码非负、结束时间非空）、裁剪超长消息，再交给 DAO；写方法在接口上标了事务。工厂按有无数据源选 JDBC 或内存实现，数据库实现按库种配自增器，表前缀可配；默认前缀时启动按库种跑建表脚本。",
+  "slot": "实现 TaskExecutionDao 是两种内置实现的接缝；整套替换经 TaskConfigurer 给自己的 TaskRepository、TaskExplorer。",
+  "check": "启动时、运行时：断言和 IllegalArgumentException；完成不存在的记录抛 IllegalStateException；不认识的数据库种类报错。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/support/SimpleTaskRepository.java",
+    96,
+    "completeTaskExecution"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/support/SimpleTaskRepository.java",
+    101,
+    "trimMessage"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/support/TaskExecutionDaoFactoryBean.java",
+    89,
+    "MapTaskExecutionDao"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/dao/TaskExecutionDao.java",
+    35,
+    "TaskExecutionDao"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/dao/JdbcTaskExecutionDao.java",
+    66,
+    "JdbcTaskExecutionDao"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/support/TaskRepositoryInitializer.java",
+    123,
+    "replace"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "两家实现由工厂按有无数据源写死二选一，接口方法全部必填，使用者不能往工厂里登记第三家。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-07",
+  "name": "按数据库种类选分页查询写法（PagingQueryProvider）",
+  "what": "各数据库分页语法不同，查询任务记录时用同一套子句拼出各自的 SQL。",
+  "fixed": "工厂 bean 里固定一张「库种 → 实现」表；按显式指定或连接元数据定库种，取出实现，填 select、from、where 和排序键，init 校验后返回；只有拼分页语句这一步由子类写。",
+  "slot": "继承 AbstractSqlPagingQueryProvider 实现 getPageQuery，表写死在工厂里，框架内加一行。",
+  "check": "启动时和运行时：缺子句或排序键断言失败；问号和具名参数混用报错；排序列由调用方对照白名单。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/database/support/SqlPagingQueryProviderFactoryBean.java",
+    69,
+    "put"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/database/support/SqlPagingQueryProviderFactoryBean.java",
+    147,
+    "providers"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/database/PagingQueryProvider.java",
+    65,
+    "getPageQuery"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/database/support/H2PagingQueryProvider.java",
+    31,
+    "getPageQuery"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/repository/dao/JdbcTaskExecutionDao.java",
+    536,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表写死在工厂的实例初始化块里，外部不能登记新的库种。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-08",
+  "name": "给每个 Runner 套一层观测（ObservationApplicationRunner 等）",
+  "what": "应用里的每个 ApplicationRunner、CommandLineRunner 不改代码就各有一段观测记录。",
+  "fixed": "Bean 后处理器把每个 Runner bean 换成同接口的包装：开观测和作用域 → 调原来的 run → 出错记到观测上再抛出 → 停止观测；已经包过的不再包。",
+  "slot": "使用者照常写 Runner bean 就会被包上；总开关 spring.cloud.task.observation.enabled，且要有 ObservationRegistry。",
+  "check": "无，仅约定；不是这两个接口的 bean 原样放过。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/observation/ObservationApplicationRunnerBeanPostProcessor.java",
+    40,
+    "ObservationApplicationRunner"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/observation/ObservationApplicationRunner.java",
+    59,
+    "delegate"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/observation/ObservationCommandLineRunner.java",
+    60,
+    "error"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/configuration/observation/ObservationTaskAutoConfiguration.java",
+    42,
+    "ObservationCommandLineRunnerBeanPostProcessor"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有框架自己这一层，别人没有地方登记层，层的先后也没有集中定的地方。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-09",
+  "name": "作业执行和任务执行的关联（TaskBatchExecutionListener、TaskBatchDao）",
+  "what": "记下一次任务里跑了哪些批处理作业执行，以后能从任务查到作业、反过来也能查。",
+  "fixed": "Bean 后处理器给每个作业（可用名单限定）挂上同一个监听器；监听器在任务开始时记住当前任务执行，在作业开始前把两个编号写进关联表；任务范围外跑的作业只告警。",
+  "slot": "TaskBatchDao 只有 saveRelationship 一个方法，自带 JDBC 和内存两种；声明名为 taskBatchExecutionListener 的 bean 可整个换掉。",
+  "check": "启动时：监听器 bean 不是恰好一个就抛 IllegalStateException；运行时：参数为空断言失败。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/configuration/TaskBatchExecutionListenerBeanPostProcessor.java",
+    63,
+    "registerJobExecutionListener"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/listener/TaskBatchExecutionListener.java",
+    65,
+    "saveRelationship"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/listener/TaskBatchDao.java",
+    35,
+    "saveRelationship"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/listener/support/JdbcTaskBatchDao.java",
+    69,
+    "saveRelationship"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/listener/support/MapTaskBatchDao.java",
+    46,
+    "saveRelationship"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "接口只有一个方法，两家实现由工厂按有无数据源写死选择；挂监听器这一步接的是 Spring Batch 的钩子。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z29-10",
+  "name": "等作业跑完、把作业失败变成任务失败（TaskJobLauncherApplicationRunner）",
+  "what": "作业失败时默认任务仍可能算成功；打开开关后让任务以失败结束。",
+  "fixed": "替换 Boot 的作业启动器：定作业参数（失败或停止且可重启的，合并上次的识别参数）→ 启动 → 记下执行并发事件 → 已失败当场抛；全部启动后按固定间隔轮询到没有在跑的，有失败就抛 TaskException。启动流程的外层在 Spring Boot（流程在仓库外）。",
+  "slot": "配置 spring.cloud.task.batch.fail-on-job-failure=true；作业照常声明成 Job bean，轮询间隔、作业名、启动次序可配。",
+  "check": "运行时：有作业失败抛 TaskException；轮询没有次数和时限上限。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/handler/TaskJobLauncherApplicationRunner.java",
+    160,
+    "monitorJobExecutions"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/handler/TaskJobLauncherApplicationRunner.java",
+    202,
+    "TaskException"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/handler/TaskJobLauncherApplicationRunner.java",
+    120,
+    "execute"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/configuration/TaskJobLauncherApplicationRunnerFactoryBean.java",
+    86,
+    "TaskJobLauncherApplicationRunner"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是一次固定的「启动、轮询、汇总结果」：没有给别人填的位置，没有完成回调，也没有期限，X11、X16、X05 的问题和结构都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-11",
+  "name": "批处理事件往消息通道发（EventEmitting*Listener、TaskBatchEventListenerBeanPostProcessor）",
+  "what": "作业、步骤、块、读、处理、写、跳过各环节的事件自动发到消息通道，业务作业不改代码。",
+  "fixed": "Bean 后处理器按固定的 bean 名查监听器，挂到每个作业、步骤和块处理器上；各监听器在回调里组一个事件或一句说明，经 MessagePublisher 发到该类事件的绑定名。回调时机由 Spring Batch 决定（流程在仓库外）。",
+  "slot": "每类事件有开关和绑定名；声明名为 jobExecutionEventsListener 的 bean 会让整组默认监听器不装。",
+  "check": "启动时：构造器断言依赖非空；发送失败框架不另处理。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-task-stream/src/main/java/org/springframework/cloud/task/batch/listener/support/TaskBatchEventListenerBeanPostProcessor.java",
+    116,
+    "containsBean"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-stream/src/main/java/org/springframework/cloud/task/batch/listener/support/TaskBatchEventListenerBeanPostProcessor.java",
+    163,
+    "registerJobExecutionListener"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-stream/src/main/java/org/springframework/cloud/task/batch/listener/BatchEventAutoConfiguration.java",
+    130,
+    "jobExecutionEventsListener"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-stream/src/main/java/org/springframework/cloud/task/batch/listener/support/MessagePublisher.java",
+    39,
+    "publish"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-task-stream/src/main/java/org/springframework/cloud/task/batch/listener/EventEmittingJobExecutionListener.java",
+    57,
+    "beforeJob"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "钩子点是 Spring Batch 的；本仓库固定的是按名字挂接和转发，每个点只认一个固定名字的监听器，不能登记多个。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z29-12",
+  "name": "按配置拼出读写单步作业（SingleStepJobAutoConfiguration 和各读写器配置）",
+  "what": "不写代码，只用配置选一种读、一种写，得到一个单步批处理作业。",
+  "fixed": "校验作业名、步骤名、块大小 → 取容器里的读取器、写出器和可选处理器 → 建一个按块提交的步骤和作业。各读写器配置类按自己的配置项决定是否生效，条目统一是字符串到对象的映射。块的读写循环在 Spring Batch（流程在仓库外）。",
+  "slot": "用配置项启用平面文件、JDBC、Kafka、AMQP 之一做读和写；也可自己声明读取器、写出器、ItemProcessor、行映射等 bean 顶替默认。",
+  "check": "启动时：缺作业名、步骤名、块大小断言失败；写平面文件时分隔和格式化同开报错；Kafka 读写缺主题等报错；读写器缺失或重复由容器注入报错。",
+  "anchors": [
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/SingleStepJobAutoConfiguration.java",
+    70,
+    "validateProperties"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/SingleStepJobAutoConfiguration.java",
+    80,
+    "job"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/flatfile/FlatFileItemReaderAutoConfiguration.java",
+    68,
+    "ConditionalOnProperty"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/kafka/KafkaItemWriterAutoConfiguration.java",
+    59,
+    "ConditionalOnProperty"
+   ],
+   [
+    "spring-cloud-task/spring-cloud-starter-single-step-batch-job/src/main/java/org/springframework/cloud/task/batch/autoconfigure/jdbc/JdbcCursorItemReaderAutoConfiguration.java",
+    75,
+    "itemReader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "选哪种读写在启动时由配置项决定，运行中不能换；几个开关同时打开时没有统一的选择规则，靠容器注入报错。",
+  "also": [
+   "X09/P03"
+  ],
+  "refine": ""
+ }
+]

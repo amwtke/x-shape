@@ -1,0 +1,495 @@
+[
+ {
+  "id": "Z28-01",
+  "name": "总线远程事件的发出与接收（RemoteApplicationEventListener、BusConsumer）",
+  "what": "让一个实例里发布的 Spring 事件传到其它实例，各实例的监听器像处理本地事件一样处理。",
+  "fixed": "本地发布的远程事件，发起者是本机且不是回执，就经 BusBridge 发出。收到回执时，开了追踪且不是本机发的才本地发布。收到别的事件时，目的地匹配本机才处理：不是本机发的再本地发布，开了回执就发一条 Ack 并本地发布；开了追踪另发一条 SentApplicationEvent。busenv、busrefresh、busshutdown 三个端点只负责造事件并本地发布。",
+  "slot": "继承 RemoteApplicationEvent 写事件类，写 ApplicationListener 订阅；自带 EnvironmentChangeListener、RefreshListener、ShutdownListener 三个。发起端照端点那样用本机标识和 Destination 造事件后 publishEvent。",
+  "check": "无，仅约定：发起端本机的监听器会直接收到自己发布的事件，不管目的地，所以监听器要自己先问 ServiceMatcher.isForSelf，三个自带监听器都这样做。发回执失败只记警告。",
+  "anchors": [
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/RemoteApplicationEventListener.java",
+    41,
+    "isFromSelf"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusConsumer.java",
+    69,
+    "isForSelf"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusConsumer.java",
+    74,
+    "AckRemoteApplicationEvent"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/event/RefreshListener.java",
+    48,
+    "isForSelf"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/endpoint/AbstractBusEndpoint.java",
+    53,
+    "publish"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "事件通知跨进程转发：本地事件总线接一条传输，收发两端按来源和目的地过滤防回环"
+ },
+ {
+  "id": "Z28-02",
+  "name": "总线传输接口 BusBridge",
+  "what": "远程事件走哪种传输（消息中间件绑定或 JGroups 组播）可换，总线逻辑不变。",
+  "fixed": "总线只调 BusBridge.send 发；收到的事件交给 BusConsumer（Stream 按函数名 busConsumer 绑定，JGroups 在 Receiver 里直接调 accept）。StreamBusBridge 在没有别的 BusBridge 时才装；JGroups 自动装配排在它前面。",
+  "slot": "实现 BusBridge 并注册成 bean；接收端把收到的事件交给 Consumer<RemoteApplicationEvent>。",
+  "check": "编译器查方法签名；装了多少个按 ConditionalOnMissingBean 和装配顺序决定。StreamBridge.send 返回 false 只记警告，JGroups 发送失败抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusBridge.java",
+    23,
+    "send"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/StreamBusBridge.java",
+    26,
+    "BusBridge"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-starter-bus-jgroups/src/main/java/org/springframework/cloud/bus/jgroups/JGroupsBusBridge.java",
+    32,
+    "BusBridge"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusStreamAutoConfiguration.java",
+    40,
+    "BusBridge"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时按类路径和缺省 bean 定一家，运行中不能换；接口只有发送一个方法，接收端没有接口约束",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-03",
+  "name": "总线目的地寻址与匹配（ServiceMatcher、Destination.Factory、PathServiceMatcher）",
+  "what": "广播出去的事件带一个目的地模式，每个实例自己判断是不是给自己的、是不是自己发的。",
+  "fixed": "实例标识由 BusEnvironmentPostProcessor 给缺省值；Destination.Factory 把调用方给的串补成冒号分段的模式（空补成 **，段数不足补 :**）；接收端用 Ant 模式匹配本机标识和配置名，多 profile 的标识拆开逐个试。",
+  "slot": "可换 ServiceMatcher、Destination.Factory 两个 bean，或换名为 busPathMatcher 的 PathMatcher。",
+  "check": "运行时：匹配不上就不处理，监听器记一条日志；空目的地在事件构造时断言拦下。",
+  "anchors": [
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/PathServiceMatcher.java",
+    58,
+    "isForSelf"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/event/PathDestinationFactory.java",
+    34,
+    ":**"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/DefaultBusPathMatcher.java",
+    50,
+    "matchMultiProfile"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/PathServiceMatcherAutoConfiguration.java",
+    54,
+    "ServiceMatcher"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/event/RemoteApplicationEvent.java",
+    68,
+    "destination"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是一条广播归哪些实例处理：不是从多家实现里选一家（X01 是发送方查表选处理者，这里是每个接收方自己比对模式），也不是规则表或钩子",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-04",
+  "name": "远程事件类型的登记与反序列化（@RemoteApplicationEventScan、BusJacksonMessageConverter）",
+  "what": "收到的字节按 type 字段还原成具体事件类，新事件类不用改任何总清单。",
+  "fixed": "RemoteApplicationEventRegistrar 把各处注解给的包并起来写到 busJsonConverter 上；转换器初始化时扫描这些包（总带上总线自己的事件包）里 RemoteApplicationEvent 的子类并登记为子类型；认不出的类型名包成 UnknownRemoteApplicationEvent 继续走，回执里认不出的事件类名同样记成它。",
+  "slot": "继承 RemoteApplicationEvent 并留一个无参构造器；类在默认事件包之外的，在任一配置类上标 @RemoteApplicationEventScan。",
+  "check": "运行时：认不出的类型变成占位事件，不报错；其它反序列化异常记错误日志并返回 null；扫描时类加载失败抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/jackson/BusJacksonAutoConfiguration.java",
+    162,
+    "AssignableTypeFilter"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/jackson/BusJacksonAutoConfiguration.java",
+    226,
+    "registerSubtypes"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/jackson/BusJacksonAutoConfiguration.java",
+    199,
+    "UnknownRemoteApplicationEvent"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/jackson/RemoteApplicationEventScan.java",
+    33,
+    "RemoteApplicationEventRegistrar"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/event/RemoteApplicationEvent.java",
+    32,
+    "JsonTypeInfo"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S29"
+  ],
+  "refine": "认不出的类型保留原始载荷成占位对象，让新旧版本混跑"
+ },
+ {
+  "id": "Z28-05",
+  "name": "总线追踪记录（TraceListener、TraceRepository、bustrace 端点）",
+  "what": "记下本实例看到的发送和回执，供端点查看。",
+  "fixed": "开了追踪时，监听器把 SentApplicationEvent 和 AckRemoteApplicationEvent 各转成一条 Trace 写进仓库；端点读全部。自带内存实现有容量上限，满了丢最旧的。",
+  "slot": "实现 TraceRepository 两个方法并注册成 bean 换存储；子类覆盖 getReceivedTrace、getSentTrace 改记录内容。",
+  "check": "编译器查接口；Trace 构造时断言必填项。",
+  "anchors": [
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/event/TraceListener.java",
+    50,
+    "AckRemoteApplicationEvent"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/trace/TraceRepository.java",
+    39,
+    "add"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/trace/InMemoryTraceRepository.java",
+    30,
+    "TraceRepository"
+   ],
+   [
+    "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/BusAutoConfiguration.java",
+    78,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "框架只自带一个实现，换实现靠覆盖 bean，没有按钥匙或配置选择",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-06",
+  "name": "模式登记客户端接口 SchemaRegistryClient",
+  "what": "登记和取回消息模式，对接自带服务端或 Confluent 服务端。",
+  "fixed": "转换器只通过 register、按引用 fetch、按编号 fetch 三个方法访问；@EnableSchemaRegistryClient 导入的配置在没有别的实现时造 DefaultSchemaRegistryClient，配置开了 cached 再套缓存层。",
+  "slot": "实现三个方法并注册成 bean；ConfluentSchemaRegistryClient 是另一家，要自己声明。",
+  "check": "编译器查三个方法齐不齐；Confluent 实现对非 avro 格式断言失败，404 转成 SchemaNotFoundException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/SchemaRegistryClient.java",
+    37,
+    "register"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/ConfluentSchemaRegistryClient.java",
+    44,
+    "SchemaRegistryClient"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/DefaultSchemaRegistryClient.java",
+    34,
+    "SchemaRegistryClient"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/config/SchemaRegistryClientConfiguration.java",
+    39,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-07",
+  "name": "模式登记客户端的缓存层 CachingRegistryClient",
+  "what": "取过或登记过的模式内容留一份，少访问服务端。",
+  "fixed": "同一接口套一层：register 调下层后按编号和引用写缓存；两个 fetch 标了 @Cacheable，缓存命中就不调下层。",
+  "slot": "被套的实现任意；缓存用容器里的 CacheManager。",
+  "check": "构造时断言下层非空；其余无。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/CachingRegistryClient.java",
+    49,
+    "delegate"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/CachingRegistryClient.java",
+    56,
+    "Cacheable"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/client/config/SchemaRegistryClientConfiguration.java",
+    49,
+    "CachingRegistryClient"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充靠 Spring 缓存注解，本层不管同一键只取一次，没有失效（模式版本登记后视为不变），没有「确实没有」的记录",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-08",
+  "name": "Avro 消息转换的固定步骤（AbstractAvroMessageConverter）",
+  "what": "不同的模式来源共用一套编解码流程。",
+  "fixed": "解码：解析内容类型，取写入方模式，取读取方模式，交 AvroSchemaServiceManager 读；编码：取写出模式，取对应 DatumWriter，二进制写出。异常统一包成 MessageConversionException。",
+  "slot": "子类覆盖三个抽象方法给出模式；AvroSchemaMessageConverter 用固定模式，AvroSchemaRegistryClientMessageConverter 查登记中心。",
+  "check": "编译器要求实现三个抽象方法；运行时读写失败抛 MessageConversionException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AbstractAvroMessageConverter.java",
+    94,
+    "resolveWriterSchemaForDeserialization"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AbstractAvroMessageConverter.java",
+    126,
+    "abstract"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaMessageConverter.java",
+    117,
+    "resolveSchemaForWriting"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    282,
+    "resolveSchemaForWriting"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，子类只提供其中几步，步骤不是登记进来的",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-09",
+  "name": "消息内容类型里带模式引用（主题、版本）",
+  "what": "生产者和消费者的模式版本不同时，消费者按消息里的引用取回写入方模式来读。",
+  "fixed": "启动时把本地模式文件登记到服务端；发送时取得主题和版本号，写进内容类型 application/前缀.主题.v版本+avro；接收时用正则解出引用，按引用取写入方模式，解不出就退用读取方模式，再由 Avro 按读写两份模式解析。",
+  "slot": "配置模式文件、读取方模式、内容类型前缀；可关掉服务端交互。",
+  "check": "运行时：取不到模式时客户端实现抛异常；本地模式文件解析失败只记警告；找不到类的模式且没开动态生成时抛 SchemaNotFoundException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    305,
+    "CONTENT_TYPE"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    381,
+    "versionedSchema"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    317,
+    "fetch"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    237,
+    "forEach"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S29",
+  "fit": "部分",
+  "gap": "只把版本身份随消息带过去，新旧能否互读由 Avro 解析决定；框架和服务端都不检查兼容性，也不限制只在末尾加字段",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-10",
+  "name": "转换器里的模式缓存（按模式、按引用、按类名）",
+  "what": "同一个模式只登记一次、只取一次、只反射生成一次。",
+  "fixed": "从 CacheManager 拿三个命名缓存：写出时按 Schema 查登记结果，没有就登记并记下；读入时按引用查解析好的模式，没有就取回解析；普通类按类名查模式，没有且开了动态生成才反射生成。",
+  "slot": "转换器经构造参数拿 CacheManager；模式生成由 AvroSchemaServiceManager 完成。",
+  "check": "缓存名取不到时断言失败；换成 NoOpCacheManager 启动时只记警告。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    287,
+    "REFERENCE_CACHE_NAME"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    321,
+    "putIfAbsent"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    356,
+    "getSchema"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    254,
+    "NoOpCacheManager"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "查缓存和填充是调用处手写的取、空则填，同一键不保证只取一次；没有失效",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-11",
+  "name": "主题命名策略 SubjectNamingStrategy",
+  "what": "登记模式时用什么主题名可换。",
+  "fixed": "转换器登记前调 toSubject(前缀, 模式)；自动装配按配置给的类用反射造一个实例。",
+  "slot": "实现一个方法，在 spring.cloud.stream.schema.avro.subject-naming-strategy 写类名；自带按简名、按全名、只用前缀三种。",
+  "check": "启动时：类造不出来抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/SubjectNamingStrategy.java",
+    35,
+    "toSubject"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    263,
+    "subjectNamingStrategy"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroMessageConverterAutoConfiguration.java",
+    80,
+    "accessibleConstructor"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/QualifiedSubjectNamingStrategy.java",
+    27,
+    "SubjectNamingStrategy"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时按配置定一个，运行中不能换",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-12",
+  "name": "服务端按格式分派的模式校验器 SchemaValidator",
+  "what": "不同模式格式用不同的校验和判重办法。",
+  "fixed": "登记请求按 format 从「格式名到校验器」的表里取校验器，取不到报不支持的格式并列出可用项；取到后先 validate 再用 match 找同内容的旧版本。",
+  "slot": "实现 SchemaValidator（validate 有缺省实现，基于 isValid），放进这张表；自带只有 AvroSchemaValidator。",
+  "check": "运行时：格式不在表里抛 UnsupportedFormatException，定义解析不了抛 InvalidSchemaException，控制器都转成 400。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+    83,
+    "validators"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/config/SchemaServerConfiguration.java",
+    61,
+    "AvroSchemaValidator"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/support/SchemaValidator.java",
+    45,
+    "validate"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/support/AvroSchemaValidator.java",
+    30,
+    "SchemaValidator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表是配置类里手写的一张 Map，只有一个格式；校验器自报的 getFormat 没有被用来建表",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-13",
+  "name": "服务端模式登记与版本号分配（ServerController.register）",
+  "what": "同一主题和格式下，相同内容重复登记拿回原版本，新内容得到下一个版本号。",
+  "fixed": "加进程内锁，校验定义，按版本顺序取同主题同格式的旧记录：没有则版本 1；有内容相同的直接返回它；否则末尾版本加一保存，返回带 Location 的 201。删除受 allow-schema-deletion 开关管。",
+  "slot": "开启用 @EnableSchemaRegistryServer；判「内容相同」由各格式校验器的 match 决定；存储是 Spring Data 的 SchemaRepository。",
+  "check": "运行时：格式和定义错误返回 400，查不到 404，不允许删除 405。",
+  "anchors": [
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+    82,
+    "lock"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+    100,
+    "match"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+    102,
+    "getVersion"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/support/AvroSchemaValidator.java",
+    65,
+    "match"
+   ],
+   [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+    167,
+    "isAllowSchemaDeletion"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是重复登记怎样去重并分配递增版本号：不是多方表决、状态机或撞车后重试（用锁串行化，不比版本重做）；「同内容只登记一次」的幂等没有规格卡",
+  "also": [],
+  "refine": ""
+ }
+]

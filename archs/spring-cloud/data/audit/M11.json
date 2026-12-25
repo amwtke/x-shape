@@ -1,0 +1,180 @@
+{
+ "unit": "M11",
+ "searches": [
+  {
+   "re": "Future|Callback|DeferredResult|afterCommit|TransactionSynchronization|pending|wakeup|flush\\w*\\(|schedule\\w*\\(",
+   "uncovered": 74,
+   "looked": 8,
+   "note": "起步式，超过 60 个，只看命中行；多是回调类型名和定时器。拆成下面几个窄式子。打开看过的是异步响应、WebSocket 桥、Consul 轮询、Kafka 指标这几处"
+  },
+  {
+   "re": "registerSynchronization|TransactionSynchronization|afterCommit|afterCompletion|@TransactionalEventListener",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "主代码里没有事务同步回调"
+  },
+  {
+   "re": "AtomicBoolean|compareAndSet|getAndSet",
+   "uncovered": 26,
+   "looked": 2,
+   "note": "命中行都是启停标志、只做一次的初始化、熔断状态，没有事件位的置位和取走"
+  },
+  {
+   "re": "BlockingQueue|LinkedBlockingQueue|ArrayBlockingQueue|DelayQueue|ConcurrentLinkedQueue|\\.offer\\(|\\.poll\\(|\\.take\\(\\)|drainTo",
+   "uncovered": 6,
+   "looked": 3,
+   "note": "gRPC 用容量 1 的队列等单个应答；配置监视器定时取文件事件；负载均衡权重队列是算法；AWS 那个是测试用运行时"
+  },
+  {
+   "re": "newSingleThread|ScheduledExecutor|TaskScheduler|scheduleAtFixedRate|scheduleWithFixedDelay",
+   "uncovered": 34,
+   "looked": 7,
+   "note": "定时轮询、心跳、续约、绑定重试、选主，已归 X07/X16/X17；没有一个是唯一消费者取事件位"
+  },
+  {
+   "re": "\\.execute\\(\\s*(\\(\\)|this::)|\\.submit\\(\\s*(\\(\\)|this::|new )|\\.execute\\(\\s*new Runnable",
+   "uncovered": 13,
+   "looked": 4,
+   "note": "多是丢到后台线程起客户端或做健康检查；EurekaInstanceMonitor 每个事件投一个重算任务，见 near"
+  },
+  {
+   "re": "Sinks\\.|tryEmitNext|emitNext|\\.asMono\\(\\)|\\.asFlux\\(\\)|MonoSink|FluxSink|Mono\\.create|Flux\\.create",
+   "uncovered": 3,
+   "looked": 2,
+   "note": "只在 gRPC 适配里做流桥接，不是请求对象加单一完成出口的可复用结构"
+  },
+  {
+   "re": "recordMetadataChannel|sendFailureChannel|errorChannel|FailureChannel|SendResult|addCallback",
+   "uncovered": 8,
+   "looked": 3,
+   "note": "Kafka 绑定器把发送成败接到 SendResultDispatcher 和通道（Z23-15），见 also_add；DlqSender 是同步等发送结果后确认（Z25-06）"
+  },
+  {
+   "re": "CLIENT_RESPONSE_CONN_ATTR|CLIENT_RESPONSE_INPUT_STREAM_ATTR|getAttribute\\(\\w*ATTR\\)\\s*;|removeAttribute\\(\\w+_ATTR",
+   "uncovered": 23,
+   "looked": 2,
+   "note": "WebFlux 侧下游响应体也是记到请求属性、整条链走完才写出（Z13-03），和已记的 Z17-09 同形"
+  },
+  {
+   "re": "DeferredLog|DeferredLogs|replayTo|switchTo\\(",
+   "uncovered": 11,
+   "looked": 3,
+   "note": "延后日志用的是 Spring Boot 的 DeferredLog，本仓库只调 replayTo"
+  },
+  {
+   "re": "onAdd\\(|onUpdate\\(|onDelete\\(|eventReceived\\(|addEventHandler|ResourceEventHandler",
+   "uncovered": 8,
+   "looked": 5,
+   "note": "informer / watch 回调里比一下数据就直接刷新或直接 update()，不合并、不排队"
+  },
+  {
+   "re": "(pending|queued|outstanding)\\w*\\.(add|put|clear|remove)\\b|private .*\\b(pending|queued)\\w+\\s*[;=]",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只有 WebSocketProxyBridge 一处暂存消息，见 near"
+  },
+  {
+   "re": "Reconciler|\\breconcile|WorkQueue|workQueue|\\bdrain\\w*\\(|[Mm]ailbox|\\bActor\\b|EventLoop\\b",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "X11 之外的文件没有工作队列、信箱、排空循环"
+  },
+  {
+   "re": "ApplicationReadyEvent|ContextRefreshedEvent|SmartInitializingSingleton|afterSingletonsInstantiated",
+   "uncovered": 19,
+   "looked": 0,
+   "note": "只看命中行：启动后登记、拉起，归 X02/X10 的已有条目"
+  },
+  {
+   "re": "ListenableFuture|ListenerFuture|handshakeFuture|StreamObserver|onReadyHandler|setOnReadyHandler",
+   "uncovered": 5,
+   "looked": 2,
+   "note": "gRPC StreamObserver 适配，流程由 gRPC 库定"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z13-03",
+   "shape": "X11",
+   "variant": "S19",
+   "why": "NettyRoutingFilter.java:158 只把下游连接记到请求属性，NettyWriteResponseFilter.java:89-134 在整条链走完的固定点取出并写回响应体，出错或取消时 :136-138 丢弃；和已归 X11/S19 的 Z17-09 是同一做法。"
+  },
+  {
+   "id": "Z23-15",
+   "shape": "X11",
+   "variant": "S18",
+   "why": "异步发送交出去后，成败经 KafkaMessageChannelBinder.java:1565-1587 的两个通道回到 SendResultDispatcher.java:58-85，使用者填 SendResultListener；监听器是全局登记的，不是每个请求一个回调，只算部分。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/FileMonitorConfiguration.java",
+    184,
+    "poll"
+   ],
+   "why_not": "定时取走全部文件事件、按路径去重后逐个通知，像 S21 的消费侧；但处理写死为一个端点调用，没有按事件种类填处理函数的位置，也只此一处"
+  },
+  {
+   "at": [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/EurekaInstanceMonitor.java",
+    74,
+    "execute"
+   ],
+   "why_not": "事件只触发一次异步重算、重算时重读登记表；但每个事件各投一个任务不合并，执行器是应用线程池（EurekaInstanceMetricsAutoConfiguration.java:62），不是唯一消费者"
+  },
+  {
+   "at": [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-fabric8-leader/src/main/java/org/springframework/cloud/kubernetes/fabric8/leader/Fabric8LeaderRecordWatcher.java",
+    88,
+    "update"
+   ],
+   "why_not": "定时器和两个 watch 都触发 update() 并重读 ConfigMap，但各线程直接调用、靠锁串行，不置位、不合并、没有专门的消费者"
+  },
+  {
+   "at": [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/websocket/WebSocketProxyBridge.java",
+    147,
+    "pendingClientMessages"
+   ],
+   "why_not": "客户端会话没建好前先暂存后端消息，建好时一次发出；一个类内部的缓冲，没有留给别人填的位置"
+  },
+  {
+   "at": [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/GatewayStreamingServerResponse.java",
+    81,
+    "streamConsumer"
+   ],
+   "why_not": "使用者写流、用 complete/error 收尾；只完成一次由 Spring 的 DeferredResult 保证，这里只是转接"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/GrpcUtils.java",
+    201,
+    "resultRef"
+   ],
+   "why_not": "用一个容量 1 的队列同步等 gRPC 应答，静态方法里的一次性写法"
+  },
+  {
+   "at": [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/restart/RestartEndpoint.java",
+    110,
+    "Thread"
+   ],
+   "why_not": "另起线程做重启好让请求先返回，一次性写法，没有登记点和固定边界"
+  },
+  {
+   "at": [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/KubernetesNamespaceProvider.java",
+    62,
+    "replayTo"
+   ],
+   "why_not": "延后日志的记录和重放都在 Spring Boot 的 DeferredLog 里"
+  }
+ ],
+ "empty": {
+  "S21": "没有。搜了 compareAndSet/getAndSet、各类队列、单线程执行器、定时任务、Sinks、pending/queued、drain/mailbox/workQueue/reconcile、watch 与 informer 回调。最像的是 FileMonitorConfiguration.java:183-190 和 :241-290（定时取走全部事件、去重、逐个处理），缺事件种类与处理函数这个扩展点、缺处理前重读状态；其次 Fabric8LeaderRecordWatcher.java:84-89 配 Fabric8LeadershipController.java:54-81（多个来源触发、处理时重读状态），缺事件位合并和唯一消费者；EurekaInstanceMonitor.java:72-78 缺合并和串行。Kubernetes informer 的工作队列在客户端库里，不算本仓库的。"
+ },
+ "out_claim": []
+}

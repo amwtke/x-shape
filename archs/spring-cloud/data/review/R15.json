@@ -1,0 +1,43 @@
+{
+ "shape": "X11",
+ "verdicts": [
+  {
+   "id": "Z10-15",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry 915 行附近把转换前的结果按线程记下，588-603 行 postProcess() 取出交给函数并清掉；stream 的 FunctionConfiguration 在 265 行 postSend 和 756 行发送之后调用。",
+   "gap": "只记一笔、到边界再做都有；边界由接入方决定，核心不保证一定调用，接入方不调就不执行。"
+  },
+  {
+   "id": "Z17-09",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "RestClientProxyExchange 70 行把下游流记进请求属性，73-93 行返回带写函数的响应，写出时才从属性取当前的流；BodyFilterFunctions 152 行起在过滤阶段替换它；AbstractGatewayServerResponse.writeTo 是固定边界。约定：属性里必须有流（requireNonNull）。"
+  },
+  {
+   "id": "Z27-05",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "RabbitMessageChannelBinder 407-432 行只给端点接退回、nack、ack 通道并断言两项配置互斥，流生产者接成功失败通道；完成回调本身在 Spring AMQP、Spring Integration。Kafka 一侧的发送结果接线已随 Z23-15 记在 X12。",
+   "gap": "本仓库只做接线和配置校验，挂起的发送、确认匹配与回调流程在 Spring AMQP、Spring Integration（仓库外），恰好一次由那边保证；结果经通道广播，不是回给某个请求对象（useConfirmHeader 时除外）。"
+  },
+  {
+   "id": "Z30-11",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "VaultConfigDataLoader.registerIfAbsent（373-405 行）先登记进引导注册表，再挂关闭监听；应用容器就绪时查重、定制、注册单例并接上销毁回调和依赖顺序。边界由 Spring Boot 的引导上下文触发，边界上做什么在本仓库，Vault 多种组件经它接入。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "清点范围 2,219 个文件里搜 beforeCommit|afterCommit|TransactionSynchroni*|ApplicationReadyEvent|ContextRefreshedEvent|SmartInitializingSingleton|afterSingletonsInstantiated|Deferred*：90 行。打开看了 RefreshEventListener（应用就绪前的刷新事件直接丢弃，不是延后）、GatewayMetricsFilter 的 beforeCommit（属 Z13-16）、bootstrap 各处 addCloseListener 移交（与 Z30-11 同类，多为单点接入）。",
+  "schedule|delayElement|Mono.delay|new Thread|BlockingQueue|Sinks|submit|CompletableFuture|whenComplete|*Callback：100 行。打开看了 Kafka DlqSender（发后限时同步等，属 Z25-06）、Kafka 发送成败通道（属 Z23-15）、GatewayAsyncServerResponse 与流式响应（把使用者的 Future 转给 Spring 的 DeferredResult，回调和超时流程在仓库外，不记）、WatcherUtil 延后刷新（属 Z19-08）、BindingService 定时重试（属 Z24-04）、EurekaServerAutoConfiguration 异步初始化（无回执）、GrpcUtils（客户端工具）。",
+  "刷新攒批与延迟重启：搜 pending|dirty|scheduled|inProgress 搭配 AtomicBoolean/compareAndSet 没有命中到合并触发的事件位；搜 sleep|jitter 看了 ConfigReloadAutoConfiguration 的随机等待后关闭或重启（Z18-07 更新策略里的一步内联等待，不另立）。没有找到 S21 的实例。",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 110 个文件，正文搜 Future|Callback|Deferred|定时与线程池|队列|启动完成事件：命中 3 个：InetUtils（限时查主机名）、GrpcUtils（客户端调用工具）看了正文；KubernetesNamespaceProvider 命中的只是 DeferredLog。都不是延后机制。"
+ ],
+ "refinements": []
+}

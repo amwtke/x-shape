@@ -1,0 +1,442 @@
+{
+ "unit": "V04",
+ "results": [
+  {
+   "id": "Z21-03",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DiscoveryClientOptionalArgsConfiguration.java:79-90 的 Jersey 分支只给已有的 OptionalArgs 装 TLS，WebClient(:98-120)和 RestClient(:139-171)分支才造两样 Bean；EurekaHttpClient 的 ConditionalOnMissingBean 只在 EurekaConfigServerBootstrapConfiguration.java:87、:101。启动时按条件定一套，归 S03 部分成立。",
+   "fix": {
+    "fixed": "自动装配按条件三选一：Jersey 在类路径且未关闭走 Jersey 分支；否则 eureka.client.webclient.enabled=true 走 WebClient；否则走 RestClient。WebClient、RestClient 两支造 AbstractDiscoveryClientOptionalArgs 和 TransportClientFactories，工厂按端点造 EurekaHttpClient；客户端模块的 Jersey 分支只给已有的 OptionalArgs 装 TLS，这两样 Bean 不在这里造（服务端自动装配里固定造 Jersey 那一套）。各实现约定 HTTP 错误码不抛异常，原样装进 EurekaHttpResponse 交给库处理。",
+    "slot": "自定义 TransportClientFactories 或 AbstractDiscoveryClientOptionalArgs Bean 即可顶掉默认（ConditionalOnMissingBean）；EurekaHttpClient Bean 只顶掉配置服务器引导阶段用的那一个；开关 eureka.client.jersey.enabled、eureka.client.webclient.enabled；TLS 由 eureka.client.tls 配置。",
+    "check": "启动时：没走 Jersey、开了 webclient 却没有 WebClient 类，WebClientNotFoundConfiguration 构造器抛 IllegalStateException。「错误码不抛异常」仅约定。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/DiscoveryClientOptionalArgsConfiguration.java",
+     137,
+     171
+    ],
+    "slot": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/RestClientTransportClientFactories.java",
+     35,
+     48
+    ],
+    "check": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/DiscoveryClientOptionalArgsConfiguration.java",
+     124,
+     134
+    ]
+   }
+  },
+  {
+   "id": "Z23-11",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "PartitionHandler.java:69-70 构造时按配置定提取器和选择器，:99-113 固定取键、选分区、取模；:145-182 对多个同类 bean 做断言，缺省是内部类 DefaultPartitionSelector(:190)。调用点在四个类里，都只经 determinePartition。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionHandler.java",
+     99,
+     124
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionHandler.java",
+     190,
+     200
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionHandler.java",
+     145,
+     156
+    ]
+   }
+  },
+  {
+   "id": "Z26-06",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "DeserializationExceptionHandler.java:25-46 是四值枚举；AbstractKafkaStreamsBinderProcessor.java:315-336 按绑定级值覆盖处理器类，KafkaStreamsBinderUtils.java:126-135 选死信时打开死信开关，KafkaStreamsMessageConversionDelegate.java:287-331 处理框架侧的失败支。按配置选一档做法，使用者加不了新档。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+     315,
+     342
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/SkipAndContinueExceptionHandler.java",
+     33,
+     45
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z28-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "BusBridge.java:23 只有 send；RemoteApplicationEventListener.java:46 经它发；BusStreamAutoConfiguration.java:40 缺省装 StreamBusBridge，JGroupsBusAutoConfiguration.java:36 排在它前面，JGroupsBusBridge.java:49-51 收到后交 Consumer。两个自带实现，启动时定一个。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/RemoteApplicationEventListener.java",
+     39,
+     48
+    ],
+    "slot": [
+     "spring-cloud-stream/bus/spring-cloud-starter-bus-jgroups/src/main/java/org/springframework/cloud/bus/jgroups/JGroupsBusBridge.java",
+     65,
+     78
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z28-11",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "SubjectNamingStrategy.java:35 只有 toSubject；AvroMessageConverterAutoConfiguration.java:78-87 反射按配置类名造实例，失败抛 IllegalStateException；AvroSchemaRegistryClientMessageConverter.java:262-264、:294 固定在登记前调它。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+     286,
+     297
+    ],
+    "slot": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/QualifiedSubjectNamingStrategy.java",
+     27,
+     36
+    ],
+    "check": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroMessageConverterAutoConfiguration.java",
+     78,
+     87
+    ]
+   }
+  },
+  {
+   "id": "Z30-05",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "ClientAuthenticationFactory.java:106-121 是封闭 switch，由配置项决定；断言并非每个分支都有（awsEc2 :186-201、awsIam :203-232 没有必填断言）。VaultReactiveConfiguration.java:127-153 的优先级与条目一致。",
+   "fix": {
+    "fixed": "按 spring.cloud.vault.authentication 走 switch，每个分支用配置拼出一个 ClientAuthentication，多数分支先断言必填项或依赖库（AWS 两种不在这里断言）；NONE 时认证对象和会话组件不建；响应式路径优先用 AuthenticationStepsFactory bean，其次认证对象本身，只接受 token 认证或可给出登录步骤的实现。",
+    "check": "启动时：枚举绑定拒绝拼错的值；不少分支用 Assert 或异常查必填项和依赖库；响应式路径不支持的认证对象抛 IllegalStateException。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/ClientAuthenticationFactory.java",
+     104,
+     123
+    ],
+    "slot": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/ClientAuthenticationFactory.java",
+     340,
+     355
+    ],
+    "check": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultReactiveConfiguration.java",
+     136,
+     153
+    ]
+   }
+  },
+  {
+   "id": "Z01-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "CompositeDiscoveryClient.java:41 按 order 排序，:53-58 第一个非空作数，:67-72 取并集；ReactiveCompositeDiscoveryClient.java:84-101 是合并、竞速、switchIfEmpty 三条路。认领只在部分路径成立，部分恰当。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/discovery/composite/CompositeDiscoveryClient.java",
+     50,
+     61
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/discovery/DiscoveryClient.java",
+     48,
+     62
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z05-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "CompositePropertyPathNotificationExtractor.java:45-55 排序后第一个非空胜出；内置项 :60 是 LOWEST-200，Github 为 -300（GithubPropertyPathNotificationExtractor.java:27），Bitbucket、Gitea、Gitee、Gitlab、Gogs 为 -100，所以内置项并不排在最后，原说明的「兜底」会让人读错顺序。",
+   "fix": {
+    "fixed": "组合提取器把登记的提取器加上内置的只认 path 字段的一项按 @Order 排序，挨个调 extract，第一个返回非空的胜出；都返回空时端点返回空集合、什么都不做。内置项优先级是 LOWEST_PRECEDENCE-200，只排在 GitHub(-300)之后，先于 Bitbucket、Gitea、Gitee、GitLab、Gogs(-100)和没标 @Order 的自定义项。带 commits 的几家另有公共基类：先认请求头，再从 commits 取增删改路径，最后取仓库地址。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/CompositePropertyPathNotificationExtractor.java",
+     40,
+     58
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/GithubPropertyPathNotificationExtractor.java",
+     27,
+     38
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-08",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "MultipleJGitEnvironmentRepository.java:169-190 按 repos 顺序匹配、失败或空则继续，:191-207 落默认仓库并在 main 失败时试 master；:78-108 启动时继承父配置并逐个 afterPropertiesSet，uri 断言在 JGitEnvironmentRepository.java:313。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+     168,
+     194
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+     307,
+     318
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+     311,
+     318
+    ]
+   }
+  },
+  {
+   "id": "Z07-06",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "TransportConfigCallbackFactory.java:59-72 依次是自定义回调、逐个 canHandle、SSH 兜底；EnvironmentRepositoryConfiguration.java:210-211 用 orderedStream 收集；自带两个 provider。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/TransportConfigCallbackFactory.java",
+     54,
+     73
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/AzureDevOpsWorkloadIdentitySupport.java",
+     40,
+     51
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z07-07",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "GitCredentialsProviderFactory.java:68-93 是写死的 if 链，第一个成立的胜出；awsCodeCommitEnabled 只有 :116 的 setter，源码里没有配置项绑定它。可整体换掉工厂 bean（EnvironmentRepositoryConfiguration.java:217-220），按部分保留。",
+   "fix": {
+    "slot": "使用者可声明自己的 GitCredentialsProviderFactory bean 顶掉默认（ConditionalOnMissingBean）；awsCodeCommitEnabled 只能在这个 bean 上用 setter 关，没有配置项。新增一种要改 createFor。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/GitCredentialsProviderFactory.java",
+     65,
+     94
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+     214,
+     223
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z10-07",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "SmartCompositeMessageConverter.java:71-85 挨个试；:83、:165-173 表明抛异常后若 MessageConverterHelper 要求失败会立即抛 MessageConversionException，不一定换下一个。ContextFunctionCatalogAutoConfiguration.java:165-184 定顺序；SimpleFunctionRegistry.java:1234-1239 在返回 null 后还会试 JSON 和 ConversionService。",
+   "fix": {
+    "fixed": "装配时用户的转换器在前（Spring 自带包的过滤掉），再接 JSON、字节、字符串；转换时取快照挨个试，返回非 null 即停；抛异常记日志，没有 MessageConverterHelper 要求立即失败时换下一个；出参按 content-type 逗号列表和通配类型逐个试。",
+    "check": "运行时：MessageConverterHelper 要求失败时抛 MessageConversionException；否则都转不了返回 null，函数目录再拿负载试 JSON 和 ConversionService，还不行就原样用负载。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/SmartCompositeMessageConverter.java",
+     66,
+     88
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     158,
+     165
+    ],
+    "check": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/SmartCompositeMessageConverter.java",
+     165,
+     174
+    ]
+   }
+  },
+  {
+   "id": "Z12-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "RoutePredicateHandlerMapping.java:132-143 filterWhen 加 next 取第一条，:135-141 把直接抛出的异常当不匹配，:102-108 无命中清缓存体返回空；CachingRouteLocator.java:65 排序。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java",
+     131,
+     151
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/AsyncPredicate.java",
+     60,
+     72
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java",
+     135,
+     143
+    ]
+   }
+  },
+  {
+   "id": "Z13-02",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "NettyRoutingFilter.java:119-122、ForwardRoutingFilter.java:66、FunctionRoutingFilter.java:102-105 各自先查标记和协议名再置标记；ServerWebExchangeUtils.java:204 只是写属性。认领由各过滤器自写、无人认领处理缺失，部分恰当。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+     115,
+     124
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/FunctionRoutingFilter.java",
+     98,
+     108
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z22-06",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "SpringEncoder.java:100-103 表单类先走表单编码器，:116-162 逐个 canWrite，首个写出即返回，:163-168 抛 EncodeException；名单在 FeignHttpMessageConverters.java:52-72 收集。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringEncoder.java",
+     116,
+     131
+    ],
+    "slot": [
+     "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+     52,
+     72
+    ],
+    "check": [
+     "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringEncoder.java",
+     162,
+     169
+    ]
+   }
+  },
+  {
+   "id": "Z24-11",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "ContentTypeConfiguration.java:50-56 过滤并交工厂，CompositeMessageConverterFactory.java:73-97 用户项在前、统一内容类型解析器，:166-167 合成 CompositeMessageConverter；认领循环确实不在本仓库。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/ContentTypeConfiguration.java",
+     45,
+     57
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/converter/ObjectStringMessageConverter.java",
+     53,
+     71
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z26-09",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "部分",
+   "why": "KeyValueSerdeResolver.java:243-255 配置类优先，SerdeResolverUtils.java:89-113 依次试匹配 Bean、Kafka 自带、非自带的缺省、JSON、回退；KeyValueSerdeResolver.java:110-115 非原生解码时值按字节。顺序写死在方法里。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/SerdeResolverUtils.java",
+     80,
+     114
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/SerdeResolverUtils.java",
+     142,
+     163
+    ],
+    "check": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KeyValueSerdeResolver.java",
+     108,
+     120
+    ]
+   }
+  },
+  {
+   "id": "Z30-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S04",
+   "fit": "贴合",
+   "why": "SecretBackendFactories.java:46-60 跳过未启用项、无人认领记 warn，:70-75 第一个 supports 为真的 createMetadata 后 break；四个模块的 spring.factories 各登记一个工厂。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/SecretBackendFactories.java",
+     65,
+     78
+    ],
+    "slot": [
+     "spring-cloud-vault/spring-cloud-vault-config-databases/src/main/java/org/springframework/cloud/vault/config/databases/VaultConfigDatabaseBootstrapConfiguration.java",
+     112,
+     121
+    ],
+    "check": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/SecretBackendFactories.java",
+     46,
+     60
+    ]
+   }
+  }
+ ]
+}

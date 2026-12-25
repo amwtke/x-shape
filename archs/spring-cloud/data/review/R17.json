@@ -1,0 +1,229 @@
+{
+ "shape": "X12",
+ "verdicts": [
+  {
+   "id": "Z01-13",
+   "verdict": "drop",
+   "why": "CompatibilityVerifier 是包内可见的单方法接口（CompatibilityVerifier.java:26），全部源码里只有 SpringBootVersionVerifier 一个实现，外部模块写不了新的；CompositeCompatibilityVerifier.java:39-59 只是启动时的一个循环，够不上 METHOD 里「单方法接口要有两种以上实现」的线。"
+  },
+  {
+   "id": "Z02-07",
+   "verdict": "move",
+   "to": "X02/S32",
+   "why": "被装进去的那一层跑在 Spring Web 的拦截器链、过滤函数链上，本仓库只往里加一个（LoadBalancerAutoConfiguration.java:167-169），按 S41 的尺度链不算这里的；剩下的本仓库机制是「就地打 @LoadBalanced 标记，后处理器找出来装配」（AbstractLoadBalancerBlockingBuilderBeanPostProcessor.java:49-57），问的是清单怎么来。"
+  },
+  {
+   "id": "Z04-02",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "ServiceInstanceListSupplierBuilder.java:384-394 先建最里层再按 with 次序逐层包，DelegatingServiceInstanceListSupplier.java:32-41 持有下一层并断言非空，各层自己调 getDelegate().get()（ZonePreferenceServiceInstanceListSupplier.java:80）；别人用 with(DelegateCreator) 加层。"
+  },
+  {
+   "id": "Z05-02",
+   "verdict": "keep",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "WebhookValidatorFilter.java:85-91 问所有认领这个请求的校验器，任一个否决或一个都没认领就 403；没装配校验器时用恒拒绝实现顶上（40-47 行），新校验器以 bean 接入。"
+  },
+  {
+   "id": "Z05-07",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ConfigServerConfigDataLoader.java:92-105 取到拦截器就把 doLoad 当下一步交给它，调不调、调几次由它定；注册处只有一个位置（ConfigServerBootstrapper.java:58-61，缺省实现用 registerIfAbsent）。",
+   "gap": "只挂得上一个拦截器，不能叠层，没有层序；拦截器接口和被包的加载方法不同形（拿到 LoadContext 加 invocation）。"
+  },
+  {
+   "id": "Z06-13",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "两个套层都实现 EnvironmentRepository 并持有下一层（EnvironmentEncryptorEnvironmentRepository.java:71-80，ObservationEnvironmentRepositoryWrapper.java:88 起），套法写在构造器和 ConfigServerMvcConfiguration.java:128-132 里。",
+   "gap": "层写死在装配代码里，别人没有地方登记新的一层，只能给解密层提供 EnvironmentEncryptor 和覆盖项。"
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ConsulConfigDataLoader.java:54-62 与配置客户端的同形代码各写各的：有拦截器就把 doLoad 交给它；ConsulBootstrapper.java:59 只有一个位置，ConsulRetryBootstrapper.java:63 用 registerIfAbsent 放重试实现。",
+   "gap": "只挂得上一个拦截器，不能叠层，没有层序；拦截器接口和被包的加载方法不同形。"
+  },
+  {
+   "id": "Z10-08",
+   "verdict": "keep",
+   "variant": "S22",
+   "fit": "贴合",
+   "why": "SmartCompositeMessageConverter.java:165-173 挨个问全部 MessageConverterHelper，任一返回 true 就抛异常，缺省都返回 false（MessageConverterHelper.java:33-51），helper 按 bean 类型现取（ContextFunctionCatalogAutoConfiguration.java:186-187）。"
+  },
+  {
+   "id": "Z10-11",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry.java:722-734 只有一个 functionAroundWrapper 字段，线程标记防重入；FunctionAroundWrapper.java:44-56 的 apply 是 final，子类只写 doApply。",
+   "gap": "只能挂一层，没有层序；响应式入参和集合出参不走这一层（FunctionAroundWrapper.java:47-53）。"
+  },
+  {
+   "id": "Z10-12",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "SimpleFunctionRegistry.java:1230-1231 转入参前用返回值替换消息，955-956 与 1123 拿返回值替换结果；接口三个方法都有直通缺省（FunctionInvocationHelper.java:43-66），实现是一个可顶掉的 bean（CloudEventsFunctionExtensionConfiguration.java:38-40）。",
+   "gap": "固定点上调一个回调，用返回值替换正在处理的数据：S20 不能改结果，S22 只给过不过，S43 是启用前改缺省对象，S41 要包住下一步。"
+  },
+  {
+   "id": "Z11-09",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ServerlessMVC.java 的 ProxyFilterChain.doFilter（ServerlessMVC.java:288-304）按迭代器逐个调 Filter，每层自己调 chain 才往里走，末尾固定接 ServletFilterProxy（262-264 行的 initFilterList），执行过的链再调会被 Assert 拒绝。",
+   "gap": "过滤器接口、链接口和登记入口是 Servlet 规范与 Spring Boot 的；本框架只实现遍历、末端接 DispatcherServlet 和错误转发这一段。"
+  },
+  {
+   "id": "Z12-07",
+   "verdict": "merge",
+   "into": "Z13-01",
+   "why": "同一条链：FilteringWebHandler.java:118-162 的合并、排序、逐个调用正是 Z13-01 的固定流程，一边记执行、一边记接口；留写得更全的 Z13-01。"
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "GlobalFilter.java:44 的过滤器拿到 chain 自己决定调不调；FilteringWebHandler.java:118-125 把全局和路由过滤器合并按次序排，140-160 按下标逐个调用；别人声明 GlobalFilter bean 或写过滤器工厂接入。"
+  },
+  {
+   "id": "Z13-15",
+   "verdict": "keep",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "ShortcutConfigurable.java:217-229 解析 bean 引用前先拒绝环境类 bean，非严格模式再问 beanAccessPredicate，不过抛 AccessException；没登记时缺省全拒（264-268 行）。",
+   "gap": "只能登记一个判断 bean，不是依次问多个；缺省的严格模式下根本不问它，只允许整个引用一个 bean（223-225 行）。"
+  },
+  {
+   "id": "Z14-05",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ModifyRequestBodyGatewayFilterFactory.java:93-97 解码后用 rewriteFunction 的返回值当新请求体，101-121 去掉长度头、编码、换请求再往下传，出错释放缓冲（122-148 行）；回调返回空时还会以 null 再调一次。",
+   "gap": "固定点上登记一个改值回调，返回值替换在途数据：不表决（S22），不是改缺省对象（S43），回调也不包住链（S41）。"
+  },
+  {
+   "id": "Z14-06",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ModifyResponseBodyGatewayFilterFactory.java:189 换掉响应对象，writeWith 里解码、调 rewriteFunction（245 行）、编码、补长度头；次序固定在写响应过滤器之前（194 行）；RemoveJsonAttributesResponseBody 工厂复用同一回调。和请求侧各有各的代码，不合并。",
+   "gap": "同 Z14-05：改值回调，返回值替换响应体；接入用了装饰响应对象，但别人填的是函数不是一层包装。"
+  },
+  {
+   "id": "Z16-03",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "FilterFunctions.java:52 起用 ofRequestProcessor、ofResponseProcessor 把函数包成 HandlerFilterFunction；RouterFunctionHolderFactory.java:289-304 固定先挂低优先级、再挂配置里的、最后挂高优先级过滤器。",
+   "gap": "过滤器接口和链的执行是 Spring 的 HandlerFilterFunction；网关固定的是装配次序、两种包装和一组现成过滤器，只改请求或只改响应的那两类不能决定是否往下传。"
+  },
+  {
+   "id": "Z19-10",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "KubernetesEnvironmentRepository.java:114-123 对每个供给者取一批属性源并追加进 Environment，供给者是注入的 bean 列表（KubernetesConfigServerAutoConfiguration.java:63-68），单个环境名出错只告警。",
+   "gap": "每个回调各交一批条目、由框架拼起来：不表决，也不是改一个填好缺省的对象；供给者之间没有声明次序，拼完不校验。"
+  },
+  {
+   "id": "Z21-02",
+   "verdict": "keep",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "EurekaHealthCheckHandler.java:162-171 递归收集每个检查项的状态交 StatusAggregator 合成，143-154 只在运行中返回结果；新检查项声明 bean 即参与（119-121 行）。",
+   "gap": "合并规则在仓库外的 StatusAggregator 且可整个替换；结果是几档实例状态而不是放行或拒绝；是被 Netflix 客户端定时询问，不在请求主路径上。"
+  },
+  {
+   "id": "Z22-03",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "FeignCircuitBreakerInvocationHandler.java:99-126 把每个接口方法的调用放进熔断器，失败时调回退对象的同名方法；层是框架写死的一层，使用者填的是回退类和取名器（FeignCircuitBreakerTargeter.java:55-108）。",
+   "gap": "只有框架这一层，换掉原调用处理器，别人没有地方再叠层或排层序；回退实现是替身不是套层。"
+  },
+  {
+   "id": "Z22-08",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "缺省链在 FeignClientsConfiguration.java:115 写死（OptionalDecoder 套 ResponseEntityDecoder 套 SpringDecoder），认得的类型自己处理、否则交 delegate（ResponseEntityDecoder.java:65，PageableSpringEncoder.java:105）。和 Z06-13 同一尺度。",
+   "gap": "层写死在装配代码里，没有登记新层、定层序的地方；使用者只能整个换掉 bean，或借 Feign 自己的 Capability。"
+  },
+  {
+   "id": "Z22-09",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "FeignBlockingLoadBalancerClient.java 实现 feign.Client 并持有 delegate，execute 里选实例、改地址后调内层，无实例直接回 503；套哪个内层写死在三套装配里（HttpClient5FeignLoadBalancerConfiguration.java:64）。和 Z29-08 同一尺度。",
+   "gap": "只有框架这一层，内层客户端可换，但没有登记更多层、定层序的地方。"
+  },
+  {
+   "id": "Z29-08",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ObservationApplicationRunnerBeanPostProcessor 把每个 ApplicationRunner 换成持有原对象的同接口包装，已包过的不再包；ObservationApplicationRunner.java:58-75 开观测、调 delegate.run、记错、停止。",
+   "gap": "只有框架自己这一层，别人没有地方登记层，层序不在任何地方定。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围是 data/files/Z*.txt 的 2219 个文件。接口名 interface *(Interceptor|Filter|Wrapper|Decorator|Validator|Verifier|Authorizer|Checker|Matcher|Voter|Predicate|Condition)：命中 17+22 处（有重叠），逐个对账本，没有漏记的链或表决；ReregistrationPredicate、PresenceChecker 已在 Z08-01、Z09-04 里。",
+  "S41：private ... delegate 字段 52 行、class *(Wrapper|Decorator|Delegating*) 31 处，按文件对账本，都归了已有机制或 ext；观测包装熔断器（Z02-01）、路由缓存（Z12-06）、模式客户端缓存（Z28-07）已记在别的构形下。没有补充。",
+  "S22：allMatch|anyMatch|noneMatch 命中 55 处，只有 WebhookValidatorFilter.java:88 是表决；StatusAggregator|getAggregateStatus|Health.down 命中 23 处，表决只有 Eureka 状态处理器（Z21-02），Kafka 绑定器健康检查是固定步骤（Z25-09）。",
+  "S22 实例过滤与谓词组合：List<*Predicate|Validator|Verifier...> 字段和 Predicate<> 字段过了一遍；AsyncPredicate 的与或非是路由匹配条件（Z12-01、Z12-03），Kubernetes 服务过滤是单个 SpEL 判定（Z20-05），实例过滤是供给链的层（Z04-02）。没有补充。",
+  "NEW（值进值出、各交一份）：interface *(Helper|Transformer|Enhancer|Rewrite*|Modifier|Mutator|Supplier|Contributor|Provider|Callback|Listener|Hook|Lifecycle|Processor) 命中 45 处，逐个对账本。MVC 版的 BodyFilterFunctions.RewriteFunction/RewriteResponseFunction（BodyFilterFunctions.java:105-192）和 Z14-05、Z14-06 是平行实现，已记在 Z16-05（X04/S07），不重复补充，归属需主持人统一。",
+  "账本 none:UTIL|GLUE|BASE|ALG 共 110 个文件按 delegate|chain|Interceptor|filter(|proceed|Predicate|Validator|allMatch|anyMatch|noneMatch|Function<请求响应消息> 搜正文，命中 11 个，逐个看了命中行：两个 ProxyExchange 是客户端调用器（Function 只做结果转换），OAuth2 装配是注释和普通装配，其余是工具、算法或单纯过滤列表，没有漏记。"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "改值回调（值进值出）",
+   "rule": "固定点上是不是只调一个回调，并用它的返回值替换正在处理的那份数据？",
+   "ids": [
+    "Z10-12",
+    "Z14-05",
+    "Z14-06"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "各交一份、框架合并",
+   "rule": "多个回调是不是各自返回自己的一批条目、彼此看不到也不改别人的，最后由框架拼成一份？",
+   "ids": [
+    "Z19-10",
+    "Z13-16"
+   ]
+  },
+  {
+   "variant": "S22",
+   "name": "没人认领或没人登记就拒绝",
+   "rule": "一个检查者都没有时，缺省结果是拒绝吗？",
+   "ids": [
+    "Z05-02",
+    "Z13-15"
+   ]
+  },
+  {
+   "variant": "S41",
+   "name": "单层包装（只挂得上一个）",
+   "rule": "别人能不能在这个调用上再叠一层并决定它排在第几层？不能的是这一种。",
+   "ids": [
+    "Z05-07",
+    "Z08-04",
+    "Z10-11",
+    "Z22-09",
+    "Z29-08"
+   ]
+  }
+ ]
+}

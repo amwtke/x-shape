@@ -1,0 +1,65 @@
+{
+ "pages": [
+  {
+   "page": "own/x7/NEW-delayed-retry-queue.md",
+   "claims": 34,
+   "wrong": [
+    {
+     "was": "熔断打开时两边都不取，downstreamOk 是「熔断器没打开时为 true」，半开时放少量请求过去",
+     "now": "downstreamOk 回答「现在发请求会不会放行」，打开时间到了也算会；给出接熔断页 Breaker 的 wouldTry",
+     "proof": "熔断页骨架 Breaker.acquire 里才从打开转半开；本页打开时不取消息，按状态判断永远不恢复"
+    },
+    {
+     "was": "被熔断拒掉（半开名额用完）的调用按普通 RuntimeException 计一次",
+     "now": "抛 NotSent，不确认、不算次数",
+     "proof": "页内骨架 Worker.attempt"
+    },
+    {
+     "was": "死信的取、列、改状态和 DeadLetterDesk 从死信页原样抄",
+     "now": "列出要抄的部分和要改的两个名字（BookPaidOrder、PaidOrderConsumer.reason）",
+     "proof": "两页拼合编译：原样抄引用了本页没有的类型"
+    },
+    {
+     "was": "带 0 就永远试不完",
+     "now": "带一个很大的负数就几乎试不完",
+     "proof": "次数从 0 起是正常情形"
+    },
+    {
+     "was": "按位点的队列只是不确认不会重给",
+     "now": "只是不确认，运行中的消费者照样往下读",
+     "proof": "重启后仍会重给"
+    },
+    {
+     "was": "规则 8 检查：快照的三个数和队列实际一致",
+     "now": "条数、待处理数一致，最老时间不为空（它是近似值）",
+     "proof": "同一规则里写明最老时间是近似值"
+    },
+    {
+     "was": "写不进去时主队列这个分区停在这条上",
+     "now": "它所在的主队列分区或重试档停在这条上",
+     "proof": "页内骨架 RetryWorker.step"
+    },
+    {
+     "was": "减少档位前先把多出来的队列消费完",
+     "now": "先调小 totalAttempts，等多出来的队列空了再删档",
+     "proof": "不改次数新失败还会进靠后的档；Failures 构造要求队列数等于档位数"
+    }
+   ],
+   "skel": [
+    "加 NotSent，attempt 里单独接住不计次数",
+    "attempt 里处理抛 Error 时告警后再抛，原来只靠线程死掉",
+    "接口注释：append 会被多线程调；depth 和 oldestFirstFailure 别的线程会调，客户端非线程安全要另查",
+    "Points 和 downstreamOk 的约定改注释"
+   ],
+   "added": [
+    "边界：确认一直失败会不断多出重试链；一处理就弄死进程的消息不记数；信封超过单条上限永远写不进；停取时按位点客户端可能退组（推断）"
+   ],
+   "unsure": [
+    "没接真实消息中间件和数据库，强杀只用抛 Error 加按已确认位置重建模拟",
+    "熔断页 Breaker 和本页消费者没接在一起跑，只分别跑过",
+    "延时投递、过期转投两种做法没跑也没查文档",
+    "停取过久退出消费组是按常见客户端行为推断"
+   ]
+  }
+ ]
+}

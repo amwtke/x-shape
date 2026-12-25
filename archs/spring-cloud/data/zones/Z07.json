@@ -1,0 +1,367 @@
+[
+ {
+  "id": "Z07-01",
+  "name": "密文自带选钥前缀，按它找加解密器（TextEncryptorLocator）",
+  "what": "密文或待加密文本前面可以带 {键:值} 前缀，服务端按前缀和应用名、profile 找到这次该用哪把钥匙，同一个服务能同时用多把钥匙。",
+  "fixed": "调用方固定三步：EnvironmentPrefixHelper.getEncryptorKeys 把 name、profiles 和前缀解析成一张键值表，locator.locate(keys) 取 TextEncryptor，stripPrefix 后加密或解密。环境解密、资源解密、/encrypt 与 /decrypt 端点、LocatorTextEncryptor 都走这三步；加密端点再用 addPrefix 把前缀拼回密文。",
+  "slot": "实现 TextEncryptorLocator 一个方法 locate 并声明成 bean，默认装配就让位（ConditionalOnMissingBean）；自带 KeyStoreTextEncryptorLocator（按 {key:别名}{secret:口令名} 从密钥库取）和 SingleTextEncryptorLocator（忽略前缀只有一把）。KeyStore 版里口令名到口令的转换还可换 SecretLocator。",
+  "check": "运行时。端点在 locator 或取到的加解密器为 null 时抛 KeyNotInstalledException；解密时抛错换成 InvalidCipherException。不认识的前缀键没有人拦，实现忽略它。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/TextEncryptorLocator.java",
+    30,
+    "locate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/EnvironmentPrefixHelper.java",
+    65,
+    "getEncryptorKeys"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/CipherEnvironmentEncryptor.java",
+    74,
+    "locate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/KeyStoreTextEncryptorLocator.java",
+    84,
+    "locate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EncryptionAutoConfiguration.java",
+    53,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "请求里带钥匙、按钥匙取处理者这一点对得上；但没有多家实现各自登记键的匹配表：钥匙选的是密钥库里的一把密钥（数据），查法写在唯一生效的那个 locator 里，整个 locator 由装配条件在启动时选定。",
+  "also": [],
+  "refine": "钥匙写在数据本身的前缀里（自描述密文），不靠请求参数"
+ },
+ {
+  "id": "Z07-02",
+  "name": "配置返回前逐个解密器改写（EnvironmentEncryptor）",
+  "what": "环境仓库取回的配置里带 {cipher}、{vault} 的值，在返回前由登记的解密器挨个处理。",
+  "fixed": "外层仓库 EnvironmentEncryptorEnvironmentRepository（environment 包，Z06）取到 Environment 后，按 List 顺序把它交给每个 EnvironmentEncryptor，前一个的输出是后一个的输入，全部跑完再叠加 overrides。自带两个实现都复制一份 Environment，只处理自己前缀的值；失败时默认把键改名 invalid.原名、值换成 <n/a>，不中断整次请求。",
+  "slot": "实现 EnvironmentEncryptor.decrypt(Environment) 并声明成 bean，ConfigServerMvcConfiguration 按 List 注入。自带 CipherEnvironmentEncryptor、VaultEnvironmentEncryptor。",
+  "check": "编译器只管签名。单个值解不开由实现自己兜底（记日志、改名成 invalid.）；实现抛出的其它异常直接让请求失败。「只碰自己前缀的值、解不开不放原文」仅约定。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/EnvironmentEncryptor.java",
+    30,
+    "decrypt"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/ConfigServerMvcConfiguration.java",
+    129,
+    "EnvironmentEncryptorEnvironmentRepository"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/CipherEnvironmentEncryptor.java",
+    68,
+    "{cipher}"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/vault/VaultEnvironmentEncryptor.java",
+    62,
+    "{vault}"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/ConfigServerMvcConfiguration.java",
+    71,
+    "environmentEncryptors"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤链的「按顺序挨个执行、靠一个对象往下传」对得上；顺序只是 bean 注入顺序，没有按名字声明；循环在 environment 包（Z06）。",
+  "also": [],
+  "refine": "每步按值的前缀认领自己要处理的条目"
+ },
+ {
+  "id": "Z07-03",
+  "name": "按文件扩展名挑资源解密器（ResourceEncryptor）",
+  "what": "以纯文本方式取配置文件时，按扩展名找对应格式的解密器，把文件里的 {cipher} 值原地换成明文。",
+  "fixed": "ResourceEncryptorConfiguration 把每个解密器按 getSupportedExtensions() 逐个放进一张 Map；ResourceController 取到文件、替换占位符后，开关打开时按小写扩展名查表，查到调 decrypt，查不到只告警并原样返回。解析出值、按前缀选钥匙的公共部分在 AbstractCipherResourceEncryptor。",
+  "slot": "实现 ResourceEncryptor（getSupportedExtensions、decrypt）；自带 json、properties、xml、yml/yaml 四个。表在 resourceEncryptors() 里手写 new 出来，没有自动收集，要加一种得换掉这个 Map bean。",
+  "check": "运行时：查不到扩展名打 warn 不报错；两个实现声明同一扩展名时后放的覆盖，无检查。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/ResourceEncryptor.java",
+    32,
+    "getSupportedExtensions"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/ResourceEncryptorConfiguration.java",
+    63,
+    "getSupportedExtensions"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/ResourceController.java",
+    192,
+    "resourceEncryptorMap"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/CipherResourceXmlEncryptor.java",
+    74,
+    "decrypt"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/AbstractCipherResourceEncryptor.java",
+    87,
+    "decryptValue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "接口声明自己支持哪些键、按键查表分发都有；缺自动登记，表由装配类手工建，键冲突无检查。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-04",
+  "name": "按 profile 选后端、默认回落到 Git（EnvironmentRepositoryConfiguration）",
+  "what": "决定配置从哪种后端读：激活哪个 profile 就装哪个仓库，什么都没有就用 Git；装了多个时包成一个组合仓库。",
+  "fixed": "每种后端两段装配：有对应类库时注册 XxxEnvironmentRepositoryFactory；激活对应 profile 时用工厂和属性 build 出仓库 bean。当前容器里没有任何 EnvironmentRepository 时 DefaultRepositoryConfiguration 装 Git；CompositeConfiguration 把所有仓库聚合成 @Primary 的组合仓库，有 SearchPathLocator 时换成能找文件路径的版本。",
+  "slot": "使用者设 spring.profiles.active（git、native、vault、jdbc 等，可多个），或自己声明 EnvironmentRepository bean 顶掉默认。框架内加一种后端要在 @Import 清单和本文件里加配置类。仓库接口与实现在 environment 包（Z06）。",
+  "check": "启动时：条件不满足就不装配；profile 名写错时静默落到默认 Git，缺 git uri 时由 GitUriFailureAnalyzer 给出提示。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    432,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    447,
+    "native"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    453,
+    "build"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/CompositeConfiguration.java",
+    48,
+    "searchPathCompositeEnvironmentRepository"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    138,
+    "Import"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "多套实现都在、由配置指定哪套生效对得上；但只在启动时定、运行中不能换，且可以同时激活多套再聚合；清单是手写的 @Import。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-05",
+  "name": "composite 清单逐项按类型找工厂建仓库（CompositeEnvironmentBeanFactoryPostProcessor）",
+  "what": "让使用者在配置里写一个有序的仓库列表（同一类型可以出现多次），启动时照单逐个建出仓库 bean。",
+  "fixed": "读 spring.cloud.config.server.composite[]，对第 i 项：按 type 找 bean 名以它开头的 EnvironmentRepositoryFactory，从工厂的泛型参数取出属性类，绑定 composite[i] 到属性对象，没设 order 就取 i+1，再注册属性和仓库两个 bean 定义。是否用带查找路径的组合仓库由 OnSearchPathLocatorPresent 按各项仓库类型决定；原生镜像由 AOT 处理器生成同样的注册代码。",
+  "slot": "新后端：实现 EnvironmentRepositoryFactory<仓库, 属性>（接口在 environment 包，Z06），用 @Bean 方法注册、bean 名以类型名开头；属性类实现 EnvironmentRepositoryProperties。使用者只在列表里加一项。",
+  "check": "启动时：找不到工厂时 factoryName 为 null，在取 bean 定义处抛异常，没有专门提示；工厂不是 @Bean 方法定义的会断言失败；两个工厂名同前缀时取第一个，无检查。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/CompositeEnvironmentBeanFactoryPostProcessor.java",
+    57,
+    "getFactoryName"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/CompositeEnvironmentBeanFactoryPostProcessor.java",
+    71,
+    "setFactoryMethodOnBean"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/CompositeUtils.java",
+    74,
+    "startsWithIgnoreCase"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/EnvironmentRepositoryProperties.java",
+    31,
+    "setOrder"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/OnSearchPathLocatorPresent.java",
+    54,
+    "SearchPathLocator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": "清单的每一项各起一个实例，顺序由下标定"
+ },
+ {
+  "id": "Z07-06",
+  "name": "Git 传输回调：自定义优先，其余认领，最后按 SSH 配置兜底（TransportConfigCallbackFactory）",
+  "what": "给每个 Git 仓库配置挑一种传输层认证方式（云厂商令牌、按属性的 SSH、按本地文件的 SSH）。",
+  "fixed": "build(properties)：使用者给了 TransportConfigCallback bean 就直接用；否则按顺序问每个 GitTransportConfigCallbackProvider 的 canHandle，第一个认领的负责创建；都不认领按 ignoreLocalSshSettings 在两种 SSH 回调里选一个。",
+  "slot": "实现 GitTransportConfigCallbackProvider（canHandle、createTransportConfigCallback）并声明成 bean，按 orderedStream 顺序参与。自带 Google Cloud Source、Azure DevOps 两个。",
+  "check": "编译器只管两个方法；认领重叠时先到先得，无检查；都不认领不报错，走 SSH 缺省。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/TransportConfigCallbackFactory.java",
+    54,
+    "build"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/TransportConfigCallbackFactory.java",
+    65,
+    "canHandle"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/GitTransportConfigCallbackProvider.java",
+    39,
+    "canHandle"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/AzureDevOpsWorkloadIdentitySupport.java",
+    41,
+    "canHandle"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    211,
+    "orderedStream"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-07",
+  "name": "按 URI 和已给凭据挑 Git 凭据提供者（GitCredentialsProviderFactory）",
+  "what": "同样是账号口令配置，AWS CodeCommit、普通账号、密钥口令、跳过证书校验要给 JGit 不同的 CredentialsProvider。",
+  "fixed": "createFor 固定判定顺序：CodeCommit 地址 → 用户名加口令 → 密钥口令；之后 skipSslValidation 且 https 时再套一层跳过校验的提供者；都不中返回 null。",
+  "slot": "使用者可声明自己的 GitCredentialsProviderFactory bean 顶掉默认（ConditionalOnMissingBean），或关掉 awsCodeCommitEnabled。新增一种要改 createFor。",
+  "check": "无检查：不匹配返回 null，认证失败在 Git 操作时才暴露。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/GitCredentialsProviderFactory.java",
+    65,
+    "createFor"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/GitCredentialsProviderFactory.java",
+    68,
+    "canHandle"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/GitCredentialsProviderFactory.java",
+    86,
+    "GitSkipSslValidationCredentialsProvider"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    219,
+    "gitCredentialsProviderFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "按固定顺序问「这是你的吗」、第一个中的负责对得上；但各家不登记，顺序和名单写死在一个方法的 if 里，扩展只能整个换工厂。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-08",
+  "name": "HTTP 客户端先填缺省再交给定制器改（HttpClient4BuilderCustomizer）",
+  "what": "访问 Git 的 HttpClient 由框架按属性配好 SSL、代理、超时，使用者还能在 build 之前再改几项。",
+  "fixed": "HttpClient4Support.builder 先按属性填好构造器，最后按列表顺序调每个 customize，然后把构造器交出去；没有统一复核。",
+  "slot": "实现 HttpClient4BuilderCustomizer.customize(HttpClientBuilder) 并声明成 bean（接口在 environment 包，Z06），经 Git 工厂装配传进来。",
+  "check": "无：后跑的盖住先跑的和框架缺省（包括已关掉的重定向），跑完不校验。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/HttpClient4Support.java",
+    58,
+    "HttpClient4BuilderCustomizer"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/HttpClient4Support.java",
+    92,
+    "customize"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/HttpClient4Support.java",
+    86,
+    "disableRedirectHandling"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    208,
+    "customizers"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "框架先填缺省、回调按次序改同一个对象对得上；缺改完后的统一补齐和校验；只用于 Git 的 HttpClient4 这一条路。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z07-09",
+  "name": "请求里的应用名、标签、路径先过统一校验再碰文件系统（PathUtils）",
+  "what": "防止请求参数拼成目录穿越、通配符或 URL，各个入口用同一组判定。",
+  "fixed": "入口先调 isInvalidEncodedLocation（名字、标签）、isInvalidProfiles（profile），拒绝就抛 InvalidEnvironmentRequestException；拼出文件后 GenericResourceRepository 再查 isInvalidPath、isInvalidEncodedPath，并用 checkResource 确认结果仍在允许的目录下。",
+  "slot": "新加的入口或后端自己在开头调这些静态方法；没有登记点，没有可替换部分。",
+  "check": "运行时：判定不过就拒绝；漏调没有任何东西拦，仅约定。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/PathUtils.java",
+    97,
+    "isInvalidEncodedLocation"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/PathUtils.java",
+    317,
+    "checkResource"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/ResourceController.java",
+    205,
+    "isInvalidEncodedLocation"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/EncryptionController.java",
+    154,
+    "isInvalidEncodedLocation"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/GenericResourceRepository.java",
+    84,
+    "checkResource"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是对传入参数和解析结果的安全校验，不是调用场合的声明（不是 X14），没有登记的检查者（不是 X12），规则也不是数据表（不是 X03）。",
+  "also": [],
+  "refine": ""
+ }
+]

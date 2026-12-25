@@ -152,7 +152,7 @@ def cmd_show(fw, uid):
         for i in u['ids']:
             m = fw.items.get(i)
             if m is None:
-                m = dict(fw.orig[i])
+                m = dict(fw.orig.get(i) or added_item(fw, i))
                 m['dropped_why'] = drop_reason(fw, i)
             out = {k: m.get(k) for k in ('id', 'name', 'what', 'fixed', 'slot', 'check', 'shape', 'variant', 'fit', 'gap', 'also', 'anchors')}
             if m.get('dropped_why'):
@@ -191,6 +191,13 @@ def cmd_show(fw, uid):
         print('\n## 这些文件账本上归到的条目')
         for i, m in sorted(names.items()):
             print('- %s → %s：%s｜流程：%s｜你填：%s' % (i, brief(m), m['what'], m['fixed'], m['slot']))
+
+
+def added_item(fw, i):
+    """复核时补充、后来又被裁定删掉的条目不在清点结果里，从复核结果里取回原文。"""
+    r, _, n = i.partition('+')
+    doc = load('%s/review/%s.json' % (fw.data, r))
+    return dict(doc['added'][int(n) - 1], id=i, shape=doc['shape'])
 
 
 def drop_reason(fw, i):

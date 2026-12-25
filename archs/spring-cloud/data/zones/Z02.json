@@ -1,0 +1,422 @@
+[
+ {
+  "id": "Z02-01",
+  "name": "熔断器接口和工厂（CircuitBreaker / CircuitBreakerFactory，含响应式）",
+  "what": "业务代码只认一套熔断接口，Resilience4j、Spring Retry、Framework Retry 各自实现。",
+  "fixed": "调用方按 id（可带分组名）向工厂要熔断器，再调 run(任务, 降级)。不给降级时用缺省降级，抛 NoFallbackAvailableException。带分组的 create 缺省忽略分组。可观测由同接口的 ObservedCircuitBreaker 套在外面。",
+  "slot": "实现方继承 CircuitBreakerFactory 或 ReactiveCircuitBreakerFactory，写 create、configBuilder、configureDefault，再实现 CircuitBreaker。实现在 spring-cloud-circuitbreaker 仓库，由各自的自动装配注册工厂 bean。用哪一家由类路径和已有 bean 决定（如 FrameworkRetryAutoConfiguration 的 ConditionalOnMissingBean）。",
+  "check": "编译器：抽象方法必须实现。运行时：没给降级而任务失败，抛 NoFallbackAvailableException。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/CircuitBreaker.java",
+    37,
+    "run"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/CircuitBreakerFactory.java",
+    28,
+    "create"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/CircuitBreaker.java",
+    33,
+    "NoFallbackAvailableException"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryCircuitBreakerFactory.java",
+    46,
+    "create"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-02",
+  "name": "按 id 的熔断配置表（AbstractCircuitBreakerFactory.configure / configureDefault）",
+  "what": "大多数熔断器用同一套缺省配置，个别 id 单独配置。",
+  "fixed": "configure 对每个 id 取一个构建器，交给调用者改，build 后放进以 id 为键的表。实现方创建熔断器时用 computeIfAbsent 查表，查不到才用缺省配置函数生成。",
+  "slot": "使用者调 configure(consumer, ids…) 和 configureDefault；实现方提供 configBuilder(id) 和配置类型（ConfigBuilder.build）。",
+  "check": "编译器：configBuilder、configureDefault 是抽象方法，配置类型由泛型限定。id 写错不拦：这一行永远查不到，静默用缺省。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/AbstractCircuitBreakerFactory.java",
+    38,
+    "configure"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/AbstractCircuitBreakerFactory.java",
+    30,
+    "configurations"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/AbstractCircuitBreakerFactory.java",
+    66,
+    "configureDefault"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryCircuitBreakerFactory.java",
+    48,
+    "computeIfAbsent"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "表里一行是按 id 的整份配置对象，不是流程在固定点查的几个标志；查表加缺省的那一步写在各实现里，基类只管往表里放。",
+  "also": [],
+  "refine": "「整份配置按钥匙覆盖缺省」可以和「按钥匙查标志」分开。"
+ },
+ {
+  "id": "Z02-03",
+  "name": "熔断工厂的定制回调（Customizer）",
+  "what": "让使用者在工厂建好后改它的缺省配置和个别 id 的配置，不用替换工厂 bean。",
+  "fixed": "实现模块的自动装配先 new 出工厂，再按注入顺序对每个 Customizer<工厂类型> 调 customize。Customizer.once 包一层，按调用者给的键只执行一次。",
+  "slot": "使用者声明 Customizer<具体工厂> 类型的 bean。调用方在 spring-cloud-circuitbreaker 各自动装配里（FrameworkRetryAutoConfiguration、SpringRetryAutoConfiguration、Resilience4JAutoConfiguration 等）。",
+  "check": "编译器按泛型匹配具体工厂类型。回调抛异常则创建该 bean 失败。没有改完后的统一校验。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/Customizer.java",
+    31,
+    "customize"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/Customizer.java",
+    42,
+    "once"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryAutoConfiguration.java",
+    47,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "缺「全部跑完由框架统一补齐、校验」这一步；回调循环不在本分区的公共代码里，每个实现模块各写一遍。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-04",
+  "name": "HTTP 接口客户端的熔断降级表（@HttpServiceFallback + CircuitBreakerAdapterDecorator）",
+  "what": "声明式 HTTP 接口调用失败时，按服务接口和分组找到降级类里同签名的方法。",
+  "fixed": "分组配置器收集带 @HttpServiceFallback 的 bean，建「接口名或 default → 降级类」表（分组有专属声明就只用分组的，否则用无分组的），给每个分组的适配器套一层熔断。失败时按声明接口查类，没有就用 default；先找同名同参方法，再找首参为 Throwable 的同名方法；都没有抛 NoFallbackAvailableException。请求值处理器预先把方法名、参数类型、实参、声明类记进请求属性。",
+  "slot": "使用者在任一 bean 上写 @HttpServiceFallback(value=降级类, service=接口, group=组)，降级类提供 public 的同签名方法和无参构造。",
+  "check": "启动时：同一个键声明两次抛 IllegalStateException。运行时：找不到降级方法抛 NoFallbackAvailableException；降级类没有无参构造，在第一次降级时抛 FallbackProxyCreationException。方法签名启动时不核对。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/httpservice/CircuitBreakerConfigurerUtils.java",
+    75,
+    "resolveAnnotatedFallbackClasses"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/httpservice/CircuitBreakerConfigurerUtils.java",
+    109,
+    "containsKey"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/httpservice/CircuitBreakerConfigurerUtils.java",
+    164,
+    "getFallback"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/httpservice/HttpServiceFallback.java",
+    67,
+    "HttpServiceFallback"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/httpservice/CircuitBreakerAdapterDecorator.java",
+    76,
+    "circuitBreaker"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32",
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-05",
+  "name": "阻塞式负载均衡客户端接口（LoadBalancerClient / ServiceInstanceChooser）",
+  "what": "把「按服务名挑一个实例、在它上面执行请求、把地址改成实例地址」做成一组接口，拦截器和网关只依赖接口。",
+  "fixed": "拦截器从 URI 主机名取服务名，调 execute(服务名, 请求)；请求对象是「给一个实例就发出去」的回调。挑实例、回调生命周期、重建地址由实现完成。",
+  "slot": "实现 LoadBalancerClient。框架自带的实现在 spring-cloud-loadbalancer 的 blocking/client/BlockingLoadBalancerClient.java，由 BlockingLoadBalancerClientAutoConfiguration 注册。",
+  "check": "编译器：接口方法必须实现。启动时：没有这个 bean，LoadBalancerAutoConfiguration 整个不装配；@LoadBalanced 的 RestTemplate 就没有拦截器。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerClient.java",
+    42,
+    "execute"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/ServiceInstanceChooser.java",
+    45,
+    "choose"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerInterceptor.java",
+    55,
+    "execute"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+    59,
+    "BlockingLoadBalancerClient"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "框架里只有一家实现，没有「按规则选一家」，只有接口表这一层。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-06",
+  "name": "按服务名取负载均衡器（ReactiveLoadBalancer 及其 Factory）",
+  "what": "每个服务可以用不同的挑实例算法和设置，调用方按服务名要。",
+  "fixed": "调用方用 Factory.getInstance(serviceId) 取该服务的 ReactiveLoadBalancer，调 choose(请求上下文) 得到 Response；取不到或 hasServer 为假时，记 DISCARD 并回 503（阻塞式抛异常）。Factory 同时按服务名给出属性和同一作用域里的其它部件（getInstances）。",
+  "slot": "算法实现 ReactiveLoadBalancer（spring-cloud-loadbalancer 的 RoundRobinLoadBalancer、RandomLoadBalancer）；Factory 实现是同仓库 support/LoadBalancerClientFactory.java，按服务名各建子容器。",
+  "check": "编译器管接口。运行时：没有实例返回空响应，过滤器回 503。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ReactiveLoadBalancer.java",
+    50,
+    "choose"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ReactiveLoadBalancer.java",
+    62,
+    "getInstance"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ReactorLoadBalancerExchangeFilterFunction.java",
+    124,
+    "getInstance"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/RoundRobinLoadBalancer.java",
+    43,
+    "RoundRobinLoadBalancer"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/support/LoadBalancerClientFactory.java",
+    49,
+    "Factory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "实现者不登记「我能处理哪些钥匙」：按服务名各建一份，没专门配置的服务名落到缺省算法。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": "「按钥匙各建一个子容器、缺省配置打底」可以单列。"
+ },
+ {
+  "id": "Z02-07",
+  "name": "@LoadBalanced 标记装拦截器（拦截器、过滤函数和几个后处理器）",
+  "what": "给某个 HTTP 客户端加负载均衡，只要打一个标记，发请求的代码不变。",
+  "fixed": "后处理器对带 @LoadBalanced 的 RestTemplateBuilder、RestClient.Builder、WebClient.Builder 装上拦截器或过滤函数；RestTemplate 在单例全部建完后由 RestTemplateCustomizer 装；HTTP 接口分组按基地址为空或 lb 协议来装，次序固定（10）。装进去的是延迟代理，第一次请求时才解析真正实现。重试与不重试两种实现按类路径和属性二选一。",
+  "slot": "使用者打 @LoadBalanced；要换实现，提供 BlockingLoadBalancerInterceptor 或 LoadBalancedExchangeFilterFunction 类型的 bean；要对 RestTemplate 做别的改动，提供 RestTemplateCustomizer。",
+  "check": "启动时：打了标记但没有拦截器提供者，后处理器抛 IllegalStateException。运行时：延迟代理解析不到实现抛 IllegalStateException。没打标记静默不装。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalanced.java",
+    39,
+    "LoadBalanced"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/AbstractLoadBalancerBlockingBuilderBeanPostProcessor.java",
+    50,
+    "findAnnotationOnBean"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/AbstractLoadBalancerBlockingBuilderBeanPostProcessor.java",
+    62,
+    "apply"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/LoadBalancerWebClientBuilderBeanPostProcessor.java",
+    71,
+    "filter"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/DeferringLoadBalancerInterceptor.java",
+    59,
+    "getIfAvailable"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "层接口和调用链是 Spring Web 的；本框架做的是按标记决定往哪个客户端装这一层。同一链上各层的先后只有 HTTP 接口分组用 ORDER 定，其余靠追加顺序。",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": "「打标记 → 后处理器给对象装一层」可作为装层方式单列。"
+ },
+ {
+  "id": "Z02-08",
+  "name": "发出前改请求（LoadBalancerRequestTransformer / LoadBalancerClientRequestTransformer）",
+  "what": "选定实例以后、发出之前，让各模块改请求（加头、加 cookie）。",
+  "fixed": "先把地址改写成实例地址，再按 @Order 排好的列表依次调 transformRequest，前一个的返回值是后一个的输入，最后发出。阻塞和响应式流程相同。",
+  "slot": "声明对应接口的 bean。框架自带 XForwardedHeadersTransformer（两种）和 LoadBalancerServiceInstanceCookieTransformer，在 spring-cloud-loadbalancer。",
+  "check": "编译器管签名。回调抛异常则本次请求失败。改完没有校验。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerRequestTransformer.java",
+    39,
+    "transformRequest"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/BlockingLoadBalancerRequest.java",
+    52,
+    "transformRequest"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ExchangeFilterFunctionUtils.java",
+    65,
+    "transformRequest"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/LoadBalancerServiceInstanceCookieTransformer.java",
+    41,
+    "LoadBalancerServiceInstanceCookieTransformer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "对象是每次请求现场的请求，不是启用前的缺省对象；回调返回新对象而不是改同一个；没有统一校验。",
+  "also": [],
+  "refine": "「逐个改写、接力传递」的回调链可以和「改同一个对象」分开。"
+ },
+ {
+  "id": "Z02-09",
+  "name": "负载均衡请求生命周期回调（LoadBalancerLifecycle）",
+  "what": "统计、埋点等模块想知道每次负载均衡请求的开始、选中实例、结束。",
+  "fixed": "按服务名取出所有 LoadBalancerLifecycle，用 supports(上下文、响应、实例类型) 过滤；挑实例前调 onStart，发请求前调 onStartRequest，结束时调 onComplete，带 SUCCESS、FAILED 或 DISCARD（没有实例）。回调没有返回值，不能改结果。",
+  "slot": "声明实现该接口的 bean（可按服务放在子容器里）。自带实现在 spring-cloud-loadbalancer 的 stats/MicrometerStatsLoadBalancerLifecycle.java。同样的调用点还在 BlockingLoadBalancerClient、openfeign、gateway 的两个实现里。",
+  "check": "类型不匹配由 supports 过滤掉。回调抛异常没有隔离。顺序不保证（收进 Set）。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerLifecycle.java",
+    46,
+    "onStart"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerLifecycle.java",
+    62,
+    "onComplete"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerLifecycleValidator.java",
+    46,
+    "supports"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ReactorLoadBalancerExchangeFilterFunction.java",
+    88,
+    "onStart"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/stats/MicrometerStatsLoadBalancerLifecycle.java",
+    49,
+    "MicrometerStatsLoadBalancerLifecycle"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "「开始和结束成对、结束带结局」的通知可以单列。"
+ },
+ {
+  "id": "Z02-10",
+  "name": "阻塞式换实例重试（RetryLoadBalancerInterceptor + LoadBalancedRetryPolicy）",
+  "what": "请求失败或返回可重试状态码时，先在同一实例重试，次数用完换实例。",
+  "fixed": "拦截器用 RetryTemplate 包住「挑实例→发请求」。上下文记当前和上一个实例；实例为空就重新挑。命中可重试状态码时读出响应体、关掉连接、抛异常进入下一轮。InterceptorRetryPolicy 把能否再试交给 LoadBalancedRetryPolicy；用尽后恢复回调把最后一个响应还给调用方或抛最后的异常。",
+  "slot": "提供 LoadBalancedRetryFactory，给出 LoadBalancedRetryPolicy、RetryListener、BackOffPolicy。自带策略在 spring-cloud-loadbalancer 的 blocking/retry/BlockingLoadBalancedRetryPolicy.java（换实例靠把上下文里的实例置空）。",
+  "check": "编译器管接口。工厂缺省返回空策略时用 NeverRetryPolicy，即不重试。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/RetryLoadBalancerInterceptor.java",
+    78,
+    "execute"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/InterceptorRetryPolicy.java",
+    66,
+    "canRetryNextServer"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancedRetryPolicy.java",
+    44,
+    "canRetryNextServer"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/retry/BlockingLoadBalancedRetryPolicy.java",
+    81,
+    "setServiceInstance"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "阶梯固定只有「同一实例、下一实例」两级，不能登记新的级；每级只有次数，没有时限。重试循环本身是 Spring Retry 的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-11",
+  "name": "响应式换实例重试（RetryableLoadBalancerExchangeFilterFunction + LoadBalancerRetryPolicy）",
+  "what": "响应式客户端上的同实例、换实例两级重试。",
+  "fixed": "内层 retryWhen 只重发给同一实例，外层 retryWhen 重新挑实例；状态码可重试、方法允许且次数没用完时，把响应换成异常触发下一次，换实例时同实例计数清零。退避按属性配置。",
+  "slot": "提供 LoadBalancerRetryPolicy.Factory（按服务名给策略）；缺省实现是 RetryableExchangeFilterFunctionLoadBalancerRetryPolicy，参数来自 LoadBalancerProperties.Retry。",
+  "check": "编译器管接口。属性 spring.cloud.loadbalancer.retry.enabled=true 才装这个过滤函数。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableLoadBalancerExchangeFilterFunction.java",
+    162,
+    "retryWhen"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableLoadBalancerExchangeFilterFunction.java",
+    196,
+    "shouldRetryNextServiceInstance"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/LoadBalancerRetryPolicy.java",
+    43,
+    "canRetryNextServiceInstance"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/RetryableExchangeFilterFunctionLoadBalancerRetryPolicy.java",
+    44,
+    "canRetryNextServiceInstance"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "只有两级、写死在两层 retryWhen 里；没有时限。重试算子是 Reactor 的。",
+  "also": [],
+  "refine": ""
+ }
+]

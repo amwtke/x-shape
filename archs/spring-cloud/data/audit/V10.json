@@ -1,0 +1,317 @@
+{
+ "unit": "V10",
+ "results": [
+  {
+   "id": "Z01-08",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AbstractAutoServiceRegistration.java:150-168 是先钩子、register、发完成事件、最后置 running，:292-309 撤下，没有排空；failFast 在 AutoServiceRegistrationAutoConfiguration.java:40-43。构造器和 :102-108 还收 RegistrationLifecycle 钩子列表，原 slot 没写。",
+   "fix": {
+    "slot": "继承它，交出 getRegistration、getManagementRegistration、isEnabled、getConfiguration（consul、zookeeper 各有子类）；另可经构造器或 addRegistrationLifecycle、addRegistrationManagementLifecycle 插入登记与注销前后的钩子。netflix 的 EurekaAutoServiceRegistration 没继承，自己走一遍。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java",
+     150,
+     169
+    ],
+    "slot": [
+     "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoServiceRegistration.java",
+     54,
+     66
+    ],
+    "check": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AutoServiceRegistrationAutoConfiguration.java",
+     39,
+     46
+    ]
+   }
+  },
+  {
+   "id": "Z11-07",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "ServerlessMVC.java:117-133 起线程初始化并在 finally 放开闭锁，:212-221 限时等待、失败带原因抛出；:159-162 的 stop 只转调 context.stop()，没有摘牌和排空。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+     117,
+     134
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+     91,
+     107
+    ],
+    "check": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+     212,
+     219
+    ]
+   }
+  },
+  {
+   "id": "Z20-04",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "KubernetesClientDiscoveryClientUtils.java:67-80 在 postConstruct 里先启动 informer 再限时轮询；fabric8 版 Fabric8DiscoveryClientUtils.java:62-73 只轮询，informer 在创建时已用 inform()（:120-148）启动。查询方法不计在途，停机直接关。",
+   "fix": {
+    "what": "发现客户端查的是本地 informer 缓存。限时等全部同步完，查询才可用；停机时关掉。官方客户端（client-discovery）在 @PostConstruct 里启动监听，fabric8（fabric8-discovery）建 informer 时就已启动，之后的等待流程相同。",
+    "fixed": "按选定的命名空间建 informer 和 Lister → @PostConstruct（官方客户端版先 startAllRegisteredInformers）每秒查一次 hasSynced，最长 cacheLoadingTimeoutSeconds → 超时按 waitCacheReady 决定抛错还是只告警 → 查询走 Lister → @PreDestroy 停止/关闭 informer。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientDiscoveryClientUtils.java",
+     63,
+     86
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientInformerAutoConfiguration.java",
+     98,
+     108
+    ],
+    "check": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-discovery/src/main/java/org/springframework/cloud/kubernetes/client/discovery/KubernetesClientDiscoveryClientUtils.java",
+     68,
+     80
+    ]
+   }
+  },
+  {
+   "id": "Z21-01",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "EurekaAutoServiceRegistration.java:86-99 端口大于 0 才登记并置 running、stop 只 deregister；EurekaServiceRegistry.java:95 改为 DOWN，不等在途请求；刷新后 stop/start 在 EurekaDiscoveryClientConfiguration.java:95-96，暂停恢复在 EurekaPauseHandler.java:41-47。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+     86,
+     100
+    ],
+    "slot": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaPauseHandler.java",
+     40,
+     48
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z21-07",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "EurekaServerBootstrap.java:95-115 的顺序与描述一致，条数为 0 时的默认值在 InstanceRegistry.java:77；EurekaServerAutoConfiguration.java:232-236 直接 new 这个类、没有 ConditionalOnMissingBean，仓库内也没有子类，protected 方法并不是现成的接入点。",
+   "fix": {
+    "slot": "@EnableEurekaServer 放进标记 Bean 才启用；监听 EurekaRegistryAvailable、EurekaServerStarted 两个事件。EurekaServerBootstrap 的 initEurekaServerContext、destroyEurekaEnvironment、isAws 是 protected，但自动装配直接 new 它、没有按缺省让位的条件，换子类没有现成接入点。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+     95,
+     116
+    ],
+    "slot": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+     137,
+     144
+    ],
+    "check": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerInitializerConfiguration.java",
+     64,
+     78
+    ]
+   }
+  },
+  {
+   "id": "Z23-13",
+   "verdict": "move",
+   "shape": "X10",
+   "variant": "S16",
+   "fit": "部分",
+   "why": "DefaultBinding.java:134-186 是同一对象上反复 stop/start、pause/resume 的开关，正是 S16「暂停、恢复后继续」；S15 卡把可反复启停排除在外，这里也没有「建好再发布」这一步。解绑（:189-191）只是先停再 afterUnbind。",
+   "fix": {
+    "gap": "有关闸和重新开闸（stop/start、pause/resume），但这一层不计在途使用者、不等在途消息处理完（交给底下容器），没有排空时限，也没有「关着闸做改动」这一步；unbind 是一次性的停后拆除，接近 S15 的下线。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+     134,
+     160
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+     162,
+     173
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+     137,
+     145
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z26-05",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "StreamsBuilderFactoryManager.java:104-108 启动后才登记，:127-133 整体停机不摘；KStreamBinder.java:149-154 先停后摘。KafkaStreamsRegistry.java:49、:83 按 isRunning 过滤，但 :90-92 列全部工厂不过滤。",
+   "fix": {
+    "check": "运行时：启动失败抛 KafkaException；取 KafkaStreams 集合和按 applicationId 取工厂时按 isRunning 过滤（列全部工厂的方法不过滤）。启停必须配登记和注销只靠约定。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/StreamsBuilderFactoryManager.java",
+     90,
+     109
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KStreamBinder.java",
+     134,
+     160
+    ],
+    "check": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsRegistry.java",
+     45,
+     54
+    ]
+   }
+  },
+  {
+   "id": "Z03-05",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S16",
+   "fit": "贴合",
+   "why": "GenericScope.java:154-163 先摘缓存再拿写锁销毁，:468-497 每次经代理调用持读锁，:171-180 建失败记入 errors；RefreshScope.java:151-169 是触发入口。关闸、排空、改、重开都在，排空不设时限。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+     154,
+     169
+    ],
+    "slot": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/config/annotation/RefreshScope.java",
+     39,
+     46
+    ],
+    "check": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+     171,
+     182
+    ]
+   }
+  },
+  {
+   "id": "Z27-05",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "RabbitMessageChannelBinder.java:355-357 在有错误通道或 useConfirmHeader 时开 mandatory；:426 的断言位于 :407 的 errorChannel != null 分支内，原文没写这个前提。回调匹配在仓库外。",
+   "fix": {
+    "fixed": "有错误通道或 useConfirmHeader 时给 RabbitTemplate 开 mandatory；有错误通道时端点接退回通道，未用 useConfirmHeader 再接 nack 通道，ack 通道缺省为空通道、名字不存在就现场登记一个；useConfirmHeader 时不接 nack、ack 通道（确认结果按消息头里带的关联对象处理，在仓库外）；流生产者接发送失败、成功通道。回调流程在仓库外（Spring AMQP、Spring Integration）。Pulsar 绑定器不接这套。",
+    "check": "启动时：开了错误通道时，useConfirmHeader 同时配 confirmAckChannel 断言失败；连接工厂没开 confirms/returns 只打日志，通道收不到消息。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+     407,
+     430
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/StreamUtils.java",
+     176,
+     183
+    ],
+    "check": [
+     "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+     422,
+     429
+    ]
+   }
+  },
+  {
+   "id": "Z10-15",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry.java:911-915 把转换前结果按线程存起，:588-601 由 postProcess() 取出兑现、异常只记 warn；调用时机在接入方（FunctionConfiguration.java:756）。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     588,
+     604
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/PostProcessingFunction.java",
+     38,
+     61
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z17-09",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "RestClientProxyExchange.java:70-93 只记下响应流并返回带写函数的响应，AbstractGatewayServerResponse.java:86-97 在 writeTo 时才写状态、头和体；BodyFilterFunctions.java:178-180 在这之前替换流，:78 的 requireNonNull 是唯一检查。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/RestClientProxyExchange.java",
+     72,
+     93
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BodyFilterFunctions.java",
+     176,
+     185
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/RestClientProxyExchange.java",
+     76,
+     83
+    ]
+   }
+  },
+  {
+   "id": "Z30-11",
+   "verdict": "move",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "VaultConfigDataLoader.java:378-405 登记进引导注册表并挂关闭监听、到引导上下文关闭时移交；:368、:374 是包内静态方法，填的人只有本模块的调用点（如 :476），同名已存在在 :386-387 静默返回，没有任何检查。",
+   "fix": {
+    "gap": "只记一笔、到引导上下文关闭这个边界再移交都有；但登记入口是包内方法，不留给使用者（使用者只能靠引导注册表里先占同类型、或声明同名 bean 来顶替），填错没人拦，每项是一个独立的关闭监听，没有引擎循环清空和失败处理。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+     378,
+     405
+    ],
+    "slot": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLoader.java",
+     475,
+     490
+    ],
+    "check": null
+   }
+  }
+ ]
+}

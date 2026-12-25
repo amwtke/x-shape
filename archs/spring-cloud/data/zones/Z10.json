@@ -1,0 +1,697 @@
+[
+ {
+  "id": "Z10-01",
+  "name": "函数目录：按名字登记和查找函数（FunctionCatalog / FunctionRegistry / FunctionRegistration）",
+  "what": "应用里有许多函数，适配器只拿一个名字来要；目录按名字找到登记项，包成统一的调用包装器交出去。",
+  "fixed": "register 先按排除名单过滤再放进登记集合；lookup 归一名字（逗号换成竖线、空名取系统属性、只有一个函数时回落到它），查缓存，查不到按登记项现造包装器。找不到返回 null。",
+  "slot": "交一个 FunctionRegistration（目标对象、名字、类型），或声明 FunctionRegistration bean；排除名单用 ineligible-definitions 追加。调用方在 Web 入口和云适配器（Z11）、stream（Z24）。",
+  "check": "运行时：被排除的登记静默丢弃；函数式装配路径在启动时检查名字非空、类型非空，不满足抛异常；同名不检测，取集合里先匹配到的。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    187,
+    "register"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    286,
+    "normalizeFunctionDefinition"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    337,
+    "findFunctionInFunctionRegistrations"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/FunctionRegistry.java",
+    25,
+    "register"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogInitializer.java",
+    246,
+    "register"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "只有一个实现时按任意名字回落到它：匹配表的缺省项"
+ },
+ {
+  "id": "Z10-02",
+  "name": "把各种写法的函数翻译成同一种登记项（bean 发现与类型推断）",
+  "what": "Function/Consumer/Supplier、BiFunction、Kotlin lambda 和挂起函数、只有一个方法的普通对象，写法和签名各不相同，目录里只认“单参 Function 类型 + 泛型类型”。",
+  "fixed": "查不到名字时到 BeanFactory 取候选对象，按固定的分支顺序判断它是哪种写法，各自翻译成 FunctionRegistration（BiFunction 变成收 Message 的 Function，普通对象套代理，Kotlin 套 KotlinFunctionWrapper），推出泛型类型后登记。",
+  "slot": "使用者只声明 bean（或用限定符起名）；需要指定类型时给 名字_registration 这个 FunctionRegistration bean。新写法只能改框架里的分支。",
+  "check": "运行时：Kotlin 泛型推不出抛 IllegalStateException，多参 Kotlin 函数抛 UnsupportedOperationException；没有可用方法的对象只记 debug 日志跳过；BiFunction 第二参不是 Map 只记日志。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/BeanFactoryAwareFunctionRegistry.java",
+    189,
+    "discoverFunctionInBeanFactory"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/BeanFactoryAwareFunctionRegistry.java",
+    197,
+    "registerMessagingBiFunction"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/BeanFactoryAwareFunctionRegistry.java",
+    235,
+    "register"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/KotlinLambdaToFunctionAutoConfiguration.java",
+    146,
+    "getFunctionRegistration"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/FunctionTypeUtils.java",
+    449,
+    "discoverFunctionType"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "翻译器写死在一串 if/else 里，新增一种写法不是“加一个翻译器”。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-03",
+  "name": "放进约定包就算函数：按包扫描收集（spring.cloud.function.scan）",
+  "what": "不写 @Component 也能让函数进目录：实现 Function/Consumer/Supplier 的类放进约定包即可。",
+  "fixed": "启动时扫描 scan.packages（默认 functions），按三个接口过滤，逐个登记成 bean；函数式装配路径另补一个 FunctionRegistration。注解装配路径排除带 @Configuration、@Component 的类。",
+  "slot": "在约定包里写一个实现类；scan.packages 改包名，scan.enabled 关掉。",
+  "check": "无，仅约定：放错包或没实现接口就静默不登记。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+    226,
+    "ComponentScan"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+    227,
+    "includeFilters"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogInitializer.java",
+    162,
+    "findCandidateComponents"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogInitializer.java",
+    166,
+    "registerBean"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "声明靠“所在包 + 实现接口”，没有级别和先后顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-04",
+  "name": "按名字串组合函数（a|b|c）",
+  "what": "多个函数按声明的顺序串成一个，使用者只改一个配置串，不写胶水代码。",
+  "fixed": "按竖线拆名字，逐个取包装器，用 andThen 依次接上；中间环节关掉出入参转换；算出组合后的类型（Supplier/Function/Consumer）。任一名字找不到则整个返回 null。",
+  "slot": "在 definition 里写名字串；每一段是任意已登记的函数。",
+  "check": "运行时（组合时）：自己接自己抛 IllegalArgumentException，Consumer 后面再接抛异常，多元组参数抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    376,
+    "compose"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    396,
+    "andThen"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    796,
+    "IllegalArgumentException"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    841,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "管道式步骤链：上一步的返回值就是下一步的入参，没有共享上下文对象"
+ },
+ {
+  "id": "Z10-05",
+  "name": "组合结果缓存：按定义串缓存调用包装器（有上限的 LRU）",
+  "what": "组合和类型推断有代价，同一个定义串只做一次。",
+  "fixed": "doLookup 先在锁内查 LinkedHashMap，没有就在锁外 compose，单例结果放回；超过 cache-size（默认 1000）淘汰最久没用的。要求了输出类型的单例另复制一份，不改缓存里那份。",
+  "slot": "填充逻辑是框架自己的 compose；使用者只能调 cache-size，或在登记属性里把 singleton 设成 false 让它不缓存。",
+  "check": "无。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    140,
+    "wrappedFunctionDefinitions"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    256,
+    "wrappedFunctionDefinitions"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    259,
+    "compose"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    404,
+    "put"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    265,
+    "FunctionInvocationWrapper"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充函数不由实现者给；同一键并发未命中时不保证只填一次（BeanFactory 版只在发现阶段加锁）；没有作废入口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-06",
+  "name": "调用包装器的固定步骤：按声明类型转入参、调用、转出参（FunctionInvocationWrapper）",
+  "what": "业务函数只写自己的类型，消息、JSON、响应流、元组、批量这些差异由框架在调用前后处理。",
+  "fixed": "apply 可先走环绕包装；doApply 依次：按声明类型套 Flux/Mono、转入参（记住原消息）、按种类调用（Supplier/Consumer/Function/组合）、存下后处理用的结果、转出参并带回消息头。",
+  "slot": "函数的泛型签名决定每步怎么做；接入方可开 skipInputConversion/skipOutputConversion、给 enhancer；按函数配置 copy-input-headers。",
+  "check": "运行时：入参转不出来 Assert 报 Failed to convert input；Void 入参却有值时报错。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    891,
+    "doApply"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    896,
+    "convertInputIfNecessary"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    919,
+    "convertOutputIfNecessary"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    1102,
+    "apply"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    1264,
+    "Failed to convert input"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的；没有撤销。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-07",
+  "name": "消息转换器链：挨个试，第一个转得出的算数（SmartCompositeMessageConverter）",
+  "what": "进出函数的负载格式不止一种，由一串转换器按固定顺序认领。",
+  "fixed": "装配时用户的转换器在前（Spring 自带包的过滤掉），再接 JSON、字节、字符串；转换时取快照挨个试，返回非 null 即停；抛异常记日志换下一个；出参按 content-type 逗号列表和通配类型逐个试。",
+  "slot": "声明 MessageConverter bean，或 addMessageConverters 插到最前。",
+  "check": "运行时：都转不了默认返回 null（入参原样传给函数），是否报错由 Z10-08 的 helper 决定。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/SmartCompositeMessageConverter.java",
+    71,
+    "snapshotConverters"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/SmartCompositeMessageConverter.java",
+    83,
+    "failConversionIfNecessary"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+    169,
+    "JsonMessageConverter"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+    207,
+    "isConverterEligible"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    162,
+    "addAll"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "都不认领时默认没有统一错误，返回 null。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-08",
+  "name": "转换失败时问一遍登记的裁决者（MessageConverterHelper）",
+  "what": "转换失败是吞掉继续还是报错，各消息中间件要求不同。",
+  "fixed": "某个转换器抛异常、或全部转不出时，依次问所有 helper，任一返回 true 就抛 MessageConversionException；批量消息某一项失败时先通知每个 helper 该项下标。",
+  "slot": "声明 MessageConverterHelper bean；实现在 Kafka、Rabbit 绑定器（Z25、Z27 的 DefaultMessageConverterHelper）。",
+  "check": "编译器管方法签名；三个方法都有缺省（不报错、不处理）。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/SmartCompositeMessageConverter.java",
+    167,
+    "shouldFailIfCantConvert"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/SmartCompositeMessageConverter.java",
+    168,
+    "MessageConversionException"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/MessageConverterHelper.java",
+    46,
+    "shouldFailIfCantConvert"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+    187,
+    "MessageConverterHelper"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-09",
+  "name": "可换的 JSON 库（JsonMapper：Jackson 或 Gson）",
+  "what": "框架到处要做 JSON 转换，但不绑定某一个库。",
+  "fixed": "基类 fromJson 固定处理集合、字符串、字节数组等情况，再交给子类 doFromJson；启动时按 preferred-json-mapper，未指定则按类路径先 Jackson 后 Gson 选一个。",
+  "slot": "继承 JsonMapper 实现 doFromJson/toString 并声明成 bean，或改配置项。",
+  "check": "启动时：两个库都没有抛 IllegalStateException；指定的库不在类路径时 Assert 报错。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+    239,
+    "jsonMapper"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java",
+    240,
+    "JSON_MAPPER_PROPERTY"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/json/JsonMapper.java",
+    86,
+    "doFromJson"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/json/GsonMapper.java",
+    44,
+    "doFromJson"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时定下，运行中不能换；配置值不是 gson/jackson 时返回不了实现，直接落到报错。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-10",
+  "name": "路由函数：按固定优先级决定这条消息交给哪个函数（RoutingFunction）",
+  "what": "同一个入口要按消息内容分给不同函数。",
+  "fixed": "依次看：MessageRoutingCallback 返回值、消息头里的 definition/routing-expression（可用 header-routing-enabled 关）、配置的表达式、配置的 definition；拿到名字查目录，查不到交给 defaultMessageRoutingHandler；路由到自己报错。",
+  "slot": "实现 MessageRoutingCallback；写路由表达式；声明 DefaultMessageRoutingHandler bean 兜底。gRPC（Z11）实现了回调。",
+  "check": "运行时：没有任何路由依据抛 IllegalStateException；名字解析不到且无兜底时 Assert 报错；消息头里的表达式用只读的 SimpleEvaluationContext 求值。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/RoutingFunction.java",
+    139,
+    "route"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/RoutingFunction.java",
+    144,
+    "routingResult"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/RoutingFunction.java",
+    208,
+    "locateFunctionFromDefinitionOrExpression"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/RoutingFunction.java",
+    289,
+    "DEFAULT_ROUTE_HANDLER"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/RoutingFunction.java",
+    200,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/MessageRoutingCallback.java",
+    48,
+    "routingResult"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": "钥匙本身由一串来源按优先级给出，之后才是查表"
+ },
+ {
+  "id": "Z10-11",
+  "name": "每次调用外面的一层环绕（FunctionAroundWrapper）",
+  "what": "观测之类的横切处理要包住函数调用，又不改函数。",
+  "fixed": "包装器 apply 发现有环绕且本线程未进入过，就交给它；final apply 只在开关开、入参是单条 Message、输出不是消息集合时调 doApply，否则原样调用。",
+  "slot": "继承 FunctionAroundWrapper 实现 doApply 并声明 bean；自带实现是 ObservationFunctionAroundWrapper。",
+  "check": "编译器：apply 是 final；忘了调 targetFunction.apply 没有检查。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    725,
+    "functionAroundWrapper"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/FunctionAroundWrapper.java",
+    44,
+    "apply"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/FunctionAroundWrapper.java",
+    56,
+    "doApply"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/observability/ObservationFunctionAroundWrapper.java",
+    50,
+    "apply"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只能有一层（单个注入字段），没有层序；响应式入参不经过。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-12",
+  "name": "转换前后的改写钩子（FunctionInvocationHelper）",
+  "what": "某种消息协议要在转入参之前归一消息、在出结果之后补协议头，目录本身不认识这个协议。",
+  "fixed": "包装器在固定三处调它：判断出参是否保留整条消息、转入参之前 preProcessInput、拿到结果之后 postProcessResult；返回值替换原值。",
+  "slot": "实现接口并作为 bean；缺省实现是 CloudEvents 的那个，可用 @ConditionalOnMissingBean 顶掉。stream 的 StreamBridge（Z24）也调用它。",
+  "check": "编译器管签名；三个方法都有缺省直通。CloudEvents 实现的归一失败时吞掉异常原样用。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-core/src/main/java/org/springframework/cloud/function/core/FunctionInvocationHelper.java",
+    53,
+    "preProcessInput"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-core/src/main/java/org/springframework/cloud/function/core/FunctionInvocationHelper.java",
+    64,
+    "postProcessResult"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    1231,
+    "preProcessInput"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    956,
+    "postProcessResult"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionExtensionConfiguration.java",
+    39,
+    "nativeFunctionInvocationHelper"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S20 不能改结果，S22 只给过不过的裁决，S41 要同接口包住且自己决定往下走，S43 是多个回调改框架备好的对象；这里是固定点上唯一一个实现接收一个值、返回替换值。",
+  "also": [],
+  "refine": "固定点改写钩子：值进值出"
+ },
+ {
+  "id": "Z10-13",
+  "name": "CloudEvents 归一：几种协议前缀和结构化格式收成一种头",
+  "what": "同一个事件在 HTTP、Kafka、AMQP 上头名前缀不同，还有整包 JSON 的结构化写法。",
+  "fixed": "进来时把 ce_、cloudEvents: 改成 ce-，结构化事件拆成头加负载；出去时按目标协议把前缀换回去。",
+  "slot": "协议是写死的三种；接入点是 Z10-12 的钩子。目标协议用 target-protocol 头指定。",
+  "check": "运行时：时间、URI 属性格式不对抛 IllegalArgumentException；build 时不满足必填属性 Assert 报错。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageUtils.java",
+    259,
+    "toCanonical"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageUtils.java",
+    335,
+    "canonicalizeHeaders"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageUtils.java",
+    442,
+    "determinePrefixToUse"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageBuilder.java",
+    161,
+    "build"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "没有加翻译器的扩展点，新协议要改框架里的分支。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-14",
+  "name": "出站事件头：框架先填缺省，使用者再改（CloudEventHeaderEnricher）",
+  "what": "函数返回普通对象时框架要给它配上事件属性，业务想改其中几项。",
+  "fixed": "先建 builder 填 id、source、type，再调使用者的 enrich，最后 build 补齐缺的必填项并校验。",
+  "slot": "声明一个 CloudEventHeaderEnricher bean。",
+  "check": "运行时：build 末尾 Assert 校验仍是合法事件。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionInvocationHelper.java",
+    166,
+    "enrich"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionInvocationHelper.java",
+    169,
+    "build"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventHeaderEnricher.java",
+    57,
+    "enrich"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageBuilder.java",
+    215,
+    "isCloudEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "只接一个回调，没有多方按次序叠加；回调返回的 builder 可以整个换掉。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-15",
+  "name": "结果送出以后再做的后处理（PostProcessingFunction）",
+  "what": "有些收尾要等结果真正交出去之后才能做，框架调用函数时还不到时候。",
+  "fixed": "包装器发现目标实现了该接口，就把转换前的结果按线程存起来；接入方在发出结果后调 postProcess()，取出来交给函数，异常只记 warn。",
+  "slot": "函数实现 PostProcessingFunction.postProcess；何时调用由接入框架定，stream（Z24 FunctionConfiguration）在发送后调。",
+  "check": "无：接入方不调就不执行。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    588,
+    "postProcess"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    915,
+    "unconvertedResult"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/PostProcessingFunction.java",
+    60,
+    "postProcess"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/FunctionConfiguration.java",
+    756,
+    "postProcess"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "只记一笔、到边界再做都有，但框架不保证边界一定到。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-16",
+  "name": "按函数名配的特例：头映射表达式和是否带回入参头（spring.cloud.function.configuration.*）",
+  "what": "个别函数要在进出时多写几个消息头，不想为此写代码。",
+  "fixed": "组合时按去掉竖线的定义串查配置，有映射表达式就在前后各接一个 HeaderEnricher；建包装器时查 copy-input-headers。",
+  "slot": "按函数名写配置项。",
+  "check": "运行时：表达式求值失败只记 warn、该头不写；名字写错静默不生效。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    420,
+    "configuration"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    427,
+    "HeaderEnricher"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+    451,
+    "HeaderEnricher"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/HeaderEnricher.java",
+    86,
+    "getValue"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/FunctionProperties.java",
+    227,
+    "FunctionConfigurationProperties"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "表里存的是表达式而不只是标志；钥匙没有校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-17",
+  "name": "允许按类型名反序列化的清单（META-INF/deserializable.types）",
+  "what": "消息的 content-type 可以带 type 参数指定目标类，不能让来信方随意指定。",
+  "fixed": "转换器构造时把类路径上所有清单文件合并；目标类型不明时只有清单里的类名才加载，且拒绝引导类和平台类；不在清单的负载原样传下去。",
+  "slot": "在自己的 jar 里放清单文件列出类名。",
+  "check": "运行时：清单外忽略（记 debug）；加载不到或是 JDK 类抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/JsonMessageConverter.java",
+    69,
+    "getResources"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/JsonMessageConverter.java",
+    127,
+    "deserializableTypes"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/JsonMessageConverter.java",
+    181,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-18",
+  "name": "日志脱敏键清单（META-INF/mask.keys，JsonMasker）",
+  "what": "打请求日志前要把指定字段打码，字段名由各应用决定。",
+  "fixed": "首次使用时合并类路径上所有 mask.keys；mask 解析 JSON 树，递归把命中的键值换成星号。",
+  "slot": "放 mask.keys 文件，或用 INSTANCE(Set) 追加。AWS 适配器（Z11）调用。",
+  "check": "无，仅约定：清单里写什么键没有校验。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/utils/JsonMasker.java",
+    103,
+    "getResources"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/utils/JsonMasker.java",
+    83,
+    "keysToMask"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/utils/JsonMasker.java",
+    62,
+    "addAll"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

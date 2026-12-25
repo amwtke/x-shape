@@ -1,0 +1,564 @@
+[
+ {
+  "id": "Z14-01",
+  "name": "GatewayFilterFactory：按名字登记、绑定配置、造出过滤器",
+  "what": "路由定义里只写过滤器的名字和参数，框架要找到对应工厂、把参数绑进它的配置类型、造出一个挂在这条路由上的 GatewayFilter。大多数改头、改路径、改参数、改状态的工厂只是它的又一个实现。",
+  "fixed": "RouteDefinitionRouteLocator（Z12）收集所有工厂按 name() 放进表；装载路由时按名字取工厂，经 ConfigurationService（Z13）按 shortcutType/shortcutFieldOrder 绑定并校验配置，实现了 HasRouteId 的配置注入路由号，再调 apply(config)；返回值不带 Ordered 的按声明位置编号。",
+  "slot": "实现 GatewayFilterFactory<C>（通常继承 AbstractGatewayFilterFactory），声明成 Bean；给出配置类型、shortcutFieldOrder，在 apply 里返回过滤器。名字默认由类名推出。",
+  "check": "启动时（装载路由时）：名字找不到抛 IllegalArgumentException；配置绑定和 @Validated 校验失败抛异常；各工厂在 apply 里对缺参数、非法值自行断言。重名工厂后者覆盖前者，没有检查。不少工厂的 requireNonNull 写在 filter 里，缺参数要到请求时才报。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/GatewayFilterFactory.java",
+    33,
+    "GatewayFilterFactory"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    77,
+    "factory.name()"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    146,
+    "Unable to find GatewayFilterFactory"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/AbstractGatewayFilterFactory.java",
+    31,
+    "AbstractGatewayFilterFactory"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/AbstractChangeRequestUriGatewayFilterFactory.java",
+    49,
+    "determineRequestUri"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-02",
+  "name": "重试过滤器：RetryGatewayFilterFactory 按状态码和异常重发同一个请求",
+  "what": "下游瞬时失败时，由网关隔一段时间重发同一请求，业务服务和客户端不用写重试循环。",
+  "fixed": "框架持有循环：下游链结束时把轮次记进 exchange 属性；异常走 retryWhen，状态码走 repeatWhen，两路共用同一轮次计数。每轮判断次数上限、方法是否在允许清单、异常或状态是否可重试、总时限是否够下一次退避；重来前调 reset(exchange) 丢掉上一次的下游连接和已加的响应头。",
+  "slot": "配置 retries、series、statuses、methods、exceptions、backoff、jitter、timeout；代码方式还可以直接传 Reactor 的 Retry 或 repeat 函数。需要重读请求体的，工厂在 apply 里声明缓存请求体。",
+  "check": "启动时：RetryConfig.validate() 要求 retries 大于 0、三类可重试条件不能全空、methods 非空、jitter 在 0 到 1。运行时只按清单放行；默认只重试 GET。非幂等方法被配进来没有人拦。走自定义 Retry/repeat 的入口不做这些校验。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RetryGatewayFilterFactory.java",
+    82,
+    "apply"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RetryGatewayFilterFactory.java",
+    251,
+    "buildExceptionRetry"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RetryGatewayFilterFactory.java",
+    396,
+    "validate"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RetryGatewayFilterFactory.java",
+    321,
+    "reset"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RetryGatewayFilterFactory.java",
+    324,
+    "repeat"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "X07 现有两个变体是版本冲突后整段重做（S13）和换更重手段的阶梯（S12）。这里是对方暂时不可用时隔一会儿原样重发同一请求，有次数、退避、抖动、总时限和可重试条件清单，没有版本凭据也不升级；重发安全只靠默认只放行 GET。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": "限次退避重发：按方法和失败种类放行，带总时限"
+ },
+ {
+  "id": "Z14-03",
+  "name": "请求体缓存声明：enableBodyCaching 发事件，AdaptCachedBodyGlobalFilter 按路由缓存",
+  "what": "请求体只能读一次；需要在本过滤器之后再读一遍的工厂（重试、带回退地址的熔断）要让框架提前把这条路由的请求体缓存下来。",
+  "fixed": "工厂在造过滤器时调 enableBodyCaching(routeId)，发 EnableBodyCachingEvent；监听方 AdaptCachedBodyGlobalFilter（Z13）记下路由号，对这些路由在很早的次序上读出请求体、换成可重复读的请求对象。",
+  "slot": "任何继承 AbstractGatewayFilterFactory 的工厂在 apply 里调 enableBodyCaching。",
+  "check": "无，仅约定：忘了声明时请求体只能读一次，运行时才出错；routeId 或发布器为空时静默不发。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/AbstractGatewayFilterFactory.java",
+    49,
+    "enableBodyCaching"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/AbstractGatewayFilterFactory.java",
+    52,
+    "EnableBodyCachingEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/AdaptCachedBodyGlobalFilter.java",
+    42,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RetryGatewayFilterFactory.java",
+    84,
+    "enableBodyCaching"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SpringCloudCircuitBreakerFilterFactory.java",
+    94,
+    "enableBodyCaching"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "用事件通知链来传一个「我需要这项能力」的声明：订阅方只有一个，事件其实是登记；登记只增不减，没有撤销。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-04",
+  "name": "请求体读成对象并缓存：CacheRequestBodyGatewayFilterFactory",
+  "what": "把请求体按指定类型解码一次，放进 exchange 属性给后面的谓词、过滤器取用，同时把请求换成还能再读原始字节的包装。",
+  "fixed": "只处理 http/https；属性里已有缓存就直接放行；否则用 cacheRequestBodyAndRequest（Z13）读出字节，按 bodyClass 解码存进 CACHED_REQUEST_BODY_ATTR，换上可重读的请求往下传，链结束时释放备份的缓冲区。",
+  "slot": "配置 bodyClass；取用方从 CACHED_REQUEST_BODY_ATTR 读。解码器用框架的 HttpMessageReader 清单。",
+  "check": "运行时：bodyClass 缺失在请求时抛错；解码失败按响应式错误抛出。取用方类型对不上没有人拦。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/CacheRequestBodyGatewayFilterFactory.java",
+    74,
+    "cachedBody"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/CacheRequestBodyGatewayFilterFactory.java",
+    79,
+    "cacheRequestBodyAndRequest"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/CacheRequestBodyGatewayFilterFactory.java",
+    85,
+    "CACHED_REQUEST_BODY_ATTR"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/CacheRequestBodyGatewayFilterFactory.java",
+    118,
+    "bodyClass"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ServerWebExchangeUtils.java",
+    393,
+    "cacheRequestBody"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只在一次请求内记一份：没有并发同一键只填一次，没有失效问题；另有缓冲区要随请求结束释放。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-05",
+  "name": "改写请求体：ModifyRequestBodyGatewayFilterFactory + RewriteFunction",
+  "what": "转发前按使用者给的函数改请求体（含换类型和内容类型），解码、编码、长度头和缓冲区释放由框架做。",
+  "fixed": "按 inClass 解码原请求体，调 rewriteFunction（原体为空时传 null 再调一次），按 outClass 编码进 CachedBodyOutputMessage；删掉原 Content-Length，换成装饰过的请求往下传；出错时释放已缓冲的数据。",
+  "slot": "实现 RewriteFunction<T,R> 并给出 inClass、outClass，可选 contentType；路由用代码方式装配。",
+  "check": "编译器核对泛型写法的 setRewriteFunction；缺 inClass、函数或 outClass 到请求时才抛；类型解不出按解码错误返回。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyRequestBodyGatewayFilterFactory.java",
+    93,
+    "rewriteFunction"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyRequestBodyGatewayFilterFactory.java",
+    102,
+    "CONTENT_LENGTH"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyRequestBodyGatewayFilterFactory.java",
+    131,
+    "release"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/RewriteFunction.java",
+    32,
+    "RewriteFunction"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "固定点上登记一个回调，但回调的返回值直接替换正在处理的数据：既不是裁决（S22），不是改框架备好的配置对象（S43），也不是同接口套层（S41，回调不包住链）。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": "改值回调：框架负责解码、编码和长度头"
+ },
+ {
+  "id": "Z14-06",
+  "name": "改写响应体：ModifyResponseBodyGatewayFilterFactory 装饰响应对象",
+  "what": "下游响应写给客户端之前，按使用者给的函数改响应体，含解压、重压、长度头和内容类型。",
+  "fixed": "过滤器次序排在写响应过滤器之前；把响应换成 ModifiedServerHttpResponse 再往下传；写出时按 Content-Encoding 找解码器、按 inClass 解码、调 rewriteFunction、按 outClass 编码、再按原编码压回、补 Content-Length 和新内容类型。",
+  "slot": "实现 RewriteFunction 并给 inClass、outClass、newContentType；RemoveJsonAttributesResponseBody 工厂就是套一个现成的函数复用本流程。",
+  "check": "缺类型或函数在写响应时抛错；过滤器次序写死在 getOrder，自己写改响应体的过滤器排在写响应过滤器之后会不生效，只有约定。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyResponseBodyGatewayFilterFactory.java",
+    189,
+    "ModifiedServerHttpResponse"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyResponseBodyGatewayFilterFactory.java",
+    194,
+    "WRITE_RESPONSE_FILTER_ORDER"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyResponseBodyGatewayFilterFactory.java",
+    245,
+    "rewriteFunction"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RemoveJsonAttributesResponseBodyGatewayFilterFactory.java",
+    94,
+    "setRewriteFunction"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "回调返回值替换响应体，同 Z14-05 的改值回调；接入靠同接口装饰响应对象，但别人填的是函数不是一层包装。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": "改值回调：框架负责解码、编码和长度头"
+ },
+ {
+  "id": "Z14-07",
+  "name": "响应体编解码器：MessageBodyDecoder / MessageBodyEncoder 按 Content-Encoding 查表",
+  "what": "改响应体要先按下游用的压缩格式解开，改完按原格式压回；格式可扩展。",
+  "fixed": "工厂构造时把所有解码器、编码器按 encodingType() 收成两张表；写响应时按响应头里的编码查表，查到就解或压，查不到原样处理。输出类型是 byte[] 时跳过。",
+  "slot": "实现两个接口并声明成 Bean；框架自带 GzipMessageBodyResolver，带解压后大小上限，取自编解码器的内存上限。",
+  "check": "启动时：同一 encodingType 登记两个时 Collectors.toMap 抛异常。运行时：不认识的编码静默跳过；解压超限抛 DataBufferLimitException。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/MessageBodyDecoder.java",
+    23,
+    "MessageBodyDecoder"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyResponseBodyGatewayFilterFactory.java",
+    86,
+    "encodingType"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/ModifyResponseBodyGatewayFilterFactory.java",
+    291,
+    "messageBodyDecoders"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/rewrite/GzipMessageBodyResolver.java",
+    71,
+    "maxDecodedSize"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-08",
+  "name": "熔断与回退：SpringCloudCircuitBreakerFilterFactory（回退地址、异常头）",
+  "what": "下游出错、超时或熔断打开时，改走网关内部的回退地址，或按统一的状态码回给客户端。",
+  "fixed": "把后续链放进 ReactiveCircuitBreaker.run；响应状态落在 statusCodes 里的当作失败抛出；有 fallbackUri 时清状态码、记下异常、reset(exchange)、改写请求地址交给 DispatcherHandler；仍出错时调子类钩子 handleErrorWithoutFallback。FallbackHeaders 过滤器读出异常属性写成请求头。",
+  "slot": "子类实现 handleErrorWithoutFallback（框架给 Resilience4J 版：超时回 504、熔断打开回 503）；配置 name、fallbackUri、statusCodes、resumeWithoutError；熔断器本身由 ReactiveCircuitBreakerFactory 提供（commons，Z02）。",
+  "check": "启动时：fallbackUri 不是合法 URI 在绑定时抛错。statusCodes 里的非标准状态码静默丢掉。没有 name 用路由号。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SpringCloudCircuitBreakerFilterFactory.java",
+    107,
+    "cb.run"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SpringCloudCircuitBreakerFilterFactory.java",
+    160,
+    "handleErrorWithoutFallback"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SpringCloudCircuitBreakerFilterFactory.java",
+    144,
+    "handle"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SpringCloudCircuitBreakerResilience4JFilterFactory.java",
+    41,
+    "handleErrorWithoutFallback"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/FallbackHeadersGatewayFilterFactory.java",
+    50,
+    "CIRCUITBREAKER_EXECUTION_EXCEPTION_ATTR"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "只有一级兜底（回退地址或固定错误码），不重试、不逐级升级；是否继续放请求由熔断器按历史失败率决定，熔断器状态机在外部库里，现有变体没有这一种。",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": "熔断加一级回退"
+ },
+ {
+  "id": "Z14-09",
+  "name": "限流过滤器：RequestRateLimiterGatewayFilterFactory（按键问限流器）",
+  "what": "按使用者定义的键（用户、来源等）限制每条路由的请求速率，超了回 429。",
+  "fixed": "用 KeyResolver 取键；取不到键时按 denyEmptyKey 拒绝或放行；用路由号和键问 RateLimiter.isAllowed；把限流器给的头写进响应；不放行时按 throwOnLimit 抛异常或直接置状态结束。每项取路由配置，缺了用全局缺省。",
+  "slot": "实现 KeyResolver、RateLimiter（接口和 Redis 实现在 Z13）声明成 Bean，或在路由配置里指定。",
+  "check": "缺限流器或 KeyResolver Bean 时工厂不装配（装配在 Z15），装载用到它的路由时报找不到工厂；emptyKeyStatus 在 apply 时解析。键的含义对不对没有人拦；默认拒绝空键。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestRateLimiterGatewayFilterFactory.java",
+    119,
+    "resolve"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestRateLimiterGatewayFilterFactory.java",
+    132,
+    "isAllowed"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestRateLimiterGatewayFilterFactory.java",
+    121,
+    "denyEmpty"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestRateLimiterGatewayFilterFactory.java",
+    112,
+    "KeyResolver"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "按键限制单位时间请求数，超了就拒。S26 是逐层记账并归还，S27 是让上游等，S25 是多方取最严，都不是按时间补充额度。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "按键限速：取键与限速算法两个插口"
+ },
+ {
+  "id": "Z14-10",
+  "name": "本地响应缓存：ResponseCacheGatewayFilter + ResponseCacheManager",
+  "what": "可缓存的 GET 响应留在网关本地，下次相同请求直接回放，不再打下游。",
+  "fixed": "请求可缓存（GET、无请求体、Cache-Control 不禁止）才进；no-cache 请求跳过读取；未命中时装饰响应对象，边往外写边收集字节，状态码在清单内、不带 private/no-store、Vary 不是 *、不下发 Cookie 才在完成时存入响应和 Vary 元数据；命中时经同一串后处理后回放。过期只靠 TTL，容量按字节称重。每条路由一张缓存，另有一个全局过滤器，已应用过就不重复。",
+  "slot": "配置 TTL、大小、noCacheStrategy（全局缺省，路由参数覆盖）；缓存实现是 Spring Cache/Caffeine。",
+  "check": "启动时：过滤器工厂只在开关打开时装配。运行时：读写缓存异常只记日志，退回走下游。哪些响应可缓存写死在代码里。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheGatewayFilter.java",
+    71,
+    "cached"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+    190,
+    "isStatusCodeToCache"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+    143,
+    "saveInCache"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/LocalResponseCacheGatewayFilterFactory.java",
+    89,
+    "registerCustomCache"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/LocalResponseCacheUtils.java",
+    54,
+    "expireAfterWrite"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充的是顺路经过的下游响应，不是框架调填充函数；同一键并发未命中各自打下游；没有主动失效，只有 TTL。",
+  "also": [
+   "X17/S40",
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-11",
+  "name": "缓存键生成：CacheKeyGenerator + KeyValueGenerator 依次拼接后取摘要",
+  "what": "决定两个请求能不能共用一份缓存响应：路由、地址、身份头、Cookie 和 Vary 指到的头都要进键。",
+  "fixed": "固定清单依次产出片段（路由号、URI、Authorization、排序后的 Cookie），再接排序后的 Vary 头；用分隔符拼起来做 MD5；元数据键用不带 Vary 的同一算法加前缀。",
+  "slot": "实现 KeyValueGenerator 的 getKeyValue；接口是包内可见、清单是静态常量，框架外的代码加不进来，只能换 CacheKeyGenerator 的用法。",
+  "check": "无，仅约定：漏掉影响响应内容的请求项会串缓存；取不到的片段按空串处理。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/keygenerator/CacheKeyGenerator.java",
+    46,
+    "DEFAULT_KEY_VALUE_GENERATORS"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/keygenerator/CacheKeyGenerator.java",
+    120,
+    "generateRawKey"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/keygenerator/KeyValueGenerator.java",
+    28,
+    "KeyValueGenerator"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/keygenerator/HeaderKeyValueGenerator.java",
+    31,
+    "HeaderKeyValueGenerator"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "几个生成器按固定顺序往同一个缓冲里写，只往前走；清单写死，不是登记进来的。回答的其实是「缓存键由哪些东西组成」，现有变体没有专门讲。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-12",
+  "name": "缓存响应后处理链：AfterCacheExchangeMutator",
+  "what": "回放缓存（以及首次存入前）要按固定顺序改状态码和缓存头，例如按剩余寿命重算 max-age。",
+  "fixed": "管理器构造时按固定顺序建好清单：放回响应头、放回状态码、删 Pragma/Expires、按剩余 TTL 改 max-age、按 max-age 增删 no-cache 等；命中和未命中两条路都依次跑一遍。",
+  "slot": "实现 AfterCacheExchangeMutator；清单在 ResponseCacheManager 构造方法里写死，框架外加不进去。",
+  "check": "无，仅约定：后面的步骤依赖前面写好的头，顺序只由构造方法保证。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+    81,
+    "afterCacheExchangeMutators"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+    170,
+    "accept"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/postprocessor/AfterCacheExchangeMutator.java",
+    31,
+    "AfterCacheExchangeMutator"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/postprocessor/SetMaxAgeHeaderAfterCacheExchangeMutator.java",
+    60,
+    "accept"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤固定顺序、共享 exchange 传话，但清单写死、别人加不了，也没有失败处理。",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-13",
+  "name": "gRPC 通道按路由缓存：JsonToGrpcGatewayFilterFactory.getManagedChannel",
+  "what": "建一条 gRPC 通道很贵，按路由留一条复用；路由的目标地址变了要换掉旧的，工厂销毁时全部关闭。",
+  "fixed": "请求时对路由号做 ConcurrentHashMap.compute：主机和端口与现在的路由一致就复用，否则关掉旧通道、建新的；destroy 时逐个 shutdown，限时等待后强关。",
+  "slot": "无给别人填的位置；只有 SSL 配置经 GrpcSslConfigurer 注入。",
+  "check": "无：被换掉的通道不等在途调用；路由删掉后通道留到工厂销毁。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+    148,
+    "channels.compute"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+    164,
+    "configureSsl"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+    134,
+    "destroy"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+    426,
+    "awaitTermination"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "用时比的是缓存项里的主机端口和路由当前值，不是版本号；只是一个类里的写法，没有给别人填的位置。",
+  "also": [
+   "X17/S38",
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-14",
+  "name": "响应阶段改响应前先查是否已提交",
+  "what": "下游链返回后再改响应头或状态时，响应可能已经发出，改了没用或抛错；各工厂在动手前先查。",
+  "fixed": "改响应头的工厂都写成 chain.filter(exchange).then(…)，回调里先判 isCommitted() 为假才动。",
+  "slot": "自己写后置过滤器的人照同样写法。",
+  "check": "无，仅约定：每处手写 if，漏写没有人拦；已提交时静默跳过，不记日志。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RemoveResponseHeaderGatewayFilterFactory.java",
+    53,
+    "isCommitted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RewriteResponseHeaderGatewayFilterFactory.java",
+    65,
+    "isCommitted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SetResponseHeaderGatewayFilterFactory.java",
+    43,
+    "isCommitted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SecureHeadersGatewayFilterFactory.java",
+    110,
+    "isCommitted"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "调用前提只靠各处重复的运行期判断，没有写成声明让工具检查，也没有统一入口。",
+  "also": [],
+  "refine": ""
+ }
+]

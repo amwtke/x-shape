@@ -1,0 +1,153 @@
+{
+ "shape": "X04",
+ "verdicts": [
+  {
+   "id": "Z05-10",
+   "verdict": "keep",
+   "why": "服务端与客户端按同一个 Environment 对接：控制器按 application/json 和 v2 媒体类型两套出口（EnvironmentController.java:142-160），客户端用 Accept 指明要哪一版（ConfigServerConfigDataLoader.java:314、339），读回后只按 PropertySource 列表转换（:137-148）；EnvironmentRepository 的返回类型由编译器管着。优先级靠列表顺序只是约定。",
+   "variant": "S07",
+   "fit": "贴合"
+  },
+  {
+   "id": "Z06-15",
+   "verdict": "merge",
+   "why": "同一个中间表示 Environment 的生产侧：后端往里 add PropertySource（JdbcEnvironmentRepository.java:153、RedisEnvironmentRepository.java:60），控制器倒序合并后渲染（EnvironmentController.java:466-467）。类和消费侧在另一分区，并成一条。",
+   "into": "Z05-10"
+  },
+  {
+   "id": "Z10-02",
+   "verdict": "merge",
+   "why": "只是函数目录查找时「找不到就从容器取候选再登记」的分支：一串 if/else 在 BeanFactoryAwareFunctionRegistry.java:189-235 的 doLookup 里，最后走同一个 register。对象是进程内的 Java 写法，不是两方按约定对接，算目录查找流程的一部分。",
+   "into": "Z10-01"
+  },
+  {
+   "id": "Z10-13",
+   "verdict": "keep",
+   "why": "有中立写法和双向规则：ce_、cloudEvents: 前缀统一改成 ce-，结构化整包拆成头加负载（CloudEventMessageUtils.java:259-303、335-370），出去按目标协议换回前缀（:442 起）。对接依据是 CloudEvents 这份共同约定。协议是写死的几个分支，没有加翻译器的口子。",
+   "variant": "S07",
+   "fit": "部分",
+   "gap": "没有加翻译器的扩展点，新协议要改框架里的分支；前缀认错或漏换没有检查。"
+  },
+  {
+   "id": "Z11-03",
+   "verdict": "drop",
+   "why": "AWS、Azure、GCP 各写各的进出转换（AWSLambdaUtils.java:117-190、228 起，AzureFunctionUtil.java:50 起，GCP FunctionInvoker.java:120-200），没有共同的翻译器接口、登记处或固定流程，约定头名两边也不是一套常量。够不上机制，只是各平台的适配代码；AWSTypesMessageConverter 是转换器链的一个实现。"
+  },
+  {
+   "id": "Z11-08",
+   "verdict": "drop",
+   "why": "拿 Servlet 规范接口写了一套内存实现让 MVC 跑起来（ServerlessHttpServletRequest.java:74、ServerlessServletContext.java:59），平台请求到它的转换是调用方里的一段代码（AzureWebProxyInvoker.java:103 起）。是外部接口的替身实现加适配器，没有各家按约定接入的流程。"
+  },
+  {
+   "id": "Z11-12",
+   "verdict": "keep",
+   "why": "不同 protobuf 类型经 GrpcMessageConverter 列表进出 Message（MessageHandlingHelper.java:325、359 两个认领循环），函数只见 Message；加一种类型只声明一个继承 AbstractGrpcMessageConverter 的 Bean（列表由 GrpcAutoConfiguration 注入），supports 加两个 do 方法由抽象方法管，没人认领抛 IllegalStateException。",
+   "variant": "S07",
+   "fit": "贴合"
+  },
+  {
+   "id": "Z11-13",
+   "verdict": "drop",
+   "why": "只是四个服务方法里各自的 if：按函数出入参是不是 Publisher、Flux 决定拒绝还是走哪条（MessageHandlingHelper.java requestReply 处的 isFlux、clientStream 与 biStream 里的 isInputTypePublisher 判断）。只有函数一方的类型，没有双方声明、求交集或兜底，一次性判断够不上 S06。"
+  },
+  {
+   "id": "Z12-04",
+   "verdict": "move",
+   "why": "各来源直接实现返回框架类型的单方法接口（RouteDefinitionLocator.java:26），组合类只做拼接和补 id（CompositeRouteDefinitionLocator.java:52-61、CompositeRouteLocator.java:36），没有外部格式到中间形式的翻译约定。和 Z01-01 的服务发现接口加组合实现是同一种写法。",
+   "to": "X01/S01"
+  },
+  {
+   "id": "Z12-10",
+   "verdict": "drop",
+   "why": "是 RouteDefinitionLocator 的一个实现：按 SpEL 模板把实例填成路由定义（DiscoveryClientRouteDefinitionLocator.java:104-175），本身没有别人接入翻译器的位置。账应记到 Z12-04 那个接口名下。"
+  },
+  {
+   "id": "Z16-02",
+   "verdict": "merge",
+   "why": "注解声明与消费它的绑定流程是一件事：简写键改真名在 NormalizedOperationMethod.java:76-120、整参绑定在 RouterFunctionHolderFactory.java:388 起，Z17-02 已把这两步连同注解写全。只是配置写法归一，不是对接。",
+   "into": "Z17-02"
+  },
+  {
+   "id": "Z16-05",
+   "verdict": "move",
+   "why": "固定点上登记一个改写函数，返回值替换正在处理的请求或响应体（BodyFilterFunctions.java:104-145、148-190），与 WebFlux 版的 ModifyRequestBody/ModifyResponseBody（Z14-05、Z14-06，记在 X12/NEW）是平行实现，应同样判；转换只是借 Spring 的消息转换器，不是对接。",
+   "to": "X12/NEW"
+  },
+  {
+   "id": "Z18-03",
+   "verdict": "keep",
+   "why": "两套客户端各自剥成同一个 record（KubernetesClientConfigUtils.java:177、184 与 Fabric8ConfigUtils.java:174、181），后面的过滤、Base64 解码、摊平只认它（ConfigUtils.java 的 processNamedData、processLabeledData）。有中立形式和公共流程，但剥的函数没有接口或登记，与 Z19-05 同样判。",
+   "variant": "S07",
+   "fit": "部分",
+   "gap": "没有登记的翻译器接口：各库自己写 strip 再调公共方法，字段填错无人查。"
+  },
+  {
+   "id": "Z19-05",
+   "verdict": "keep",
+   "why": "两套库先取成 ServiceMetadata 和端口表，元数据拼法、选端口次序、是否加密都走同一组公共规则（DiscoveryClientUtils.java:64-96、98-139、141 起），调用处见 Fabric8AbstractBlockingDiscoveryClient.java:200 与 KubernetesClientBlockingAbstractInformerDiscoveryClient.java:195。",
+   "variant": "S07",
+   "fit": "部分",
+   "gap": "没有登记的翻译器接口：各库自己依次调这些静态方法，漏一步没人发现。"
+  },
+  {
+   "id": "Z19-06",
+   "verdict": "drop",
+   "why": "接口只有 map(service) 一个转换方法和一个拼主机名的静态方法（KubernetesServiceInstanceMapper.java:29-35），两个实现各自选端口（Fabric8ServiceInstanceMapper.java:75-120），查询再映射的流程也在各实现里。只是一个转换函数。"
+  },
+  {
+   "id": "Z23-16",
+   "verdict": "keep",
+   "why": "框架自带的二进制约定：发送端把头写进载荷前部（EmbeddedHeaderUtils.java:67-103），接收端在通道最前插拦截器按 0xff 标记还原、拆不了原样放行（AbstractMessageChannelBinder.java:624-625、1259-1280）。是中间件缺消息头能力时的兜底。用不用靠 headerMode 配置，不协商。",
+   "variant": "S06",
+   "fit": "部分",
+   "gap": "不做能力声明和协商：用不用由配置决定，两端要配得一致；两端配错没有检查。"
+  },
+  {
+   "id": "Z25-10",
+   "verdict": "drop",
+   "why": "BinderHeaderMapper 继承 Spring Kafka 的 AbstractKafkaHeaderMapper（BinderHeaderMapper.java:67），何时调用映射器的流程在库里；本仓库只挑一个实现，并给用户的映射器补删固定内部头（KafkaMessageChannelBinder.java:505-535）。是外部接口的一个实现，与 Pulsar 的 PulsarBinderHeaderMapper 同样处理。"
+  },
+  {
+   "id": "Z28-09",
+   "verdict": "keep",
+   "why": "写入方把主题和版本号写进内容类型（AvroSchemaRegistryClientMessageConverter.java 的 resolveSchemaForWriting），读取方按引用取回写入方模式、取不到退用读取方模式（resolveWriterSchemaForDeserialization），新老版本靠 Avro 按两份模式解析。SchemaValidator.compatibilityCheck 在清点范围内没有调用方。",
+   "variant": "S29",
+   "fit": "部分",
+   "gap": "只把版本身份随消息带过去，新旧能否互读由 Avro 解析决定；框架和服务端都不检查兼容性，也不限制只在末尾加字段。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "清点范围 2219 个文件（Z*.txt）正文 grep，去掉 import 和版权行：'compatib|Compatib' 115 行；看了 SchemaValidator/AvroSchemaValidator（compatibilityCheck 只有定义和实现，无调用方）、启动版本检查（已是 Z01-13）、各处向后兼容分支，都是单处兼容写法，不成机制。",
+  "'produces=|consumes=|MediaType.parse|application/vnd|setAccept(|ContentNegotiat' 36 行；看了 config 的 v1/v2 媒体类型（Z05-10）、function-web FunctionController 的 consumes/produces（Spring MVC 映射，归 Z11-01）、ResourceController（归 Z07），无新机制。",
+  "'apiVersion|ApiVersion|API_VERSION|protocolVersion|VersionStrategy|API-Version' 151 行；打开 ReactiveApiVersionServiceInstanceListSupplier（按版本筛实例、可回退全部，已在 Z04-02 供给链里）和 VersionRoutePredicateFactory（路由谓词，归 Z12-01）：是按版本选路，不是抹平差异，未补。",
+  "'capabilit|negotiat|supportsVersion|HTTP2|h2c|ALPN|Accept-Encoding' 71 行；Feign 的 HTTP2、压缩请求头、Capability 装配和网关 HTTP 客户端设置都是配置或库的行为；WebsocketRoutingFilter 只透传子协议，协商在库里。",
+  "'legacy|backward|older|old (client|version|format)' 73 行；看了 MessageConverterConfigurer 的旧内容类型头处理（Z24-10 的一步）、CompositeMessageConverterFactory 的兼容分支、CloudJacksonJson（Eureka 库编解码器的一个实现，updateIfNeeded 一处兼容旧实例号，流程在库里，账本 ext:CodecWrapper）。",
+  "'JsonIgnoreProperties|FAIL_ON_UNKNOWN|JsonAnySetter|JsonTypeInfo|JsonAlias' 15 行；总线事件认不出类型包成 UnknownRemoteApplicationEvent 已在 Z28-04；PageJacksonModule 是外部接口实现。",
+  "'HeaderMapper|embedHeaders|mapHeaders' 72 行；Kafka（Z25-10）、Pulsar（ext:PulsarHeaderMapper，只删内部头）、嵌入头（Z23-16）看过正文；Rabbit 只调库的映射器。",
+  "'neutral|canonical|normali[sz]e' 274 行：按文件名过了一遍，打开 CloudEventMessageUtils、ConfigUtils、NormalizedOperationMethod；其余是配置来源归一（Z18-01）、路径或名字归一，不是对接。",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 110 个文件，用 'implements *Converter/Adapter/Mapper/Codec|version|MediaType|MimeType|content-type|convert(|.header(|getHeaders()' 搜正文；打开 ConsulHeaders、FunctionMessageUtils、MessageHeaderUtils、JavaClassMimeTypeUtils、MessageConverterUtils、BasicStringConverter、ProxyExchange、HttpHeaderGoogleConfigProvider、VaultKvAccessStrategySupport 等命中处：是工具方法、单个实现或按版本选实现（X01），无遗漏。",
+  "类名含 Serde/Serializer/Converter/Codec 的文件过了一遍清单：Serde 推断（Z26-09，X01）、可反序列化清单（Z10-17，X03）已有条目；JsonToGrpc 是单个过滤器里的转换（Z14-13 记通道缓存）。没有新增。"
+ ],
+ "refinements": [
+  {
+   "variant": "S07",
+   "name": "中间形式要过线缆",
+   "rule": "中间表示要不要发给另一个进程或另一方去读（要带媒体类型、前缀这类线上约定）？",
+   "ids": [
+    "Z05-10",
+    "Z10-13"
+   ]
+  },
+  {
+   "variant": "S07",
+   "name": "进程内归一",
+   "rule": "只在进程内把几种库对象或消息类型收成一种，下游代码只认它？",
+   "ids": [
+    "Z11-12",
+    "Z18-03",
+    "Z19-05"
+   ]
+  }
+ ]
+}

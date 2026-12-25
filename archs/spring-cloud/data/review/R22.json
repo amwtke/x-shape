@@ -1,0 +1,101 @@
+{
+ "shape": "X16",
+ "verdicts": [
+  {
+   "id": "Z04-07",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "HealthCheckServiceInstanceListSupplier.java:91-129 仓库自己排探测（delayElements 重复、timeout 限单次），出错或超时的实例不放进结果；扩展点是构造参数 aliveFunction（:62）和可覆盖的 isAlive（:135）。",
+   "gap": "框架主动探测，不是对方续约；没有过期期限和续约时间戳，一次探不通就不放进这一轮结果，重复探测开着时下一轮探通即放回。计时用 Reactor，间隔和单次超时是同一个配置值。"
+  },
+  {
+   "id": "Z04-12",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "Resilience4JCircuitBreaker.java:126-133 经线程池提交后用 TimeLimiter.decorateFutureSupplier 包住，:148 起异常交回退；ReactiveResilience4JCircuitBreaker.java:101-106 由本仓库挂 timeout 并向熔断器记错。期限按 id、组名取（:172-179）。",
+   "gap": "计时和取消在 Resilience4j 的 TimeLimiter（阻塞版）或 Reactor 的 timeout（响应式版），本仓库只挑期限、挂上去、接回退；到点只有异常进回退这一种处置，不能回答「再等等」。"
+  },
+  {
+   "id": "Z08-01",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "TtlScheduler.java:86-92 仓库自己按算出的周期起定时任务，:127-147 每轮按应用状态上报，:155-193 续报被拒时按 ReregistrationPredicate 重新登记；ConsulServiceRegistry.java:78-81 登记时挂上，:84-86 注销时撤掉。",
+   "gap": "只有续约方一侧：定时器和续报在本仓库，过期判定和摘除在 Consul 服务端，应用里看不到到期处置。"
+  },
+  {
+   "id": "Z13-04",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "NettyRoutingFilter.java:202-210 本仓库给响应流挂 timeout 并把 TimeoutException 转成 504；:268-276 连接超时、:290-306 响应超时都先看路由元数据再用全局值。",
+   "gap": "计时在 Reactor（响应超时）和 Netty（连接超时），超时与完成只认先到的由响应流保证；处置写死为失败（响应超时转 504），没有处置回调，也不能「再等等」。"
+  },
+  {
+   "id": "Z19-01",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "LeaderInitiator.java:64-68 仓库自己起单线程定时器周期调 update；Fabric8LeadershipController.java:55-93 现任 Pod 就绪就沿用，否则撤销或抢占，:192-200 写回带 resourceVersion。流程基类在 commons、判断在 fabric8-leader，合起来是一条。",
+   "gap": "没有续约和到期时间：持有者活不活看集群给的 Pod 就绪状态（Fabric8LeadershipController.java:147-149）。定时复查在 LeaderInitiator，另有记录和 Pod 就绪的监听触发同一个 update；接手判断在子类实现里。"
+  },
+  {
+   "id": "Z20-07",
+   "verdict": "merge",
+   "into": "Z19-01",
+   "why": "Fabric8LeadershipController 就是 Z19-01 抽象类 LeadershipController 的唯一实现（Fabric8LeaderAutoConfiguration.java:99、:112），由 LeaderInitiator.java:65 周期调用，是同一段流程；清点说的「不做周期检查」与此不符。合并后贴源码要带上本条的判断和写回行。"
+  },
+  {
+   "id": "Z20-08",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "KubernetesClientLeaderElectionInitiator.java:151-191 与 Fabric8LeaderElectionInitiator.java:152-200 本仓库在选举结束或失败后重新参选、停机时取消；续约由 LeaderElector 做（客户端版 :163，fabric8 版 :154）。两套客户端只是平行实现，原条目已并记。",
+   "gap": "续约计时和过期判定都在 Kubernetes 客户端库的 LeaderElector；本仓库只固定外壳：就绪后参选、退出后再来、停机取消，并把得失领导权接到回调。"
+  },
+  {
+   "id": "Z30-07",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "VaultConfigDataLoader.java:341-353 本仓库按后端定续期还是轮换，:263-283 建租约容器并启动；VaultConfiguration.java:226-251 配阈值和出错策略；ConsulBackendMetadata.java:92 监听新租约后发重绑事件。",
+   "gap": "计时、续租、判过期都在 Spring Vault 的 SecretLeaseContainer；本仓库是续约的一方，只声明每个后端的租约模式、配阈值和出错策略、接租约事件。"
+  },
+  {
+   "id": "Z30-08",
+   "verdict": "drop",
+   "why": "VaultConfiguration.java:186-198、VaultReactiveConfiguration.java:167-180 只是按开关二选一建 Spring Vault 的会话管理器并传两个时长；定时器、续期、过期处置和扩展点都在库里，本仓库没有自己的流程，只是装配。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "在清单的 2219 个文件里搜 .timeout(、timeoutDuration、orTimeout：命中 5 个文件 10 行，全部打开看。DiscoveryClientServiceInstanceListSupplier.java:68、:84（服务发现调用限时，超时给空列表）只有一个全局时长、处置写死、没有按对象覆盖，按单个调用参数处理，不另立条目。",
+  "搜 ScheduledExecutorService、TaskScheduler、scheduleWithFixedDelay、scheduleAtFixedRate、@Scheduled、Mono.delay、delayElement 等：逐行看过。自己起定时器并处置的只有 TtlScheduler、LeaderInitiator、HealthCheck 三处（已有条目）；其余是配置或目录轮询（X17）、重试退避（X07）、指标刷新、CachedSingleThreadScheduler.java:83-105（工具类自己关空闲线程池，无扩展点）。",
+  "搜带时限的 get/await/poll/block：InetUtils.java:168、WebSocketProxyHandlerFunction.java:170、GatewayAsyncServerResponse.java:71、Bucket4jFilterFunctions.java:91、RabbitBindingCleaner、KafkaTopicProvisioner、健康指示器等，都是单次调用的时长参数（有的已在别的条目里），不是机制。ServerlessMVC.java:204、DiscoveryClientUtils.java:177 已在 Z11-07、Z20-04。",
+  "搜 lease、heartbeat、ttl、expire、deadline、timeout 方法名等（过滤后 543 行，按文件过一遍，可疑的打开）：Eureka 租约时长、Feign/Config/HttpClient/Netty 连接池超时只是传给库，按从严不收；HeartbeatEvent/HeartbeatMonitor 比的是目录有没有变；JGit refreshRate、ConfigServerHealthIndicator、各缓存 ttl 归 X17；CircuitBreakerRetryPolicy 的 openTimeout 是熔断冷却期，不属本构形；SingleInstanceTaskListener 的锁 TTL 主归属在 Z29-04（续期在 Spring Integration）；CustomRuntimeEventLoop.java:216 只是转交 Lambda 给的剩余时间。",
+  "搜 IdleEvent、setReadTimeout、maxIdleTime、evict、watchdog、stale、lastAccess 等：除上面所列外无新机制；Vault 证书包的到期换发在库里的 CertificateContainer，主归属 Z30-09。",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 110 个文件，按超时、调度、租约、过期字样搜正文，命中 12 个，逐个看命中处：只有 InetUtils（单次限时）和客户端超时传参，其余是字段、注释或提示文字，没有漏的机制。"
+ ],
+ "refinements": [
+  {
+   "variant": "S37",
+   "name": "不靠续约，框架定时去问对方活不活",
+   "rule": "过期与否靠对方按期续上来判断，还是框架自己周期去探测、查外部给的就绪状态？后者没有续约时间戳和租期。",
+   "ids": [
+    "Z04-07",
+    "Z19-01"
+   ]
+  },
+  {
+   "variant": "S37",
+   "name": "续约交给外部库，框架固定外壳和模式",
+   "rule": "续约的定时器和过期判定是不是在仓库外？是的话仓库里只决定何时开始、丢了以后怎么办、停机时怎么交还。",
+   "ids": [
+    "Z20-08",
+    "Z30-07"
+   ]
+  }
+ ]
+}

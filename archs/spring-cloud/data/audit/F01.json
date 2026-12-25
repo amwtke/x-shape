@@ -1,0 +1,66 @@
+{
+ "unit": "F01",
+ "results": [
+  {
+   "id": "M03+1",
+   "verdict": "restore",
+   "shape": "X03",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "proxyexchange-webmvc 的 ProxyExchange.java:426-447 所有待发请求头（手工设的和从进来请求抄的）都经 filterHeaderKeys 按名单剔除，名单在 ProxyResponseAutoConfiguration.java:81-88 由两份可配属性合并；who 查无条目记过。与已收的 Z11-02（名单在名单里就丢头）同一尺度。",
+   "fix": {
+    "gap": "表里只有头名一列，动作只有「不转发」一种，没有具名标志；配置属性和单次调用的 excluded(...) 都是整份替换默认名单；没有任何检查。",
+    "fixed": "装配时把 sensitive 和 skipped 两份名单并成一份交给参数解析器，解析器交给每个 ProxyExchange；往下游抄请求头时按小写名对照名单，命中的不发。webmvc 版对手工设的头和进来请求的头都过滤；webflux 版有自己的一份同样的过滤，进来请求的头只在调用方没另给请求体时才抄过去。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/ProxyExchange.java",
+     417,
+     447
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-proxyexchange-webmvc/src/main/java/org/springframework/cloud/gateway/mvc/config/ProxyResponseAutoConfiguration.java",
+     78,
+     89
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "M04+1",
+   "verdict": "restore",
+   "shape": "X04",
+   "variant": "S07",
+   "fit": "部分",
+   "why": "阻塞客户端、重试拦截器、两种 WebClient 过滤器、两种网关、Feign 都先构造 RequestData（如 ReactorLoadBalancerExchangeFilterFunction.java:86、LoadBalancerUtils.java:80-85），提示值、会话保持、接口版本、指标标签（LoadBalancerTags.java:110）只从 RequestDataContext 读；账本只把类挂在 Z02-06、Z02-09 下，两条讲的不是抹平客户端差异。",
+   "fix": {
+    "gap": "没有登记的翻译器接口，各接入点自己构造；上下文不是 RequestDataContext 时不拒绝，只是少筛一步，翻译漏字段也没人检查。",
+    "slot": "接一种新客户端就写一段翻译：用 RequestData 按来源类型提供的构造器（ClientRequest、HttpRequest、ServerHttpRequest），或自己填全参构造器（Feign 的 buildRequestData、WebMVC 网关过滤器）。",
+    "check": "无：下游用 instanceof RequestDataContext 判断，不是就跳过按请求内容的筛选；翻译结果是否完整没有检查。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ReactorLoadBalancerExchangeFilterFunction.java",
+     82,
+     93
+    ],
+    "slot": [
+     "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/LoadBalancerUtils.java",
+     73,
+     85
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z19-06",
+   "verdict": "drop",
+   "why": "commons 的 KubernetesServicesListSupplier.java:55-56 的 get() 是抽象的，基类不调 map；调用只是两库各自基类里的一行 services.forEach(add(mapper.map))（AbstractFabric8ServicesListSupplier.java:56、官方版 :56），映射器按具体类注入、使用者换不了；服务对象归成统一实例这件事已在 Z19-05，其 slot 已点名两个 loadbalancer 模块。"
+  },
+  {
+   "id": "Z29-12",
+   "verdict": "drop",
+   "why": "SingleStepJobAutoConfiguration.java:80-91 只把容器里的读、处理、写装进一个步骤；选哪种读写靠各配置类各自的 @ConditionalOnProperty，没有统一的选择规则，读写器接口和块循环都在 Spring Batch，属于接线和条件装配。"
+  }
+ ]
+}

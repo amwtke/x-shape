@@ -22,7 +22,7 @@
 
 | 实例 | 解决什么 | 和标准写法差在哪 |
 |---|---|---|
-| [会话总数上限（InMemoryWebSessionStore.maxSessions）](cases/Z23-29.md) `Z23-29` | 防止会话把内存吃光。 | 单层在册数量上限，满了拒绝新来的；检查与 putIfAbsent 不在同一把锁里，只能配一个数。 |
+| [会话总数上限（InMemoryWebSessionStore.maxSessions）](cases/Z23-29.md) `Z23-29` | 防止会话把内存吃光。 | 单层在册数量上限，满了拒绝新来的；只能配一个数。 |
 
 
 ## 下游要多少给多少，不要就停收

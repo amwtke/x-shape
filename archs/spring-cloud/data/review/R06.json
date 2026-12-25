@@ -1,0 +1,179 @@
+{
+ "shape": "X03",
+ "verdicts": [
+  {
+   "id": "Z01-14",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "查找和回退是本仓库代码：DefaultsBindHandlerAdvisor.java:52-61 先按缺省前缀绑出现有值再让具体项覆盖，取用时 LoadBalancerClientFactory.java:118-133 按服务名查 clients 表、查不到返回缺省那份。前缀映射由模块经 MappingsProvider 交（CommonsConfigAutoConfiguration.java:42 汇总），各服务的行由使用者写。",
+   "gap": "查出来的是叠在缺省层上的整份配置，不是固定点上查的几个开关。"
+  },
+  {
+   "id": "Z02-02",
+   "verdict": "merge",
+   "into": "Z04-11",
+   "why": "AbstractCircuitBreakerFactory.java:38-45 只把 configure 的结果按 id 放进表；查表加缺省那一步在实现里（Resilience4JCircuitBreakerFactory.java:179-180，Framework Retry、Spring Retry 两个工厂同样 computeIfAbsent），和 Z04-11 是同一段流程的接口与实现。"
+  },
+  {
+   "id": "Z03-07",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "贴合",
+   "why": "RefreshAutoConfiguration.java 的 postProcessBeanDefinitionRegistry 扫全部定义，isApplicable 按名单（bean 名或类名）决定是否改成 refresh 作用域并补代理；名单是使用者写的配置。是一张「名字→要特殊处理」的表，只在一个固定点查。"
+  },
+  {
+   "id": "Z04-11",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "Resilience4JCircuitBreakerFactory.java:179-196 按注册表里的 id、组名、本工厂按 id 记的缺省三级取配置，ConfigurationPropertiesUtils.java:50-57 按 id、组名、全局取超时开关，都是本仓库代码；行由使用者经 configure 或配置写。合并进来的 Z02-02 是它的接口部分。",
+   "gap": "查出来的是整份熔断和超时配置对象（超时开关那张表除外），并且分在几处按先后回退，不是一张标志表。"
+  },
+  {
+   "id": "Z09-01",
+   "verdict": "keep",
+   "variant": "S30",
+   "fit": "部分",
+   "why": "ZookeeperDependencies.java:60-81 绑定后逐行补路径和桩坐标，别名解析、请求头、监视器（DefaultDependencyWatcher.java:77 遍历整表）都读这一份，加一个依赖只加一行。但没有生成，也没有哪里核对各消费者覆盖了每一行。",
+   "gap": "是运行期被多处按别名或路径查的一张配置表，不从清单生成枚举、分发表或文档，也没有覆盖校验；别名查不到时返回空串（ZookeeperDependencies.java:120-126）。"
+  },
+  {
+   "id": "Z09-02",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "DependencyRestTemplateAutoConfiguration.java:72 与 DependencyFeignClientAutoConfiguration.java:95 按主机名查依赖行，ZookeeperDependency.java:133-143 按行里的模板和预置头改请求头，查不到原样发。有自己的拦截代码，所以和 Z09-01 分开记。",
+   "gap": "行里是模板和头数据，不是行为开关；每个依赖都可以有一行，不是少数例外；没有缺省行。"
+  },
+  {
+   "id": "Z10-16",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry.java:420、444 按函数定义串查 configuration 表决定是否前后接 HeaderEnricher，:541-546 查 copy-input-headers 并退回 default 项；查找是本仓库代码，行由使用者写。",
+   "gap": "行里是 SpEL 表达式和设置，不只是开关；缺省项只用在 copy-input-headers 上；钥匙写错没有核对。"
+  },
+  {
+   "id": "Z10-17",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "贴合",
+   "why": "JsonMessageConverter.java:69-86 合并各 jar 的清单，convertFromInternal 只对清单内的类名加载、其余原样传下去，loadClass 再拒绝引导类和平台类。钥匙是类名、在固定点查、使用者加一行即放行。"
+  },
+  {
+   "id": "Z10-18",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "贴合",
+   "why": "JsonMasker.java:103 合并 META-INF/mask.keys，maskIn 递归时命中清单的键换成星号；使用者放文件或调 INSTANCE(Set) 追加，AWSLambdaUtils.java:73 取用。和 Z11-02 同类：名单成员决定行为。"
+  },
+  {
+   "id": "Z11-02",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "贴合",
+   "why": "HeaderUtils.java 静态块写两张名单 IGNORED、REQUEST_ONLY，fromMessage 和 sanitize 在固定点按名单丢头，并接受使用者追加的名单。和 Z10-18 一样是「名字在名单里就改行为」，内置行写死加使用者追加正是例外表的常见形态。"
+  },
+  {
+   "id": "Z13-13",
+   "verdict": "keep",
+   "variant": "S28",
+   "fit": "贴合",
+   "why": "ConfigurationService.java 的 bind() 固定走归一参数、Binder 绑定加 ValidationBindHandler（:89-100 的 bindOrCreate）、发事件；字段表是实现者给的配置类（类型、缺省值、校验注解，如 RedisRateLimiter.java:328）。绑定器是 Boot 的，但归一和流程是本仓库代码。"
+  },
+  {
+   "id": "Z15-01",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "贴合",
+   "why": "OnEnabledComponent.java:47-82 在装配阶段按组件类名推出属性键，值为 false 才不注册，三个子类只换取名规则；使用者加一行属性就关一个。键到开关、固定点查、标注即受控，三样都在，和 Z03-07 同一尺度。"
+  },
+  {
+   "id": "Z16-12",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "WeightCalculatorFilter.java:126-180 把同组权重归一成区间，:188-240 每个请求抽一个随机数落区间：核心是一个加权抽签算法，区间表是它的内部状态。使用者写的行就是路由定义（已在 Z17-01 那张路由表里），没有另一张由通用引擎按行解释的表。"
+  },
+  {
+   "id": "Z17-01",
+   "verdict": "keep",
+   "variant": "S23",
+   "fit": "贴合",
+   "why": "RouterFunctionHolderFactory.java:159-200 把配置里的 routes、routesMap 逐行建成 RouterFunction 再用 andOther 按序串起，每行是谓词条件加处理函数和过滤器；缺 id、缺谓词、名字找不到都抛异常；holder 放进刷新作用域后整张重建。行里只有名字和参数。"
+  },
+  {
+   "id": "Z17-03",
+   "verdict": "keep",
+   "variant": "S28",
+   "fit": "部分",
+   "why": "ReflectiveOperationInvoker.java:85-150 固定走查必填、按类型或参数名取值、ParameterValueMapper 转换、反射调用；行是方法参数声明。它是 Z17-02 末尾调用的一段，但有自己的类和扩展点，单独留。",
+   "gap": "字段表是从方法签名反射出来的，只有类型和是否必填，没有范围、默认值；不是使用者写的数据行。"
+  },
+  {
+   "id": "Z18-01",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "CommonPropertySourceLocator.java:55-85 固定走生成或归一来源、LinkedHashSet 去重、逐行取数、addFirst 合并；SourceConfigProperties.java 的 Source.normalize 用全局值补行里缺项。行由使用者声明，取数由接入方实现 getPropertySource。",
+   "gap": "表里一行是一个要读取的数据来源，引擎做缺省继承、取数、按声明顺序覆盖；现有五个变体里没有「一行是一个来源」这种。"
+  },
+  {
+   "id": "Z22-13",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "OAuth2AccessTokenInterceptor.java:122-150 先按客户端名查 clientRegistrationIds，查到只用它、失败即抛；否则全局注册号、再否则主机名。查找回退是本仓库代码，行由使用者在配置里写。",
+   "gap": "表里的值是一个注册号而不是行为开关，只服务这一个拦截器。"
+  },
+  {
+   "id": "Z24-09",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "BindingServiceProperties.java 的 bindIfNecessary/bindToDefault 按绑定名查表、没有就从 spring.cloud.stream.default 绑一份并缓存，BindingHandlerAdvise.java:58 起在绑定时先铺缺省层；都是本仓库代码，和 Z01-14 同判。",
+   "gap": "查出来的是叠在缺省层上的整份绑定属性；钥匙没有预先登记的全集。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围：data/files/Z*.txt 的 2219 个文件。",
+  "S05：getOrDefault\\( 命中 33 行，逐行看过。限流器按路由号退回 defaultFilters（RedisRateLimiter、Bucket4jRateLimiter）已在 Z13-09/Z13-10；hint、健康检查路径按服务名取单个值是一行取值，不另立；其余是普通取值。",
+  "S05：Map<String,*(Properties|Config|…)> 字段命中 39 行。打开看了 LoadBalancerClientFactory（并入 Z01-14 的证据）、AbstractExtendedBindingProperties（Z23-08）、FeignClientFactoryBean.configureFeign（Z22-02）、AbstractRateLimiter；MultipleJGitEnvironmentRepository 的模式表在 Z06-08。都已有条目。",
+  "S05/S30：static 的 Map/Set/List、Map.of、Set.of 命中 137 行，扫过。协议名映射、状态映射、扩展名清单等是单个算法的常量；逐跳头、敏感头名单在请求头过滤链的条目里。",
+  "模式匹配（simpleMatch、AntPathMatcher、.matches）命中 74 行，扫过：路由谓词、仓库模式、网卡忽略名单，未见新的表。",
+  "清单文件（getResources(\"META-INF|classpath*:|.properties\")）命中 35 行：deserializable.types、mask.keys 已有条目；spring.binders、shared.beans 是自注册。",
+  "S05：never-refreshable|extraRefreshable 命中 1 处（ConfigurationPropertiesRebinder.java:617-619），是 Z03-10 重绑流程里的一个跳过判断，不另立。",
+  "S24：enum 声明 63 处、带字符串或数字参数的枚举常量 14 处、(dispatch|handler|command|operation).get/put 与 switch(name|type|scheme) 7 处，扫过：没有「一行一个对外操作、带权限和参数规格、唯一分发器」的表。",
+  "S23：getRules|getRepos|getPatterns|RouteProperties> 命中 28 行：MVC 路由表即 Z17-01，WebFlux 路由在别的构形的条目里，其余是单个谓词的参数。",
+  "S30：看了 *DocumentedObservation / *Observation 枚举（Micrometer 外部接口的声明枚举，名字只给观测用，不算本框架机制）和上面的枚举清单，未见从一份清单展开多处的写法。",
+  "SecureHeadersGatewayFilterFactory 打开看过：九个头是九次显式调用加开关名单，已在 Z14-01。",
+  "账本 none:UTIL/GLUE/BASE/ALG 的 110 个文件按 getOrDefault、static Map/Set/List、Map<String,、containsKey、switch、enum 搜正文，命中行逐行看过（只看了命中行，没有整篇打开）；LoadBalancerUriTools 的协议映射等是工具常量，不算。"
+ ],
+ "refinements": [
+  {
+   "variant": "S05",
+   "name": "名单开关：查到的是「是或否」",
+   "rule": "按钥匙查出来的是一个开关（在不在名单、是否为 false），查不到就走标准流程？",
+   "ids": [
+    "Z03-07",
+    "Z10-17",
+    "Z10-18",
+    "Z11-02",
+    "Z15-01"
+   ]
+  },
+  {
+   "variant": "S05",
+   "name": "按名覆盖缺省配置：查到的是一份设置",
+   "rule": "按名字查出来的是一份配置或一个取值，查不到退回缺省那一份？",
+   "ids": [
+    "Z01-14",
+    "Z04-11",
+    "Z24-09",
+    "Z22-13",
+    "Z10-16"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,126 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z04-06",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CachingServiceInstanceListSupplier 54-79 行：按 serviceId 查缓存，空了才调下一层 delegate.get()（可换的填充来源）再 put；DefaultLoadBalancerCacheManager 和 Caffeine 版只设写后过期。流程是本仓库手写的，不是 @Cacheable。",
+   "gap": "同一键并发未命中各自往下取；清单范围内没有主动清除的调用，只靠 TTL；空列表存了也按未命中处理（64 行）。"
+  },
+  {
+   "id": "Z10-05",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry 254-260 行锁内查、锁外 compose，402-404 行单例才放回；140-151 行按访问顺序超限淘汰。有键、有填充、有淘汰规则。",
+   "gap": "compose 在锁外，同一键并发可能各建一次；填充函数写死在本类；没有作废入口，只有条数上限淘汰。"
+  },
+  {
+   "id": "Z13-18",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "CacheFlux 94-105 行固定查 Map、未命中订阅调用方给的 Supplier、收齐信号后 put；CachingRouteLocator 61 行是实际接入，作废由使用方 remove 或覆盖（82、115 行）。",
+   "gap": "96-105 行没有占位，并发未命中各订阅一次来源；本类没有过期和清除，全靠持有 Map 的一方。"
+  },
+  {
+   "id": "Z14-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "ResponseCacheGatewayFilter 67-78 行查缓存、未中则包一层响应装饰器；ResponseCacheManager 136-144 行写完时回填，189-192 行决定能否缓存；LocalResponseCacheUtils 用写后过期。",
+   "gap": "回填的是顺路经过的下游响应，不是框架调填充函数；并发未命中各自打下游；只靠 TTL 和容量淘汰，没有主动失效。"
+  },
+  {
+   "id": "Z16-10",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "MVC 版 ResponseCacheFilterFunctions 132-155 行查缓存、未中调下游，写出时抄字节回填；110 行写后过期，112 行按字节限重。和 WebFlux 版各写各的代码，不合并，判定相同。",
+   "gap": "并发未命中各自访问下游；只靠 TTL 和容量淘汰；不记「没有」。"
+  },
+  {
+   "id": "Z20-02",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "KubernetesClientSourcesBatchRead 67-74 行和 Fabric8SourcesBatchRead 65 行起按命名空间 computeIfAbsent，同键只取一次；各 Locator 在 super.locate 之后 clear（KubernetesClientConfigMapPropertySourceLocator 55 行）。有填充也有作废时点。",
+   "gap": "填充函数写死在本类，没有给别人填的位置；缓存只活一轮加载，作废靠 Locator 记得显式调用，没有检查。"
+  },
+  {
+   "id": "Z24-06",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "StreamBridge 304-347 行全局锁内查 channelCache、未中建通道并 bindProducer 再放入；159-175 行超限淘汰并解绑，396-400 行刷新事件清空。按从严降一级：清点记的「贴合」里，填充步骤并不由别人给。",
+   "gap": "填充步骤写死在 resolveDestination 里，使用者只能挂 NewDestinationBindingCallback 定制、由绑定器完成绑定；用一把全局锁，不是按键占位；不记「没有」。"
+  },
+  {
+   "id": "Z14-04",
+   "verdict": "merge",
+   "into": "Z13-05",
+   "why": "CacheRequestBodyGatewayFilterFactory 74-95 行走的就是 Z13-05 的 cacheRequestBodyAndRequest 和链末归还，只多一步按 bodyClass 解码放进请求属性；只在单个请求内记一份，没有按键复用和作废。"
+  },
+  {
+   "id": "Z06-09",
+   "verdict": "drop",
+   "why": "MultipleJGitEnvironmentRepository 250 行只是一个 computeIfAbsent：placeholders 从不删除、无上限、无过期（127-135 行只是让各仓库的 Git 刷新间隔到期，不动这张表），填充是 253-261 行固定复制属性。按「惰性初始化且无任何作废规则」的尺度不够机制。"
+  },
+  {
+   "id": "Z28-10",
+   "verdict": "drop",
+   "why": "AvroSchemaRegistryClientMessageConverter 287-291、315-321、348-358 行是三处手写的取空则填，全类没有作废、淘汰或并发处理；缓存本身是注入的 CacheManager。和 Z06-09 同一尺度。"
+  },
+  {
+   "id": "Z23-08",
+   "verdict": "move",
+   "to": "X01/S01",
+   "why": "AbstractExtendedBindingProperties 97-117 行是 containsKey 后 put 进 HashMap，无并发保证、无作废；真正的结构是绑定器按 ExtendedBindingProperties 接口交出条目类和缺省前缀，公共层按接口取。"
+  },
+  {
+   "id": "Z22-04",
+   "verdict": "move",
+   "to": "X12/S41",
+   "why": "FeignCachingInvocationHandlerFactory 49-80 行只是给原调用处理器套一层，把调用交给 Spring 的 CacheInterceptor；查找、填充、作废全在框架外，本仓库只做接线。"
+  },
+  {
+   "id": "Z28-07",
+   "verdict": "move",
+   "to": "X12/S41",
+   "why": "CachingRegistryClient 55-65 行两个 fetch 用的是 @Cacheable，47-53 行登记后顺手 put；缓存流程是 Spring 的，本仓库的结构是同接口包装（SchemaRegistryClientConfiguration 按开关套上）。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围：data/files/Z*.txt 共 2219 个文件，去掉 import 和注释行后 grep。",
+  "computeIfAbsent：47 行/34 文件，对照条目；逐个看了 CachedRandomPropertySource、GcsEnvironmentRepository(+Factory)、HeaderEnricher、TaskListenerExecutorObjectFactory、FeignClientFactoryBean 等。多为请求内属性、分组累加或无作废的惰性记忆（CachedRandomPropertySource 80 行、createdStorages、parsedExpressions），GCS 的 resolvedBlobs 是单次请求内局部表，均不补。",
+  "ConcurrentHashMap|ConcurrentReferenceHashMap|ConcurrentMap<|WeakHashMap|ConcurrentLruCache：73 行，扫声明行；OriginalContentTypeResolver、JavaClassMimeTypeUtils、RoutingFunction 是解析结果记忆（单个算法或借用 Spring 的 LRU）；NamedContextFactory、DefaultBinderFactory、FilteringWebHandler、GenericScope 已记在别的构形。",
+  "@Cacheable|@CacheEvict|@CachePut：14 行/7 文件；6 个是 Kubernetes 的 *Cacheable*DiscoveryClient，只用 Spring 注解（搜不到 @CacheEvict），按尺度不算本仓库的固定流程；另 1 个是 CachingRegistryClient（Z28-07）。",
+  "cache.get|getIfPresent：20 行/9 文件；[Ee]vict|[Ii]nvalidate：40 行/9 文件（多为配置项、连接池、会话）；CacheFlux|CacheMono|.cache(：4 行/3 文件，全在 Z13-18、Z12-06。",
+  "Caffeine|CacheBuilder|CacheManager：138 行/23 文件，属 Z04-06、Z14-10、Z16-10、Z28；cache 的 put/clear/remove、removeEldestEntry、cached*==null：61 行/24 文件；class *Cach*：65 行/49 文件。没有漏记的 S38。",
+  "isExpired|expiresAt|expiration|lastRefresh|shouldRefresh|expiry：除 JGitEnvironmentRepository（Z06-06）外是配置项。",
+  "账本 none:UTIL/GLUE/BASE/ALG 的 110 个文件按缓存痕迹搜正文：只命中 IdUtils、InetUtils（线程池）、EurekaController（分组）、JavaClassMimeTypeUtils（类名到 MimeType 的记忆，35-72 行，无作废，不算机制）。"
+ ],
+ "refinements": [
+  {
+   "variant": "S38",
+   "name": "顺路抄写回填的响应缓存",
+   "rule": "缓存的值是框架另调加载函数取来的，还是放请求过去、把经过的响应边写边抄下来的？后者算这一种。",
+   "ids": [
+    "Z14-10",
+    "Z16-10"
+   ]
+  },
+  {
+   "variant": "S38",
+   "name": "按条数上限淘汰的装配对象缓存",
+   "rule": "缓存的是现场装配好的活对象，并且靠条数上限挤掉（不是靠时间过期）吗？",
+   "ids": [
+    "Z10-05",
+    "Z24-06"
+   ]
+  }
+ ]
+}

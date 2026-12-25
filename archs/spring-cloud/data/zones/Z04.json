@@ -1,0 +1,620 @@
+[
+ {
+  "id": "Z04-01",
+  "name": "按服务名分出的子容器（@LoadBalancerClient、LoadBalancerClientFactory）",
+  "what": "每个下游服务要有自己的一套负载均衡部件和参数，互不影响。",
+  "fixed": "注解经注册器变成 LoadBalancerClientSpecification；某个服务名第一次被用到时建一个子容器，先注册该名字的配置类，再注册 default. 开头的全局配置类，最后注册框架缺省配置（缺省 Bean 带 ConditionalOnMissingBean，先到的生效）。子容器的建法和缓存在 spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/named/NamedContextFactory.java（getContext、registerBeans）。",
+  "slot": "在 @LoadBalancerClient(name, configuration) 或 @LoadBalancerClients(defaultConfiguration) 里给出配置类，类里声明自己的 ReactorLoadBalancer、ServiceInstanceListSupplier 等 Bean。",
+  "check": "启动时：注册器发现 name 和 value 都没给就抛 IllegalStateException；Specification 构造时断言名字非空。配置类里的 Bean 写错要到第一次建子容器时才暴露，可用 eager-load.clients 提前到启动完成时。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/annotation/LoadBalancerClientConfigurationRegistrar.java",
+    57,
+    "registerBeanDefinitions"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/annotation/LoadBalancerClientConfigurationRegistrar.java",
+    44,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/support/LoadBalancerClientFactory.java",
+    66,
+    "LoadBalancerClientConfiguration"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/annotation/LoadBalancerClient.java",
+    68,
+    "configuration"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/named/NamedContextFactory.java",
+    121,
+    "getContext"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/named/NamedContextFactory.java",
+    145,
+    "registerBeans"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S17",
+  "fit": "部分",
+  "gap": "按名字各起一份、首次使用时建、容器关闭时统一销毁，名字相当于租户；但租户不是显式建、销的，没有单个租户的下线回调，登记的是配置类而不是建、销动作。",
+  "also": [],
+  "refine": "每个键一个子容器：键专属配置、全局缺省、框架缺省三层叠加，靠缺 Bean 才装配决定谁赢。"
+ },
+ {
+  "id": "Z04-02",
+  "name": "实例列表供给链（ServiceInstanceListSupplier 层层包装）",
+  "what": "从服务发现拿到实例列表后，按缓存、区域、权重、子集、粘性、版本、避开上次实例等要求层层加工。",
+  "fixed": "每一层实现同一个接口并持有下一层；Builder 先用一个 baseCreator 建最里层，再按调用 with* 的先后把各层依次包上去。DelegatingServiceInstanceListSupplier 把 serviceId、选中回调、初始化和销毁逐层往里传。每层自己决定调不调下一层。",
+  "slot": "继承 DelegatingServiceInstanceListSupplier，覆盖 get()/get(Request)；用 ServiceInstanceListSupplier.builder() 组链（with(DelegateCreator) 接自定义层），把结果声明成子容器里的 Bean。",
+  "check": "运行时：delegate 为 null、没有 baseCreator 时断言失败。链的顺序是否合理无检查。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/ServiceInstanceListSupplierBuilder.java",
+    384,
+    "build"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/ServiceInstanceListSupplierBuilder.java",
+    390,
+    "apply"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/ServiceInstanceListSupplierBuilder.java",
+    371,
+    "DelegateCreator"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/DelegatingServiceInstanceListSupplier.java",
+    32,
+    "DelegatingServiceInstanceListSupplier"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/ZonePreferenceServiceInstanceListSupplier.java",
+    80,
+    "filteredByZone"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "过滤层的空结果约定不一致：区域、提示、避开上次实例过滤空了就退回全部，版本过滤默认按配置决定退回还是返回空表。"
+ },
+ {
+  "id": "Z04-03",
+  "name": "按配置名选预置的供给链（spring.cloud.loadbalancer.configurations）",
+  "what": "常用的几种链不用写代码，改一个配置值就换一套。",
+  "fixed": "LoadBalancerClientConfiguration 为每个配置值（default、zone-preference、health-check、weighted、subset 等）各备一条链，用 Condition 读该服务自己的配置、没有再读全局配置，命中且使用者没有自己声明 Bean 时装配；阻塞和响应式各一组；另按开关在外面再包一层避开上次实例。",
+  "slot": "设 spring.cloud.loadbalancer.configurations 或 clients.<服务名>.configurations；或在子容器配置类里自己声明 ServiceInstanceListSupplier Bean 取代全部预置。",
+  "check": "无：拼错的值不匹配任何条件，也不匹配 default，子容器里没有供给器时负载均衡器退回空列表实现，只在运行时打「没有可用实例」的告警。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/annotation/LoadBalancerClientConfiguration.java",
+    94,
+    "DefaultConfigurationCondition"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/annotation/LoadBalancerClientConfiguration.java",
+    398,
+    "configurations"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/annotation/LoadBalancerClientConfiguration.java",
+    103,
+    "ZonePreferenceConfigurationCondition"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/support/LoadBalancerEnvironmentPropertyUtils.java",
+    34,
+    "equalToForClientOrDefault"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/RoundRobinLoadBalancer.java",
+    73,
+    "NoopServiceInstanceListSupplier"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "同一时刻每个服务只有一套生效、由配置指定；但只在建子容器时决定一次，运行中不能换，备选清单写死在装配类里，不是登记的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-04",
+  "name": "选中实例回传给供给链（SelectedInstanceCallback）",
+  "what": "供给链里的某一层要知道最后挑中了哪一个实例，好在下次优先给它。",
+  "fixed": "负载均衡器挑完实例后，若供给器实现了 SelectedInstanceCallback 且确实选到了实例，就回调一次；中间的包装层逐层往里转发。",
+  "slot": "供给链的层实现 selectedServiceInstance，覆盖时调 super 保持往里传。",
+  "check": "无，仅约定：靠 instanceof 判断，自定义的层不继承基类或不调 super，里层就收不到。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/RoundRobinLoadBalancer.java",
+    93,
+    "SelectedInstanceCallback"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/DelegatingServiceInstanceListSupplier.java",
+    53,
+    "SelectedInstanceCallback"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/SameInstancePreferenceServiceInstanceListSupplier.java",
+    96,
+    "selectedServiceInstance"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "是固定点上的事后通知，回调不能改结果；但没有订阅登记，接收者只有供给链本身，靠接口探测和逐层转发。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-05",
+  "name": "挑实例的算法按服务可换（ReactorServiceInstanceLoadBalancer）",
+  "what": "同一份实例列表用什么算法挑一个，可以按服务换。",
+  "fixed": "客户端从该服务的子容器取唯一的负载均衡器调 choose；实现从供给链取一份列表、挑一个、回传选中结果，空列表返回 EmptyResponse。自带轮询（缺省）和随机两种。接口上层 ReactiveLoadBalancer 在 spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/reactive/ReactiveLoadBalancer.java。",
+  "slot": "实现 ReactorServiceInstanceLoadBalancer，在 @LoadBalancerClient 的配置类里声明成 Bean。",
+  "check": "编译器查接口；子容器里取不到时阻塞客户端把结果当作没有实例，抛「No instances available」。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/annotation/LoadBalancerClientConfiguration.java",
+    73,
+    "reactorServiceInstanceLoadBalancer"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/ReactorServiceInstanceLoadBalancer.java",
+    28,
+    "ReactorServiceInstanceLoadBalancer"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/RoundRobinLoadBalancer.java",
+    82,
+    "choose"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/RandomLoadBalancer.java",
+    63,
+    "choose"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/support/LoadBalancerClientFactory.java",
+    82,
+    "ReactorServiceInstanceLoadBalancer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "每个服务同一时刻只有一个算法、由装配指定；运行中不能换，没有按名字登记的算法清单。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-06",
+  "name": "实例列表缓存（CachingServiceInstanceListSupplier、LoadBalancerCacheManager）",
+  "what": "不让每次请求都去问服务发现。",
+  "fixed": "订阅时先按 serviceId 查缓存，非空直接用；否则向下一层取一次并写回。条目靠 TTL 过期。缓存实现按类路径选 Caffeine 或自带的定时清除表。",
+  "slot": "声明自己的 LoadBalancerCacheManager Bean，或改 cache.ttl、capacity、caffeine.spec；组链时调 withCaching() 决定缓存放在哪一层。",
+  "check": "运行时：找不到缓存只打错误日志、退回直接取；没有缓存管理器时组链时告警并不加缓存层。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/CachingServiceInstanceListSupplier.java",
+    54,
+    "defer"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/CachingServiceInstanceListSupplier.java",
+    76,
+    "put"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/config/LoadBalancerCacheAutoConfiguration.java",
+    83,
+    "CaffeineBasedLoadBalancerCacheManager"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/cache/DefaultLoadBalancerCacheManager.java",
+    71,
+    "getTtl"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/cache/LoadBalancerCacheManager.java",
+    27,
+    "LoadBalancerCacheManager"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有时由固定代码调下一层去取；但同一键并发未命中不合并，作废只靠 TTL，空结果读回时当作未命中。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-07",
+  "name": "实例健康检查（HealthCheckServiceInstanceListSupplier）",
+  "what": "把探不通的实例从列表里摘掉。",
+  "fixed": "初始延迟后订阅下层列表（可定时重取），对每个实例按间隔探活，出错或超时的不放进结果，结果保留最近一份给请求用；销毁时停订阅。",
+  "slot": "组链时调 withHealthChecks/withBlockingHealthChecks；探活函数由构造参数给（自带 WebClient、RestTemplate、RestClient 三种），路径按服务配置，也可覆盖 isAlive。",
+  "check": "运行时：探活异常和超时按不健康处理；路径配成空串表示该服务不探。探活函数写错无人检查。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/HealthCheckServiceInstanceListSupplier.java",
+    91,
+    "healthCheckFlux"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/HealthCheckServiceInstanceListSupplier.java",
+    102,
+    "timeout"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/HealthCheckServiceInstanceListSupplier.java",
+    135,
+    "isAlive"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/HealthCheckServiceInstanceListSupplier.java",
+    62,
+    "aliveFunction"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/ServiceInstanceListSupplierBuilder.java",
+    399,
+    "HealthCheckServiceInstanceListSupplier"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "周期发现没响应的长期对方并摘下；但是框架主动探测，不是对方续约，没有过期期限的记账，重复探测开着时，恢复的实例下一轮自动放回。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-08",
+  "name": "阻塞客户端的请求生命周期回调（BlockingLoadBalancerClient 调 LoadBalancerLifecycle）",
+  "what": "一次经负载均衡的调用，在开始、选定实例、结束时让别的模块知情（统计、追踪）。",
+  "fixed": "onStart → 选实例（选不到时 onComplete(DISCARD) 并抛错）→ onStartRequest → 执行 → onComplete(SUCCESS 或 FAILED)。回调从该服务子容器里按类型匹配收集。接口和筛选器在 spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerLifecycle.java、LoadBalancerLifecycleValidator.java，响应式路径的调用点在同一目录的过滤器里。",
+  "slot": "实现 LoadBalancerLifecycle，声明成 Bean；supports 声明认哪些上下文、响应、实例类型。",
+  "check": "编译器查接口；类型不匹配的被 supports 滤掉、静默不调。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+    73,
+    "onStart"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+    109,
+    "onComplete"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/client/BlockingLoadBalancerClient.java",
+    142,
+    "getSupportedLifecycleProcessors"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/stats/MicrometerStatsLoadBalancerLifecycle.java",
+    106,
+    "onComplete"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerLifecycle.java",
+    24,
+    "LoadBalancerLifecycle"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-09",
+  "name": "熔断工厂和舱壁供给器的缺省后定制（Customizer<工厂>）",
+  "what": "四套熔断实现各建一个带缺省值的工厂，使用者在交出去之前改配置。",
+  "fixed": "自动装配只在没有别的 CircuitBreakerFactory 时建工厂（舱壁开关打开时另建供给器），把容器里所有对应类型的 Customizer 依次调一遍再交出。Customizer 接口在 spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/Customizer.java。",
+  "slot": "声明 Customizer<Resilience4JCircuitBreakerFactory>（或响应式、SpringRetry、FrameworkRetry、舱壁供给器的）Bean，里面调 configureDefault、configure 等。",
+  "check": "编译器按泛型匹配；改完没有统一校验。",
+  "anchors": [
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JAutoConfiguration.java",
+    75,
+    "customize"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JAutoConfiguration.java",
+    93,
+    "customize"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ReactiveResilience4JAutoConfiguration.java",
+    71,
+    "customize"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-spring-retry/src/main/java/org/springframework/cloud/circuitbreaker/springretry/SpringRetryAutoConfiguration.java",
+    46,
+    "customize"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryAutoConfiguration.java",
+    47,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "框架先建缺省对象、回调按注入顺序改同一个对象；但改完没有框架统一补齐和校验。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-10",
+  "name": "按 id 登记的底层对象定制器（addCircuitBreakerCustomizer 等）",
+  "what": "要改第三方库里的熔断器、重试模板、舱壁对象本身（如挂事件监听）。",
+  "fixed": "工厂按 id 记下定制器；之后每次执行时拿到底层对象就调一次（Resilience4J 断路器、SpringRetry 的 RetryTemplate）；舱壁定制器在登记当时就建出对象并调一次。",
+  "slot": "调 addCircuitBreakerCustomizer、addRetryTemplateCustomizers、addBulkheadCustomizer，给 id 和回调。",
+  "check": "无：id 拼错就永远不调；同一 id 后登记的盖掉先登记的。回调必须能重复调用只是约定。",
+  "anchors": [
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+    160,
+    "put"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreaker.java",
+    103,
+    "customize"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-spring-retry/src/main/java/org/springframework/cloud/circuitbreaker/springretry/SpringRetryCircuitBreaker.java",
+    60,
+    "customize"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4jBulkheadProvider.java",
+    93,
+    "customize"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ReactiveResilience4JCircuitBreaker.java",
+    145,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "是在框架备好的对象上改几项；但每个 id 只有一个回调、多数在每次执行时重跑而不是启用前跑一遍，也没有改后校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-11",
+  "name": "熔断配置按 id、组名逐级回退（Resilience4J 工厂和 ConfigurationPropertiesUtils）",
+  "what": "少数调用要特殊的超时和熔断参数，其余用缺省。",
+  "fixed": "取配置时先查 Resilience4J 注册表里该 id 的配置，再查组名的，再用工厂按 id 记的配置（没有则用缺省函数生成并记下）；超时开关按 id → 组名 → 全局读。",
+  "slot": "在 Resilience4J 注册表里按 id 或组名配；或调 configure(consumer, ids)、configureDefault；配置项 disableTimeLimiterMap。",
+  "check": "无：键拼错静默落到缺省；超时配置落到缺省时记一次日志（使用者没配 default 时为告警）。",
+  "anchors": [
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+    181,
+    "getConfiguration"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+    180,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ConfigurationPropertiesUtils.java",
+    51,
+    "containsKey"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+    194,
+    "warn"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ReactiveResilience4JCircuitBreakerFactory.java",
+    104,
+    "getConfiguration"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "特殊对象记在「键→设置」的表里、流程在固定点查；但值是整份配置对象，表分散在几个来源并有先后，不是一张标志表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-12",
+  "name": "熔断调用的超时与回退（TimeLimiter 接入）",
+  "what": "受保护的调用迟迟不返回时，到点放弃、记成失败、走回退。",
+  "fixed": "按 id → 组名取或建 TimeLimiter；阻塞版把调用提交到线程池用 TimeLimiter 包住 Future，响应式版用 timeout 并手动向熔断器记错；任何异常最后交给回退函数。",
+  "slot": "给 TimeLimiterConfig；run 时给 fallback；可换线程池或按组给线程池工厂；配置项可关超时。",
+  "check": "运行时到点抛 TimeoutException 进回退；没配超时用库缺省值并打日志。",
+  "anchors": [
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreaker.java",
+    110,
+    "decorateFutureSupplier"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreaker.java",
+    148,
+    "apply"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ReactiveResilience4JCircuitBreaker.java",
+    101,
+    "timeout"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ReactiveResilience4JCircuitBreaker.java",
+    106,
+    "onError"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+    121,
+    "configureExecutorService"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "每次调用带期限、超时和完成只认一个；但计时由 Resilience4J 或 Reactor 做，到点处置只有回退一种，不能「再等等」。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-13",
+  "name": "舱壁：按 id 限制同时在跑的数量（Resilience4jBulkheadProvider）",
+  "what": "一个下游变慢时不让它占光线程。",
+  "fixed": "按 id（实际传组名）取或建配置，决定用信号量还是线程池舱壁，在注册表里取或建舱壁对象，把调用包进去；响应式版只支持信号量。",
+  "slot": "configureDefault、configure(consumer, ids) 给配置；在 Resilience4J 注册表里配同名舱壁；开关 enableSemaphoreDefaultBulkhead。",
+  "check": "运行时满了由舱壁拒绝，阻塞版进回退；配置对象为 null 时断言失败。",
+  "anchors": [
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4jBulkheadProvider.java",
+    138,
+    "useSemaphoreBulkhead"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4jBulkheadProvider.java",
+    193,
+    "threadPoolBulkheadRegistry"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4jBulkheadProvider.java",
+    166,
+    "decorateCallable"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4jBulkheadProvider.java",
+    77,
+    "configure"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ReactiveResilience4jBulkheadProvider.java",
+    86,
+    "BulkheadOperator"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "限的是并发个数：固定的数，到了有限地等或拒，不按层级记账（S26），没有高低水位（S27），也不是多方约束取严（S25）。",
+  "also": [],
+  "refine": "两种隔离手段按「该 id 在哪个注册表里配过」决定。"
+ },
+ {
+  "id": "Z04-14",
+  "name": "重试式熔断器的三态（CircuitBreakerRetryPolicy）",
+  "what": "下游连续出错时暂时不再调它，过一会儿放请求试探。",
+  "fixed": "run 先问 canRetry；关或半开时用 RetryTemplate 执行，成功记 recordSuccess，重试耗尽记 recordFailure 并走回退；失败使关或半开转为开，openTimeout 后转半开，成功转关；距上次失败超过 resetTimeout 时由开转回关。",
+  "slot": "经 FrameworkRetryConfigBuilder 给 RetryPolicy、openTimeout、resetTimeout。",
+  "check": "编译器只查参数类型；状态切换用 compareAndSet。",
+  "anchors": [
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+    111,
+    "canRetry"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+    130,
+    "compareAndSet"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+    168,
+    "recordFailure"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryCircuitBreaker.java",
+    57,
+    "canRetry"
+   ],
+   [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/FrameworkRetryConfigBuilder.java",
+    55,
+    "retryPolicy"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "有固定状态和转移、按状态决定放不放行；但状态和走法写死在方法里，没有声明成图，使用者只能改时间参数和重试策略。",
+  "also": [
+   "X07"
+  ],
+  "refine": "「按失败历史暂时拒绝调用」的断路器是一种固定三态机。"
+ },
+ {
+  "id": "Z04-15",
+  "name": "先同一实例、再换实例的重试阶梯（BlockingLoadBalancedRetryPolicy）",
+  "what": "一次调用失败后，先在原实例上重试，不行换一个实例，再不行放弃。",
+  "fixed": "每次失败登记时：同实例次数未满就加一；满了清零、换实例计数加一并清掉已选实例；换实例次数也用完就置为耗尽。默认只重试 GET 和 QUERY。驱动循环在 spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/RetryLoadBalancerInterceptor.java，接口是同目录的 LoadBalancedRetryPolicy。",
+  "slot": "按服务配置两级次数、可重试状态码和异常、是否重试所有方法；或换掉 LoadBalancedRetryFactory Bean。",
+  "check": "无：只有非幂等方法默认不重试这一条保护。",
+  "anchors": [
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/retry/BlockingLoadBalancedRetryPolicy.java",
+    69,
+    "registerThrowable"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/retry/BlockingLoadBalancedRetryPolicy.java",
+    75,
+    "setExhaustedOnly"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/retry/BlockingLoadBalancedRetryPolicy.java",
+    54,
+    "getMaxRetriesOnSameServiceInstance"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/blocking/retry/BlockingLoadBalancedRetryFactory.java",
+    42,
+    "createRetryPolicy"
+   ],
+   [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/config/BlockingLoadBalancerClientAutoConfiguration.java",
+    90,
+    "BlockingLoadBalancedRetryFactory"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "有由轻到重的两级和每级次数；级数写死，不能登记新手段，没有每级时限。",
+  "also": [],
+  "refine": ""
+ }
+]

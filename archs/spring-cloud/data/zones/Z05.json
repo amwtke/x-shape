@@ -1,0 +1,433 @@
+[
+ {
+  "id": "Z05-01",
+  "name": "变更通知提取链（PropertyPathNotificationExtractor / CompositePropertyPathNotificationExtractor）",
+  "what": "各家 Git 托管和本地文件监视发来的变更通知格式不同，逐个提取器认领，翻成统一的 PropertyPathNotification（改了哪些路径、哪个仓库）。",
+  "fixed": "组合提取器把登记的提取器加上内置的只认 path 字段的兜底项按 @Order 排序，挨个调 extract，第一个返回非空的胜出；都返回空时端点返回空集合、什么都不做。带 commits 的几家另有公共基类：先认请求头，再从 commits 取增删改路径，最后取仓库地址。",
+  "slot": "实现 PropertyPathNotificationExtractor（或继承 BasePropertyPathNotificationExtractor 实现 requestBelongsToGitRepoManager）并声明为 bean，带 @Order；端点配置用 @Autowired 收集全部。",
+  "check": "无，仅约定：不是自己的请求必须返回 null；顺序靠 @Order，写错了被排在前面的抢走且不报错；payload 类型不对时强转在运行时抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/CompositePropertyPathNotificationExtractor.java",
+    51,
+    "extractors"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/CompositePropertyPathNotificationExtractor.java",
+    46,
+    "sort"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathNotificationExtractor.java",
+    42,
+    "extract"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/BasePropertyPathNotificationExtractor.java",
+    81,
+    "requestBelongsToGitRepoManager"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/GithubPropertyPathNotificationExtractor.java",
+    28,
+    "GithubPropertyPathNotificationExtractor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "认领失败时静默忽略（返回空结果），不是规格卡里的统一报错。"
+ },
+ {
+  "id": "Z05-02",
+  "name": "Webhook 请求验签过滤器（WebhookValidatorFilter / WebhookRequestValidator）",
+  "what": "变更通知端点对外暴露，进端点之前按来源验签或比对口令，不过就 403。",
+  "fixed": "过滤器先把请求体缓存成可重读的包装，挑出 shouldValidate 为真的校验器；一个都没有，或任何一个 validate 为假，返回 403；全过才放行。一个校验器都没装配时用恒拒绝的 INVALID_WEBHOOK_REQUEST 顶上（缺省拒绝）。HMAC-SHA256 的几家共用基类：取签名、对原始请求体算摘要、定长时间比较。",
+  "slot": "实现 WebhookRequestValidator（shouldValidate + validate）或继承 Sha256WebhookRequestValidator 只实现 getSignature，声明为 bean；内置几家配了 webhook-secret 才装配。",
+  "check": "运行时：没有校验器认领或任一校验器否决即 403；漏配密钥时因缺省拒绝而全部 403。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/WebhookValidatorFilter.java",
+    88,
+    "allMatch"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/WebhookValidatorFilter.java",
+    41,
+    "INVALID_WEBHOOK_REQUEST"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/WebhookRequestValidator.java",
+    26,
+    "validate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/Sha256WebhookRequestValidator.java",
+    85,
+    "getSignature"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/EnvironmentMonitorAutoConfiguration.java",
+    56,
+    "WebhookValidatorFilter"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": "“没有任何检查者认领也算拒绝”的缺省拒绝裁决，可作为 S22 的一个细分。"
+ },
+ {
+  "id": "Z05-03",
+  "name": "配置变更转发器（PropertyPathNotifier：总线或直连 HTTP）",
+  "what": "提取出受影响的服务名以后，把“该刷新了”送到各应用：有 Spring Cloud Bus 就发远程刷新事件，没有就按服务发现逐实例 POST 刷新端点。",
+  "fixed": "PropertyPathEndpoint：提取通知→按文件名和短横线猜服务名（application 记为 *）→先让匹配的 Git 仓库刷新间隔缓存过期（另一半在 spring-cloud-config-server 的 JGitEnvironmentRepository.expireRefreshRate）→对每个 PropertyPathNotifier 依次调 notifyApplications。装配条件决定默认装哪一个实现。",
+  "slot": "实现 PropertyPathNotifier 并声明为 bean；端点注入 List<PropertyPathNotifier> 全部调用。内置 BusPropertyPathNotifier（事件的接收方在 spring-cloud-bus，RefreshRemoteApplicationEvent）和 HttpPropertyPathNotifier。",
+  "check": "启动时：Assert 至少有一个 notifier；运行时：HTTP 实现单实例失败只记 warn，其它异常向上抛，后面的 notifier 不再执行。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+    145,
+    "notifyApplications"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+    143,
+    "expireRefreshRates"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathNotifier.java",
+    28,
+    "notifyApplications"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/HttpPropertyPathNotifier.java",
+    53,
+    "notifyApplications"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/BusPropertyPathNotifier.java",
+    38,
+    "publishEvent"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/EnvironmentMonitorAutoConfiguration.java",
+    116,
+    "notifiers"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "订阅者是“投递通道”而不是业务订阅方；默认按类路径和开关只装一个实现；列表顺序没有声明次序，一个实现抛异常会中断后面的。",
+  "also": [
+   "X01/S01",
+   "X17/S39"
+  ],
+  "refine": "通知下游之前先让本端缓存作废，是 S39 通知失效里的顺序要求。"
+ },
+ {
+  "id": "Z05-04",
+  "name": "多配置服务器地址轮换（MultipleUriStrategy 故障转移循环）",
+  "what": "配置客户端可以配多个服务器地址，一个取不到换下一个。",
+  "fixed": "按地址顺序循环：连不上（ResourceAccessException）总是换下一个；4xx/5xx、读不懂响应、空或非 200 只有策略为 ALWAYS 才换；最后一个地址的失败原样抛出（404 视为这个 label 没有）。外层再按逗号分隔的 label 逐个试。同一流程在 ConfigData 加载器、旧引导路径的 PropertySourceLocator、纯文本/二进制资源客户端里各写了一遍（资源客户端对读不懂响应和超大文件不换地址）。",
+  "slot": "只能填配置：uri 列表、multiple-uri-strategy，每个地址可在 URL 里带各自的账号口令（getCredentials）。没有代码扩展点。",
+  "check": "运行时：全部失败后抛异常或返回空，交给失败即停判断（Z05-06）；下标越界抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+    320,
+    "noOfUrls"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+    353,
+    "MultipleUriStrategy"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServicePropertySourceLocator.java",
+    271,
+    "noOfUrls"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/DefaultConfigResourceClient.java",
+    155,
+    "getMultipleUriStrategy"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientProperties.java",
+    553,
+    "MultipleUriStrategy"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "再试的是“同一请求换一个对等地址”：既不是 S13 撞车重做，也不是 S12 换更重的手段；没有扩展点，循环在三处各写一份，没有框架持有的公共循环。",
+  "also": [],
+  "refine": "换对端重试：哪些错误换下一个、哪些立即失败，是一张需要显式定下来的表。"
+ },
+ {
+  "id": "Z05-05",
+  "name": "取配置的退避重试（RetryTemplateFactory / RetryProperties）",
+  "what": "配置服务器或服务发现暂时不可用时，按指数退避把“取一次”重做若干次。",
+  "fixed": "只有 fail-fast 和 retry.enabled 都打开才重试；RetryTemplateFactory 先校验参数，再建对任意 Exception 生效的指数退避 RetryTemplate，用它包住整个取配置动作（加载拦截器、发现查询、旧引导路径上用 AOP 切 locate 和 getConfigServerInstances）。参数可由 spring.cloud.config.retry.* 或 import 地址的查询串给。",
+  "slot": "配置 RetryProperties；旧引导路径可用同名 bean configServerRetryInterceptor / configServerRetryAdvisor 整个替换；ConfigData 路径可先注册自己的 LoaderInterceptor 替换。",
+  "check": "启动时：新路径 Assert 次数>0、初始间隔>=1、倍数>1、最大间隔>初始间隔；旧引导路径只校验次数，其余取下限钳制。用尽后抛最后一次异常。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/RetryTemplateFactory.java",
+    42,
+    "createBackOff"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/RetryTemplateFactory.java",
+    38,
+    "Assert"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientRetryBootstrapper.java",
+    37,
+    "isFailFast"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLocationResolver.java",
+    303,
+    "retryTemplate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServiceBootstrapConfiguration.java",
+    90,
+    "retryTemplate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/RetryProperties.java",
+    38,
+    "enabled"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "是“隔一会儿再发同一个读请求”的退避重试，S13（版本冲突重做）和 S12（升级阶梯）都不是；重试循环本身由 Spring 核心的 RetryTemplate 提供。",
+  "also": [],
+  "refine": "退避重试：次数、间隔、倍数、上限加参数校验，与开关的组合条件。"
+ },
+ {
+  "id": "Z05-06",
+  "name": "取不到配置时的失败处置（fail-fast / optional）",
+  "what": "取配置失败时统一决定：让启动失败，还是告警后按没有远程配置继续。",
+  "fixed": "fail-fast 打开或导入项不是 optional: 就抛异常，否则记 warn 返回空；ConfigData 路径装了加载拦截器时，把 ConfigClientFailFastException 攒到引导上下文关闭时再抛。应用名以 application- 开头、发现查询失败也按同一个 fail-fast 开关处置。",
+  "slot": "只有开关：spring.cloud.config.fail-fast、spring.config.import 的 optional: 前缀、import 地址里的 fail-fast 参数。",
+  "check": "启动时：抛 ConfigClientFailFastException / IllegalStateException / InvalidApplicationNameException；后者和导入缺失有 FailureAnalyzer 给出改法。新加的取配置入口漏判这个开关没有任何东西拦。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+    210,
+    "isFailFast"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+    101,
+    "throw"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServicePropertySourceLocator.java",
+    183,
+    "isFailFast"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/validation/ApplicationNameValidator.java",
+    38,
+    "isFailFast"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceMonitor.java",
+    138,
+    "isFailFast"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "只回答 X07 的“不行了怎么收场”：停机或降级二选一，由开关定；没有重试也没有升级，没有可填的处置代码。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": "失败先记下、到固定边界（引导上下文关闭）再抛。"
+ },
+ {
+  "id": "Z05-07",
+  "name": "配置加载拦截器（ConfigServerBootstrapper.LoaderInterceptor）",
+  "what": "让别的模块把“从配置服务器加载”整个包起来（重试、埋点、改结果、跳过），不改加载器。",
+  "fixed": "加载器发现引导注册表里有 LoaderInterceptor 就把 LoadContext（上下文、资源、Binder、真正加载的 invocation=doLoad）交给它，由它决定调不调、调几次；没有就直接 doLoad。拦截器抛的失败即停异常延后到引导关闭时抛。",
+  "slot": "用 ConfigServerBootstrapper.withLoaderInterceptor 或自己的 BootstrapRegistryInitializer 注册；默认由 ConfigClientRetryBootstrapper registerIfAbsent 一个带重试的实现。spring-cloud-consul 的 ConsulBootstrapper 有一套同形的（另一分区）。",
+  "check": "无，仅约定：拦截器不调 invocation 就不加载，没人检查；只能有一个，后来者要么顶掉要么被忽略。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+    97,
+    "interceptor"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerBootstrapper.java",
+    64,
+    "LoaderInterceptor"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerBootstrapper.java",
+    60,
+    "register"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientRetryBootstrapper.java",
+    34,
+    "registerIfAbsent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有一层，不能叠加，没有层次顺序；拦截器接口和被包的加载器接口不同（拿到的是 LoadContext 加 invocation）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-08",
+  "name": "经服务发现找配置服务器（ConfigServerInstanceProvider.Function / ConfigServerInstanceMonitor）",
+  "what": "配置服务器地址不写死，从注册中心查；各种注册中心各接一个查询函数。",
+  "fixed": "Provider 调 Function 取实例，空列表抛异常；Monitor 把实例拼成地址（按元数据覆盖账号口令和路径）写回 ConfigClientProperties.uri；启动和心跳值变化时重查（HeartbeatMonitor 在 spring-cloud-commons）；失败按 fail-fast 处置。",
+  "slot": "实现 ConfigServerInstanceProvider.Function 注册进引导注册表或声明为 bean；不给就用 DiscoveryClient.getInstances。其它仓库的实现：ConsulConfigServerBootstrapper、ZookeeperConfigServerBootstrapper、EurekaConfigServerBootstrapper、KubernetesConfigServerBootstrapper 的子类（fabric8、官方客户端、ConfigServerBootstrapper.KubernetesFunction）。",
+  "check": "启动时：没有 Function 也没有 DiscoveryClient 抛 IllegalStateException；运行时：查不到实例抛异常，非 fail-fast 时只记 warn、沿用原地址。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceProvider.java",
+    81,
+    "apply"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceProvider.java",
+    69,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceMonitor.java",
+    102,
+    "getConfigServerInstances"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerInstanceMonitor.java",
+    80,
+    "update"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/DiscoveryClientConfigServiceBootstrapConfiguration.java",
+    57,
+    "getInstances"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/configclient/ConsulConfigServerBootstrapper.java",
+    88,
+    "Function"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "同一时刻只有一家生效（谁先注册谁算），由装了哪个注册中心模块决定。"
+ },
+ {
+  "id": "Z05-09",
+  "name": "配置版本状态监视与刷新（ConfigClientWatch / ConfigClientStateHolder）",
+  "what": "客户端定时看服务器给的状态令牌变没变，变了就刷新上下文。",
+  "fixed": "定时任务读环境里的 config.client.state，和 ThreadLocal 里记的旧值比；不同就先记新值再调 ContextRefresher.refresh（在 spring-cloud-context）；取配置时把旧状态放在 X-Config-State 头里带给服务器（读头的一侧在 config-server 的 AbstractVaultEnvironmentRepository）。",
+  "slot": "无代码扩展点；开关 spring.cloud.config.watch.enabled 和间隔配置；状态值由服务端后端决定。",
+  "check": "无：后端不给 state 就永远不刷新，没有任何提示。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientWatch.java",
+    68,
+    "stateChanged"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientWatch.java",
+    70,
+    "refresh"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientStateHolder.java",
+    28,
+    "ThreadLocal"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+    346,
+    "STATE_HEADER"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "版本比较由定时器做，不是“每次用之前比一下”；没有填充函数之类的扩展点；比的结果是整个上下文刷新，而不是丢掉单个缓存项。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-10",
+  "name": "配置的中立表示（Environment / PropertySource，V1/V2 媒体类型）",
+  "what": "服务端各种后端的内容先翻成同一个 Environment（按优先级排的命名属性源加版本、状态），客户端只认这一种。",
+  "fixed": "客户端按 Accept 媒体类型请求 Environment；把每个属性源按列表顺序转成 Spring PropertySource（靠前的优先），v2 的 {value, origin} 翻成带来源的值，version/state 单独放进 configClient 属性源；label 里的斜杠用 (_) 传输。",
+  "slot": "生产侧在 config-server 的 EnvironmentRepository 各实现里产出 Environment（另一仓库模块，Z06）；本分区定义数据结构和消费流程。",
+  "check": "编译器管类型；属性源顺序即优先级只是约定；响应读不懂时抛 UnknownContentTypeException，按轮换策略处理。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/environment/Environment.java",
+    67,
+    "Environment"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/environment/Environment.java",
+    98,
+    "contains"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+    137,
+    "PropertySource"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServicePropertySourceLocator.java",
+    155,
+    "addPropertySource"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/environment/EnvironmentMediaType.java",
+    35,
+    "V2_JSON"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentRepository.java",
+    27,
+    "findOne"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S06"
+  ],
+  "refine": "v1/v2 媒体类型决定要不要带来源信息，是附在中立表示上的版本协商。"
+ }
+]

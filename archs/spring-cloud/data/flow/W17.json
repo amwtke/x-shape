@@ -1,0 +1,1058 @@
+{
+ "unit": "W17",
+ "results": [
+  {
+   "id": "Z04-06",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "每次订阅才查缓存，键是 serviceId。缓存对象拿不到只记错误日志、继续往下走；列表为空也当没命中。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/CachingServiceInstanceListSupplier.java",
+      56,
+      67
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就向下一层只取第一个结果，拿到后顺手写回缓存；写的时候缓存拿不到同样只记日志，结果照常返回。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/CachingServiceInstanceListSupplier.java",
+      68,
+      78
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "条目能活多久在缓存管理器里定：有 caffeine.spec 就用它，否则按 capacity 和 ttl 建软引用值的缓存。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/cache/CaffeineBasedLoadBalancerCacheManager.java",
+      38,
+      50
+     ]
+    }
+   ],
+   "outside": "条目到期淘汰由缓存库做：Caffeine，或没有 Caffeine 时用的 com.stoyanr.evictor 定时清除表。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查和写之间没有按键占位或加锁，同一 serviceId 并发未命中时各自订阅下一层。"
+    }
+   ]
+  },
+  {
+   "id": "Z10-05",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按函数定义串查缓存，只在读这一下持锁。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      255,
+      257
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就在锁外现场组合。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      258,
+      260
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "组合过程：按 | 拆出的名字逐个找函数串起来；任何一个找不到就整体返回 null，什么也不缓存。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      380,
+      401
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "只有单例结果才按定义串放进缓存。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      402,
+      406
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "缓存是按访问顺序排的 LinkedHashMap，超过上限时淘汰最久没用的一条。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      140,
+      151
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "锁只护住读和写 Map 两下，组合在锁外做，同一定义串并发未命中时各组合一次。"
+    }
+   ]
+  },
+  {
+   "id": "Z13-18",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "构造时就定好键和缓存表：每次订阅按这个固定键读 Map，读不到才调传入的来源。读取本身在 CacheFlux 里。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      59,
+      62
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "来源由使用方提供。路由缓存层给的是：向下游取全部路由并按顺序排好。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      64,
+      66
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "没命中时订阅来源，materialize 把各个信号收成一个列表写进 Map，再 dematerialize 放给订阅者。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/CacheFlux.java",
+      99,
+      104
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "读到空就直接订阅来源，没有占位或锁，并发未命中各订阅一次。"
+    }
+   ]
+  },
+  {
+   "id": "Z14-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "先看请求要不要跳过读取：带 no-cache 的当作没命中，其余才去缓存里取。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheGatewayFilter.java",
+      80,
+      90
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "分两级查：先按元数据键取出上次记下的 Vary 头清单，再带着这些头算出真正的键取响应。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+      115,
+      120
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "命中直接回放；没命中就把响应对象包一层，照常走下游。回填靠下游写出的响应顺路经过。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheGatewayFilter.java",
+      71,
+      77
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "下游开始写响应体时才判断能不能缓存；不能的原样写出。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheGatewayFilter.java",
+      113,
+      119
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "边往外写边收集字节，只有流正常完成才写元数据和响应；中途出错或取消就什么都不存。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+      136,
+      144
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "写缓存抛异常只记日志，这次响应不受影响。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+      277,
+      284
+     ]
+    }
+   ],
+   "outside": "到期和按字节淘汰由 Caffeine 做，框架只在建缓存时给 TTL、最大权重和称重器。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有按键占位，并发未命中的请求各自访问下游。"
+    }
+   ]
+  },
+  {
+   "id": "Z16-10",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "只处理可缓存的请求；no-cache 的直接走下游。其余先算元数据键再查，命中就回放。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+      140,
+      144
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "两级键：先取元数据里的 Vary 头清单，再据此算出响应的键。类型对不上按没命中处理。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+      229,
+      235
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就调下游处理器。异步响应和流式媒体类型原样返回，不进缓存。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+      145,
+      155
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "写响应时旁路抄一份，写完并通过完整性检查才交去缓存，否则丢掉抄下的字节。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+      579,
+      585
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "入库前再核一次状态码和长度：状态被外层改过、或声明长度与实际字节不符都静默放弃。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+      256,
+      270
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "读写缓存抛异常只记日志：读失败当没命中，写失败就不缓存。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/ResponseCacheFilterFunctions.java",
+      407,
+      424
+     ]
+    }
+   ],
+   "outside": "到期和按字节淘汰由 Caffeine 做。",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "没有按键占位，并发未命中各自访问下游。"
+    }
+   ]
+  },
+  {
+   "id": "Z20-02",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "读类型是整批（默认）时按命名空间取整批数据，再从里面挑要的名字；否则按名字单独读，不走这张缓存。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientConfigUtils.java",
+      85,
+      93
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "ConfigMap 按命名空间 computeIfAbsent：没有才向 API 服务器列一次，裁剪后放进表里。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientSourcesBatchRead.java",
+      66,
+      75
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "Secret 同一写法：用 ConcurrentHashMap 的 computeIfAbsent，同一命名空间并发到达只填一次，后到的等结果。取数异常包成 RuntimeException 抛出，不写入。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientSourcesBatchRead.java",
+      77,
+      86
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "缓存只活一轮加载：父类 locate 正常返回以后整表清空，下一轮重新读。清空是这里显式调的。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientConfigMapPropertySourceLocator.java",
+      53,
+      57
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z24-06",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "缓存键由绑定器名和目的地名拼成；没传绑定器名就从绑定配置里取，取不到时键只有目的地名。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/utils/CacheKeyCreatorUtils.java",
+      36,
+      40
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "先拿一把静态全局锁再查缓存，整个建通道过程都在锁里，不同名字也要排队。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/StreamBridge.java",
+      304,
+      306
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没有同名 bean 时现建通道：调使用方回调、装拦截器、绑定生产端，绑定成功才放进缓存；中途抛异常就什么都不记。同名 bean 直接用、不进缓存。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/StreamBridge.java",
+      323,
+      340
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "放入后超过 dynamicDestinationCacheSize 就淘汰最早放入的那个：删掉动态生成的绑定配置并解绑生产端。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/StreamBridge.java",
+      159,
+      177
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z03-10",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "每个 bean 初始化前看一眼：是配置属性 bean 就按名登记下来；刷新作用域里的跳过，它们另有办法。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesBeans.java",
+      69,
+      80
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "刷新环境时前后各拍一次属性快照，把变了的键装进 EnvironmentChangeEvent 发出去。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ContextRefresher.java",
+      103,
+      109
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "重绑器收到本上下文发的事件就全量重绑，不看改了哪些键。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+      627,
+      634
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "登记过的 bean 逐个重绑，开头先清掉上一次的错误记录。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+      155,
+      161
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "原地换值：能换目标的代理换一个新目标；其余先绑出缺省实例，销毁原对象、退回缺省，再重新装配和初始化。引用本身不变。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+      228,
+      254
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "同名 bean 的重绑用按名的锁串起来。读这个 bean 的一方不经过这把锁。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+      203,
+      204
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-07",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "装配监听端点时把容器里所有 Git 仓库 bean 收成一个列表交给它。没有按依赖登记，只是全体名单。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/EnvironmentMonitorAutoConfiguration.java",
+      112,
+      120
+     ]
+    },
+    {
+     "ring": "记住谁依赖源头",
+     "say": "地址带占位符的仓库按实际地址另建实例，记在 placeholders 表里，之后的作废能扇到它们。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+      229,
+      251
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "推送回调解析出受影响的服务名后，先作废刷新间隔，再通知应用。服务名一个都没有时两步都不做。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+      139,
+      148
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "通知里没带仓库地址就只记 debug；否则每个地址挨个问所有仓库，单个出错只告警、继续问下一个。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+      168,
+      194
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "多仓库实现除了自己，还扇出到子仓库和占位符实例。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+      127,
+      137
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "地址归一成「主机/路径」后比较，对上就把上次拉取时间清零；这里只作废，不拉取。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+      930,
+      937
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "作废不加锁，只把上次拉取时间清零；拉取时在 fetch 之前记时间，下一次请求看到过期就再拉。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+      577,
+      579
+     ]
+    }
+   ],
+   "outside": "源头改动和推送回调由 Git 托管方发出，不在框架里。",
+   "missing": []
+  },
+  {
+   "id": "Z09-05",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "要监视哪些路径，取自定位器记下的上下文；走配置导入时取环境里的 property-source-contexts。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ZookeeperConfigAutoConfiguration.java",
+      51,
+      64
+     ]
+    },
+    {
+     "ring": "记住谁依赖源头",
+     "say": "启动时每个路径建一棵 TreeCache 并把自己挂成监听者。节点不存在静默跳过，其他异常只记错误日志。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ConfigWatcher.java",
+      75,
+      98
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "节点增、删、改时发 RefreshEvent，其他事件类型忽略。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ConfigWatcher.java",
+      110,
+      119
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "刷新监听器接住事件；应用还没就绪时到的事件直接丢开不处理。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/endpoint/event/RefreshEventListener.java",
+      69,
+      75
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "不分哪个节点变了：重载环境后把整个刷新作用域作废。方法是 synchronized 的，多次刷新排队做。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ContextRefresher.java",
+      97,
+      101
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "作废时先清空缓存表，再对每个 bean 拿写锁销毁，等正在执行的调用结束。下次用到才重建。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      124,
+      147
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "另一侧：经作用域代理调方法时先拿同名的读锁，执行完才放，和销毁互斥。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java",
+      468,
+      480
+     ]
+    }
+   ],
+   "outside": "节点监视和重连由 Curator 的 TreeCache 完成，本类只接回调。",
+   "missing": []
+  },
+  {
+   "id": "Z12-06",
+   "steps": [
+    {
+     "ring": "源头变了从哪触发",
+     "say": "收到 RefreshRoutesEvent 后在缓存外先取新路由：事件带元数据且已有旧表时只重取匹配的，否则全量取。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      86,
+      106
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "限定范围时，旧表里元数据不匹配的路由原样留下，和新取到的合并。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      120,
+      123
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "取齐以后才整体覆盖缓存项，再发结果事件；在这之前读的人一直拿旧表。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      114,
+      118
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "路由定义层的缓存也听同一个事件，自己重取一遍写回。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteDefinitionLocator.java",
+      66,
+      69
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "取数在锁外；取到的结果经 synchronized 方法转成信号列表，再交给写缓存的那一步。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      108,
+      112
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "出错走到这里时只记错误日志并发带异常的结果事件，不动缓存。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      125,
+      131
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "记住谁依赖源头",
+     "why": "缓存不记自己依赖哪些来源，只监听一种事件；来源变了靠改的一方自己发事件。"
+    }
+   ]
+  },
+  {
+   "id": "Z12-08",
+   "steps": [
+    {
+     "ring": "源头变了从哪触发",
+     "say": "路由刷新事件的一个来源：上下文刷新、刷新作用域重置、实例注册，或心跳值变了，都会引出一次。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteRefreshListener.java",
+      46,
+      67
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "收到事件把整张表清空，不分哪条路由变了；开关没开时本来就不缓存。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+      91,
+      96
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "清空以后不预先重建：请求用到时才 computeIfAbsent 按 Route 算出合并排序后的过滤器表放回去。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+      110,
+      117
+     ]
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "say": "靠键区分新旧：id、地址、顺序、断言、过滤器、元数据任一不等，就是另一个键。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/Route.java",
+      131,
+      144
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "记住谁依赖源头",
+     "why": "表以 Route 对象为键，不登记每条依赖哪个路由来源。"
+    }
+   ]
+  },
+  {
+   "id": "Z13-12",
+   "steps": [
+    {
+     "ring": "源头变了从哪触发",
+     "say": "路由缓存写入新表后发 RefreshRoutesResultEvent，跨域总表靠它触发。取数失败时也发带异常的同类事件，监听方不区分。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+      114,
+      118
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "整张总表重建：取全部路由，逐条按路径登记跨域规则，再补上全局配置里没被占用的路径，一次换掉。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+      85,
+      106
+     ]
+    }
+   ],
+   "outside": "总表最后交给 Spring Framework 的 AbstractHandlerMapping.setCorsConfigurations 保存和匹配。",
+   "missing": [
+    {
+     "ring": "记住谁依赖源头",
+     "why": "没有依赖登记，只有这个监听器订阅路由刷新结果事件，不记哪条规则来自哪条路由。"
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "why": "每次事件各自重建后整表覆盖，这个类里没有排先后的环节。"
+    }
+   ]
+  },
+  {
+   "id": "Z19-08",
+   "steps": [
+    {
+     "ring": "记住谁依赖源头",
+     "say": "依赖写在资源自己身上：注解里列应用名；没有注解、缺这一项或是空白，就用资源同名的应用。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/KubernetesSourceProvider.java",
+      123,
+      147
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "监视器启动时把自己的 onEvent 交给变更检测器；每个 ConfigMap 变更转给 WatcherUtil。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/ConfigMapWatcherChangeDetector.java",
+      65,
+      76
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "资源没打开启标签就忽略；否则等 refreshDelay 再触发刷新，成败只记日志。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/WatcherUtil.java",
+      46,
+      66
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "定要通知谁：有应用标签注解就按实例元数据匹配，否则按应用名找全部实例。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/HttpRefreshTrigger.java",
+      71,
+      87
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "对每个实例 POST 刷新端点，让它自己丢掉旧配置重新装载。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/HttpRefreshTrigger.java",
+      89,
+      99
+     ]
+    }
+   ],
+   "outside": "事件来自 Kubernetes API 服务器的监视流，旧值的实际丢弃和重建在收到请求的应用里做。",
+   "missing": [
+    {
+     "ring": "作废和重建抢先后",
+     "why": "每个事件各排一个延迟任务，不合并、不取消，也不带版本号。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-11",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "没有版本号，只有固定间隔：给每个资源登记一个固定延迟任务，到点调 verifyOrDiscover。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/hypermedia/RemoteResourceRefresher.java",
+      52,
+      61
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "检查发生在定时任务里：没有链接就去发现，有就复核。getLink() 只返回现值，不做检查。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/hypermedia/DiscoveredResource.java",
+      90,
+      92
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "复核就是对链接发一次 HEAD，成功原样保留。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/hypermedia/DiscoveredResource.java",
+      99,
+      119
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "HEAD 失败返回 null 清掉链接，下一轮走这里重新发现：取实例、按遍历定义找链接，失败同样是 null。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/hypermedia/DiscoveredResource.java",
+      121,
+      151
+     ]
+    }
+   ],
+   "outside": "定时执行由 Spring Framework 的任务调度器做。",
+   "missing": []
+  },
+  {
+   "id": "Z05-09",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "取配置成功后，服务端返回的 state 和 version 记成环境属性；没给就不记。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+      147,
+      153
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "下次取配置时，开了 send-state 且旧状态非空才放进 X-Config-State 头带给服务端。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerConfigDataLoader.java",
+      345,
+      347
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "定时（不是使用前）拿环境里的状态和当前线程 ThreadLocal 里记的旧值比。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientWatch.java",
+      60,
+      73
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "旧值空、新值有，或两者不等才算变了；新值为空而旧值也空不算。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigClientWatch.java",
+      75,
+      77
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "变了就先记新值再刷新：重载环境，作废整个刷新作用域。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/refresh/ContextRefresher.java",
+      97,
+      101
+     ]
+    }
+   ],
+   "outside": "定时执行由 Spring Framework 的 @Scheduled 做；state 的取值由 Config Server 的后端决定。",
+   "missing": []
+  },
+  {
+   "id": "Z06-06",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "期限的起点：refreshRate 大于 0 时，在发起 fetch 之前记下本次时间。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+      577,
+      579
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "取配置前决定要不要拉：refreshRate 为负或没到期不拉；工作区脏且没开 forcePull 也不拉。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+      502,
+      533
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "该拉就 fetch，拉不拉都要检出并合并，返回 HEAD 作版本号。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+      324,
+      343
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "fetch 抛异常只告警、返回 null，后面照样用本地副本。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+      582,
+      595
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "分支合并后若工作区脏或超前，硬重置回 origin 上的同名分支。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+      368,
+      383
+     ]
+    }
+   ],
+   "outside": "clone、fetch、merge 本身由 JGit 做。",
+   "missing": []
+  },
+  {
+   "id": "Z08-02",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "导入配置时把每个上下文读到的索引记下来，有内容的另记进 populatedContexts，作为监视起点。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulConfigDataLoader.java",
+      66,
+      74
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "启动后按固定间隔跑监视任务。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+      110,
+      115
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "带着记下的索引做阻塞查询；返回的索引不同才往下处理。没记过的按 -1 查。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+      179,
+      197
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "首次（-1）或同一索引已发过就不发事件，只记新索引；否则发 RefreshEvent 触发整体刷新。发之前再看是否已停机。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+      199,
+      222
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "查询出错：首轮且开了 failFast 就抛出，否则只记日志，下一轮再查。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+      240,
+      252
+     ]
+    }
+   ],
+   "outside": "阻塞等待由 Consul 服务端挂住请求完成。",
+   "missing": []
+  },
+  {
+   "id": "Z14-13",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "没有版本号，依据是当前请求匹配到的路由：从交换属性里取出 Route 去要通道。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+      373,
+      377
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "按路由号 compute：主机和端口跟缓存的一致就复用。不一致时旧通道只调 shutdown()，不等它终止。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+      144,
+      159
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "对不上或还没有时新建通道，SSL 设置经 GrpcSslConfigurer 注入。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+      161,
+      169
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "工厂销毁时逐个关闭，等 5 秒未结束就强关；删掉的路由通道留到这时。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+      423,
+      434
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z18-06",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "没有版本号，只有周期：开了 ConfigMap 监视才按 period 安排任务，首次也延后一个周期。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/PollingConfigMapChangeDetector.java",
+      70,
+      81
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "找出环境里现有的该类属性源；一个都没有直接返回。否则用定位器重读一份来比。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadUtil.java",
+      59,
+      81
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "个数不同只告警、当作没变；个数相同按下标逐个比内容。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadUtil.java",
+      154,
+      179
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "每个周期有变化才调 reloadProperties。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/PollingConfigMapChangeDetector.java",
+      83,
+      89
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "由配置好的更新策略执行实际的重载。",
+     "cite": [
+      "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigurationChangeDetector.java",
+      41,
+      44
+     ]
+    }
+   ],
+   "outside": "周期调度由 Spring Framework 的 TaskScheduler 做。",
+   "missing": []
+  }
+ ]
+}

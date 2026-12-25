@@ -1,0 +1,192 @@
+{
+ "unit": "M10",
+ "searches": [
+  {
+   "re": "isRunning|isActive|isClosed|shutdown|awaitTermination|paus|drain|activeCount|inFlight|AtomicBoolean",
+   "uncovered": 47,
+   "looked": 47,
+   "note": "起步式。命中处逐个看过：多是监听器、轮询任务的启停标志（cancel 掉定时任务，不等在途）、健康检查读状态、客户端关连接池；没有新的关闸排空。"
+  },
+  {
+   "re": "implements[^{]*(SmartLifecycle|Lifecycle|SmartInitializingSingleton)\\b",
+   "uncovered": 17,
+   "looked": 17,
+   "note": "启停回调的实现。都是单个组件的启停开关，步骤写死，没有留给别人填的位置；已记在别的构形的维持原样。"
+  },
+  {
+   "re": "@PreDestroy|DisposableBean|destroyMethod|implements[^{]*(AutoCloseable|Closeable)",
+   "uncovered": 26,
+   "looked": 26,
+   "note": "停机释放。多为关客户端、informer、线程池，或装饰器链把 destroy 转给 delegate，没有摘牌和排空。"
+  },
+  {
+   "re": "register\\w*Registration|deregister|de-register|unregister",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "各注册中心的 register/deregister 是 Z01-07、Z01-08 的实现或开关判断；ServiceRegistry.setStatus 只改状态，不等用完。"
+  },
+  {
+   "re": "ContextClosedEvent|ContextStoppedEvent",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "函数 Web 服务器关闭时停 server 并拦住晚到的启动回调；配置解析器借关闭事件关客户端。都是单处接线。"
+  },
+  {
+   "re": "ReentrantReadWriteLock|ReadWriteLock|writeLock\\(\\)|Semaphore|Phaser|CountDownLatch",
+   "uncovered": 3,
+   "looked": 0,
+   "note": "剩下 3 个都是 Resilience4j 舱壁的接线和配置（限并发，属 X13），只看了命中行。"
+  },
+  {
+   "re": "\\.dispose\\(\\)|Disposable",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "响应式订阅和连接的释放；健康检查订阅重建前先 dispose 旧的，没有排空。"
+  },
+  {
+   "re": "awaitTermination|shutdownNow|[Gg]raceful|shutdownTimeout|shutdown-timeout",
+   "uncovered": 9,
+   "looked": 7,
+   "note": "限时等线程池结束只出现在就绪等待线程和 StreamBridge、指标调度器上，都不带可插的位置；gRPC 服务停机直接 shutdownNow。GrpcUtils 是客户端用完关通道。"
+  },
+  {
+   "re": "\\.destroy\\(\\);|\\.close\\(\\);",
+   "uncovered": 48,
+   "looked": 48,
+   "note": "响应体、流、git 对象用完即关占大多数；DirectWithAttributesChannel 连带销毁伴随通道，属解绑路径（Z23-13 一侧）。"
+  },
+  {
+   "re": "volatile boolean",
+   "uncovered": 11,
+   "looked": 8,
+   "note": "started/closed/unbound 类标志。LateBinding.unbound 是撤销与迟到发布的互斥（记入 also_add Z24-04）。"
+  },
+  {
+   "re": "(not|been) (yet )?(been )?(started|initialized|ready|closed|stopped|destroyed)",
+   "uncovered": 9,
+   "looked": 4,
+   "note": "用前检查是否就绪：发现健康检查、RefreshEventListener 在应用就绪前丢弃事件，都是单个标志。其余只看命中行。"
+  },
+  {
+   "re": "CRaC|[Cc]heckpoint|beforeCheckpoint|afterRestore|retire|quiesce|[Dd]econstruct|reinitialize",
+   "uncovered": 2,
+   "looked": 0,
+   "note": "没有检查点恢复或连接退役的机制；两处命中是日志重初始化和属性名。"
+  },
+  {
+   "re": "getInstance\\(\\)[^;]*== null|synchronized \\(\\w*(lock|monitor|this|\\w*\\.class)\\)",
+   "uncovered": 4,
+   "looked": 2,
+   "note": "惰性单例和锁内开关（RefreshScopeLifecycle 等），不涉及发布次序以外的东西。"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z24-04",
+   "shape": "X10",
+   "variant": "S15",
+   "why": "BindingService 的 LateBinding：后台绑成功的真实绑定要在锁内才发布给占位对象，若期间已解绑（unbound）就直接拆掉不发布，是撤销后不得再露面的那一段；没有排空，按部分看。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/function/StreamBridge.java",
+    370,
+    "awaitTermination"
+   ],
+   "why_not": "先停收任务、限时等、超时强停、再解绑，但只管自己的异步线程池，发送入口不关闸，时限写死，没有别人填的位置；类已记在 Z24-06"
+  },
+  {
+   "at": [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/JsonToGrpcGatewayFilterFactory.java",
+    154,
+    "shutdown"
+   ],
+   "why_not": "路由目标变了就换新通道并让旧通道自行关停；不等在途，已记在 Z14-13"
+  },
+  {
+   "at": [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/properties/ConfigurationPropertiesRebinder.java",
+    237,
+    "destroyBean"
+   ],
+   "why_not": "先建新实例、换 TargetSource、再销毁旧的，但没有进入与退出计数，不等正在调用旧实例的人；已记在 Z03-10"
+  },
+  {
+   "at": [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/CachedSingleThreadScheduler.java",
+    95,
+    "shutdownNow"
+   ],
+   "why_not": "锁内惰性建线程池、队列空了就关，填的只是 Runnable 参数，单一实现"
+  },
+  {
+   "at": [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1877,
+    "compareAndSet"
+   ],
+   "why_not": "DLQ 处理器只释放一次并从按目的地的清单摘掉，内部对象，没有扩展位置"
+  },
+  {
+   "at": [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    180,
+    "stop"
+   ],
+   "why_not": "整批停、重启子上下文，不拦新的取用，不等在途；已记在 Z23-04"
+  },
+  {
+   "at": [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/endpoint/ServiceRegistryEndpoint.java",
+    57,
+    "setStatus"
+   ],
+   "why_not": "运维改实例状态用来摘流量，只转调一次，没有等在途和开闸的固定流程"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/function/FunctionEndpointInitializer.java",
+    196,
+    "closed"
+   ],
+   "why_not": "服务器起好时发现上下文已关就立刻停掉，只是一个标志判断，没有扩展位置"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/SupplierExporter.java",
+    117,
+    "running"
+   ],
+   "why_not": "处理启动与停止赛跑的一次判断；停止时直接丢弃订阅，不等在途"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/GrpcServer.java",
+    98,
+    "shutdownNow"
+   ],
+   "why_not": "SmartLifecycle 的单个实现，停机直接强停，没有排空"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+    107,
+    "shutdownNow"
+   ],
+   "why_not": "事件循环的启停开关，不等当前调用做完"
+  },
+  {
+   "at": [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+    135,
+    "compareAndSet"
+   ],
+   "why_not": "轮询任务的启停开关（各监视器同形），cancel 掉定时任务即可"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

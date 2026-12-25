@@ -1,0 +1,338 @@
+[
+ {
+  "id": "Z18-01",
+  "name": "配置来源声明表与逐条取数合并（SourceConfigProperties.Source / NormalizedSource / CommonPropertySourceLocator）",
+  "what": "要从哪些 ConfigMap、密钥读配置，由使用者一行行声明；框架补缺省值、归一化、去重，逐条读取后合成一个组合属性源。",
+  "fixed": "没写 sources 时按应用名（加全局标签）生成缺省来源；写了就逐行 normalize，行里没填的名字、命名空间、标签用全局值补。locate 里先用 LinkedHashSet 去重，逐条调 getPropertySource，带失败标记的只告警跳过，其余用 addFirst 放进组合源，后声明的优先。",
+  "slot": "使用者在 spring.cloud.kubernetes.config 或 secrets 的 sources 下加一行；客户端库的接入方继承 ConfigMapPropertySourceLocator 或 SecretsPropertySourceLocator，只实现 getPropertySource（实现在 client-config、fabric8-config 模块，归 Z20）。定位器接口 PropertySourceLocator 在 spring-cloud-commons（Z03）。",
+  "check": "来源种类由 sealed 的 NormalizedSource 限定为四种，编译器拦；行里字段绑定错由 Boot 绑定在启动时报；名字写错不报错，读不到就是空来源。去重按 equals，只比名字（或标签）加命名空间。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/CommonPropertySourceLocator.java",
+    59,
+    "determineSources"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/CommonPropertySourceLocator.java",
+    66,
+    "getPropertySource"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/CommonPropertySourceLocator.java",
+    51,
+    "getPropertySource"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/SourceConfigProperties.java",
+    163,
+    "normalize"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/SourceConfigProperties.java",
+    113,
+    "determineSources"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "表里一行是「一个要读取的数据来源」，引擎对每行做归一化、取数、按声明顺序合并；不是对外操作、字段、条件规则或例外标志，现有变体都没讲行与全局缺省值的继承和行间覆盖顺序。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "数据来源表：行级值缺省继承全局值，行间按声明顺序覆盖。"
+ },
+ {
+  "id": "Z18-02",
+  "name": "按名字、按标签取数并合并的固定模板（NamedSourceData / LabeledSourceData）",
+  "what": "一个来源可能对应多个对象（应用名加各 profile 名，或标签匹配到的一批），取回后要按统一规则拼名字、加前缀、处理失败。",
+  "fixed": "compute 是 final：收集要找的名字（含 profile 变体）→ 调 dataSupplier → 生成来源名 → 按前缀种类 DEFAULT、KNOWN、DELAYED 三选一摊平 → 出异常时 failFast 就抛 IllegalStateException，否则返回带失败标记的数据。单个对象内部：唯一的 yml/properties 条目整体当文件解析，多条目时按 profile 权重排序后覆盖。",
+  "slot": "接入方用匿名子类实现 dataSupplier（按名字集合或标签取数），命名来源还可覆盖 generateSourceName；实现在 client-config、fabric8-config 的 XxxContextToSourceDataProvider（Z20）。",
+  "check": "漏实现 dataSupplier 由编译器拦；前缀种类不认识时抛 IllegalArgumentException（随后进同一个 catch）；读取失败按 failFast 决定启动失败还是只告警。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/NamedSourceData.java",
+    47,
+    "compute"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/NamedSourceData.java",
+    64,
+    "dataSupplier"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/NamedSourceData.java",
+    124,
+    "dataSupplier"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/LabeledSourceData.java",
+    46,
+    "compute"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/LabeledSourceData.java",
+    106,
+    "dataSupplier"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigUtils.java",
+    153,
+    "onException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 final 方法里，只有取数（和来源名）两处能填，步骤不是登记进来的；没有撤销。",
+  "also": [],
+  "refine": "失败处置做成「快速失败或打标记跳过」的开关。"
+ },
+ {
+  "id": "Z18-03",
+  "name": "客户端对象先剥成中立容器（StrippedSourceContainer）",
+  "what": "两套 Kubernetes 客户端库的 ConfigMap、Secret 类型不同，合并、profile 筛选、解码只写一遍。",
+  "fixed": "接入方先把对象转成 StrippedSourceContainer（标签、名字、字符串数据）；本模块的 processNamedData、processLabeledData 只认它：按名字或标签过滤，密钥做 Base64 解码，再交给条目处理器摊平。",
+  "slot": "每套客户端库写自己的 strip 函数（client-config、fabric8-config 模块，归 Z20）。",
+  "check": "方法签名只收 StrippedSourceContainer，类型不对编译器拦；字段填错无人查。同名对象重复时 toMap 抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/StrippedSourceContainer.java",
+    27,
+    "StrippedSourceContainer"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigUtils.java",
+    177,
+    "processNamedData"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigUtils.java",
+    264,
+    "processLabeledData"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigUtils.java",
+    197,
+    "decodeData"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-04",
+  "name": "kubernetes: 配置导入的解析与装载模板（KubernetesConfigDataLocationResolver / Loader）",
+  "what": "把 spring.config.import=kubernetes: 接到 Boot 的配置数据流程里，两套客户端只需提供定位器。",
+  "fixed": "isResolvable、resolve、resolveProfileSpecific 都是 final：认前缀且在 Kubernetes 上 → 绑定各配置属性并登记进引导上下文 → 造只含应用名、命名空间、profile 的临时环境 → 调 registerBeans → 产出资源。装载器从引导上下文按类型取密钥、配置映射两个定位器，读出后给属性源打 profile 特定等选项。引导期登记的对象在上下文关闭时转成正式 Bean。",
+  "slot": "继承解析器实现 registerBeans，把定位器登记进引导上下文（KubernetesClientConfigDataLocationResolver、Fabric8ConfigDataLocationResolver，归 Z20）。解析器、装载器接口属于 Spring Boot。",
+  "check": "漏实现 registerBeans 由编译器拦；没登记定位器时装载器用 isRegistered 跳过，静默读不到配置。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/configdata/KubernetesConfigDataLocationResolver.java",
+    77,
+    "resolveProfileSpecific"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/configdata/KubernetesConfigDataLocationResolver.java",
+    92,
+    "registerBeans"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/configdata/KubernetesConfigDataLocationResolver.java",
+    100,
+    "registerBeans"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/configdata/KubernetesConfigDataLoader.java",
+    48,
+    "isRegistered"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigUtils.java",
+    301,
+    "addCloseListener"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定步骤里只有 registerBeans 一处可填，步骤不是登记进来的；没有撤销，失败由 Boot 处理。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z18-05",
+  "name": "配置读取的失败快速加重试装配（RetryConfiguration / ConfigDataRetryable 定位器）",
+  "what": "API 服务器一时读不到配置时重试几次，两种装载路径各接一套，配置映射和密钥分开开关。",
+  "fixed": "只有 fail-fast 打开且 retry.enabled 未关（ConfigData 路径还要类路径有 spring-retry）才重试。引导路径按条件注册同名拦截器 Bean，关掉时换成 NeverRetryPolicy 的同名空实现；ConfigData 路径用同接口的包装类在 locate 外套 RetryTemplate。次数和指数退避取自 RetryProperties。",
+  "slot": "使用者填 retry 下的初始间隔、倍数、上限、次数；接入方在 locate 上写 @Retryable(interceptor=固定名字)（实现在 client-config、fabric8-config，归 Z20）。",
+  "check": "拦截器名字写错在运行时找不到 Bean 才报；没开 fail-fast 时异常被吞掉，重试不会发生（仅约定）。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigDataRetryableConfigMapPropertySourceLocator.java",
+    57,
+    "retryTemplate"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/ConfigDataRetryableConfigMapPropertySourceLocator.java",
+    42,
+    "RetryTemplate"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/KubernetesBootstrapConfiguration.java",
+    65,
+    "kubernetesConfigRetryInterceptor"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/KubernetesBootstrapConfiguration.java",
+    68,
+    "NeverRetryPolicy"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/configdata/KubernetesConfigDataLocationResolver.java",
+    103,
+    "isRetryEnabledForConfigMap"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/RetryProperties.java",
+    29,
+    "RetryProperties"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "是对方暂时不可用时隔一会儿再发同一个读请求，不是冲突重做也不是换手段；重试循环本身用 spring-retry 的，本框架只决定何时套、套在哪。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": "开关关掉时用同名的「永不重试」实现顶替，调用处的注解不用改。"
+ },
+ {
+  "id": "Z18-06",
+  "name": "配置变更检测：重读、比内容、有变才触发（ConfigurationChangeDetector / ConfigReloadUtil）",
+  "what": "运行中 ConfigMap、密钥变了，要发现并让应用重新装载。",
+  "fixed": "ConfigReloadUtil.reload：从环境里按属性源类型找出现有的（展开组合源和引导源）→ 用定位器重读 → 个数不同只告警不重载，个数相同逐个比内容 → 有变化才由检测器调 reloadProperties 跑更新策略。轮询检测器按 period 定时跑；reload.mode 决定装轮询还是事件监听。",
+  "slot": "继承 ConfigurationChangeDetector，决定什么时候调 reload；本模块有两个轮询实现，事件监听实现在 client-config、fabric8-config（Z20）。被监视的属性源须是 MapPropertySource 子类并把类型传进来。",
+  "check": "类型传错时找不到现有属性源，只打 debug 日志、永不重载；个数不一致只告警。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadUtil.java",
+    59,
+    "reload"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadUtil.java",
+    71,
+    "changed"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigurationChangeDetector.java",
+    41,
+    "reloadProperties"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/PollingConfigMapChangeDetector.java",
+    76,
+    "schedule"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/PollingConfigMapChangeDetector.java",
+    84,
+    "reload"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/condition/PollingReloadDetectionMode.java",
+    40,
+    "POLLING"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "缓存的是环境里的属性源，不按键取、没有填充函数；发现过期靠外部定时或事件后整批重读比内容，不是改时回调作废，也不是用时比版本号。",
+  "also": [
+   "X15/S35"
+  ],
+  "refine": "推（事件）和拉（轮询）两种触发汇到同一个「重读比较」函数，事件内容只当唤醒信号。"
+ },
+ {
+  "id": "Z18-07",
+  "name": "变更后的更新策略三选一（ConfigurationUpdateStrategy）",
+  "what": "发现配置变了以后，是只刷新、重启上下文还是关闭进程，由配置决定。",
+  "fixed": "装配时按 reload.strategy 生成带名字的 Runnable：REFRESH 调 ContextRefresher，RESTART_CONTEXT 调重启端点，SHUTDOWN 关上下文；后两种先随机等待不超过 maxWaitForRestart，避免多个副本同时动。检测器只管调它。",
+  "slot": "使用者改配置项，或自己声明一个 ConfigurationUpdateStrategy Bean 整个换掉。刷新与重启接口在 spring-cloud-commons（Z03）。",
+  "check": "策略名是枚举，写错启动时绑定失败；选重启但没开重启端点，启动时抛 AssertionError。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadAutoConfiguration.java",
+    70,
+    "strategy"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadAutoConfiguration.java",
+    72,
+    "AssertionError"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigReloadAutoConfiguration.java",
+    66,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigurationUpdateStrategy.java",
+    27,
+    "ConfigurationUpdateStrategy"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/reload/ConfigurationChangeDetector.java",
+    43,
+    "reloadProcedure"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时定死一套，运行中不能换；内置几套写在 switch 里，不是逐个登记。",
+  "also": [],
+  "refine": "会中断服务的动作前加随机抖动。"
+ },
+ {
+  "id": "Z18-08",
+  "name": "当前 Pod 查询接口（PodUtils）",
+  "what": "健康检查、信息端点、发现与选主要知道自己在不在集群里、自己是哪个 Pod，但不绑定某个客户端库。",
+  "fixed": "使用方只经 currentPod 和 isInsideKubernetes 两个方法取数；取不到时 Supplier 给空。使用方在发现包和两个 autoconfig 模块。",
+  "slot": "每套客户端库实现一份（KubernetesClientPodUtils、Fabric8PodUtils、KubernetesDiscoveryPodUtils，在别的模块），由各自装配声明成 Bean。",
+  "check": "漏实现方法由编译器拦；类型参数对不上时注入处在启动时失败。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/PodUtils.java",
+    26,
+    "PodUtils"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/PodUtils.java",
+    32,
+    "currentPod"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/PodUtils.java",
+    37,
+    "isInsideKubernetes"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有接口本身：没有可选方法和默认值，选哪家由类路径上的模块决定。本分区内没有调用它的固定流程。",
+  "also": [],
+  "refine": ""
+ }
+]

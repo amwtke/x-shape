@@ -1,0 +1,310 @@
+[
+ {
+  "id": "Z09-01",
+  "name": "依赖声明表（ZookeeperDependencies / ZookeeperDependency）",
+  "what": "本服务依赖哪些下游只在配置里写一次，每个依赖一行（别名、路径、版本、请求头、是否必需、桩位置）；别名解析、负载均衡、请求头、启动检查、状态监视、健康页都读这一份。",
+  "fixed": "绑定完成后统一整理每一行：路径缺省取别名、补前导斜杠、拼公共前缀、推出桩坐标；之后各处按别名或路径查这张表。表里有内容或开关打开时，依赖相关的装配才生效。",
+  "slot": "使用者在 spring.cloud.zookeeper.dependencies.<别名> 下加一项；不写代码。",
+  "check": "启动时：只有配置绑定查字段类型；路径写错、别名查不到不报错，getPathForAlias 返回空串，客户端按原名查询。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/dependency/ZookeeperDependencies.java",
+    60,
+    "init"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/dependency/ZookeeperDependencies.java",
+    120,
+    "getPathForAlias"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/dependency/ZookeeperDependency.java",
+    35,
+    "ZookeeperDependency"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/ZookeeperDiscoveryClient.java",
+    110,
+    "getPathForAlias"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-02",
+  "name": "按依赖别名补请求头（getUpdatedHeaders）",
+  "what": "调用某个下游时，按依赖表里这一行自动补带版本号的 Content-Type 和固定请求头，业务调用代码不用写。",
+  "fixed": "发请求前取 URL 的主机名当别名查表；查到就在请求头副本上加 Content-Type 和预置头再继续发，查不到原样发。RestTemplate 走拦截器，Feign 走替换的 Client，两处同一套规则。",
+  "slot": "依赖行里填 contentTypeTemplate（含 $version）、version、headers。",
+  "check": "无：别名写错就不加头，没有日志也不报错。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/dependency/ZookeeperDependency.java",
+    133,
+    "getUpdatedHeaders"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/dependency/DependencyRestTemplateAutoConfiguration.java",
+    72,
+    "getDependencyForAlias"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/dependency/DependencyFeignClientAutoConfiguration.java",
+    95,
+    "getDependencyForAlias"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/dependency/ZookeeperDependency.java",
+    137,
+    "setContentTypeFromTemplate"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-03",
+  "name": "依赖状态监视与通知（DependencyWatcherListener）",
+  "what": "下游实例从有到无、从无到有时通知关心的模块。",
+  "fixed": "本实例登记完成后，为依赖表每一行建 ServiceCache 并启动、做在场检查、记入登记表、挂上监听；缓存一变就按实例是否为空算出 CONNECTED 或 DISCONNECTED，记日志后挨个通知所有监听者。关闭时逐个关缓存。",
+  "slot": "实现 DependencyWatcherListener.stateChanged 并声明为 Bean；整套登记逻辑可换 DependencyRegistrationHookProvider Bean。",
+  "check": "编译器：回调返回 void，改不了结果。监听者抛异常没有隔离。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DefaultDependencyWatcher.java",
+    75,
+    "registerDependencyRegistrationHooks"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DependencyStateChangeListenerRegistry.java",
+    56,
+    "getInstances"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DependencyStateChangeListenerRegistry.java",
+    69,
+    "stateChanged"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/DependencyWatcherListener.java",
+    34,
+    "stateChanged"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": "通知的是按当前实例数算出的状态而不是变化事件，同一状态会重复通知"
+ },
+ {
+  "id": "Z09-04",
+  "name": "启动时依赖在场检查（DependencyPresenceOnStartupVerifier / PresenceChecker）",
+  "what": "启动时看下游有没有在跑的实例：必需的缺了就失败，可选的缺了按可换的办法处理。",
+  "fixed": "按依赖行的 required 分两路：必需的固定用 FailOnMissingDependencyChecker 抛异常；可选的交给构造时传入的 PresenceChecker，缺省只记警告。",
+  "slot": "实现 PresenceChecker，继承 DependencyPresenceOnStartupVerifier 传进去，把子类声明成 Bean 顶掉缺省。",
+  "check": "运行时：必需依赖没有实例时抛 NoInstancesRunningException；依赖行不写 required 时按可选处理。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/presence/DependencyPresenceOnStartupVerifier.java",
+    45,
+    "verifyDependencyPresence"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/presence/DependencyPresenceOnStartupVerifier.java",
+    48,
+    "checkPresence"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/presence/PresenceChecker.java",
+    37,
+    "checkPresence"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/presence/FailOnMissingDependencyChecker.java",
+    37,
+    "NoInstancesRunningException"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/watcher/presence/DefaultDependencyPresenceOnStartupVerifier.java",
+    31,
+    "LogMissingDependencyChecker"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "可换的只有可选依赖那一路，整个应用一份，启动时定下，运行中不能换；必需那一路写死。只查一次，没有「稍后再试」。",
+  "also": [
+   "X02/S14"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-05",
+  "name": "配置节点监视触发刷新（ConfigWatcher）",
+  "what": "ZooKeeper 上的配置节点变了，让应用重新载入配置。",
+  "fixed": "启动时给每个配置上下文路径建一棵 TreeCache 并挂监听；节点增、删、改时发 RefreshEvent（重新载入由 commons 的刷新机制做）；关闭时用原子标志保证只关一次。",
+  "slot": "监视哪些路径由配置导入阶段或 ZookeeperPropertySourceLocator 算出的上下文决定；想另外响应的订阅 RefreshEvent。开关 spring.cloud.zookeeper.config.watcher.enabled。",
+  "check": "无：建监视失败只记错误日志，应用照常启动。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ConfigWatcher.java",
+    83,
+    "TreeCache"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ConfigWatcher.java",
+    117,
+    "RefreshEvent"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ConfigWatcher.java",
+    94,
+    "error"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ZookeeperConfigAutoConfiguration.java",
+    55,
+    "ConfigWatcher"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "改源头不走统一入口（谁都能写节点），靠 ZooKeeper 的监视发现；缓存的持有者不按键登记，一处变化就整体刷新。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-06",
+  "name": "Curator 客户端定制器（CuratorFrameworkCustomizer）",
+  "what": "连接参数之外的东西（认证、命名空间等）让使用者在客户端建出来之前改。",
+  "fixed": "框架先按配置给构建器填连接串、超时和重试策略，再按次序调用全部定制器，然后 build、设跟踪器、start、等待连接。",
+  "slot": "声明 CuratorFrameworkCustomizer Bean（容器期可多个，按 @Order）；引导期在 BootstrapRegistry 登记，只取一个。",
+  "check": "编译器管签名；定制内容填错要到 build 或连接时才暴露，没有统一校验。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+    62,
+    "customize"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFrameworkCustomizer.java",
+    41,
+    "customize"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/ZookeeperAutoConfiguration.java",
+    66,
+    "orderedStream"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+    65,
+    "build"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-07",
+  "name": "ServiceDiscovery 构建定制（ServiceDiscoveryCustomizer）",
+  "what": "Curator 服务发现对象怎么建，留一个整体可换的位置。",
+  "fixed": "框架建好 ServiceDiscoveryBuilder 交给唯一的定制器，用它返回的对象做登记和查询；引导期取配置服务器地址走同一个接口。",
+  "slot": "声明自己的 ServiceDiscoveryCustomizer Bean，顶掉 DefaultServiceDiscoveryCustomizer。",
+  "check": "无：自定义实现漏设根路径或序列化器，框架不检查。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/support/CuratorServiceDiscoveryAutoConfiguration.java",
+    65,
+    "customize"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/support/ServiceDiscoveryCustomizer.java",
+    29,
+    "customize"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/support/DefaultServiceDiscoveryCustomizer.java",
+    52,
+    "basePath"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-discovery/src/main/java/org/springframework/cloud/zookeeper/discovery/configclient/ZookeeperConfigServerBootstrapper.java",
+    115,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "只能有一个回调，它返回的是建好的对象；换掉就得把缺省的客户端、根路径、序列化器自己重写一遍，框架事后不补齐不校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-08",
+  "name": "Curator 组件的缺省与替换（引导期登记与移交）",
+  "what": "连接 ZooKeeper 要用的组件有缺省实现，使用者可以在应用容器建起来之前或之后换掉。",
+  "fixed": "引导期用 registerIfAbsent 登记属性、重试策略和客户端，引导上下文关闭时把客户端作为单例移交给应用容器；容器期同一批组件用 ConditionalOnMissingBean。构造客户端时，有 EnsembleProvider 就不用连接串。",
+  "slot": "提供 RetryPolicy、EnsembleProvider、TracerDriver 或整个 CuratorFramework：容器期声明 Bean，引导期用 ZookeeperBootstrapper 或直接向 BootstrapRegistry 先登记。",
+  "check": "启动时：引导期连接抛异常且配置不是 optional 时抛 ZookeeperConnectException。",
+  "anchors": [
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+    101,
+    "registerIfAbsent"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+    121,
+    "registerSingleton"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-config/src/main/java/org/springframework/cloud/zookeeper/config/ZookeeperBootstrapper.java",
+    70,
+    "initialize"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/ZookeeperAutoConfiguration.java",
+    60,
+    "ConditionalOnMissingBean"
+   ],
+   [
+    "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+    51,
+    "ensembleProvider"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "没有按钥匙或配置项选，是「使用者给了就用使用者的」；启动时定下，运行中不能换。",
+  "also": [],
+  "refine": ""
+ }
+]

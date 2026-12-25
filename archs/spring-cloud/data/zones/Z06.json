@@ -1,0 +1,574 @@
+[
+ {
+  "id": "Z06-01",
+  "name": "环境仓库接口 EnvironmentRepository",
+  "what": "配置来源有 Git、SVN、本地文件、JDBC、Vault、Redis、S3 等许多种，服务端只通过一个接口取配置。",
+  "fixed": "控制器只调 findOne(application, profile, label, includeOrigin)，拿回 Environment；带 includeOrigin 的方法默认退回三参数版。启用哪个后端由部署时的 profile 决定（装配在 EnvironmentRepositoryConfiguration，Z07）。取不到某个标签或仓库时抛 RepositoryException，控制器统一转成 404。",
+  "slot": "实现 findOne（按需再覆盖带 includeOrigin 的一个），实现 Ordered 表明优先级，注册成 bean；有任何自定义的 EnvironmentRepository 时默认 Git 仓库不再装配。",
+  "check": "编译器（接口签名）；返回内容和异常类型是否守约定没人查。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentRepository.java",
+    27,
+    "findOne"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentRepository.java",
+    29,
+    "includeOrigin"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentController.java",
+    171,
+    "findOne"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JdbcEnvironmentRepository.java",
+    95,
+    "findOne"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    432,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-02",
+  "name": "按类型名找仓库工厂 EnvironmentRepositoryFactory（composite 装配）",
+  "what": "组合配置里写一串 type，要为每一项建一个同类后端的独立实例，各带自己的参数。",
+  "fixed": "启动时逐项读 composite[i].type，找名字以 type 开头的工厂 bean，从工厂的泛型参数取出属性类，把 composite[i] 绑进去（order 仍等于公共默认值的按下标给），再登记一个调用工厂 build 的仓库 bean。后处理器和查找工具在 composite 包（Z07）。",
+  "slot": "写一个属性类（实现 EnvironmentRepositoryProperties）和一个 EnvironmentRepositoryFactory<仓库,属性>，用 @Bean 登记，bean 名以类型名开头。",
+  "check": "启动时：找不到名字匹配的工厂时 factoryName 为 null，随后取 bean 定义失败；工厂不是 @Bean 方法时断言失败。名字前缀撞上两个工厂时取第一个，没人查。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentRepositoryFactory.java",
+    26,
+    "EnvironmentRepositoryFactory"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/CompositeEnvironmentBeanFactoryPostProcessor.java",
+    57,
+    "getFactoryName"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/CompositeEnvironmentBeanFactoryPostProcessor.java",
+    71,
+    "build"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/CompositeUtils.java",
+    74,
+    "startsWithIgnoreCase"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/RedisEnvironmentRepositoryFactory.java",
+    34,
+    "build"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "钥匙来自 bean 名前缀、属性类型来自泛型参数的工厂表"
+ },
+ {
+  "id": "Z06-03",
+  "name": "组合仓库按序汇总 CompositeEnvironmentRepository",
+  "what": "同时用多个配置来源时，把各家的属性源按优先级拼成一份。",
+  "fixed": "构造时按 Ordered 排序；逐个调 findOne，属性源依次追加（靠前的优先）；某一家抛异常时按 failOnError 决定整体失败还是记日志跳过；只有一家时原样转交，并带上 version 和 state。",
+  "slot": "往容器里再登记一个 EnvironmentRepository 并给出 order。",
+  "check": "运行时：某家取数失败按 failOnError 处理；order 撞车或属性覆盖关系没人查。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/CompositeEnvironmentRepository.java",
+    70,
+    "OrderComparator"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/CompositeEnvironmentRepository.java",
+    106,
+    "addAll"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/CompositeEnvironmentRepository.java",
+    109,
+    "failOnError"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/CompositeConfiguration.java",
+    49,
+    "EnvironmentRepository"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "登记进来的成员按次序逐个执行、失败有统一处理；但各家互不依赖，后一步不读前一步的结果，实质是「全部问一遍再按优先级合并」，不是分步办一件事，也不是只选一家。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "多家全调、按优先级合并结果"
+ },
+ {
+  "id": "Z06-04",
+  "name": "可选能力接口 SearchPathLocator",
+  "what": "有的后端能给出本地或远端的文件位置（用来直接取资源文件），有的不能。",
+  "fixed": "组合装配时按成员类型里有没有 SearchPathLocator 选普通组合还是带位置查询的组合；查位置时逐个成员判断（含剥开观测包装），支持的才问，结果合并；RepositoryException 按 failOnError 处理。资源接口（GenericResourceRepository，Z07）只依赖这个接口。",
+  "slot": "后端额外实现 getLocations，返回 Locations。",
+  "check": "启动时按类型决定装配哪种组合（OnSearchPathLocatorPresent，Z07）；不实现的后端直接被跳过。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/SearchPathLocator.java",
+    31,
+    "getLocations"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/SearchPathCompositeEnvironmentRepository.java",
+    66,
+    "SearchPathLocator"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/composite/OnSearchPathLocatorPresent.java",
+    54,
+    "isAssignableFrom"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AwsS3EnvironmentRepository.java",
+    495,
+    "getLocations"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/GenericResourceRepository.java",
+    67,
+    "getLocations"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "可选方法单独拆成能力接口，组合体按成员能力换实现"
+ },
+ {
+  "id": "Z06-05",
+  "name": "版本库类仓库的取数模板 AbstractScmEnvironmentRepository",
+  "what": "Git、SVN 这类后端都要先把仓库弄到本地，再按本地文件方式读。",
+  "fixed": "findOne 同步执行：标签按逗号拆开倒序，每个标签调子类的 getLocations 准备工作目录，交给一个临时的 NativeEnvironmentRepository 读，合并并拼接版本号；某标签失败时按 continueOnMultipleLabelFailure 决定中止还是继续；最后 EnvironmentCleaner 把本地路径换成脱敏后的仓库地址。",
+  "slot": "子类实现 getLocations（同步仓库并返回目录和版本），可覆盖 getWorkingDirectory。",
+  "check": "编译器（抽象类要求实现 getLocations）；运行时异常按上面的开关处理。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AbstractScmEnvironmentRepository.java",
+    103,
+    "findOneInternal"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AbstractScmEnvironmentRepository.java",
+    123,
+    "getLocations"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AbstractScmEnvironmentRepository.java",
+    117,
+    "clean"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/SvnKitEnvironmentRepository.java",
+    88,
+    "getLocations"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "模板方法加钩子：步骤写死在一个方法里，子类只填「准备目录」一步，步骤不是登记进来的，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-06",
+  "name": "Git 本地副本的刷新与回退 JGitEnvironmentRepository",
+  "what": "远端仓库在本地留一份克隆，取配置前决定要不要拉新的，拉不到时仍能用旧的。",
+  "fixed": "在锁里：删残留的 index.lock，没有副本就克隆、有就打开；refreshRate 为负永不拉、为正则距上次拉取不足这么久不拉；工作区脏且没开 forcePull 不拉；fetch 失败只告警、继续用本地；检出标签后合并，脏或超前就 reset --hard 回 origin；默认标签 main 失败时改试 master。版本号取 HEAD。",
+  "slot": "配置 refreshRate、forcePull、deleteUntrackedBranches、cloneOnStart、tryMasterBranch；子类可覆盖 shouldPull、onPullInvalidIndex、fetch；可换 JGitFactory、TransportConfigCallback、GitCredentialsProviderFactory。",
+  "check": "启动时：没配 uri 断言失败，cloneOnStart 时克隆失败即启动失败。运行时：标签不存在、仓库不存在转成专门异常；fetch、merge、reset 失败只告警。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+    328,
+    "shouldPull"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+    505,
+    "refreshRate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+    583,
+    "call"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+    376,
+    "resetHard"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+    502,
+    "shouldPull"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "不是先比版本号再决定丢不丢，而是到期（或每次）直接向源头拉一遍再合并；源头不可达时故意继续用旧副本；填充和失效都写在仓库类里，没有独立的缓存表。",
+  "also": [
+   "X15/S35",
+   "X05/P01"
+  ],
+  "refine": "远端的本地副本：按最小间隔刷新，刷新失败用旧的"
+ },
+ {
+  "id": "Z06-07",
+  "name": "外部通知让刷新间隔立即过期 expireRefreshRate",
+  "what": "仓库推送的回调到了以后，要让下一次请求马上去拉，不必等刷新间隔。",
+  "fixed": "监听端点（config-monitor 的 PropertyPathEndpoint，Z05）对每个 Git 仓库 bean 调 expireRefreshRate(uri)；仓库把地址归一成「主机/路径」比较，匹配就把 lastRefresh 清零；多仓库实现还向子仓库和按占位符建出的实例扇出。只作废，不当场拉取。",
+  "slot": "通知方给出仓库地址；自定义 Git 仓库子类可覆盖 expireRefreshRate。",
+  "check": "无：地址对不上只返回 false，调用方记 debug 日志。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+    935,
+    "lastRefresh"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JGitEnvironmentRepository.java",
+    948,
+    "repositoryKey"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    134,
+    "expireRefreshRate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-monitor/src/main/java/org/springframework/cloud/config/monitor/PropertyPathEndpoint.java",
+    182,
+    "expireRefreshRate"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "副本持有者没有登记依赖，通知方拿全部 Git 仓库挨个问；改源头不经过框架入口（推送发生在外部），通知可能丢，靠 refreshRate 兜底。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-08",
+  "name": "多 Git 仓库按模式认领 MultipleJGitEnvironmentRepository",
+  "what": "不同应用、profile 的配置放在不同 Git 仓库里，按请求挑仓库。",
+  "fixed": "按配置顺序逐个子仓库匹配「application/profile」模式（profile 从后往前试）；匹配上的去取，取失败记日志后试下一个；都不成就用默认仓库，默认标签 main 失败再试 master。子仓库没配的超时、刷新间隔、账号、口令从父配置继承。",
+  "slot": "在 spring.cloud.config.server.git.repos 下加一项：uri 和 pattern（不写则用项名）。",
+  "check": "启动时逐个子仓库做 afterPropertiesSet 检查（uri 必填）；运行时认领者失败被吞掉、落到默认仓库，模式写错没人查。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    169,
+    "repos"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    170,
+    "matches"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    186,
+    "continue"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    191,
+    "getRepository"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentProperties.java",
+    45,
+    "repos"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "认领失败（出错）时继续问下一个，最后落到默认实现"
+ },
+ {
+  "id": "Z06-09",
+  "name": "地址带占位符时按需建仓库并缓存",
+  "what": "仓库地址里带 {application}、{profile}、{label} 时，每种取值各需要一个独立的本地仓库。",
+  "fixed": "把占位符换成实际值作钥匙，computeIfAbsent：没有就复制模板仓库的属性、设新地址和独立子目录建一个，之后复用。主机部分不允许出现占位符（AbstractScmAccessor，Z07）。",
+  "slot": "使用者只在 uri 里写占位符。",
+  "check": "启动时或设地址时：主机部分带占位符抛异常；其余无。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    250,
+    "computeIfAbsent"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    259,
+    "setBasedir"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/MultipleJGitEnvironmentRepository.java",
+    231,
+    "getUri"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/AbstractScmAccessor.java",
+    187,
+    "IllegalArgumentException"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "填充函数是框架自带的复制加改地址，使用者只给地址模板；没有淘汰和上限，也不记「没有」。",
+  "also": [
+   "X02/S17"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-10",
+  "name": "配置状态监视 EnvironmentWatch",
+  "what": "让客户端能带着上次的状态值来问，服务端用外部系统给出新的状态值。",
+  "fixed": "Vault 仓库取请求头里的状态交给 watch，返回值写进 Environment.state；没装别的实现时用返回 null 的默认实现。",
+  "slot": "实现 watch(state) 并注册成 bean；框架自带基于 Consul 阻塞查询的实现，用开关启用。",
+  "check": "编译器；Consul 实现调用出错时记日志返回 null，不影响取配置。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentWatch.java",
+    24,
+    "watch"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AbstractVaultEnvironmentRepository.java",
+    159,
+    "watch"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/ConsulEnvironmentWatch.java",
+    89,
+    "watch"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    187,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-11",
+  "name": "访问令牌来源 ConfigTokenProvider",
+  "what": "访问 Vault 用的令牌可能来自每次请求的请求头、配置项或别处。",
+  "fixed": "认证对象登录时调 getToken；默认取当前请求头，配了 vault.token 时改用读配置项的实现，静态令牌且没选认证方式时直接用属性值。",
+  "slot": "实现 getToken 注册成 bean 即替换默认实现。",
+  "check": "运行时：没有请求、缺请求头或令牌为空时抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/ConfigTokenProvider.java",
+    24,
+    "getToken"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/vault/SpringVaultClientConfiguration.java",
+    225,
+    "getToken"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/HttpRequestConfigTokenProvider.java",
+    43,
+    "getHeader"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+    157,
+    "ConditionalOnMissingBean"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-12",
+  "name": "Vault 认证方式登记 SpringVaultClientAuthenticationProvider",
+  "what": "Vault 有十来种登录方式，各需要不同参数和依赖。",
+  "fixed": "没配认证方式时走令牌来源；配了就逐个问 supports，第一个支持的造出 ClientAuthentication；一个都不支持抛异常。基类提供缺参数、缺类的统一报错。",
+  "slot": "继承抽象类，在构造器里声明支持的 AuthenticationMethod，实现 getClientAuthentication，注册成 bean（自带的登记在 VaultConfiguration，Z07）。",
+  "check": "启动时（建仓库时）：没有匹配的实现抛 UnsupportedOperationException，缺必填参数或依赖类时断言失败。两个实现声明同一方式时取先到的，没人查。钥匙是固定枚举，新方式要改枚举。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/vault/SpringVaultClientConfiguration.java",
+    206,
+    "supports"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/vault/SpringVaultClientAuthenticationProvider.java",
+    36,
+    "supports"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/vault/SpringVaultClientAuthenticationProvider.java",
+    40,
+    "getClientAuthentication"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/vault/authentication/TokenClientAuthenticationProvider.java",
+    30,
+    "TOKEN"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-13",
+  "name": "仓库外套层：解密与覆盖、观测",
+  "what": "在任何后端外面统一加解密、强制覆盖项和观测埋点，不改后端。",
+  "fixed": "套层实现同一个 EnvironmentRepository：观测层把调用包进一次 observation；加解密层先调下一层，再让各 EnvironmentEncryptor 依次处理结果，最后把 overrides 插到最前。重复包观测层时不重复套。套在哪里由装配代码定（ConfigServerMvcConfiguration，Z07；组合仓库构造器）。",
+  "slot": "使用者只能提供 EnvironmentEncryptor、overrides、ObservationConvention，层本身由框架套。",
+  "check": "编译器（同一接口）；层的顺序只靠装配代码。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentEncryptorEnvironmentRepository.java",
+    71,
+    "delegate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentEncryptorEnvironmentRepository.java",
+    78,
+    "addFirst"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/ObservationEnvironmentRepositoryWrapper.java",
+    88,
+    "delegate"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/ObservationEnvironmentRepositoryWrapper.java",
+    73,
+    "instanceof"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/ConfigServerMvcConfiguration.java",
+    129,
+    "EnvironmentEncryptorEnvironmentRepository"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "层写死在装配代码里，使用者不能登记新的一层，也没有统一定顺序的地方。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-14",
+  "name": "Git 走 HTTP 时的客户端定制 HttpClient4BuilderCustomizer",
+  "what": "框架按仓库配置备好 HttpClientBuilder 后，让使用者再改几项。",
+  "fixed": "启动时为每个 http 仓库地址建 builder：先按属性设证书校验、代理、超时、关重定向，再按列表顺序调各 customizer，存起来按请求地址取用。装配过程在 HttpClient4Support（Z07）。",
+  "slot": "实现 customize(builder) 注册成 bean。",
+  "check": "无：回调把框架设好的安全项改掉也不会被查。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/HttpClient4BuilderCustomizer.java",
+    30,
+    "customize"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/HttpClient4Support.java",
+    92,
+    "customize"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/HttpClientConfigurableHttpConnectionFactory.java",
+    88,
+    "customizers"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "有缺省值和按序回调，但跑完以后没有统一补齐、校验这一步。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-15",
+  "name": "各后端统一翻译成 Environment",
+  "what": "后端的数据形状各不相同，输出格式也有多种。",
+  "fixed": "每个后端把自己的数据翻成 Environment 里按优先级排列的 PropertySource（前面的优先，各家都靠倒序遍历应用、profile、标签做到）；组合、解密只处理它；控制器再从它渲染出 json、properties、yaml。Environment 类在 config-client（Z05）。",
+  "slot": "新后端只需产出 PropertySource 列表。",
+  "check": "无，仅约定：优先级靠添加顺序，放反了没人发现。",
+  "anchors": [
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/JdbcEnvironmentRepository.java",
+    153,
+    "PropertySource"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/RedisEnvironmentRepository.java",
+    60,
+    "PropertySource"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentController.java",
+    467,
+    "reverse"
+   ],
+   [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/EnvironmentController.java",
+    466,
+    "getPropertySources"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

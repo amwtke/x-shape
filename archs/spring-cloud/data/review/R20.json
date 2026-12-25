@@ -1,0 +1,105 @@
+{
+ "shape": "X14",
+ "verdicts": [
+  {
+   "id": "Z14-14",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "RemoveResponseHeader(:53)、SetResponseHeader(:43)、RewriteResponseHeader(:65)、SecureHeaders(:110)、DedupeResponseHeader(:96)、AddResponseHeader(:85) 等工厂在改响应前都手写 isCommitted() 判断；AddResponseHeaderGatewayFilterFactory.java:84 只有一行注释说明。前提是「响应还没提交」这个阶段条件，不是参数检查。",
+   "gap": "前提没有写成声明，也没有断言：靠各处手写 if，漏写没有工具拦。改状态码有公共方法 ServerWebExchangeUtils.setResponseStatus（:216、:242，改不成返回 false，:216 那个记 warn），改响应头没有公共入口。"
+  }
+ ],
+ "added": [
+  {
+   "name": "Servlet 替身按阶段拒绝调用（ServerlessHttpServletResponse / ServerlessHttpServletRequest）",
+   "what": "无服务器环境里没有真容器，应用代码照常调 Servlet 接口；有些操作只许在响应提交前、或请求支持异步时做，由替身对象自己查。",
+   "fixed": "resetBuffer（reset 经它）、两个 sendError、两个 sendRedirect 开头都 Assert.state(!isCommitted())；startAsync 开头 Assert.state(asyncSupported)；setStatus 在已提交后直接忽略。",
+   "slot": "调用方是跑在替身上的过滤器、Servlet 和控制器；是否支持异步由 setAsyncSupported 设。",
+   "check": "运行时：这几个方法断言不过抛 IllegalStateException；setStatus 不报错。",
+   "anchors": [
+    [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessHttpServletResponse.java",
+     175,
+     "isCommitted"
+    ],
+    [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessHttpServletResponse.java",
+     329,
+     "isCommitted"
+    ],
+    [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessHttpServletResponse.java",
+     342,
+     "isCommitted"
+    ],
+    [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessHttpServletResponse.java",
+     403,
+     "isCommitted"
+    ],
+    [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessHttpServletRequest.java",
+     647,
+     "asyncSupported"
+    ]
+   ],
+   "variant": "S31",
+   "fit": "部分",
+   "gap": "前提由 Servlet 规范规定，这里逐个方法手写断言，没有声明、没有工具在调用前查；只覆盖列出的几个方法。"
+  },
+  {
+   "name": "转发阶段的过滤器要求前面已算好路由和目标地址（getRequiredAttribute）",
+   "what": "网关的转发类过滤器只能在路由匹配、地址改写之后运行；取不到前一阶段放进请求属性的值就当场失败。",
+   "fixed": "路由匹配把路由放进 GATEWAY_ROUTE_ATTR，RouteToRequestUrlFilter（顺序 10000）放进 GATEWAY_REQUEST_URL_ATTR；FilteringWebHandler 和各转发过滤器用 getRequiredAttribute 取。",
+   "slot": "自己写的全局过滤器用 getOrder 排到地址改写之后，同样用 getRequiredAttribute 取。",
+   "check": "运行时：属性缺失时 getRequiredAttribute 抛 IllegalArgumentException；顺序排错没有启动期检查。",
+   "anchors": [
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+     116,
+     "getRequiredAttribute"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ForwardRoutingFilter.java",
+     63,
+     "getRequiredAttribute"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+     100,
+     "getRequiredAttribute"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/RouteToRequestUrlFilter.java",
+     44,
+     "ROUTE_TO_URL_FILTER_ORDER"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/RouteToRequestUrlFilter.java",
+     94,
+     "GATEWAY_REQUEST_URL_ATTR"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java",
+     99,
+     "GATEWAY_ROUTE_ATTR"
+    ]
+   ],
+   "variant": "S31",
+   "fit": "部分",
+   "gap": "前提只体现为取值时的断言和排序常量，没有写成声明；每个过滤器各自取，漏取或排错顺序要到请求进来才发现。"
+  }
+ ],
+ "searches": [
+  "范围是 data/files/Z*.txt 的 2219 个 main 源文件。",
+  "`BlockHound|isInNonBlockingThread|isNonBlockingThread|isActualTransactionActive|holdsLock`：0 行；`@GuardedBy|MainThread`：0 行；`DslMarker` 0 处。没有线程、事务、锁方面的调用场合检查。",
+  "`isCommitted\\(\\)`：22 行，逐个看。网关响应头工厂归 Z14-14；NettyWriteResponseFilter.java:97 提交后丢弃下游响应、GatewayMetricsFilter.java:83 按是否提交选回调时机，是自身流程分支；替身响应对象是补充 1。",
+  "`Assert\\.state\\(|checkState\\(`：65 行，`IllegalStateException\\(`：281 行，看消息并打开可疑处。多数是参数、配置、依赖缺失。ServerlessMVC.java:141-221 的「未初始化不许用」已记为 Z11-07；ServerlessMVC.java:291 过滤链只许走一次已记为 Z11-09；RedisRateLimiter.java:246 未初始化就抛只是单个组件的守卫（Z13-09）；TaskLifecycleListener.java:277 记录已结束不许认领已记为 Z29-01；OnEnabledComponent.java:62 要求注解只标在 @Bean 方法上，归 Z15-01。",
+  "`UnsupportedOperationException`：不计 import 147 行，按文件看。替身 ServletContext/Request、LoadBalancerHttpServletRequest 是没实现的方法（替身已记为 Z11-08），binder 的 UOE 是不支持的能力，工具类是禁止实例化；没有「只读视图不许写」的成套机制。",
+  "`getRequiredAttribute`：webflux 网关 9 处（补充 2）；webmvc 的 MvcUtils.java:197、GatewayRenderingResponseBuilder.java:99 是单处判空。",
+  "请求作用域：HttpRequestConfigTokenProvider.java:40、HttpHeaderGoogleConfigProvider.java:52 没有请求就抛 ISE，是两处单独的守卫，不够机制；FeignCircuitBreakerInvocationHandler.java:134-152 是把请求属性带到线程池线程，不做检查。",
+  "账本里记成 none:UTIL/GLUE/BASE/ALG 的 110 个文件按本构形痕迹搜正文：命中基本是「工具类不许实例化」和路径校验（ScmFileUtils，参数检查），打开 HttpHeaderGoogleConfigProvider 后如上处理。"
+ ],
+ "refinements": []
+}

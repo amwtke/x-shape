@@ -1,0 +1,201 @@
+{
+ "unit": "M15",
+ "searches": [
+  {
+   "re": "\\.timeout\\(|orTimeout|completeOnTimeout|timeoutDuration|TimeLimiter",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "多是 Resilience4J 限时器的装配和开关（在 Z04-12 周边）；另一处是服务发现单次查询限时，到点固定返回空列表。"
+  },
+  {
+   "re": "\\.get\\(…TimeUnit|\\.await(…timeout)|\\.block\\(Duration|tryAcquire|tryLock|awaitTermination\\(|\\.join\\(数字",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "限时阻塞等待：Kafka 指标、DLQ 发送与确认、主题管理、停机排空；到点后的处置都写死在原地。"
+  },
+  {
+   "re": "scheduleAtFixedRate|scheduleWithFixedDelay|@Scheduled|fixedDelay|Flux\\.interval|Mono\\.delay|\\.schedule|PeriodicTrigger",
+   "uncovered": 16,
+   "looked": 16,
+   "note": "都是轮询取变化、定时拉取或延后执行，没有按“过期没动静”处置对方的。"
+  },
+  {
+   "re": "currentTimeMillis|nanoTime|Instant\\.now|clock\\.millis",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "多是打时间戳、计量，或用的时候才比较时间（配置刷新间隔、熔断打开时长、健康检查缓存、Webhook 时间戳）。"
+  },
+  {
+   "re": "[Hh]eartbeat|[Rr]enew",
+   "uncovered": 30,
+   "looked": 30,
+   "note": "HeartbeatEvent 一族是“目录有变化”的通知（Z01-06）；Eureka 的续约和剔除在 Eureka 库里，本仓库只传参数和转发事件。"
+  },
+  {
+   "re": "[Ll]ease(?![a-z])|[Ee]vict",
+   "uncovered": 46,
+   "looked": 46,
+   "note": "负载均衡缓存的定时淘汰属缓存（Z04-06）；DataBuffer 的 release 是误命中；Vault 租约字段只是取值。"
+  },
+  {
+   "re": "expir|Expir|[Ss]tale|lastUpdate|lastSeen|lastAccess|lastPoll|[Ii]dle(?![a-z])",
+   "uncovered": 29,
+   "looked": 29,
+   "note": "缓存有效期、连接池空闲时间、队列 x-expires 等传给库或中间件；任务表的 LAST_UPDATED 只写不拿来判过期。"
+  },
+  {
+   "re": "Watchdog|watchdog|TimeoutException|ResponseTimeout|readTimeout|connectTimeout",
+   "uncovered": 16,
+   "looked": 16,
+   "note": "客户端连接与读超时的配置接线，或把超时异常映射成状态码和可重试异常。"
+  },
+  {
+   "re": "maxAge|maxIdle|maxLife|sessionTimeout|waitTime|maxWait|initialDelay|interval",
+   "uncovered": 26,
+   "looked": 26,
+   "note": "全是取值与接线；看了 ConfigReload 的随机等待和 DiscoveryClientUtils.poll 的方法体。"
+  },
+  {
+   "re": "[Dd]eadline|getRemainingTime",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "Lambda 运行时只把截止时间交给函数自己读，框架不计时；poll 是带总时限的就绪轮询。"
+  },
+  {
+   "re": "setTimeout\\(|AsyncContext|AsyncListener|onTimeout\\(",
+   "uncovered": 25,
+   "looked": 25,
+   "note": "多是 setter。GatewayStreamingServerResponse.onTimeout 直接转给 Spring 的 DeferredResult；看了全文。"
+  },
+  {
+   "re": "PingWebSocketFrame|PongMessage|\\bping\\b|handlePing|proxyPing|HeartbeatEvent\\(",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "网关 WebSocket 的 ping 只是传给 Netty 的开关；WebsocketRoutingFilter 全文没有自己的保活。"
+  },
+  {
+   "re": "\\.sleep\\(",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "配置重载前随机等待、批任务结束前轮询状态（无总时限）、就绪轮询。"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaBinderMetrics.java",
+    185,
+    "future"
+   ],
+   "why_not": "积压量计算限时等待，到点固定退回上次的值；没有留给别人填的处置。"
+  },
+  {
+   "at": [
+    "spring-cloud-commons/spring-cloud-loadbalancer/src/main/java/org/springframework/cloud/loadbalancer/core/DiscoveryClientServiceInstanceListSupplier.java",
+    68,
+    "timeout"
+   ],
+   "why_not": "单次服务发现查询限时，到点固定记日志并给空列表；业务只能改时长。"
+  },
+  {
+   "at": [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/GatewayStreamingServerResponse.java",
+    183,
+    "onTimeout"
+   ],
+   "why_not": "有业务填的超时回调，但计时、到点和结束只认一个全在 Spring 的 DeferredResult 里，这里只转交。"
+  },
+  {
+   "at": [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+    1811,
+    "sendTimeout"
+   ],
+   "why_not": "DLQ 发送按投递超时加余量限时等待，处置写死在原地，时长也是推算出来的。"
+  },
+  {
+   "at": [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/RabbitMessageChannelBinder.java",
+    853,
+    "ACK_TIMEOUT"
+   ],
+   "why_not": "死信重发限时等发布确认，时长是常量，超时固定拒收不重入队。"
+  },
+  {
+   "at": [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/websocket/WebSocketProxyHandlerFunction.java",
+    170,
+    "getConnectTimeout"
+   ],
+   "why_not": "握手限时，到点固定取消并抛出；只能改时长。"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+    215,
+    "getRemainingTimeInMillis"
+   ],
+   "why_not": "把平台给的截止时间交给函数读，框架自己不计时也不处置。"
+  },
+  {
+   "at": [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/discovery/DiscoveryClientUtils.java",
+    177,
+    "poll"
+   ],
+   "why_not": "带总时限的条件轮询工具，到点只返回 false。"
+  },
+  {
+   "at": [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-framework-retry/src/main/java/org/springframework/cloud/circuitbreaker/retry/CircuitBreakerRetryPolicy.java",
+    113,
+    "currentTimeMillis"
+   ],
+   "why_not": "打开多久后放行试探，是下一次调用到来时才比时间，没有框架主动发现到期（已按状态机记在 Z04-14）。"
+  },
+  {
+   "at": [
+    "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/discovery/event/HeartbeatMonitor.java",
+    38,
+    "compareAndSet"
+   ],
+   "why_not": "叫心跳，实际只比较值变没变，没有“多久没来”的判断（Z01-06）。"
+  },
+  {
+   "at": [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+    102,
+    "renew"
+   ],
+   "why_not": "续约和剔除是 Eureka 库的逻辑，这里在调用父类后补发事件。"
+  },
+  {
+   "at": [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaInstanceConfigBean.java",
+    117,
+    "leaseExpirationDurationInSeconds"
+   ],
+   "why_not": "续约间隔和租期只是取值，计时和剔除在 Eureka 库。"
+  },
+  {
+   "at": [
+    "spring-cloud-task/spring-cloud-task-batch/src/main/java/org/springframework/cloud/task/batch/handler/TaskJobLauncherApplicationRunner.java",
+    169,
+    "getFailOnJobFailurePollInterval"
+   ],
+   "why_not": "定时查批任务状态直到结束，没有期限。"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerHealthIndicator.java",
+    95,
+    "getTimeToLive"
+   ],
+   "why_not": "缓存有效期在使用时检查，属缓存问题，不是主动发现过期。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

@@ -1,0 +1,535 @@
+[
+ {
+  "id": "Z22-01",
+  "name": "@FeignClient 扫描与登记（FeignClientsRegistrar）",
+  "what": "声明一个带注解的接口就得到一个 HTTP 客户端 bean，不手写总清单。",
+  "fixed": "@EnableFeignClients 引入登记器：先登记全局默认配置（default. 开头），再按包扫描或按 clients 列表收集接口；每个接口登记一份按客户端名的配置说明和一个 FeignClientFactoryBean 定义（可改成延迟解析属性的写法）。AOT 时另有处理器按同一批定义生成登记代码。",
+  "slot": "业务写接口并标 @FeignClient（name、url、path、configuration、fallback 等）。",
+  "check": "启动时：标在非接口上、没有名字、名字不是合法主机名、url 写坏、fallback 或 fallbackFactory 是接口，都直接抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientsRegistrar.java",
+    152,
+    "registerBeanDefinitions"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientsRegistrar.java",
+    179,
+    "FeignClient"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientsRegistrar.java",
+    195,
+    "isInterface"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientsRegistrar.java",
+    204,
+    "registerFeignClient"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClient.java",
+    42,
+    "FeignClient"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-02",
+  "name": "每客户端 Feign.Builder 的装配与覆盖次序（FeignClientFactoryBean.configureFeign）",
+  "what": "每个客户端都要一套日志、超时、拦截器、编解码器等，全局缺省和单个客户端的改动按固定次序叠加。",
+  "fixed": "先从该客户端的子上下文取 Builder、日志、编码器、解码器、契约；再叠加两类来源：配置类里的 bean，和配置属性（先 default 段、后本客户端段），两类谁盖谁由 defaultToProperties 决定；补缺省请求头和查询参数；最后按顺序跑 FeignBuilderCustomizer 和代码里追加的定制器，交给 Targeter 生成代理。FeignClientBuilder 走同一条流程。",
+  "slot": "在 configuration 类里声明 bean（Retryer、ErrorDecoder 或 FeignErrorDecoderFactory、FeignLoggerFactory、RequestInterceptor、Capability 等）、写配置属性、声明 FeignBuilderCustomizer；FeignClientConfigurer 可关掉对父上下文的继承（关掉后配置属性这一路也不再应用）。子上下文本身由 commons 的 NamedContextFactory 提供。",
+  "check": "启动时（创建客户端 bean 时）：缺必需组件抛 IllegalStateException；缺负载均衡 Client 时提示缺 starter；没有任何 URL 可用时抛异常。覆盖次序本身没有人检查。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+    179,
+    "configureFeign"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+    187,
+    "isDefaultToProperties"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+    174,
+    "customize"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+    419,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignBuilderCustomizer.java",
+    29,
+    "customize"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "多层来源叠加（全局缺省、单客户端、代码定制）且层间优先级可开关的写法"
+ },
+ {
+  "id": "Z22-03",
+  "name": "带熔断和回退的调用包装（FeignCircuitBreaker + Targeter）",
+  "what": "每个接口方法的调用套一层熔断器，失败时转给同接口的回退实现。",
+  "fixed": "熔断开启时换用 FeignCircuitBreaker.Builder，它把调用处理器换成 FeignCircuitBreakerInvocationHandler：按方法算熔断器名、向 CircuitBreakerFactory 要熔断器、用它跑原调用；有回退工厂时按异常造回退对象并调同名方法。换线程执行时带上并在结束后清掉请求上下文。Targeter 决定用普通路径还是这条路径。",
+  "slot": "在 @FeignClient 上写 fallback 或 fallbackFactory，并在该客户端的子上下文里提供 bean；可换 CircuitBreakerNameResolver。熔断器接口和实现在 commons、circuitbreaker 仓库。",
+  "check": "启动时：回退类是接口（登记时）、取不到回退实例、类型与客户端接口不兼容（建代理时）都抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignCircuitBreakerInvocationHandler.java",
+    101,
+    "circuitBreaker"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignCircuitBreakerInvocationHandler.java",
+    115,
+    "fallbackFunction"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignCircuitBreakerTargeter.java",
+    48,
+    "FeignCircuitBreaker"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignCircuitBreakerTargeter.java",
+    101,
+    "isAssignableFrom"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FallbackFactory.java",
+    55,
+    "create"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01",
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-04",
+  "name": "客户端方法上的响应缓存（CachingCapability + FeignCachingInvocationHandlerFactory）",
+  "what": "让 Spring 的 @Cacheable 等注解在 Feign 接口方法上生效。",
+  "fixed": "容器里有 CacheInterceptor 时注册一个 Capability，它把原有的调用处理器工厂包一层：每次调用先构造 MethodInvocation 交给 CacheInterceptor，命中直接返回，未命中才往下调。",
+  "slot": "业务在接口方法上标缓存注解；缓存存储和键由 Spring Cache 决定。开关是 spring.cloud.openfeign.cache.enabled。",
+  "check": "无：注解写错由 Spring Cache 在运行时处理，本层不检查。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/CachingCapability.java",
+    39,
+    "FeignCachingInvocationHandlerFactory"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignCachingInvocationHandlerFactory.java",
+    53,
+    "cacheInterceptor"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignCachingInvocationHandlerFactory.java",
+    66,
+    "invoke"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignAutoConfiguration.java",
+    125,
+    "cachingCapability"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "本层只把调用接到 Spring Cache 上：未命中才往下调在这里，填充合并和失效规则都在框架外。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-05",
+  "name": "参数注解处理器登记表（SpringMvcContract + AnnotatedParameterProcessor）",
+  "what": "把 Spring MVC 的参数注解翻译成 Feign 的请求模板，每种注解一个处理器。",
+  "fixed": "契约解析接口方法时，先处理类和方法上的映射注解，再逐个参数按注解类型查表找处理器；处理器只通过 AnnotatedParameterContext 改请求模板；认作 HTTP 参数后按类型配 ConversionService 展开器。内置 7 个，用户的排在后面，同一注解类型后者覆盖。",
+  "slot": "实现 AnnotatedParameterProcessor（声明处理哪种注解）声明成 bean；类型到字符串的转换用 FeignFormatterRegistrar 补。",
+  "check": "启动时（建代理解析方法时）：注解缺名字、映射多个 method 或 value、接口类上写 @RequestMapping、Header/Query Map 出现两次都抛异常；没有处理器认识的注解不报错。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringMvcContract.java",
+    353,
+    "annotatedArgumentProcessors"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringMvcContract.java",
+    446,
+    "getAnnotationType"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringMvcContract.java",
+    145,
+    "addAll"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/AnnotatedParameterProcessor.java",
+    46,
+    "processArgument"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/annotation/RequestParamParameterProcessor.java",
+    49,
+    "processArgument"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-06",
+  "name": "请求体编码时按消息转换器认领（SpringEncoder）",
+  "what": "请求体可能是任意类型和媒体类型，由第一个写得了的转换器来写。",
+  "fixed": "表单类内容类型先走表单编码器；其余按列表顺序逐个问 canWrite，第一个能写的写出请求体、回填请求头和字符集后返回；都不行抛 EncodeException。解码端把同一份列表交给 Spring 的 HttpMessageConverterExtractor 挑选（流程在仓库外）。",
+  "slot": "往转换器列表里加 HttpMessageConverter（见 Z22-07）。",
+  "check": "运行时：没有转换器能写时抛带类型和内容类型的 EncodeException。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringEncoder.java",
+    116,
+    "getConverters"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringEncoder.java",
+    180,
+    "canWrite"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringEncoder.java",
+    168,
+    "EncodeException"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/SpringDecoder.java",
+    55,
+    "HttpMessageConverterExtractor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-07",
+  "name": "消息转换器列表的缺省与定制（FeignHttpMessageConverters）",
+  "what": "Feign 用的一份转换器列表：先放缺省，再让各方改。",
+  "fixed": "首次使用时加锁建一次：注册缺省转换器，按序跑 Boot 的 ClientHttpMessageConvertersCustomizer，构建成列表，再跑 HttpMessageConverterCustomizer 改列表，最后赋给 volatile 字段发布。",
+  "slot": "声明上述两种定制器 bean；框架自带 WebConvertersCustomizer（HAL）。",
+  "check": "无：定制器改坏列表要到编解码时才发现。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+    59,
+    "registerDefaults"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+    65,
+    "cloudCustomizers"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+    68,
+    "converters"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/hateoas/WebConvertersCustomizer.java",
+    37,
+    "accept"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/HttpMessageConverterCustomizer.java",
+    31,
+    "HttpMessageConverterCustomizer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-08",
+  "name": "编解码器和查询对象编码器的套层",
+  "what": "在通用编解码器外面按类型补处理：分页排序、ResponseEntity、Optional、嵌套对象。",
+  "fixed": "每层实现同一个 Encoder、Decoder 或 QueryMapEncoder 接口并包住下一层：认得的类型自己处理或预处理，其余原样交给下一层。套接次序写在 FeignClientsConfiguration；嵌套对象一层经 NestedQueryMapCapability 按配置加上。",
+  "slot": "声明自己的 Encoder、Decoder、QueryMapEncoder bean 整个替换缺省链，或用配置属性指定类；接口是 Feign 原生的。",
+  "check": "编译器只查接口方法；运行时无人认识的类型在最里层抛异常。层次次序无人检查。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientsConfiguration.java",
+    115,
+    "ResponseEntityDecoder"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/PageableSpringEncoder.java",
+    105,
+    "delegate"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/ResponseEntityDecoder.java",
+    65,
+    "decoder"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/NestedQueryMapCapability.java",
+    34,
+    "NestedObjectQueryMapEncoder"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/NestedObjectQueryMapEncoder.java",
+    83,
+    "delegate"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-09",
+  "name": "带负载均衡的 Client 包装（FeignBlockingLoadBalancerClient）",
+  "what": "请求地址里写的是服务名，发出前换成选中的实例。",
+  "fixed": "包住一个普通 Client：取服务名和 hint，通知 LoadBalancerLifecycle 开始，选实例；没有实例回 503；有则改写地址、过请求改写器、调内层 Client，前后和出错时通知生命周期回调。",
+  "slot": "内层 Client 可换（默认、HttpClient 5、Java HttpClient 三套装配）；选实例用 commons 的 LoadBalancerClient；生命周期回调接口在 commons。直连 URL 时把这层剥掉。",
+  "check": "启动时靠条件装配；运行时地址不含合法主机名则断言失败。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/FeignBlockingLoadBalancerClient.java",
+    91,
+    "choose"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/FeignBlockingLoadBalancerClient.java",
+    110,
+    "executeWithLoadBalancerLifecycleProcessing"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/LoadBalancerUtils.java",
+    54,
+    "onStartRequest"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/HttpClient5FeignLoadBalancerConfiguration.java",
+    64,
+    "FeignBlockingLoadBalancerClient"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+    514,
+    "getDelegate"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-10",
+  "name": "负载均衡请求的重试循环（RetryableFeignBlockingLoadBalancerClient）",
+  "what": "调用失败或返回可重试状态码时，在同一实例或换实例再试。",
+  "fixed": "由 RetryTemplate 持有循环：每次按重试上下文决定沿用或重选实例、改写地址、发请求；状态码可重试时读出响应体、关闭响应、抛异常进入下一次；次数用尽走恢复回调返回最后一次响应。同实例与换实例各几次由 commons 的 LoadBalancedRetryPolicy 定。",
+  "slot": "提供 LoadBalancedRetryFactory（重试策略、退避、监听器）；配置开关决定装哪种 Client。",
+  "check": "启动时按类路径、bean 和属性二选一装配；请求能不能安全重做无人在本层检查。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+    106,
+    "retryTemplate"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+    161,
+    "retryableStatusCode"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+    216,
+    "InterceptorRetryPolicy"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+    103,
+    "createRetryPolicy"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/OnRetryNotEnabledCondition.java",
+    34,
+    "OnRetryNotEnabledCondition"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "阶梯只有同实例、换实例两级，由 commons 的策略掌握；本层持循环和状态码判定，没有逐级登记的手段和各级时限。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-11",
+  "name": "选定实例后的请求改写链（LoadBalancerFeignRequestTransformer）",
+  "what": "知道发往哪个实例以后，还要按实例改请求，例如加 X-Forwarded 头。",
+  "fixed": "改写好地址后，按注入顺序逐个调用改写器，前一个的返回值是后一个的入参，结果直接发出；普通与重试两个 Client 各有一份同样的循环。",
+  "slot": "实现接口声明成 bean；框架自带 XForwardedHeadersTransformer，按服务的配置决定是否生效。",
+  "check": "无：返回什么就发什么。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/FeignBlockingLoadBalancerClient.java",
+    123,
+    "transformRequest"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/RetryableFeignBlockingLoadBalancerClient.java",
+    199,
+    "transformRequest"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/LoadBalancerFeignRequestTransformer.java",
+    45,
+    "transformRequest"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/loadbalancer/XForwardedHeadersTransformer.java",
+    45,
+    "transformRequest"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "回调返回新对象替换原对象，而不是改同一个对象；跑完没有统一补齐和校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-12",
+  "name": "底层 HTTP 客户端的缺省与定制（HttpClient5 / Java HttpClient 装配）",
+  "what": "框架按属性建好连接池和客户端构建器，应用只改要改的几项。",
+  "fixed": "按 spring.cloud.openfeign.httpclient 属性建构建器，逐个跑定制器，再 build；HttpClient 5 的实例在销毁时优雅关闭。",
+  "slot": "声明 HttpClientConnectionManagerBuilderCustomizer、HttpClientBuilderCustomizer 或 Http2ClientCustomizer；也可直接提供客户端 bean 整个替换。",
+  "check": "启动时：底层库的 build 和枚举值解析报错；定制结果无统一校验。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/HttpClient5FeignConfiguration.java",
+    89,
+    "customize"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/HttpClient5FeignConfiguration.java",
+    110,
+    "customize"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/Http2ClientFeignConfiguration.java",
+    77,
+    "customize"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/http2client/Http2ClientCustomizer.java",
+    36,
+    "customize"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/HttpClient5FeignConfiguration.java",
+    119,
+    "close"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-13",
+  "name": "按客户端挑 OAuth2 注册号（OAuth2AccessTokenInterceptor）",
+  "what": "给出站请求加令牌；个别客户端要用专门的注册号。",
+  "fixed": "先查「客户端名→注册号」表，查到就只用它，取不到令牌直接失败、不退回别的；没查到用全局注册号；再不行用目标主机名当注册号；取到后覆盖 Authorization 头，都取不到抛异常。取令牌和缓存在 Spring Security。",
+  "slot": "配置 spring.cloud.openfeign.oauth2 下的全局注册号和按客户端的映射；可提供 OAuth2AuthorizedClientManager 或子类覆盖取令牌。",
+  "check": "运行时：取不到令牌抛 IllegalStateException；表里写错客户端名不报错，走默认路径。",
+  "anchors": [
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
+    125,
+    "clientRegistrationIds"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
+    133,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
+    145,
+    "getServiceId"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
+    165,
+    "authorize"
+   ],
+   [
+    "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignOAuth2Properties.java",
+    30,
+    "FeignOAuth2Properties"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "表里只有一种例外（换注册号），流程只在一个点查表；是单个组件的配置，不是通用的例外表机制。",
+  "also": [],
+  "refine": ""
+ }
+]

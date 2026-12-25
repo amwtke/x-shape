@@ -1,0 +1,257 @@
+[
+ {
+  "id": "Z08-01",
+  "name": "TTL 心跳续报与失败后重新登记（TtlScheduler）",
+  "what": "用 TTL 健康检查登记的服务实例要定期向 Consul 报到，不然会被判为不健康；框架替应用按周期报到，代码里另留了报到出错后重新登记的分支。",
+  "fixed": "登记服务后，检查带 TTL 就按实例号排一个固定周期任务（周期由 TTL 乘比例算出），同号旧任务取消；每轮先问应用当前状态，按通过、告警、失败分别上报，其它状态这一轮不报；连不上只记日志等下一轮；开了重登记开关且判定条件认可时，用存下的登记内容重新登记；注销前先取消任务。",
+  "slot": "ApplicationStatusProvider 返回当前状态（默认恒为通过，有 Actuator 时读健康端点）；ReregistrationPredicate 判断哪种错误要重新登记；两者都是可替换的 Bean。",
+  "check": "启动时：intervalRatio 由 @DecimalMin/@DecimalMax 限在 0.1 到 0.9；运行时：重新登记的分支挂在 HttpStatusCodeException 上，判定条件不认可的原样抛出。过期判定在 Consul 服务端，框架里无人检查。",
+  "anchors": [
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/TtlScheduler.java",
+    86,
+    "scheduleAtFixedRate"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/TtlScheduler.java",
+    129,
+    "statusSupplier"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/TtlScheduler.java",
+    166,
+    "isEligible"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/ReregistrationPredicate.java",
+    26,
+    "ReregistrationPredicate"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ApplicationStatusProvider.java",
+    28,
+    "ApplicationStatusProvider"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulServiceRegistry.java",
+    78,
+    "add"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+    229,
+    "setTtl"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "只有续报的一方：周期检查和过期处置（摘除）在 Consul 服务端，应用里只有续报和续报出错后的处理。",
+  "also": [],
+  "refine": "续约方这一侧可以单列：按比例算续报周期、续报被拒按错误类型重新登记。"
+ },
+ {
+  "id": "Z08-02",
+  "name": "配置键值的阻塞查询监视（ConfigWatch）",
+  "what": "Consul 里的配置改了，应用要知道并刷新；源头不会推过来，框架在后台带着上次的版本号做长轮询。",
+  "fixed": "按固定间隔对每个上下文发带 index 和等待时间的查询；返回的版本号变了才处理：第一次（旧号为 -1）只记不发，同一版本号只发一次，删空只有开了开关且该上下文原来有值才发；发 RefreshEvent 后记下新号；停机时取消任务，发事件前再看一眼是否还在运行。",
+  "slot": "要盯哪些上下文和起始版本号由 ConsulConfigIndexes 提供（两个实现）；调度器按 Bean 名 configWatchTaskScheduler 替换；想在变更时做事的监听 RefreshEvent。",
+  "check": "运行时：首轮且 failFast 打开时查询异常抛给调度器，其余只记日志下一轮再查；按名取不到可用的调度器时启动抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+    112,
+    "scheduleWithFixedDelay"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+    185,
+    "newIndex"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+    212,
+    "RefreshEvent"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConfigWatch.java",
+    297,
+    "shouldPublishRefreshEvent"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulConfigIndexes.java",
+    23,
+    "ConsulConfigIndexes"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulConfigAutoConfiguration.java",
+    70,
+    "ConfigWatch"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S39 是改的一方走统一入口通知，S40 是用的人每次用前比版本号；这里改的一方找不到副本，用的人也不比，而是单独一个后台任务长轮询源头版本号，变了再发事件让副本重建。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "后台盯版本号、变了发失效事件，可作为 X17 的一种写法（推拉结合）。"
+ },
+ {
+  "id": "Z08-03",
+  "name": "服务目录监视，发带版本号的心跳事件（ConsulCatalogWatch）",
+  "what": "注册中心里服务清单变了，缓存了清单的各方（路由、负载均衡等）要能发现。",
+  "fixed": "按固定间隔带上次版本号对服务目录做阻塞查询，记下返回的 X-Consul-Index，每轮都发一个携带该版本号的 HeartbeatEvent；异常只记日志，下一轮再查。",
+  "slot": "关心变化的监听 HeartbeatEvent 自己比版本号；调度器按 Bean 名 catalogWatchTaskScheduler 替换；整个监视器可换 Bean。",
+  "check": "无，仅约定：监听方要自己比版本号，不比就每轮都当成变化。",
+  "anchors": [
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/ConsulCatalogWatch.java",
+    97,
+    "scheduleWithFixedDelay"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/ConsulCatalogWatch.java",
+    132,
+    "catalogServicesIndex"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/ConsulCatalogWatch.java",
+    138,
+    "HeartbeatEvent"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/discovery/ConsulCatalogWatchAutoConfiguration.java",
+    68,
+    "ConsulCatalogWatch"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "本分区只出版本号：比对和丢弃旧副本在监听方（commons 的 HeartbeatMonitor 一类），且是随事件比，不是每次使用前比。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-04",
+  "name": "配置加载的拦截口（LoaderInterceptor）",
+  "what": "从 Consul 加载一份配置时，让使用者在加载动作外面包一层（重试、埋点、改结果）。",
+  "fixed": "加载器先查引导上下文里有没有 LoaderInterceptor，有就把加载上下文、资源、Binder 和“下一步”（doLoad）交给它，由它决定调不调、调几次；没有就直接 doLoad。",
+  "slot": "实现 LoaderInterceptor，经 ConsulBootstrapper.withLoaderInterceptor 或向引导注册表登记；自带实现是 ConsulRetryBootstrapper 的重试包装。",
+  "check": "编译器检查签名；运行时：拦截器抛出的异常照常向外传。只有一个位置：使用者用 withLoaderInterceptor 登记会顶掉自带的重试包装，没有提示。",
+  "anchors": [
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulConfigDataLoader.java",
+    55,
+    "interceptor"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulBootstrapper.java",
+    74,
+    "LoaderInterceptor"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulBootstrapper.java",
+    59,
+    "withLoaderInterceptor"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulRetryBootstrapper.java",
+    63,
+    "retryTemplate"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有一个位置，不能一层套一层，也没有定层序的地方。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-05",
+  "name": "访问 Consul 的退避重试（consulRetryInterceptor 与引导期 RetryTemplate）",
+  "what": "启动时 Consul 暂时不可用，读配置和启动自动登记不立刻失败，隔一会儿再试。",
+  "fixed": "重试循环归框架：按指数退避和最大次数重做整个调用；运行期用方法上的 @Retryable 指向按名拿的拦截器，引导期用 RetryTemplate 经拦截口包住配置加载。",
+  "slot": "被重试的是“做一次”的方法（locate、locateCollection、自动登记的 start）；次数和间隔由 spring.cloud.consul.retry.* 配；定义同名 consulRetryInterceptor Bean 可整个替换。",
+  "check": "无，仅约定：被包的方法要能重复执行，没有检查；Spring Retry 不在类路径时引导期整套跳过。",
+  "anchors": [
+   [
+    "spring-cloud-consul/spring-cloud-consul-core/src/main/java/org/springframework/cloud/consul/ConsulAutoConfiguration.java",
+    263,
+    "consulRetryInterceptor"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-core/src/main/java/org/springframework/cloud/consul/ConsulAutoConfiguration.java",
+    267,
+    "maxAttempts"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulPropertySourceLocator.java",
+    73,
+    "consulRetryInterceptor"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoServiceRegistration.java",
+    69,
+    "consulRetryInterceptor"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-config/src/main/java/org/springframework/cloud/consul/config/ConsulRetryBootstrapper.java",
+    53,
+    "maxAttempts"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "对方暂时不可用、过一会儿发同一个请求：S13 处理撞车，S12 是逐级换手段，都不是。",
+  "also": [],
+  "refine": "固定手段的退避重试。"
+ },
+ {
+  "id": "Z08-06",
+  "name": "服务登记内容的定制器（ConsulRegistrationCustomizer 与管理端口版本）",
+  "what": "登记到 Consul 的服务描述由框架按配置填好，使用者只改几项（如加标签）再交出去。",
+  "fixed": "框架先建 NewService 并填好实例号、地址、名字、标签、元数据和健康检查，再按列表顺序逐个调定制器改同一个登记对象；主服务和管理端口服务各走一条。",
+  "slot": "声明 ConsulRegistrationCustomizer 或 ConsulManagementRegistrationCustomizer Bean，自动装配收集成列表；自带 ConsulServletRegistrationCustomizer 加 contextPath 标签。",
+  "check": "编译器检查签名；定制后没有统一校验，填错的内容要到调 Consul 登记时才可能发现。",
+  "anchors": [
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+    102,
+    "customize"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+    110,
+    "customize"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+    160,
+    "customize"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulRegistrationCustomizer.java",
+    22,
+    "ConsulRegistrationCustomizer"
+   ],
+   [
+    "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulServletRegistrationCustomizer.java",
+    50,
+    "contextPath"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "回调跑完后没有统一补齐和校验就直接启用。",
+  "also": [],
+  "refine": ""
+ }
+]

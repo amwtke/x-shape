@@ -1,0 +1,131 @@
+{
+ "pages": [
+  {
+   "page": "x10/S15-register-after-ready.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "Eureka 的摘牌由 ContextClosedEvent 触发",
+     "now": "上下文关闭时触发（事件之外，生命周期的 stop 也会调到）",
+     "proof": "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java:97"
+    },
+    {
+     "was": "实现者交出 getRegistration、getManagementRegistration、isEnabled",
+     "now": "还有抽象方法 getConfiguration",
+     "proof": "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/serviceregistry/AbstractAutoServiceRegistration.java:196"
+    },
+    {
+     "was": "和规格卡不一样：撤下是本进程里拿走一个引用",
+     "now": "摘掉查找入口",
+     "proof": "shapes/S15-two-phase-lifecycle.md:38"
+    }
+   ],
+   "skel": [
+    "加指向 x5/P01 的指路句",
+    "规则 3 的“稍后补登记”原来没实现：加 repair() 和定时调用",
+    "规则 5 加校验：等传播时间大于对方刷新周期",
+    "规则 7：没启动就 stop 之后仍能启动，改为先记 stopped",
+    "failFast 路径关服务抛错时不丢原始异常",
+    "stopHeartbeat 注明返回时在跑的心跳已结束；规则 4 补一句别只靠销毁回调（推断）"
+   ],
+   "unsure": [
+    "与 x5/P01 有 3 个源码块相同（onApplicationEvent、start、stop，另有 Consul 登记），文字侧重不同，未删"
+   ]
+  },
+  {
+   "page": "x10/S16-pause-one-consumer.md",
+   "claims": 14,
+   "wrong": [
+    {
+     "was": "起不来是正常返回",
+     "now": "匿名绑定起不来是正常返回（其他启动异常会抛出）",
+     "proof": "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java:133"
+    },
+    {
+     "was": "规格卡的闸让进入者立刻得到“进不来”",
+     "now": "规格卡要求 tryEnter 并处理进不来，也允许阻塞等开闸",
+     "proof": "shapes/S16-gate-and-drain.md:35"
+    }
+   ],
+   "skel": [
+    "规则 2 原来只有注释：加 Feed.pausable()，不支持就抛错且不落状态",
+    "取消息出错时歇 1 秒，避免空转",
+    "补 boot 装配（原来没人调 start）"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x10/S16-swap-after-in-flight.md",
+   "claims": 20,
+   "wrong": [
+    {
+     "was": "每次方法调用先拿读锁",
+     "now": "equals、hashCode、toString 这几个除外",
+     "proof": "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java:463"
+    },
+    {
+     "was": "写锁拿到说明旧调用都放开了读锁",
+     "now": "收窄到已经建好在用的实例",
+     "proof": "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java:468"
+    },
+    {
+     "was": "单个抛异常不挡其余",
+     "now": "单个抛运行时异常不挡其余",
+     "proof": "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/scope/GenericScope.java:121"
+    }
+   ],
+   "skel": [
+    "规则 4：持读锁的线程原来可能先卡在 synchronized 上，改为排队前就判",
+    "边界补：进程退出时关当前实例没有处理",
+    "刷新自己那条改成中性的用法要求"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x11/S19-rewrite-before-send.md",
+   "claims": 13,
+   "wrong": [
+    {
+     "was": "结束时（成败都一样）关掉下游响应",
+     "now": "写函数执行时，不论拷贝成败，结束都关",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/RestClientProxyExchange.java:74"
+    },
+    {
+     "was": "改内容类型、去掉长度头",
+     "now": "给了新内容类型才改类型",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/BodyFilterFunctions.java:181"
+    },
+    {
+     "was": "先写状态和头，再写体",
+     "now": "GET、HEAD 条件请求命中时不写体",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/AbstractGatewayServerResponse.java:369"
+    }
+   ],
+   "skel": [
+    "改写后删掉原来的 ETag"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "发版先从注册中心摘掉再停 → S15 登记行，对",
+   "缩容时订单要做完 → 停机行，对",
+   "改密钥不重启 → 换对象行，对",
+   "积分系统故障先停收这类消息 → 暂停消费者行，对",
+   "发版时消费者做完手里那条 → 取消息停机行，对",
+   "网关返回前打码 → 响应体行，对",
+   "返回前盖流水号 → 统一补做行，对",
+   "启动时消息先到、处理器没好 → 缓冲行，对",
+   "启动阶段建好的客户端接着用 → 原来落到缓冲行，照借的页会写成消息队列，不对；拆出单独一行后对"
+  ],
+  "moved": [
+   "Z30-11：从“处理方还没准备好，先存着”挪到新行“启动早期建好的对象，就绪时原样移交给正式容器”（暂指规格卡，需要补一页）"
+  ],
+  "reworded": [
+   "缓冲行 signal/when/not",
+   "x11 say",
+   "Z10-15 行 when：照借页写时把“提交成功”换成“结果已送出”，送出失败要清记录"
+  ]
+ }
+}

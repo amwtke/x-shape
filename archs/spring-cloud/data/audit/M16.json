@@ -1,0 +1,194 @@
+{
+ "unit": "M16",
+ "searches": [
+  {
+   "re": "[Cc]ache|computeIfAbsent|evict|invalidat|clear\\w*\\(|SoftReference|lastModified|[Ss]tale",
+   "uncovered": 129,
+   "looked": 0,
+   "note": "起步式太宽，只扫命中行用来定方向，下面拆开收窄"
+  },
+  {
+   "re": "computeIfAbsent|putIfAbsent",
+   "uncovered": 34,
+   "looked": 34,
+   "note": "多为分组累加、缺省填充、配置查表；按键建并长期持有的有随机值、GCS 客户端、线程池，见 near"
+  },
+  {
+   "re": "\\.invalidate\\w*\\(|\\.evict\\w*\\(|\\.clear\\(\\);",
+   "uncovered": 22,
+   "looked": 22,
+   "note": "都是清状态或清集合，没有另一套登记依赖再通知作废的流程"
+  },
+  {
+   "re": "volatile [^=;(]+;|AtomicReference<",
+   "uncovered": 52,
+   "looked": 48,
+   "note": "多为生命周期标志、惰性取一次 bean、局部变量传值；不是缓存"
+  },
+  {
+   "re": "cached\\w*|Cached\\w*",
+   "uncovered": 28,
+   "looked": 26,
+   "note": "请求体缓存已记 Z13-05，响应缓存改写器属 Z14-12；其余是字段名"
+  },
+  {
+   "re": "if \\(this\\.\\w+ == null\\)",
+   "uncovered": 53,
+   "looked": 40,
+   "note": "一次性惰性初始化和 equals 里的判空"
+  },
+  {
+   "re": "[Ee]xpir|[Tt]tl|TimeToLive|timeToLive|lastRefresh|lastAccess|isExpired|refreshRate",
+   "uncovered": 22,
+   "looked": 20,
+   "note": "多为属性值和租约参数；带期限复查的只有配置健康检查，见 near"
+  },
+  {
+   "re": "\\.cache\\(|cacheInvalidateIf|CacheMono|CacheFlux|SingletonSupplier|memoiz",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "SingletonSupplier 只取一次，FunctionLookupHelper 同理"
+  },
+  {
+   "re": "@Cacheable|@CacheEvict|@CachePut|cacheManager|CacheManager",
+   "uncovered": 12,
+   "looked": 6,
+   "note": "kubernetes 可缓存发现客户端只标注解，仓库里没有 CacheEvict"
+  },
+  {
+   "re": "ConcurrentLruCache|ConcurrentReferenceHashMap|removeEldestEntry|WeakHashMap|Caffeine|SoftReference",
+   "uncovered": 6,
+   "looked": 4,
+   "note": "表达式缓存、内容类型缓存是现成容器；Caffeine 装配属已记的响应缓存和负载均衡缓存"
+  },
+  {
+   "re": "(RefreshRoutesEvent|EnvironmentChangeEvent|RefreshScopeRefreshedEvent|RefreshEvent|HeartbeatEvent|ContextRefreshedEvent)",
+   "uncovered": 23,
+   "looked": 16,
+   "note": "监听者做刷新或重置，已归在事件链、刷新、路由表等条目下"
+  },
+  {
+   "re": "synchronized \\(",
+   "uncovered": 11,
+   "looked": 8,
+   "note": "NamedContextFactory.getContext 是缺了就建并缓存（见 also_add）；其余是生命周期和列表保护"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z03-11",
+   "shape": "X17",
+   "variant": "S38",
+   "why": "NamedContextFactory.getContext 按名字查表，缺了在锁内用各客户端登记的配置类建子上下文并缓存，同一名字只建一次，使用者只按名字要；与已提到 X17 的绑定器子上下文缓存（Z23-04）同形。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/util/random/CachedRandomPropertySource.java",
+    80,
+    "computeIfAbsent"
+   ],
+   "why_not": "按键缺了就取随机值并记住，但填充动作写死为委托 random 属性源，没有实现者给的填充函数；本身只是 PropertySource 的一个实现。"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/GcsEnvironmentRepositoryFactory.java",
+    57,
+    "computeIfAbsent"
+   ],
+   "why_not": "按项目号缓存存储客户端、销毁时关闭，填充方法是类内自带的 createStorage，没有留给别人填的位置。"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/GcsEnvironmentRepository.java",
+    160,
+    "computeIfAbsent"
+   ],
+   "why_not": "一次查找之内用局部表记住取过的对象（含记「没有」），查完即扔，只在这一个类里，没有扩展点。"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/encryption/vault/VaultEnvironmentEncryptor.java",
+    91,
+    "loadedVaultKeys.containsKey"
+   ],
+   "why_not": "一次解密调用内按路径去重读取的局部表，没有扩展点。"
+  },
+  {
+   "at": [
+    "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaRegistryClientMessageConverter.java",
+    291,
+    "getCache(REFERENCE_CACHE_NAME).putIfAbsent"
+   ],
+   "why_not": "解析过的模式放进 Spring Cache，先查后放都写在转换器方法里，不合并并发填充，填充逻辑不是登记进来的。"
+  },
+  {
+   "at": [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-discovery/src/main/java/org/springframework/cloud/kubernetes/discovery/KubernetesCacheableDiscoveryClient.java",
+    36,
+    "@Cacheable"
+   ],
+   "why_not": "只在方法上标 @Cacheable，缓存流程全在 Spring Framework；本仓库里也没有对应的作废。"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-client/src/main/java/org/springframework/cloud/config/client/ConfigServerHealthIndicator.java",
+    79,
+    "isCacheStale(accessTime)"
+   ],
+   "why_not": "健康检查结果按有效期重取，是 HealthIndicator 单个实现里的一次性判断。"
+  },
+  {
+   "at": [
+    "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/ResourceController.java",
+    265,
+    "request.checkNotModified"
+   ],
+   "why_not": "按资源修改时间答 304，比较流程是 Spring 的 checkNotModified，这里只传参数。"
+  },
+  {
+   "at": [
+    "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaBinderMetrics.java",
+    189,
+    "return lastUnconsumedMessagesValues.get"
+   ],
+   "why_not": "积压量定时计算并留上一次的值，取数超时就用旧值；只有这一个指标实现，取数逻辑写死。"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-integration/src/main/java/org/springframework/cloud/function/integration/dsl/FunctionLookupHelper.java",
+    75,
+    "memoize(Supplier"
+   ],
+   "why_not": "双重检查的惰性取一次小工具，没有键、没有作废、没有扩展点。"
+  },
+  {
+   "at": [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/LazilyInstantiate.java",
+    44,
+    "synchronized (this)"
+   ],
+   "why_not": "通用的惰性取一次 Supplier，单个算法。"
+  },
+  {
+   "at": [
+    "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/RoutingFunction.java",
+    87,
+    "new ConcurrentLruCache<>"
+   ],
+   "why_not": "表达式解析结果的有上限缓存，现成容器加固定解析器，没有可换的填充函数。"
+  },
+  {
+   "at": [
+    "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+    144,
+    "executorServices.computeIfAbsent"
+   ],
+   "why_not": "按组名缺了就用用户给的工厂建线程池并长期持有，是断路器工厂的配置装配（已记），没有确定没有、作废这类缓存规矩。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

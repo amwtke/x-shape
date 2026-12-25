@@ -1,0 +1,714 @@
+[
+ {
+  "id": "Z13-01",
+  "name": "网关过滤器链（GlobalFilter / GatewayFilter / GatewayFilterChain）",
+  "what": "一个请求匹配到路由后，改请求、挑实例、转发、写回响应这些事要让各方分别写，按一个次序套起来。",
+  "fixed": "处理入口 FilteringWebHandler（Z12）把全局过滤器包成 GatewayFilter，和路由自己的过滤器合在一起按 Order 排序，从头一个个调；每个过滤器拿到 chain，自己决定调不调下一个，调用前后都能做事。过滤器之间靠 exchange 属性传话，例如 RouteToRequestUrlFilter（10000）算出目标地址，负载均衡过滤器（10150）再改写它。",
+  "slot": "声明一个 GlobalFilter 的 Bean 对所有路由生效，用 Ordered 或 @Order 定位置；只对某条路由生效的实现 GatewayFilter。内置件靠条件注解开关（装配在 Z15）。",
+  "check": "编译器查方法签名；次序无人检查，没标次序的全局过滤器不会被包成有序件；读别人还没放进去的 exchange 属性要到运行时才出错（getRequiredAttribute 抛异常）。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/GlobalFilter.java",
+    44,
+    "filter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/GatewayFilterChain.java",
+    38,
+    "filter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java",
+    123,
+    "sort"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/OrderedGatewayFilter.java",
+    27,
+    "OrderedGatewayFilter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/RouteToRequestUrlFilter.java",
+    44,
+    "ROUTE_TO_URL_FILTER_ORDER"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "全局与单路由两类过滤器合并成一条链、按数值定次序的套层"
+ },
+ {
+  "id": "Z13-02",
+  "name": "转发过滤器按协议名认领请求（已转发标记）",
+  "what": "http、ws、forward、fn、stream 各由一个过滤器负责送出请求，要保证一个请求只被一个送一次。",
+  "fixed": "每个转发过滤器进来先看两样：exchange 上有没有「已转发」标记、目标地址的协议名归不归自己；任一不满足就原样往下传；认领后 setAlreadyRouted（forward 交给 DispatcherHandler 后不再往下传，所以不置）。次序由各自的 Order 定（fn、stream 紧跟地址计算，ws 在 http 之前）。",
+  "slot": "加一种协议：写一个 GlobalFilter，照同样的判断认领并置标记。",
+  "check": "无，仅约定：漏了判断或漏置标记会重复发送；没有任何过滤器认领时链照常走完，不报错。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+    119,
+    "isAlreadyRouted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ServerWebExchangeUtils.java",
+    204,
+    "setAlreadyRouted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WebsocketRoutingFilter.java",
+    160,
+    "setAlreadyRouted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ForwardRoutingFilter.java",
+    66,
+    "isAlreadyRouted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/FunctionRoutingFilter.java",
+    102,
+    "isAlreadyRouted"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "固定次序挨个问、认领者负责到底都有；但没有人认领时没有统一的错误，认领靠每个过滤器自己读写一个标记，不是框架调的「是不是你的」方法。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-03",
+  "name": "下游连接和已写响应头的登记与清理",
+  "what": "转发和写回分在两个过滤器里，下游连接要跨过整条链交接，出错、取消或重试时不能漏关、不能留下上一次的响应头。",
+  "fixed": "NettyRoutingFilter 拿到下游响应后把响应对象、连接、它加上的响应头名记到 exchange 属性；NettyWriteResponseFilter 排在链的靠前处，等后面全部完成才取出连接写响应体，响应已提交、取消或出错时关掉连接。要重做一次时（重试、熔断降级，Z14）调 reset：关连接、按记下的头名删响应头、清掉已转发标记。",
+  "slot": "自己写的转发过滤器按同样的属性名登记；HttpClient 的取法可覆盖 getHttpClient / getHttpClientMono；边收边发的响应类型由 streamingMediaTypes 配置。",
+  "check": "无，仅约定：漏登记的连接和响应头不会被清理。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+    158,
+    "CLIENT_RESPONSE_CONN_ATTR"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyWriteResponseFilter.java",
+    135,
+    "doFinally"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ServerWebExchangeUtils.java",
+    224,
+    "reset"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+    268,
+    "getHttpClient"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RetryGatewayFilterFactory.java",
+    282,
+    "reset"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "拿到时登记、离开时归还成立，但登记处是几个写死的属性键，不是通用的归还清单，也没有多项按相反顺序归还。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-04",
+  "name": "按路由覆盖的下游超时（connect-timeout / response-timeout）",
+  "what": "下游迟迟连不上或迟迟不回应，要由网关掐断并给调用方一个明确的结果。",
+  "fixed": "响应超时用路由元数据 response-timeout，没有就用全局值；到点由响应流的 timeout 抛 TimeoutException，再统一转成 504。路由元数据给负数表示这条路由不设超时。连接超时同样先看路由元数据，再用全局值。",
+  "slot": "在路由元数据里写两个键，或配全局 HttpClientProperties。",
+  "check": "运行时：connect-timeout 不是数字时解析抛异常；response-timeout 不是数字时静默退回全局值。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+    202,
+    "getResponseTimeout"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+    209,
+    "GATEWAY_TIMEOUT"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+    292,
+    "RESPONSE_TIMEOUT_ATTR"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/RouteMetadataUtils.java",
+    29,
+    "CONNECT_TIMEOUT_ATTR"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "计时归框架、超时和完成只认一个（由响应流保证）；到点后的处置写死为 504，业务不能给处置回调。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-05",
+  "name": "请求体缓存：读一次、重放多次、链末归还",
+  "what": "请求体只能读一次，但匹配路由、重试和过滤器都可能要读，读出来的缓冲区还要手工释放。",
+  "fixed": "cacheRequestBody 把请求体拼成一块缓冲放进 exchange 属性，换上一个每次返回切片的请求装饰器；属性里已经有就不再读。最外层的 RemoveCachedBodyFilter 在链结束时（不论成败、取消）释放并移除；没匹配到路由时处理器映射自己清（Z12）。匹配阶段缓存的装饰请求由 AdaptCachedBodyGlobalFilter 换回。",
+  "slot": "要读请求体的谓词或过滤器调 cacheRequestBody / cacheRequestBodyAndRequest 传入后续处理；过滤器工厂用 enableBodyCaching 事件让某条路由提前缓存。",
+  "check": "无，仅约定：绕过这套方法自己读掉请求体，下游收不到内容；缓冲靠最外层过滤器释放，关掉它就没人释放。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ServerWebExchangeUtils.java",
+    393,
+    "cacheRequestBody"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ServerWebExchangeUtils.java",
+    418,
+    "clearCachedRequestBody"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/RemoveCachedBodyFilter.java",
+    29,
+    "doFinally"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/AdaptCachedBodyGlobalFilter.java",
+    65,
+    "cacheRequestBody"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "拿到资源、链末统一归还成立，但只管请求体这一样，没有通用的归还登记表。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-06",
+  "name": "头过滤器链（HttpHeadersFilter）",
+  "what": "发给下游的请求头、回给调用方的响应头和尾部头要经过多道清洗和补写，各道分开写。",
+  "fixed": "静态方法 filter 按列表次序调每个 supports 当前方向（请求或响应）的过滤器，上一道的返回值是下一道的输入；尾部头走同一张列表里另外实现了 TrailerHeadersFilter 的那些。WebSocket 转发在取列表时再补两道（处理 Host、去掉 sec-websocket 头）。",
+  "slot": "声明 HttpHeadersFilter 的 Bean，用 Ordered 定位置；supports 默认只管请求。内置的有逐跳头删除、转发头、gRPC、Transfer-Encoding 归一、观测等。",
+  "check": "编译器查方法签名；次序和是否原地改输入无人检查。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/HttpHeadersFilter.java",
+    33,
+    "filter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/HttpHeadersFilter.java",
+    55,
+    "filter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/HttpHeadersFilter.java",
+    57,
+    "supports"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/TrailerHeadersFilter.java",
+    53,
+    "TrailerHeadersFilter"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/RemoveHopByHopHeadersFilter.java",
+    34,
+    "RemoveHopByHopHeadersFilter"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": "只做变换的步骤链：每步吃上一步的输出，按方向挑步骤"
+ },
+ {
+  "id": "Z13-07",
+  "name": "可信代理名单决定转发头是续写还是删除（TrustedProxies）",
+  "what": "Forwarded 和 X-Forwarded-* 头可以被任何客户端伪造，只有来自可信代理的才能沿用。",
+  "fixed": "装配时按条件二选一：配了 trusted-proxies 且开关没关，注册续写用的过滤器（对端地址不可信先删掉原有的头，再写本跳的值）；否则注册只删头的过滤器。两套头各走一遍同样的判断。",
+  "slot": "配 trusted-proxies 正则；代码里可实现 TrustedProxies。条件类在本接口内，Bean 定义在装配（Z15）。",
+  "check": "启动时：名单为空按没配处理，正则写错编译失败；运行时无人检查名单是否过宽。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/TrustedProxies.java",
+    53,
+    "isTrusted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/TrustedProxies.java",
+    82,
+    "ForwardedTrustedProxiesCondition"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/ForwardedHeadersFilter.java",
+    183,
+    "isTrusted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/XForwardedHeadersFilter.java",
+    233,
+    "removeXForwardedHeaders"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/RemoveForwardedHeadersFilter.java",
+    38,
+    "filterHeaders"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "同一件事两套实现、由配置定哪套生效；但只在启动时装配，运行中不能换，两套也不是框架通过开关切换的同名策略。",
+  "also": [],
+  "refine": "缺省走「什么都不信」的那套实现"
+ },
+ {
+  "id": "Z13-08",
+  "name": "客户端地址解析（RemoteAddressResolver）",
+  "what": "按来源地址匹配路由时，网关前面有没有代理决定了「客户端地址」取哪儿。",
+  "fixed": "远端地址谓词（Z12）先调配置里的 resolver.resolve 得到地址，再做网段匹配。",
+  "slot": "默认方法直接取连接的对端地址；内置的另一种按 X-Forwarded-For 从右数可信跳数取；也可以自己实现，设进谓词配置。",
+  "check": "启动时：maxTrustedIndex 必须大于 0；选错实现无人检查。X-Forwarded-For 出现多个头时整个丢弃、退回对端地址。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ipresolver/RemoteAddressResolver.java",
+    28,
+    "resolve"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ipresolver/XForwardedRemoteAddressResolver.java",
+    97,
+    "maxTrustedIndex"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ipresolver/XForwardedRemoteAddressResolver.java",
+    110,
+    "resolve"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/predicate/RemoteAddrRoutePredicateFactory.java",
+    76,
+    "resolve"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-09",
+  "name": "限流器接口和限流键（RateLimiter / KeyResolver）",
+  "what": "按调用方限制请求速率：限谁、怎么记账、超了回什么分开定。",
+  "fixed": "限流过滤器工厂（Z14）先让 KeyResolver 算出键，空键按 denyEmptyKey 拒绝或放过；再调 isAllowed(routeId, key)，把返回的响应头写上，不允许就回 429 或抛异常。两个内置实现按路由取配置做令牌桶扣减：Redis 版用一段 Lua 脚本一次做完补充和扣减，出错时放行；Bucket4j 版经代理管理器扣减，出错时拒绝。",
+  "slot": "声明 KeyResolver、RateLimiter 的 Bean，或在路由参数里用 SpEL 指定；默认键是登录名。限流器用 AbstractRateLimiter 提供配置类和配置名前缀。",
+  "check": "启动时：Redis 版配置用 @Min 和断言（突发容量不小于补充速率且有上限）；Redis 版找不到路由配置时运行时抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/RateLimiter.java",
+    32,
+    "isAllowed"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/KeyResolver.java",
+    28,
+    "resolve"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestRateLimiterGatewayFilterFactory.java",
+    132,
+    "isAllowed"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/RedisRateLimiter.java",
+    269,
+    "execute"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/Bucket4jRateLimiter.java",
+    71,
+    "proxyManager"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "现有三个变体是层级记账、高低水位、多方取最严；这里是按键的速率限额（令牌按时间补充、超了当场拒），没有归还动作，也没有层级。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": "按键速率限额：键的取法、记账后端、后端出错时放行还是拒绝"
+ },
+ {
+  "id": "Z13-10",
+  "name": "按路由绑定事件建各部件自己的路由设置表",
+  "what": "限流器、权重过滤器、请求体缓存各要知道每条路由的设置，但路由是由路由定位器解析的，它们不该反过来读路由定义。",
+  "fixed": "定位器（Z12）每绑定完一个过滤器或谓词的参数就发事件（带路由号和参数）；各监听者只认带自己前缀的键，新建配置对象、绑定、按路由号存进自己的表，取用时取不到再退默认值。权重监听者复制出新的分组配置再整体放回，路由删除时移除。请求体缓存只记路由号。",
+  "slot": "新部件实现 ApplicationListener 订阅事件；限流器继承 AbstractRateLimiter 就自动订阅。",
+  "check": "无，仅约定：前缀不匹配的事件被静默忽略，表里取不到要到请求时才发现。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    157,
+    "FilterArgsEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/AbstractRateLimiter.java",
+    52,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/AbstractRateLimiter.java",
+    68,
+    "put"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java",
+    134,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/AdaptCachedBodyGlobalFilter.java",
+    42,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/StatefulConfigurable.java",
+    23,
+    "getConfig"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-11",
+  "name": "按权重在同组路由间分流（WeightCalculatorWebFilter）",
+  "what": "同一组路由按配置的比例分请求，用于灰度。",
+  "fixed": "最早阶段为每个权重组抽一个随机数，落在哪个累计区间就把那条路由号记到 exchange；权重谓词（Z12）只匹配被记下的那条。权重变化时重算区间。",
+  "slot": "路由上配 weight 组名和数值；随机数来源可用 setRandomFunction 换掉。",
+  "check": "启动时：组名非空、权重不小于 0 由校验注解查；组内权重总和无人检查。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java",
+    263,
+    "randomFunction"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java",
+    111,
+    "setRandomFunction"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java",
+    178,
+    "addWeightConfig"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/WeightConfig.java",
+    26,
+    "WeightConfig"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是按比例分流量：被选的是一条条路由数据，不是同一接口的多家实现，也没有限额、状态流转或回调否决；固定的是一段抽签算法。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-12",
+  "name": "按路由元数据汇总跨域配置（CorsGatewayFilterApplicationListener）",
+  "what": "每条路由可以带自己的跨域规则，要汇成处理器映射用的「路径到规则」总表，路由一变就跟着换。",
+  "fixed": "收到路由刷新结果事件后取全部路由，把带 cors 元数据的按其路径谓词的第一个模式登记，再补上全局配置里没被覆盖的路径，整表一次交给处理器映射。",
+  "slot": "在路由元数据里写 cors 键下的各项；全局默认在 GlobalCorsProperties。",
+  "check": "运行时：元数据类型不对在转换时抛异常（发生在订阅回调里）。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+    86,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+    104,
+    "setCorsConfigurations"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+    135,
+    "METADATA_KEY"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/cors/CorsGatewayFilterApplicationListener.java",
+    116,
+    "accept"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "源头（路由）变了由通知触发派生表更新；但回调里直接整表重建而不是只作废，订阅方只有这一个，不按依赖登记。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-13",
+  "name": "把路由参数绑定到配置对象并校验（ConfigurationService / Configurable）",
+  "what": "过滤器、谓词、限流器的参数来自文本配置，要统一转换类型、套默认值、校验后交给业务。",
+  "fixed": "bind：先归一参数（简写转字段名、求值表达式），再用 Spring Boot 的 Binder 绑到 newConfig 出来的对象上并跑校验器，最后按需发绑定事件。要知道路由号的配置实现 HasRouteId，由定位器塞进去。",
+  "slot": "提供方给一个配置类（字段带默认值和校验注解），实现 Configurable；可直接继承 AbstractConfigurable。",
+  "check": "启动（或路由刷新）时：类型转换和校验失败抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ConfigurationService.java",
+    235,
+    "bind"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ConfigurationService.java",
+    95,
+    "ValidationBindHandler"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/Configurable.java",
+    23,
+    "newConfig"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/RedisRateLimiter.java",
+    328,
+    "Min"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java",
+    166,
+    "setRouteId"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-14",
+  "name": "配置简写的归一方式（ShortcutConfigurable / ShortcutType）",
+  "what": "配置里常写成「名字=值1,值2」，要按每个部件声明的字段顺序变回具名参数。",
+  "fixed": "ConfigurationService 先问部件的 shortcutType，再让对应枚举按 shortcutFieldOrder 归一：按位置对字段、全部收成一个列表、或列表加末尾布尔开关；取值时顺手求 #{} 表达式。FilterDefinition 把简写拆成带生成键名的参数。",
+  "slot": "过滤器和谓词工厂覆盖三个默认方法：归一方式、字段顺序、属性前缀。",
+  "check": "启动时：两种列表方式用断言查字段顺序个数；按位置方式下多出的值保留生成键名，绑定时无人报错。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+    100,
+    "shortcutType"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+    192,
+    "normalize"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+    148,
+    "isTrue"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ConfigurationService.java",
+    141,
+    "shortcutType"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/FilterDefinition.java",
+    54,
+    "generateName"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-15",
+  "name": "配置表达式的受限求值和 bean 访问放行（GatewayEvaluationContext）",
+  "what": "路由参数里的 #{} 表达式可能来自外部写入的路由定义，要限制它能碰什么。",
+  "fixed": "一律用只读的求值上下文；引用 bean 时先拒绝环境类 bean（含别名）；默认严格模式只允许整个引用一个 bean；关掉严格模式后，每个 bean 名还要过放行判断，没提供判断就全部拒绝。",
+  "slot": "注册名为 gatewaySpelBeanAccessPredicate 的断言 bean 决定哪些 bean 可访问；属性开关关掉严格模式。",
+  "check": "运行时：不允许的访问抛 AccessException。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+    85,
+    "GatewayEvaluationContext"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+    219,
+    "checkBeanName"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+    226,
+    "beanAccessPredicate"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ShortcutConfigurable.java",
+    266,
+    "BEAN_ACCESS_PREDICATE_NAME"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "固定检查点上问使用方给的判断、可否决；但只能登记一个，不是依次询问多个。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-16",
+  "name": "指标标签提供者合并（GatewayTagsProvider / GatewayMetricsFilter）",
+  "what": "请求耗时指标要带哪些标签，让各方各出一部分。",
+  "fixed": "启动时把所有提供者用 and 串成一个（同名标签排前面的胜出）；过滤器起计时，链结束后等响应提交时停表并打上标签。",
+  "slot": "声明 GatewayTagsProvider 的 Bean；内置 HTTP 结果、路由、匹配路径、配置属性几种。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/GatewayMetricsFilter.java",
+    51,
+    "reduce"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/tagsprovider/GatewayTagsProvider.java",
+    31,
+    "and"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/GatewayMetricsFilter.java",
+    87,
+    "beforeCommit"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/tagsprovider/GatewayRouteTagsProvider.java",
+    32,
+    "apply"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "各方按固定次序各贡献几项、后面合成一份成立；但不是改框架填好缺省的同一个对象（各返回一份再合并），合并后没有校验。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-17",
+  "name": "下游调用观测的开始和两条收尾路径",
+  "what": "一次转发对应一个观测，开始在请求头阶段，结束可能在响应头阶段，也可能因异常根本到不了那里。",
+  "fixed": "请求头过滤器建并启动观测、存进 exchange；响应头过滤器补响应、停掉并置「已停」标记；异常处理器见没有标记就记错、停掉再原样抛出。发送处理器在开始前删掉不在远程字段名单里的传播头。",
+  "slot": "可给自定义 GatewayObservationConvention 换观测名和标签。",
+  "check": "无，仅约定：约定类型不对由编译器查，漏停无人发现。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/observation/ObservedRequestHttpHeadersFilter.java",
+    74,
+    "start"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/observation/ObservedResponseHttpHeadersFilter.java",
+    57,
+    "stop"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/observation/ObservationClosingWebExceptionHandler.java",
+    41,
+    "attribute"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/observation/GatewayObservationConvention.java",
+    28,
+    "GatewayObservationConvention"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "开了就要关、多条离开路径各自兜住；但归还动作不是开始时登记的，分散在三个部件里，靠一个标记保证只停一次。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-18",
+  "name": "未命中时取数并连同信号一起缓存（CacheFlux）",
+  "what": "把一个响应式流的结果缓存起来，下次直接重放。",
+  "fixed": "先按键读；没有就订阅调用方给的来源，把收到的信号收成列表写入缓存，再重放。路由和路由定义的缓存层（Z12）用它。",
+  "slot": "调用方给缓存 Map 或读写函数，以及未命中时的来源。",
+  "check": "编译器按分步接口强制给全来源和写入函数；缓存里类型不对时运行时报错。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/CacheFlux.java",
+    94,
+    "lookup"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/CacheFlux.java",
+    102,
+    "put"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/CacheFlux.java",
+    181,
+    "onCacheMissResume"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/CachingRouteLocator.java",
+    61,
+    "lookup"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缺少「同一个键同时只填一次」：并发未命中会各取一次。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,26 @@
+{
+ "shape": "X08",
+ "verdicts": [
+  {
+   "id": "Z04-14",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "CircuitBreakerRetryPolicy.java:52 三态枚举、:73 AtomicReference，:111-185 的 canRetry、recordSuccess、recordFailure 用带旧值的 compareAndSet 改状态；FrameworkRetryCircuitBreaker.java:57-82 固定按这三个方法决定放行和记账。流程在本仓库里，不是外部库的状态机。",
+   "gap": "状态和走法散在几个方法的 if 里，没有声明成转移图，也没有「图上没有的走法被拒绝」这一步；使用者只能经 FrameworkRetryConfigBuilder 改两个时间和重试策略，改不了状态和走法。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围是 data/files/Z*.txt 的 2219 个 main 源文件。",
+  "`\\benum [A-Z]\\w*`：63 行，逐个看名字。是状态的只有 CircuitBreakerRetryPolicy.State（Z04-14）、DependencyState（打开 DependencyStateChangeListenerRegistry.java:55-60：按实例是否为空现算，不存状态、没有转移规则，已记为 Z09-03）、BindingsLifecycleController.State（打开 :268-279：是启停指令的 switch，不查当前状态，已记为 Z24-05）。",
+  "`compareAndSet|getAndSet\\(|compareAndExchange`：39 行；`Atomic(Reference|Integer)` 的声明处也看了一遍。除 Z04-14 外都是 running/initialized 单个标志、端口只设一次、游标或懒取一次。",
+  "DefaultBinding.java 全文（paused、restartable、running 三个布尔，pause/resume 只对 Pausable 生效）：已记为 Z23-13，不算状态机。RestartEndpoint.java 的 paused：已记为 Z03-12。TaskLifecycleListener.java 的 started/finished/listenerFailed：已记为 Z29-01。LateBinding：已记为 Z24-04。StreamsBuilderFactoryManager 的 running：已记为 Z26-05。",
+  "实例状态 `InstanceStatus|OUT_OF_SERVICE|setStatus\\(`：打开 EurekaServiceRegistry、ConsulServiceRegistry、ZookeeperServiceRegistry 的 register/deregister/setStatus。只是写状态值（Consul 拒绝 UP、OUT_OF_SERVICE 以外的值，不看当前状态）；状态机在 Eureka、Consul 服务端，不收。已记为 Z01-07、Z21-01、Z03-12 等。",
+  "选主：LeaderInitiator、LeadershipController、Fabric8LeadershipController 打开看了，已记为 Z19-01、Z19-02、Z20-07；领导与否由记录里的值和 Pod 就绪现算，没有候选、让位的转移图。租约选主的状态机在客户端库里（Z20-08）。",
+  "变体 S42：`[Nn]once|[Oo]ne[- ]?[Tt]ime|[Ww]rappedToken|[Cc]ubbyhole|[Rr]eplay|[Rr]efresh[_ -]?[Tt]oken|authorization_code|[Dd]edup|single[- ]use|used_?once` 不计 import 共 75 行，外加 TokenRelay、OAuth2AuthorizedClient。没有找到。",
+  "S42 最像的几处：(1) config-monitor 的 GiteeWebhookRequestValidator.java:81-92 是按时间窗口验签，没有一次性认领这一环（整个过滤器已记为 Z05-02）；(2) vault 的 ClientAuthenticationFactory.java:250-260 用包装令牌做 cubbyhole 登录，一次性由 Vault 服务端和 spring-vault 保证，本仓库只拼参数；(3) 同文件 :424-435 的 once 是首次凭据只返回一次、之后重新取，不拒绝第二次；(4) JdbcTaskExecutionDao 认领外部给的 executionid 前只断言记录未结束（TaskLifecycleListener.java:277），是记录状态的前置检查，已记为 Z29-01；(5) 令牌中继与刷新令牌轮换在 Spring Security 的 AuthorizedClientManager 里。",
+  "账本里记成 none:UTIL/GLUE/BASE/ALG 的 110 个文件按本构形痕迹（enum、Atomic*、compareAndSet、state 比较、switch、isRunning、nonce、replay）搜正文：命中只有版本号的 switch、一致性模式枚举等，没有状态机。"
+ ],
+ "refinements": []
+}

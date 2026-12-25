@@ -1,0 +1,179 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z01-11",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "DiscoveredResource.java:49 缓存 link，:91 为空就重找、否则 verify（:108 发 HEAD，失败返回 null 丢掉）；RemoteResourceRefresher.java:56 按固定间隔驱动。是拉取式发现过期后丢掉重取，归 S40。",
+   "gap": "不比版本号，靠定时发 HEAD 探活；复核在定时任务里做，getLink() 使用时不校验，也没有同一份只取一次。"
+  },
+  {
+   "id": "Z05-09",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ConfigClientWatch.java:64-71 定时取环境里的 config.client.state 和记下的旧值比，不同就记新值并调 refresher.refresh()；本地缓存的是环境里的属性源，靠状态令牌比对判过期。",
+   "gap": "比对由定时任务做，不是每次使用前比；比的是一个状态值，不一致时整体刷新环境，没有按项的填充和丢弃。"
+  },
+  {
+   "id": "Z06-06",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "JGitEnvironmentRepository.java:328 每次取配置经 refresh 调 shouldPull，:502-505 用 refreshRate 和 lastRefresh 判本地克隆是否到期，到期才 fetch。期限在使用时查，是 S40 的期限写法。",
+   "gap": "只有期限、没有版本比较，到期直接向远端 fetch 再合并；fetch 失败继续用本地副本；没有独立缓存表。"
+  },
+  {
+   "id": "Z06-07",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "PropertyPathEndpoint.java:182 收到推送后对各仓库调 expireRefreshRate；JGitEnvironmentRepository.java:935 只把 lastRefresh 清零，下次请求再拉，是只作废不重建。",
+   "gap": "副本持有者没有按依赖登记，通知方拿全部 Git 仓库挨个问地址；源头的改动在框架外发生，通知丢了只能等 refreshRate。"
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ConfigWatch.java:179 带上次 index 向 Consul 发阻塞查询，:188 newIndex 和 currentIndex 不同才处理，:212 发 RefreshEvent 让环境里的属性源重建，:231 记下新号。判过期靠版本号比对，归 S40，不需要另立 NEW。",
+   "gap": "比对在后台长轮询里做，不是使用前比；阻塞等待由 Consul 服务端挂住、ConsulClient 发请求，版本比对在 ConfigWatch 自己；发现变了整份刷新环境。"
+  },
+  {
+   "id": "Z08-03",
+   "verdict": "move",
+   "to": "X12/S20",
+   "why": "ConsulCatalogWatch.java:131-138 只把返回的 X-Consul-Index 存下作下次查询参数，每轮不论变没变都发 HeartbeatEvent；本类不比较也没有缓存副本，只是把目录状态变成事件（比对在订阅方 HeartbeatMonitor，见 Z01-06）。"
+  },
+  {
+   "id": "Z09-05",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "ConfigWatcher.java:83 按上下文建 TreeCache 挂监听，:111-117 节点增删改就发 RefreshEvent，整份重建环境里的属性源；不比版本和内容，收到通知即刷新。",
+   "gap": "监视由 Curator 的 TreeCache 完成，本类只转发；改源头不走统一入口；不按依赖登记，一处变化整体刷新；通知后当场重建而不是只作废。"
+  },
+  {
+   "id": "Z12-06",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "CachingRouteLocator.java:61 缓存未命中才取；:87-100 收到 RefreshRoutesEvent 就取全量或按元数据取部分，:115 整体换上。是通知触发整份重建。CachingRouteDefinitionLocator.java:67-68 同类。",
+   "gap": "收到通知后当场重建再换，不是只作废；改来源的一方不经统一入口，要自己记得发事件；不按依赖登记。"
+  },
+  {
+   "id": "Z12-08",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "FilteringWebHandler.java:112 按 Route computeIfAbsent 填充，:92-94 收到 RefreshRoutesEvent 整表 clear，下次请求再填，推式作废。",
+   "gap": "填充函数是框架自己的方法（子类可覆盖 getAllFilters），失效靠广播事件整表清空，没有按键登记依赖。"
+  },
+  {
+   "id": "Z13-12",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "CorsGatewayFilterApplicationListener.java:86-104 收到 RefreshRoutesResultEvent 后从全部路由重算路径到跨域规则的表，整表交给处理器映射；缓存的是派生表，通知触发整份重建，和 Z12-06 同判。",
+   "gap": "回调里直接重建而不是只作废；只有这一个订阅方，不按依赖登记；使用方能填的只有路由元数据。"
+  },
+  {
+   "id": "Z14-13",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "JsonToGrpcGatewayFilterFactory.java:148-160 每次取通道时用路由当前的主机、端口和缓存项比，一致复用，否则 shutdown 旧通道另建；是用时校验。旧通道用的是 shutdown()，非强关。",
+   "gap": "比的是主机和端口的值，不是版本号；写在一个过滤器工厂里，给别人填的只有 SSL 配置。"
+  },
+  {
+   "id": "Z18-06",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ConfigReloadUtil.java:62-72 取环境里现有的属性源、用定位器重读、逐个比内容，不同才 reloadProperties；轮询（PollingConfigMapChangeDetector.java:83-87）和事件（Z20 的 onEvent）都走这一段。判过期靠比对，归 S40，不需要 NEW。",
+   "gap": "没有版本号，重读全部再比内容；由定时器或监听事件触发，不是使用前比；个数不一致只告警不重载。"
+  },
+  {
+   "id": "Z20-03",
+   "verdict": "merge",
+   "into": "Z18-06",
+   "why": "KubernetesClientEventBasedChangeDetector.java:83-88 和 Fabric8EventBasedChangeDetector.java:87-90 的 onEvent 就是调 ConfigReloadUtil.reload 再 reloadProperties，固定流程和 Z18-06 是同一段；informer 只是另一种唤醒方式（Z18-06 的扩展点里已写明）。"
+  },
+  {
+   "id": "Z19-07",
+   "verdict": "move",
+   "to": "X12/S20",
+   "why": "KubernetesCatalogWatch.java:70-75 的 catalogState 只用来和本轮结果比是否要发 HeartbeatEvent，没有人从它取数用；HeartBeatListener.java:66 只存最近一次给 /state。是把变化转成事件，和 Z20-06 的目录监视同类。"
+  },
+  {
+   "id": "Z19-08",
+   "verdict": "move",
+   "to": "X12/S20",
+   "why": "WatcherUtil.java:53-65 只看标签、延迟后调 triggerRefresh 通知别的应用，监视器进程里没有任何副本要作废；和配置变更转发（Z05-03）同类。"
+  }
+ ],
+ "added": [
+  {
+   "name": "条件请求：按 ETag / 最后修改时间决定要不要写响应体（AbstractGatewayServerResponse.writeTo）",
+   "what": "客户端手上有一份响应，带着上次的版本来问；没变就回 304，不再传内容。",
+   "fixed": "writeTo 写状态和头后，GET、HEAD 请求用响应头里的 ETag 和 Last-Modified 调 checkNotModified，命中就不写体，否则才调 writeToInternal。",
+   "slot": "响应的构造方在 BodyBuilder 上给 eTag、lastModified，或下游响应带回这两个头。",
+   "check": "无：没给版本头就照常整份返回。",
+   "anchors": [
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/AbstractGatewayServerResponse.java",
+     93,
+     "checkNotModified"
+    ],
+    [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/GatewayServerResponseBuilder.java",
+     123,
+     "eTag"
+    ],
+    [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/resource/ResourceController.java",
+     265,
+     "checkNotModified"
+    ]
+   ],
+   "variant": "S40",
+   "fit": "部分",
+   "gap": "版本比对在 Spring Web 的 ServletWebRequest.checkNotModified 里；副本在客户端，本框架没有缓存项和重取步骤。和 Z17-09 同一个方法的另一个角度。"
+  }
+ ],
+ "searches": [
+  "范围：data/files/Z*.txt 列出的 2219 个文件，grep -nE 后去掉注释和 import 行。",
+  "RefreshRoutesEvent|RefreshRoutesResultEvent：25 处 10 文件，逐文件对照；缓存类订阅方即 Z12-06、Z12-08、Z13-12，WeightCalculatorWebFilter（Z13-11、Z13-10）只是触发初始化。",
+  "RefreshEvent|RefreshScopeRefreshedEvent|EnvironmentChangeEvent|RefreshRemoteApplicationEvent：60 处 25 文件；RefreshScope、ConfigurationPropertiesRebinder 已记在 Z03-05、Z03-10（X10），其余是事件发布或订阅，不新增。",
+  "[Ee]vict|[Ii]nvalidat|expire[A-Z(]|\\.destroy\\(\\)：79 处 30 文件；expir|stale|outdated|isValid|reload（不分大小写）另搜一遍。ConfigServerHealthIndicator 的期限缓存是单个健康检查内部写法，没有扩展点，不记。",
+  "computeIfAbsent|\\.compute\\(：56 处 43 文件；cache.(put|remove|clear|get)|\\.clear\\(\\)：89 处 44 文件。打开 CachedRandomPropertySource（只填不作废，不属 S39/S40）、KafkaBinderMetrics（指标值定时刷新，无扩展点）、SimpleFunctionRegistry（已记 Z10-05）。",
+  "lastIndex|lastVersion|lastState|lastRefresh|resourceVersion|etag|version.equals|state.equals 一类：219 处 58 文件；打开 ConsulEnvironmentWatch（Z06-10，服务端代客户端取 index，不留副本）、AwsS3/Gcs 仓库（只把版本写进 Environment）、ZookeeperServiceWatch（只发心跳事件）、ConfigServerInstanceMonitor（已记 Z05-08）。",
+  "checkNotModified：gateway-mvc 的 AbstractGatewayServerResponse:93 与 config-server 的 ResourceController:265 没有 X17 条目，补一条。",
+  "watch|poll|@Scheduled|scheduleWithFixedDelay|TreeCache|ServiceCache|inform：283 处 96 文件；目录监视类对照 Z20-06（X12），HealthCheckServiceInstanceListSupplier 的定时重取已记 Z04-07（X16）。"
+ ],
+ "refinements": [
+  {
+   "variant": "S40",
+   "name": "后台复核：定时或事件唤醒后比对，过期才丢掉重取",
+   "rule": "比对发生在使用那一刻，还是另有定时任务或监听事件在后台比？后台比的算这一种。",
+   "ids": [
+    "Z01-11",
+    "Z05-09",
+    "Z08-02",
+    "Z18-06"
+   ]
+  },
+  {
+   "variant": "S39",
+   "name": "通知到了当场重建整份再换上",
+   "rule": "收到通知后当场把新的一份造出来换掉旧的，还是只清掉、等下次用时再填？当场造的算这一种。",
+   "ids": [
+    "Z12-06",
+    "Z13-12",
+    "Z09-05"
+   ]
+  }
+ ]
+}

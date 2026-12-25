@@ -1,0 +1,545 @@
+[
+ {
+  "id": "Z11-01",
+  "name": "HTTP 入口：按 URL 路径匹配函数名（FunctionHandlerMapping、FunctionController、FunctionWebRequestProcessingHelper、FunctionEndpointInitializer）",
+  "what": "把目录里的函数直接暴露成 HTTP 端点，不为每个函数写 Controller；URL 路径就是函数名（或组合表达式），路径剩下的段作参数。",
+  "fixed": "HandlerMapping 先剥掉 spring.cloud.function.web.path 前缀，按路径逐段加长去函数目录里查（GET 先认 Supplier），查到才认领请求、把函数挂到请求属性上；固定的几个控制器方法先校验这个 HTTP 方法能否调这个函数，再由 processRequest 装消息、调用、按函数种类组响应（Consumer 回 202，Flux 收成列表或走事件流）。Servlet、WebFlux、函数式端点三套走同一个辅助类（函数式端点里的 GET 分支另走 invokeFunction）。",
+  "slot": "使用者只声明 Function、Consumer、Supplier Bean，名字就是路径；用 spring.cloud.function.http.GET/POST/PUT/DELETE 列出某个方法只许调哪些函数（分号分隔）。",
+  "check": "运行时：路径查不到函数就不认领该请求（走别的处理器或 404）；配了清单而函数不在其中回 405；mvc 下 POST 调 Supplier、DELETE 调非 Consumer 回 405。没配清单时不限制。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/util/FunctionWebRequestProcessingHelper.java",
+    215,
+    "doFindFunction"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/util/FunctionWebRequestProcessingHelper.java",
+    137,
+    "processRequest"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/util/FunctionWebRequestProcessingHelper.java",
+    121,
+    "assertFunctionValidForMethod"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/mvc/FunctionHandlerMapping.java",
+    100,
+    "findFunction"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/flux/FunctionHandlerMapping.java",
+    74,
+    "getHandlerInternal"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/function/FunctionEndpointInitializer.java",
+    282,
+    "functionEndpoints"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "键就是 URL 路径、登记即声明 Bean 的注册表；键长不定时按段加长逐次查（最短前缀先中，剩余段当参数）"
+ },
+ {
+  "id": "Z11-02",
+  "name": "HTTP 头与消息头互转的过滤表（HeaderUtils）",
+  "what": "请求头进函数、函数结果头回客户端时，挡掉框架内部用的头名和不该回显的敏感头。",
+  "fixed": "两张写死的名单：IGNORED（Web 模块回写 HTTP 头时都不带，含 Authorization、Cookie、CORS 头等）和 REQUEST_ONLY（只在请求里有意义，不回显）；入站另用 isReservedHeader 删掉 http_request_param、scf- 前缀、lambda 前缀的头。回写头一律经 fromMessage 或 sanitize。",
+  "slot": "使用者用 spring.cloud.function.http.ignored-headers、request-only-headers 往两张名单后面追加头名；不能删掉内置项。",
+  "check": "无：名单之外的头原样通过；配错头名没有提示。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/util/HeaderUtils.java",
+    101,
+    "isReservedHeader"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/util/HeaderUtils.java",
+    137,
+    "sanitize"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/util/HeaderUtils.java",
+    59,
+    "IGNORED"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/util/FunctionWebRequestProcessingHelper.java",
+    155,
+    "isReservedHeader"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/FunctionHttpProperties.java",
+    60,
+    "ignoredHeaders"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "行只有一个头名，属于哪张名单就是它的标志；两张表写死在静态块里，使用者只能追加。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-03",
+  "name": "各平台事件与 Spring Message 的双向翻译（AWSLambdaUtils、AWSTypesMessageConverter、AzureFunctionUtil、GCP FunctionInvoker）",
+  "what": "各云平台递进来的东西形状不同（API Gateway 事件、AWS 事件类、Azure HttpRequestMessage、GCP 请求与后台事件），函数只认 Message。",
+  "fixed": "入口先把平台输入装成 Message（载荷加头，平台上下文放进一个约定的头名），调函数，再把结果（Publisher 收成单值或数组）翻回平台要的形状；API Gateway 来的请求回成带 statusCode、body、headers 的对象。",
+  "slot": "每个平台适配器自己写进出两段翻译；函数用 statusCode、isBase64Encoded 这类约定头名影响响应，用 aws-context、executionContext、gcf_context 头取平台上下文。",
+  "check": "运行时：序列化失败抛 IllegalStateException；约定头的类型不对时 AWS 侧强转抛异常，GCP 侧只告警。漏写翻译没有检查。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/AWSLambdaUtils.java",
+    117,
+    "generateMessage"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/AWSLambdaUtils.java",
+    228,
+    "generateOutput"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-azure/src/main/java/org/springframework/cloud/function/adapter/azure/AzureFunctionUtil.java",
+    50,
+    "enhanceInputIfNecessary"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-gcp/src/main/java/org/springframework/cloud/function/adapter/gcp/FunctionInvoker.java",
+    173,
+    "buildHttpResponse"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/AWSTypesMessageConverter.java",
+    65,
+    "canConvertFrom"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/AWSCompanionAutoConfiguration.java",
+    39,
+    "awsTypesMessageConverter"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "没有统一的翻译器接口和登记处：每个适配器各写一套，加平台靠新写一个入口类；只有内部表示（Message）和约定头名是共同的。",
+  "also": [],
+  "refine": "中间表示用通用消息对象，平台专有信息放约定名字的头里带过去"
+ },
+ {
+  "id": "Z11-04",
+  "name": "入口按固定优先级决定调哪个函数，找不到退到 RoutingFunction",
+  "what": "平台入口没有 URL 可查时（或需要默认值时），从构造参数、环境变量、配置、消息头里依次取函数名。",
+  "fixed": "每个入口按自己写定的顺序取名字去函数目录查：AWS 自定义运行时是 DEFAULT_HANDLER、_HANDLER、唯一函数、spring.cloud.function.definition 配置、同名请求头；AWS 处理器是构造参数、配置；GCP 是环境变量、function.name、约定名 function/consumer/supplier；gRPC 是消息头盖过配置。AWS、GCP 入口都查不到时最后退到 RoutingFunction。",
+  "slot": "使用者设环境变量、配置项或消息头指定函数名；不指定就要求能唯一确定，或在消息头里给路由信息。",
+  "check": "启动时或首次调用时：仍查不到由 Assert 抛异常（AWS 自定义运行时的报错列出目录里的函数名）。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+    325,
+    "locateFunction"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-gcp/src/main/java/org/springframework/cloud/function/adapter/gcp/FunctionInvoker.java",
+    287,
+    "resolveName"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/FunctionInvoker.java",
+    150,
+    "RoutingFunction"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+    369,
+    "resolveFunction"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "注册表是函数目录（context 模块）；这里只是\"用哪把钥匙查\"的回退顺序，各入口各写一份、顺序不同，没有统一的实现。",
+  "also": [],
+  "refine": "钥匙来源有多处时，按固定优先级取第一个查得到的，最后交给内容路由"
+ },
+ {
+  "id": "Z11-05",
+  "name": "AWS 自定义运行时事件循环（CustomRuntimeEventLoop）",
+  "what": "不用 AWS 的 Java 运行时接口时，框架自己向 Lambda Runtime API 拉事件、调函数、回结果。",
+  "fixed": "单线程循环：GET next 取事件；定位函数；装成 Message 并补跟踪头；apply；把结果 POST 到该请求号的 response 地址。定位到回写任一步抛异常，就改投到该请求号的 error 地址（带错误类型和栈）。作为 SmartLifecycle 随上下文启停。",
+  "slot": "使用者只提供函数 Bean；CustomRuntimeInitializer 在 _HANDLER 不是 FunctionInvoker 且未开启导出时自动登记这个循环。",
+  "check": "运行时：函数抛异常由循环捕获并上报平台；上报本身失败抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+    116,
+    "eventLoop"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+    286,
+    "propagateAwsError"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+    156,
+    "apply"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeInitializer.java",
+    46,
+    "CustomRuntimeEventLoop"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个循环体里，不是登记进来的；可填的位置只有函数本身；不撤销，失败只做统一上报。",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": "拉取式工作循环：每个取到的请求号必须回一次成功或失败"
+ },
+ {
+  "id": "Z11-06",
+  "name": "平台处理器冷启动：处理第一个请求前建一次 Spring 上下文（AWS FunctionInvoker、GCP FunctionInvoker、Azure 两个 Injector、FunctionClassUtils）",
+  "what": "云平台只实例化处理器类，容器要由适配器自己起，而且只起一次、被后续调用复用。",
+  "fixed": "先按 MAIN_CLASS 环境变量、系统属性、清单里的 Start-Class/Main-Class 找启动类；运行它（AzureWebProxyInvoker 交给 ServerlessMVC 按 Web 应用起，其余以非 Web 方式起）；从容器取函数目录、JsonMapper 或目标 Bean。时机：AWS 在构造器（可用环境变量推迟到首个请求），GCP 在构造器，Azure 在首次 getInstance（静态字段加锁双重检查）。",
+  "slot": "使用者给启动类（环境变量或打包清单），Azure 上把带 @FunctionName 的类声明成组件；AWS FunctionInvoker 在启动类实现 ApplicationContextInitializer 时走函数式启动。",
+  "check": "启动时：找不到启动类抛 IllegalStateException；找不到函数或对应类型的 Bean 抛异常。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/FunctionInvoker.java",
+    101,
+    "start"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-gcp/src/main/java/org/springframework/cloud/function/adapter/gcp/FunctionInvoker.java",
+    95,
+    "init"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-azure/src/main/java/org/springframework/cloud/function/adapter/azure/AzureFunctionInstanceInjector.java",
+    86,
+    "initialize"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-azure/src/main/java/org/springframework/cloud/function/adapter/azure/AzureFunctionInstanceInjector.java",
+    61,
+    "getInstance"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/FunctionClassUtils.java",
+    69,
+    "getStartClass"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有\"建好才接请求、建一次\"这一半；没有摘牌、排空和释放。各适配器各写一遍。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-07",
+  "name": "Serverless Web 容器后台启动、请求限时等就绪（ServerlessMVC）",
+  "what": "在平台要求快速返回的冷启动阶段，上下文放到后台线程起，请求到了先等它。",
+  "fixed": "新线程运行应用并取 DispatcherServlet；成功失败都在 finally 里放开闭锁，失败原因记下来。取上下文、取 ServletContext、停机和处理请求的常用入口先 assertContextReady：限时等闭锁，超时报错，有启动失败就带原因抛出。",
+  "slot": "适配器用 ServerlessMVC.INSTANCE 传启动类（或传已建好的上下文）；等待上限用 contextInitTimeout 环境变量或系统属性改，缺省 20000 毫秒。",
+  "check": "运行时：超时或启动失败时调用方收到 IllegalStateException，超时信息里写明要改哪个变量。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+    117,
+    "initializeContextAsync"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+    212,
+    "assertContextReady"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+    202,
+    "waitForContext"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-azure-web/src/main/java/org/springframework/cloud/function/adapter/azure/web/AzureWebProxyInvoker.java",
+    90,
+    "INSTANCE"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有\"没建好不放人进来、建失败让每个来者看到原因\"；下线一侧只转调 context.stop()，没有排空。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-08",
+  "name": "Servlet 容器替身：平台 HTTP 请求装成 Servlet 对象，复用整套 Spring MVC（Serverless*、ServerlessAutoConfiguration）",
+  "what": "函数运行环境里没有 Servlet 容器，又要让现成的 MVC 应用原样运行。",
+  "fixed": "自动配置在没有别的 ServletWebServerFactory 时放一个空服务器工厂，建内存版 ServletContext，初始化 DispatcherServlet，再执行所有 ServletContextInitializer；平台请求翻成 ServerlessHttpServletRequest/Response 交给 ServerlessMVC.service，响应再翻回平台对象。没实现的 Servlet 方法大多抛 UnsupportedOperationException。",
+  "slot": "适配器写\"平台请求→ServerlessHttpServletRequest、响应→平台响应\"两段翻译（如 AzureWebProxyInvoker）；应用代码照常写 Controller、Filter。",
+  "check": "运行时：用到未实现的容器能力抛 UnsupportedOperationException（也有一部分方法是空实现，静默无效）。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessAutoConfiguration.java",
+    91,
+    "afterPropertiesSet"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+    175,
+    "service"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-azure-web/src/main/java/org/springframework/cloud/function/adapter/azure/web/AzureWebProxyInvoker.java",
+    103,
+    "prepareRequest"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessServletContext.java",
+    245,
+    "addFilter"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "中间表示是 Servlet 规范的接口（外部定义），翻译器没有自己的接口和登记处，每个平台各写一个调用方。",
+  "also": [],
+  "refine": "拿现成的标准接口当中间表示，下游整套框架原样复用"
+ },
+ {
+  "id": "Z11-09",
+  "name": "替身容器里的过滤链和错误转发（ServerlessMVC.ProxyFilterChain、ServerlessAsyncContext）",
+  "what": "没有容器时由框架自己把 Filter 和 DispatcherServlet 串起来执行，并处理异常和异步分派。",
+  "fixed": "取 ServletContext 里登记的过滤器，末尾固定接一个代理 DispatcherServlet 的过滤器；每层调 chain.doFilter 才往里走；末端在异常或状态码不是 200 时写错误属性、把路径改成 /error 再分派。异步请求把\"再走一遍链并 complete\"登记为分派回调。",
+  "slot": "使用者照常声明 Filter Bean 或 ServletContextInitializer，经 addFilter 进链。",
+  "check": "运行时：同一条链执行完再次调用被 Assert 拒绝；只有末端过滤器里的异常转 /error，前面各层抛出的异常直接抛给调用方。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+    244,
+    "ProxyFilterChain"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+    288,
+    "doFilter"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessMVC.java",
+    313,
+    "ServletFilterProxy"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-serverless-web/src/main/java/org/springframework/cloud/function/serverless/web/ServerlessAsyncContext.java",
+    69,
+    "addDispatchHandler"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "层的接口、登记入口都是 Servlet 规范和 Spring Boot 的；本框架只实现了遍历、串到 DispatcherServlet 和错误转发这一段。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-10",
+  "name": "把 Supplier 的产出推到外部 HTTP 端点的导出管道（SupplierExporter、HttpSupplier、RequestBuilder）",
+  "what": "非 Web 应用里让 Supplier 主动往外发，不用自己写循环和 HTTP 调用；反过来也可把远端 HTTP 当成一个 Supplier。",
+  "fixed": "随上下文启动：按配置的名字或目录里全部 Supplier 建流并合并；每个元素先问 DestinationResolver 目的地，再用 RequestBuilder 拼地址和头，POST 出去；整条合并流出错时退避重试最多 5 次，流结束就停。来源端反复 GET，非 2xx 等 1 秒再来。",
+  "slot": "使用者提供 Supplier Bean，配 spring.cloud.function.web.export.sink.url / source.url；可换 DestinationResolver、RequestBuilder Bean。",
+  "check": "启动时：名字查不到的 Supplier 只告警跳过；地址拼不成 URI 在发送时抛 IllegalStateException；对端返回的状态码只在 debug 时记日志。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/SupplierExporter.java",
+    88,
+    "start"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/SupplierExporter.java",
+    158,
+    "forward"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/SupplierExporter.java",
+    113,
+    "retryWhen"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/RequestBuilder.java",
+    27,
+    "RequestBuilder"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/HttpSupplier.java",
+    68,
+    "repeat"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/FunctionExporterAutoConfiguration.java",
+    62,
+    "sourceForwarder"
+   ]
+  ],
+  "shape": "X09",
+  "variant": "P03",
+  "fit": "部分",
+  "gap": "图是写死的\"源→发送\"两个节点，不能连出别的形状；缓冲和背压交给 Reactor 算子，框架没有自己的队列和并行设置。",
+  "also": [
+   "X07",
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-11",
+  "name": "导出目的地策略（DestinationResolver）",
+  "what": "决定导出的每个元素发到哪个目的地名。",
+  "fixed": "SupplierExporter 对每个元素调 destination(supplier, 名字, 值)，结果代进 URL 模板和头模板的 ${destination}。",
+  "slot": "实现一个方法的接口并声明成 Bean；自带两种：按函数名（默认）、取 AWS 请求号（LambdaDestinationResolver，要自己登记）。",
+  "check": "编译器查方法签名；缺省实现只在没有同类 Bean 时登记；返回值不对只会发错地址。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/DestinationResolver.java",
+    41,
+    "destination"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/SupplierExporter.java",
+    161,
+    "destination"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/SimpleDestinationResolver.java",
+    25,
+    "SimpleDestinationResolver"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/LambdaDestinationResolver.java",
+    36,
+    "LambdaDestinationResolver"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-web/src/main/java/org/springframework/cloud/function/web/source/FunctionExporterAutoConfiguration.java",
+    89,
+    "simpleDestinationResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "由装配时的 Bean 覆盖决定哪一个生效，运行中不能切换；没有按名登记的多套策略表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-12",
+  "name": "gRPC 消息转换器链（GrpcMessageConverter、AbstractGrpcMessageConverter）",
+  "what": "不同的 protobuf 消息类型（框架自带的、CloudEvent、使用者的）都要先变成 Spring Message 才能调函数。",
+  "fixed": "MessageHandlingHelper 进出两个方向都按转换器列表挨个问，不归自己的返回 null，第一个非 null 的算数；全不认领抛 IllegalStateException。抽象基类固定\"先 supports 再 doToSpringMessage/doFromSpringMessage\"。",
+  "slot": "继承 AbstractGrpcMessageConverter 实现 supports 和两个 do 方法，声明成 Bean，再配一个调 helper 的 gRPC 服务 Bean（CloudEvent 扩展模块就是这么接的）。",
+  "check": "编译器查方法；运行时没有转换器认领时抛异常；两个转换器认同一类型时按列表顺序取先者，无提示。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+    325,
+    "toGrpcMessage"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+    359,
+    "toSpringMessage"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/GrpcMessageConverter.java",
+    29,
+    "GrpcMessageConverter"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/AbstractGrpcMessageConverter.java",
+    33,
+    "supports"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc-cloudevent-ext/src/main/java/org/springframework/cloud/function/grpc/ce/CloudEventMessageConverter.java",
+    42,
+    "doToSpringMessage"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc-cloudevent-ext/src/main/java/org/springframework/cloud/function/grpc/ce/CloudEventGrpcAutoConfiguration.java",
+    44,
+    "cloudEventMessageConverter"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-13",
+  "name": "gRPC 四种交互方式按函数签名决定能不能接（MessageHandlingHelper、GrpcServerMessageHandler）",
+  "what": "一元、服务端流、客户端流、双向流要和命令式或响应式的函数签名对上。",
+  "fixed": "服务方法一律转给 helper：一元调用不接受返回 Flux 的函数；客户端流只接受入参是 Publisher、返回不是 Publisher 的；双向流按两端是否 Publisher 分响应式和逐条两套，其余组合拒绝。流式入站关掉自动流控，处理一条再要一条。",
+  "slot": "使用者写函数，入参和返回的类型就是它的声明；自定义 gRPC 服务 Bean 可复用 helper，spring.cloud.function.grpc.service-class-name 可只启用其中一个服务。",
+  "check": "运行时（调用到达时）：不匹配的组合回 UNKNOWN 错误或抛 UnsupportedOperationException；启动时不查。",
+  "anchors": [
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+    190,
+    "biStream"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+    132,
+    "isInputTypePublisher"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/MessageHandlingHelper.java",
+    81,
+    "isFlux"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/GrpcServerMessageHandler.java",
+    59,
+    "requestReply"
+   ],
+   [
+    "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-grpc/src/main/java/org/springframework/cloud/function/grpc/GrpcAutoConfiguration.java",
+    46,
+    "getServiceClassName"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "只有一方声明（函数的类型），框架拿它和调用方式比；不支持的直接拒绝，没有兜底。",
+  "also": [
+   "X13"
+  ],
+  "refine": ""
+ }
+]

@@ -1,0 +1,665 @@
+[
+ {
+  "id": "Z23-01",
+  "name": "绑定器接口 Binder 与模板基类 AbstractBinder",
+  "what": "应用只面对绑定目标（通道），消息中间件藏在 Binder 接口后面：建消费端、建生产端各返回一个 Binding；可轮询消费、附加属性由另外的可选接口声明。",
+  "fixed": "接口只有 bindConsumer / bindProducer 两个必须实现的方法，getBinderIdentity 有缺省；AbstractBinder 把两个入口写成 final：分区消费必须给组名，再转给 doBindXxx；上下文就绪后回调 onInit。",
+  "slot": "各中间件实现 Binder（多数继承 AbstractMessageChannelBinder）：Kafka、Kafka Streams（KStream/KTable/GlobalKTable）在 Z25、Z26，RabbitMQ、Pulsar 在 Z27，测试绑定器在 spring-cloud-stream-test-binder，Consul 事件绑定器在 spring-cloud-consul-binder（Z08）。可选能力：PollableConsumerBinder、ExtendedPropertiesBinder。",
+  "check": "编译器查必须实现的方法；分区订阅没给组名时运行时 Assert 拦下；不支持轮询的绑定器由缺省方法抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/Binder.java",
+    36,
+    "Binder"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/Binder.java",
+    59,
+    "bindConsumer"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractBinder.java",
+    143,
+    "isPartitioned"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractBinder.java",
+    149,
+    "doBindConsumer"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PollableConsumerBinder.java",
+    38,
+    "bindPollableConsumer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-02",
+  "name": "绑定器类型登记：META-INF/spring.binders 收进 BinderTypeRegistry",
+  "what": "每个绑定器 jar 在自己的资源文件里声明名字和配置类，启动时全部扫进一张按名字查的表，加一个中间件不改总清单。",
+  "fixed": "扫描类路径上所有 META-INF/spring.binders，逐行解析成 BinderType（名字加配置类数组），放进不可改的 DefaultBinderTypeRegistry。扫描代码在装配类 BinderFactoryAutoConfiguration（Z24）。",
+  "slot": "实现者在 jar 里放 META-INF/spring.binders：名字=配置类列表；Kafka、Kafka Streams、RabbitMQ、Pulsar 各有一份（Z25 到 Z27）。",
+  "check": "启动时：资源读不出或类加载不了抛 BeanCreationException；同名的后扫到的盖住先扫到的，无提示。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/BinderTypeRegistry.java",
+    28,
+    "BinderTypeRegistry"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderTypeRegistry.java",
+    33,
+    "unmodifiableMap"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/BinderType.java",
+    37,
+    "BinderType"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BinderFactoryAutoConfiguration.java",
+    175,
+    "spring.binders"
+   ],
+   [
+    "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/resources/META-INF/spring.binders",
+    1,
+    "rabbit"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "没有级别和统一初始化那一步：收集到的只是按名字备查的声明，要用到时才建（见按配置建子上下文那一条）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-03",
+  "name": "按名字和绑定目标类型选绑定器 DefaultBinderFactory.getBinder",
+  "what": "一个应用里可以同时有几种中间件、几套连接，每条绑定要确定交给哪一个绑定器。",
+  "fixed": "顺序固定：绑定上写的名字或全局缺省名；应用上下文里直接声明的 Binder bean 优先；否则在配置里找：只有一个默认候选就用它，多个时按绑定器泛型能否绑定目标类型再筛，仍不唯一就报错；最后核对类型匹配。",
+  "slot": "使用者用 spring.cloud.stream.bindings.<名>.binder、defaultBinder、binders.<配置名> 指定；实现者靠 Binder 的泛型参数声明能绑什么目标。也可以自定义 BinderFactory bean 整个换掉（getBinder 是唯一方法）。",
+  "check": "运行时（建绑定时）抛 IllegalStateException：多个候选又没指定、名字不认识、绑定器类型和目标类型对不上。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/BinderFactory.java",
+    33,
+    "getBinder"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    191,
+    "getBinder"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    303,
+    "defaultBinderForBindingTargetType"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    343,
+    "verifyBinderTypeMatchesTarget"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-04",
+  "name": "按每套绑定器配置建独立子上下文并缓存 DefaultBinderFactory.getBinderInstance",
+  "what": "同一中间件可以配多套连接，各套的 bean 和属性不能互相串。",
+  "fixed": "第一次要某个配置名时：摊平该配置的环境属性，建子上下文（无自有属性就挂父上下文，有则独立、按需合并外层环境、事件转发给父、注入 outerContext、按 shared.beans 传共享 bean），注册绑定器的配置类并刷新，取出唯一的 Binder，通知监听者，按配置名缓存；之后直接返回。工厂启停、销毁时逐个启停、关闭子上下文。整个 getBinder 在一把全局锁里。AOT 时改用构建期生成的初始化器。",
+  "slot": "BinderConfiguration 由 binders.<名> 配出；BinderType 的配置类决定子上下文内容；DefaultBinderFactory.Listener.afterBinderContextInitialized 供旁路接入（框架自带健康检查一个实现，在 config 包，Z24）；META-INF/shared.beans 列要下传的类型。",
+  "check": "启动或首次绑定时：配置名不认识、类型未登记由 Assert 拦下；子上下文刷新失败原样抛出且不进缓存；传共享 bean 失败只记警告。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    379,
+    "binderInstanceCache"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    484,
+    "initializeBinderContextSimple"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    429,
+    "put"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    703,
+    "afterBinderContextInitialized"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/BinderChildContextInitializer.java",
+    145,
+    "withChildContextInitializers"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindersHealthIndicatorAutoConfiguration.java",
+    72,
+    "DefaultBinderFactory.Listener"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S17",
+  "fit": "部分",
+  "gap": "按配置名各起一份，不是按租户：第一次用到才建，没有「配置消失时销毁单个」，只有整个工厂关闭时全部关。",
+  "also": [
+   "X17/S38"
+  ],
+  "refine": "「每配置一个隔离子容器」可以作为 S17 的一种写法：懒建、缓存、随父容器启停。"
+ },
+ {
+  "id": "Z23-05",
+  "name": "建生产端的固定步骤 AbstractMessageChannelBinder.doBindProducer",
+  "what": "把「输出通道接到中间件」的公共部分写一次，各绑定器只写怎么造发送处理器。",
+  "fixed": "doBindProducer 为 final：供给目的地、按需建错误通道、挂错误处理函数、造 MessageHandler、定制器、初始化、启动、订阅输出通道、组 Binding、发 BindingCreatedEvent；任一步失败就由 cleanupFailedProducerBinding 退订、停、销毁已建的东西和错误设施，清理异常挂在原异常上。解绑走 afterUnbind 做对应拆除。",
+  "slot": "子类实现 createProducerMessageHandler，可覆盖 postProcessOutputChannel、useNativeEncoding、afterUnbindProducer（实现在 Z25、Z27、测试绑定器）。",
+  "check": "编译器查抽象方法；运行时异常包成 BinderException（ProvisioningException 原样抛）；输出目标不是可订阅通道也不是 FluxMessageChannel 时抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    320,
+    "doBindProducer"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    477,
+    "cleanupFailedProducerBinding"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    584,
+    "createProducerMessageHandler"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    594,
+    "afterUnbindProducer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个模板方法里，不是登记进来的；撤销是手写的清理方法，不是每步登记。",
+  "also": [
+   "X05/S08"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-06",
+  "name": "建消费端的固定步骤 AbstractMessageChannelBinder.doBindConsumer",
+  "what": "把「中间件订阅接到输入通道」的公共部分写一次，各绑定器只写怎么造消费端点。",
+  "fixed": "doBindConsumer 为 final：供给目的地、嵌入头模式下给输入通道插拦截器、造端点、接输出通道、定制器、初始化、按 autoStartup 启动、组 Binding、发事件；失败时停端点、拆错误设施，再抛。解绑时销毁端点、调 afterUnbindConsumer、拆错误设施。",
+  "slot": "子类实现 createConsumerEndpoint，可覆盖 afterUnbindConsumer、doGetAdditionalConfigurationProperties（实现在 Z25、Z27、测试绑定器）。",
+  "check": "编译器查抽象方法；运行时异常包成 BinderException（ProvisioningException 原样抛）；嵌入头模式下通道不可插拦截器抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    615,
+    "doBindConsumer"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    694,
+    "catch"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    844,
+    "createConsumerEndpoint"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    854,
+    "afterUnbindConsumer"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个模板方法里，不是登记进来的；失败清理是手写的。",
+  "also": [
+   "X05/S08"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-07",
+  "name": "目的地供给接口 ProvisioningProvider",
+  "what": "建队列、主题这类管理动作和收发分开：绑定器先要到「已经建好的目的地」，再造端点。",
+  "fixed": "模板方法在造任何端点之前先调 provisionProducerDestination / provisionConsumerDestination，之后只通过 ProducerDestination（名字、分区名）和 ConsumerDestination（名字）使用结果。",
+  "slot": "各绑定器各写一份 Provisioner：Kafka（Z25）、RabbitMQ 和 Pulsar（Z27）、测试绑定器；经绑定器构造函数传入。",
+  "check": "编译器查两个方法；失败按约定抛 ProvisioningException，模板不再包装。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/provisioning/ProvisioningProvider.java",
+    39,
+    "ProvisioningProvider"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/provisioning/ProvisioningProvider.java",
+    61,
+    "provisionConsumerDestination"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    620,
+    "provisioningProvider"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/provisioning/ProducerDestination.java",
+    53,
+    "getNameForPartition"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream-test-binder/src/main/java/org/springframework/cloud/stream/binder/test/TestChannelBinderProvisioner.java",
+    46,
+    "ProvisioningProvider"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-08",
+  "name": "绑定器专有属性：ExtendedBindingProperties 与按缺省段填充",
+  "what": "各中间件有自己的生产、消费属性，公共层要能按绑定名取到而不认识它们。",
+  "fixed": "按绑定名取时，没配过的就新建一个条目类实例，用 getDefaultsPrefix 下的配置绑上去（类路径有 Jakarta Validation 时顺带校验），放进表里下次直接用。取到的扩展对象装进 ExtendedConsumerProperties / ExtendedProducerProperties 传给绑定器。",
+  "slot": "绑定器让自己的属性类继承 AbstractExtendedBindingProperties，给出缺省前缀和条目类（实现 BinderSpecificPropertiesProvider）；绑定器实现 ExtendedPropertiesBinder。实现在 Z25、Z26、Z27。",
+  "check": "编译器查抽象方法和泛型；缺省段的值在首次取时按校验注解检查，不过则绑定异常。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractExtendedBindingProperties.java",
+    97,
+    "bindIfNecessary"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractExtendedBindingProperties.java",
+    110,
+    "getDefaultsPrefix"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/ExtendedBindingProperties.java",
+    66,
+    "getExtendedPropertiesEntryClass"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/ExtendedPropertiesBinder.java",
+    30,
+    "ExtendedPropertiesBinder"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/ExtendedConsumerProperties.java",
+    26,
+    "ExtendedConsumerProperties"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "有「没有就填、填了就留」，但没有同键只填一次的保证，也没有失效；缓存的同时是配置缺省值的落点。",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-09",
+  "name": "消费失败后的重试与耗尽处置 buildRetryTemplate",
+  "what": "业务处理抛错时由框架按属性退避重试，次数用完交给恢复回调。",
+  "fixed": "按 ConsumerProperties 的次数、间隔、倍数、上限、异常分类造 RetryPolicy；maxAttempts 大于 1 才装到消费端；耗尽后调 RecoveryCallback（缺省是发到该绑定的错误通道），要求重投的异常除外。",
+  "slot": "属性 maxAttempts、backOff*、retryableExceptions；或声明标了 @StreamRetryTemplate 的 RetryTemplate bean，用 retryTemplateName 选；绑定器可覆盖 getPolledConsumerRecoveryCallback。推送式消费端由各绑定器调用同一个 buildRetryTemplate（Z25 到 Z27）。",
+  "check": "运行时；retryTemplateName、次数等不在绑定时校验。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractBinder.java",
+    193,
+    "buildRetryTemplate"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractBinder.java",
+    212,
+    "maxRetries"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractBinder.java",
+    76,
+    "StreamRetryTemplate"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    760,
+    "setRecoveryCallback"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultPollableMessageSource.java",
+    375,
+    "execute"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S12",
+  "fit": "部分",
+  "gap": "只有两级：原样重试，耗尽后转错误通道（死信由下一级处理器决定）；没有按影响面逐级升级的阶梯。同样的请求退避重发不属于 S13。",
+  "also": [],
+  "refine": "退避重试加「耗尽后转出」是一种常见写法，X07 现有变体没有专门对应。"
+ },
+ {
+  "id": "Z23-10",
+  "name": "每条绑定的错误通道与订阅次序 registerErrorInfrastructure",
+  "what": "每条绑定要有自己的错误出口：用户的处理函数、绑定器的死信处理器、全局 errorChannel 各接各的，没人处理时也不能把错误吞掉。",
+  "fixed": "按「绑定器标识.绑定名.errors」建或复用通道；先订阅 errorHandlerDefinition 指的函数；没有时订阅绑定器给的处理器，绑定器没给就订阅「最后订阅者」把异常重新抛出；再桥接到全局 errorChannel。生产端开了 errorChannelEnabled 或配了处理函数时另建一条，没有处理函数才桥到全局。BinderErrorChannel 保证最后订阅者只有一个且永远排在最后。解绑时按同样的名字拆掉。",
+  "slot": "绑定器覆盖 getErrorMessageHandler / getPolledConsumerErrorMessageHandler（做死信，Z25、Z27）、getErrorMessageStrategy；使用者配 errorHandlerDefinition 或自建同名通道。",
+  "check": "运行时：第二个 LastSubscriberMessageHandler 抛 IllegalStateException；同名通道类型不对抛异常；通道是 DirectChannel 已有订阅者时只记警告、不挂处理器。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    955,
+    "registerErrorInfrastructure"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    1124,
+    "getErrorMessageHandler"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/BinderErrorChannel.java",
+    49,
+    "finalHandler"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/FinalRethrowingErrorMessageHandler.java",
+    34,
+    "FinalRethrowingErrorMessageHandler"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/LastSubscriberMessageHandler.java",
+    28,
+    "LastSubscriberMessageHandler"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    1065,
+    "destroyErrorInfrastructure"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    864,
+    "registerErrorInfrastructure"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "订阅者是按固定几类、固定次序接上的，不是任意登记；多了一条「兜底订阅者必须排最后、重新抛出」的规矩。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-11",
+  "name": "分区选择 PartitionHandler",
+  "what": "生产端要把同一键的消息稳定送到同一分区，取键和选分区的算法可换。",
+  "fixed": "取键（提取器 bean，否则 SpEL）→ 键不能为空 → 选分区（SpEL 表达式，否则选择器 bean，缺省 murmur2）→ 结果对分区数取模取绝对值。",
+  "slot": "实现 PartitionKeyExtractorStrategy、PartitionSelectorStrategy 并声明为 bean，多个时用 partitionKeyExtractorName / partitionSelectorName 指名；或配两个表达式。调用点在 Z24 的拦截器和函数配置、Z25 的 Kafka 绑定器。",
+  "check": "启动（建 PartitionHandler 时）：同类型多个 bean 又没指名、指名找不到就抛；运行时键为空抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionHandler.java",
+    99,
+    "determinePartition"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionHandler.java",
+    112,
+    "partitionCount"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionSelectorStrategy.java",
+    36,
+    "selectPartition"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionKeyExtractorStrategy.java",
+    28,
+    "extractKey"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/PartitionHandler.java",
+    180,
+    "DefaultPartitionSelector"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "算法在建绑定时按配置定下，运行中不能换；只有分区数能在运行中更新。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-12",
+  "name": "可轮询消费源：拉一条、处理、按结果确认 DefaultPollableMessageSource",
+  "what": "应用自己决定何时取消息，确认、重投、进错误通道仍由框架收尾。",
+  "fixed": "绑定端：供给目的地后由 createPolledConsumerResources 给出 MessageSource，装上错误通道、重试、恢复回调。取消息端：拦截器包住 receive，转换类型，调处理器；成功自动确认；异常链里有 RequeueCurrentMessageException 就重投，否则进错误通道或拒收；finally 里 autoAck 并跑完成回调。",
+  "slot": "绑定器覆盖 createPolledConsumerResources、postProcessPollableSource（Z25、Z27、测试绑定器）；应用调 poll(MessageHandler)，抛 RequeueCurrentMessageException 要求重投，或拿 AcknowledgmentCallback 自己确认。",
+  "check": "编译器查接口；绑定器不支持时运行时抛 UnsupportedOperationException；目标不是 DefaultPollableMessageSource 时 Assert 拦下；消息没有确认回调只记警告。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultPollableMessageSource.java",
+    340,
+    "poll"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultPollableMessageSource.java",
+    426,
+    "autoAck"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultPollableMessageSource.java",
+    435,
+    "shouldRequeue"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    819,
+    "createPolledConsumerResources"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    730,
+    "bindPollableConsumer"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/RequeueCurrentMessageException.java",
+    27,
+    "RequeueCurrentMessageException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管一样东西（本条消息的确认义务），没有逐个登记和逆序归还；处理器可以把确认接过去自己做。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-13",
+  "name": "绑定对象的启停、暂停与解绑 Binding / DefaultBinding",
+  "what": "运行中要能对单条绑定停、起、暂停、恢复、解除，不影响别的绑定。",
+  "fixed": "start/stop 加锁转给底下端点的 Lifecycle，并连带伴生组件；unbind 固定为先 stop 再 afterUnbind 拆资源；匿名组（无组名）的消费绑定停了不能再起；暂停只对实现 Pausable 的端点生效。状态报 running/stopped/paused。",
+  "slot": "模板方法里用匿名子类覆盖 afterUnbind、isInput、getExtendedInfo 等；端点实现 Lifecycle / Pausable。经 BindingService、BindingsEndpoint 调用（Z24）。",
+  "check": "运行时只记警告：匿名绑定重启、对不可暂停的端点暂停；isInput 没实现时抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/Binding.java",
+    171,
+    "unbind"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+    190,
+    "stop"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+    191,
+    "afterUnbind"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+    82,
+    "restartable"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinding.java",
+    164,
+    "Pausable"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "下线是先停端点再拆，框架这层不等在途消息处理完（交给底下容器）；建的一侧没有单独的「发布」步骤。",
+  "also": [
+   "X10/S16"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-14",
+  "name": "绑定器和端点启用前的定制回调 BinderCustomizer 等",
+  "what": "框架造好的绑定器、发送器、监听容器，让使用者在用之前改几项。",
+  "fixed": "绑定器工厂取到绑定器后调 BinderCustomizer；模板方法在初始化和启动之前调端点和发送器定制器；没提供就用空实现。",
+  "slot": "声明 BinderCustomizer、ProducerMessageHandlerCustomizer、ConsumerEndpointCustomizer、ListenerContainerCustomizer、MessageSourceCustomizer 的 bean（后四个接口在 config 包，Z24；后两个由各绑定器在造容器时调用）。",
+  "check": "编译器查签名；回调抛异常则建绑定失败；改坏了不校验。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/BinderCustomizer.java",
+    43,
+    "customize"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+    217,
+    "customize"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    510,
+    "configure"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    629,
+    "consumerCustomizer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "每种回调只有一个，没有多方按次序叠加，改完框架也不做统一校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-15",
+  "name": "发送结果回调 SendResultListener / SendResultDispatcher",
+  "what": "异步发送的成败由中间件客户端线程得知，应用要能统一收到。",
+  "fixed": "每条生产绑定建一个分发器（没有监听者就不建）；按 bean 次序逐个调 onSuccess / onError，单个监听者抛异常只记日志，不影响别人和客户端线程。",
+  "slot": "应用声明 SendResultListener bean，两个方法都有空缺省；绑定器在收到确认时调 sendResultDispatcher 的结果方法（Kafka 在 Z25 接入）。",
+  "check": "编译器查签名；监听者出错运行时记警告。不支持的绑定器不会调用，无提示。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    297,
+    "sendResultDispatcher"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/SendResultDispatcher.java",
+    61,
+    "onSuccess"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/SendResultDispatcher.java",
+    80,
+    "catch"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/SendResultListener.java",
+    53,
+    "onSuccess"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-16",
+  "name": "消息头嵌进载荷的兜底 HeaderMode.embeddedHeaders / EmbeddedHeaderUtils",
+  "what": "中间件不支持消息头时，仍要把内容类型、关联号等带过去。",
+  "fixed": "发送端按固定二进制格式把指定的头写进载荷前部；接收端在输入通道最前面插拦截器，认出 0xff 开头就拆出头还原，拆不了按原样放行；原生编码时跳过。",
+  "slot": "绑定属性 headerMode 选是否启用；绑定器构造参数 headersToEmbed 追加要带的头（缺省含 BinderHeaders.STANDARD_HEADERS，合并由 headersToEmbed 方法做）。",
+  "check": "运行时：头序列化失败抛 IllegalStateException；解码失败只在 debug 级记录。",
+  "anchors": [
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/EmbeddedHeaderUtils.java",
+    67,
+    "embedHeaders"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/EmbeddedHeaderUtils.java",
+    198,
+    "mayHaveEmbeddedHeaders"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    382,
+    "embeddedHeaders"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+    827,
+    "addInterceptor"
+   ],
+   [
+    "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/HeaderMode.java",
+    38,
+    "embeddedHeaders"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S06",
+  "fit": "部分",
+  "gap": "不做协商：用不用由配置或绑定器缺省决定，两端要配得一致。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,127 @@
+{
+ "pages": [
+  {
+   "page": "x13/NEW-input-size-cap.md",
+   "claims": 16,
+   "wrong": [
+    {
+     "was": "超限时函数侧抛异常",
+     "now": "超限时这次反序列化抛异常；调用方看到什么还看转换环节，业务进函数后再查一次",
+     "proof": "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/JsonMessageConverter.java:148"
+    },
+    {
+     "was": "换了自己的映射器要自己限",
+     "now": "自己给的 ObjectMapper bean 会复制后装模块；自定义 JsonMapper bean 或 Gson 才要自己限",
+     "proof": "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/config/ContextFunctionCatalogAutoConfiguration.java:238"
+    },
+    {
+     "was": "剩下的不再读",
+     "now": "这次反序列化里剩下的元素不再解析；输入通常已整份在内存",
+     "proof": "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/json/JacksonMapper.java:64"
+    }
+   ],
+   "skel": [
+    "装配改为从 Properties 读上限（规则 6）",
+    "边界补：绕过 BatchReader 直接调 payAll 的入口没有检查",
+    "补一句网关请求体大小按 Content-Length 判断"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x13/NEW-rate-limit-by-key.md",
+   "claims": 18,
+   "wrong": [
+    {
+     "was": "键为空时默认拒绝",
+     "now": "解析器返回空的 Mono 时默认拒绝（403）；空字符串当普通键",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/RequestRateLimiterGatewayFilterFactory.java:119"
+    },
+    {
+     "was": "限流器按路由找配置，找不到时运行期抛异常",
+     "now": "限定为 Redis 版",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/ratelimit/Bucket4jRateLimiter.java:60"
+    }
+   ],
+   "skel": [
+    "限额名禁止含冒号，避免「名:键」撞在一起",
+    "规则 2 写明空字符串；规则 5「记数」改为记错误日志"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x14/S31-chain-stage-preconditions.md",
+   "claims": 14,
+   "wrong": [
+    {
+     "was": "返回路上改响应头的过滤器，动手前查",
+     "now": "几个过滤器工厂",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/SetResponseHeaderGatewayFilterFactory.java:43"
+    },
+    {
+     "was": "全局过滤器不给顺序号：排在哪里不由你定",
+     "now": "按最低优先级排，同样没给号的先后别依赖",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/FilteringWebHandler.java:123"
+    },
+    {
+     "was": "（漏写）",
+     "now": "路由上配置的过滤器没带顺序时编号 1、2、3，排在地址改写之前",
+     "proof": "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/RouteDefinitionRouteLocator.java:139"
+    }
+   ],
+   "skel": [
+    "槽重复放入当场抛；两步声明同一产出装配时失败（否则规则 4 的核对失效）"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x15/S35-ensure-external-resources.md",
+   "claims": 20,
+   "wrong": [
+    {
+     "was": "分区不够又不许补就让启动失败",
+     "now": "绑定这步抛异常；默认每 30 秒重试、应用照样启动，binding-retry-interval ≤0 才启动失败",
+     "proof": "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/BindingService.java:192"
+    },
+    {
+     "was": "关了自动创建就什么都不做，缺主题要到收发时才发现",
+     "now": "供给这一步不建也不核对",
+     "proof": "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/provisioning/KafkaTopicProvisioner.java:233"
+    },
+    {
+     "was": "只在启动绑定时对一次账",
+     "now": "只在建绑定时",
+     "proof": "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/BindingService.java:342"
+    }
+   ],
+   "skel": [
+    "sync 一项失败不再挡住后面各项，最后汇总抛出并带上原异常",
+    "第二块补定时 replay，注明允许连上后补建时的改法"
+   ],
+   "unsure": []
+  }
+ ],
+ "pick": {
+  "tried": [
+   "手机号每分钟 1 条 → 一段时间内最多几次，对",
+   "批量代付超 1000 笔整批退 → 太大就整次拒绝，对",
+   "报表最多同时 5 个、稍后下载 → 长任务排队，对",
+   "定时任务两台机器不能同时跑 → 很重的操作只许一个，行名偏窄已改",
+   "商户每天累计金额上限 → 易误选按次限速，已在 not 指到 S26",
+   "后一步要用前一步结果、顺序错要早发现 → 链上的步骤，对",
+   "扣库存须与订单同事务 → 事务前提，对",
+   "渠道连上前不能扣款 → 装配期/运行期，对",
+   "支付请求发出后不能改金额 → 对象状态，对",
+   "启动时主题没有就建 → 读现状补差，对",
+   "中间件重启后队列要回来 → 记清单重设，对",
+   "转账中途宕机 → S33，对",
+   "处理中订单定时查证 → S34，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "x13「很重的操作同一时刻只许一个」name",
+   "x13「一段时间内最多几次」not",
+   "x13 go 熔断改指 x7/NEW-circuit-breaker-fallback.md",
+   "x14 go「过滤器链编排」由 x3/README.md 改指 x12/S41-merged-filter-chain.md"
+  ]
+ }
+}

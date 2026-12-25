@@ -1,0 +1,413 @@
+[
+ {
+  "id": "Z21-01",
+  "name": "Eureka 实例登记与下线的生命周期（EurekaAutoServiceRegistration、EurekaServiceRegistry）",
+  "what": "应用要等端口确定、能接请求了才向 Eureka 宣告可用；关闭时改为 DOWN，运行中可暂停和恢复。",
+  "fixed": "收到 WebServerInitializedEvent（管理端口的除外）记下端口再 start；端口大于 0 且未在运行时：发 InstancePreRegisteredEvent → serviceRegistry.register（初始化客户端、写初始状态、挂健康检查）→ 发 InstanceRegisteredEvent → 置 running。上下文关闭时 deregister 把状态设为 DOWN。刷新作用域刷新后 stop 再 start 一次。心跳续约和真正的注销请求由 Netflix EurekaClient 做，流程在仓库外。",
+  "slot": "配置 CloudEurekaInstanceConfig（初始状态、是否一启动就 UP）；提供 HealthCheckHandler；监听登记前后两个事件；暂停和恢复走 PauseHandler，落到 setStatus。",
+  "check": "无，仅约定。端口为 0 时静默不登记，没有报错；register 前后的事件监听抛异常会直接向上抛；asyncClientInitialization 打开时初始化放到另一个线程，里面的异常没人接。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+    86,
+    "running"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+    89,
+    "register"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaAutoServiceRegistration.java",
+    144,
+    "WebServerInitializedEvent"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaServiceRegistry.java",
+    74,
+    "setInstanceStatus"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaServiceRegistry.java",
+    95,
+    "DOWN"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/InstanceInfoFactory.java",
+    69,
+    "isInstanceEnabledOnit"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有「先建好、端口就绪后才露面」，下线时改状态摘牌；没有等在用的请求走完再释放这一段排空，下游的注册表缓存多久后看到由仓库外决定。失败时也没有撤销。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "可细分出「对外宣告型」发布：露面是向外部注册中心发一条状态，摘牌不保证调用方立刻看到。"
+ },
+ {
+  "id": "Z21-02",
+  "name": "健康状态汇总成 Eureka 实例状态（EurekaHealthCheckHandler）",
+  "what": "把应用里各个健康检查项的结论合成一个 Eureka 实例状态，让不健康的实例不再被当作可用。",
+  "fixed": "启动时收集容器里全部 HealthContributor 和 ReactiveHealthContributor（跳过 Eureka 自己那一项，免得自己看自己）；被 Netflix 客户端询问时逐个递归取状态，交 StatusAggregator 合成一个，先查固定对照表，再按归一化后的状态码查配置的映射，都没有就记 UNKNOWN；上下文停止后返回 null，不再改状态。多久问一次由 Netflix 库决定。",
+  "slot": "加一个 HealthContributor Bean 就参与表决；换 StatusAggregator；在 eureka.client.healthcheck 相关的状态映射里登记自定义状态码；子类可覆盖 getHealthStatus、mapToInstanceStatus。eureka.client.healthcheck.enabled 打开才装配。",
+  "check": "运行时兜底：映射不到的状态码记 UNKNOWN；某个检查项抛异常没有捕获，会抛给调用方。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaHealthCheckHandler.java",
+    119,
+    "HealthContributor"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaHealthCheckHandler.java",
+    170,
+    "getAggregateStatus"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaHealthCheckHandler.java",
+    141,
+    "getStatus"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaHealthCheckHandler.java",
+    213,
+    "statusMapping"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaDiscoveryClientConfiguration.java",
+    70,
+    "getMapping"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "每个检查项给一个结论、合起来定去留，和裁决栈相符；但「谁说不行就不行」的合并规则在仓库外的 StatusAggregator 里、可整个替换，结果是几档状态而不是放行或拒绝，也不是主流程请求路径上的检查点，而是定时被问。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-03",
+  "name": "Eureka HTTP 传输客户端的三选一（Jersey、WebClient、RestClient）",
+  "what": "Netflix 客户端要一个 HTTP 传输实现；按类路径和开关装配其中一套。",
+  "fixed": "自动装配用互斥条件决定：Jersey 在且未关闭时用 Jersey；否则 eureka.client.webclient.enabled=true 用 WebClient；否则用 RestClient。每套交出 AbstractDiscoveryClientOptionalArgs 加 TransportClientFactories，工厂按端点造 EurekaHttpClient；各实现约定 HTTP 错误码不抛异常，原样装进 EurekaHttpResponse 交给库处理。服务端固定装 Jersey 那一套。",
+  "slot": "自定义 TransportClientFactories、AbstractDiscoveryClientOptionalArgs 或 EurekaHttpClient Bean 即可顶掉默认（ConditionalOnMissingBean）；开关 eureka.client.jersey.enabled、eureka.client.webclient.enabled；TLS 由 eureka.client.tls 配置。",
+  "check": "启动时：开了 webclient 却没有 WebClient 类，WebClientNotFoundConfiguration 构造器抛 IllegalStateException。「错误码不抛异常」仅约定。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/DiscoveryClientOptionalArgsConfiguration.java",
+    98,
+    "WebClientConfiguration"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/DiscoveryClientOptionalArgsConfiguration.java",
+    139,
+    "RestClientConfiguration"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/DiscoveryClientOptionalArgsConfiguration.java",
+    131,
+    "IllegalStateException"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/RestClientTransportClientFactories.java",
+    44,
+    "newTransportClientFactory"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/RestClientTransportClientFactory.java",
+    107,
+    "defaultStatusHandler"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/WebClientEurekaHttpClient.java",
+    238,
+    "ignoreError"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "多套实现按配置和类路径只生效一套，但只在启动时定一次、运行中不能换；接口和使用它的流程在 Netflix 库里，本仓库只负责选和适配。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "可细分出「启动时定型」的策略选择：判据里类路径占一半。"
+ },
+ {
+  "id": "Z21-04",
+  "name": "请求工厂供应接口和请求配置定制回调（EurekaClientHttpRequestFactorySupplier）",
+  "what": "RestClient 传输用的底层 HTTP 客户端怎样建、超时怎样设，留给应用改。",
+  "fixed": "默认实现按 TLS 和超时配置建连接池，先填请求配置缺省值，再把所有 RequestConfigCustomizer 挨个施加到同一个 builder，最后 build；传输工厂只建一次并缓存，shutdown 时关闭。",
+  "slot": "注册 RequestConfigCustomizer Bean 改请求配置；或整个换掉 EurekaClientHttpRequestFactorySupplier Bean。",
+  "check": "编译器（回调签名）；回调来自一个 Set，先后顺序没有保证，也没有事后统一校验。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/DefaultEurekaClientHttpRequestFactorySupplier.java",
+    115,
+    "customize"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/EurekaClientHttpRequestFactorySupplier.java",
+    41,
+    "get"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/EurekaClientHttpRequestFactorySupplier.java",
+    52,
+    "customize"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/RestClientTransportClientFactory.java",
+    123,
+    "eurekaClientHttpRequestFactorySupplier"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "有「框架填缺省、回调改同一个对象」；回调次序不固定（Set 注入），改完没有统一校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-05",
+  "name": "从容器里挑一个不带负载均衡的 HTTP builder（EurekaClientBuilderSuppliers）",
+  "what": "访问 Eureka 的 HTTP 客户端不能用带 @LoadBalanced 的 builder（它本身要靠服务发现），又要尊重应用自己定制的 builder。",
+  "fixed": "第一次用时：列出父子容器里所有同类型 Bean，排除带 @LoadBalanced 的；一个都没有就用框架新建的；只有一个就用它；否则看唯一的 @Primary；再按 @Order、@Priority 取最靠前的；并列就报错。结果缓存为单例。RestClient 和 WebClient 两种共用。",
+  "slot": "应用声明自己的 RestClient.Builder 或 WebClient.Builder Bean，用 @Primary 或 @Order 表明优先。",
+  "check": "运行时（首次取 builder 时）抛 NoUniqueBeanDefinitionException。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/EurekaClientBuilderSuppliers.java",
+    68,
+    "LoadBalanced"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/EurekaClientBuilderSuppliers.java",
+    75,
+    "selectHighestPriorityBeanName"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/EurekaClientBuilderSuppliers.java",
+    94,
+    "NoUniqueBeanDefinitionException"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/EurekaClientBuilderSuppliers.java",
+    61,
+    "resolveNonLoadBalancedBuilder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "选法是「先按标记排除，再按优先级取唯一一个，并列即错，没有就用自建的」：没有钥匙、不由配置指定、也不让候选认领，现有四个变体都对不上；固定流程只是一次选取。",
+  "also": [],
+  "refine": "可细分出「按排除条件加优先级在候选里选唯一一个」。"
+ },
+ {
+  "id": "Z21-06",
+  "name": "管理端点地址的计算策略（ManagementMetadataProvider）",
+  "what": "登记时要给出状态页和健康检查的地址，它们随管理端口和各级上下文路径而变。",
+  "fixed": "装配实例配置时用端口和路径调一次 get；返回值非空就写入状态页、健康检查地址和 management.port 元数据；返回 null（随机端口）就退回只拼路径前缀。",
+  "slot": "声明自己的 ManagementMetadataProvider Bean，或子类覆盖默认实现的 getHealthCheckUrl。",
+  "check": "编译器；默认实现拼出的地址非法时启动抛 IllegalStateException。自定义实现的返回值不检查。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/metadata/ManagementMetadataProvider.java",
+    28,
+    "get"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaClientAutoConfiguration.java",
+    196,
+    "managementMetadataProvider"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/metadata/DefaultManagementMetadataProvider.java",
+    42,
+    "isRandom"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/EurekaClientAutoConfiguration.java",
+    141,
+    "ManagementMetadataProvider"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个方法的接口，启动时整个换掉一份实现；不存在多家并存、按规则选一家。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-07",
+  "name": "Eureka 服务端的启动与关闭顺序（EurekaServerInitializerConfiguration、EurekaServerBootstrap）",
+  "what": "服务端要先把自身上下文建好、从对等节点抄来登记表，之后才开始对外服务。",
+  "fixed": "SmartLifecycle.start 起一个线程：注册编解码转换器 → 按需启动 AWS 绑定 → 初始化上下文持有者 → registry.syncUp → openForTraffic（条数为 0 时用默认值）→ 注册监控 → 发 RegistryAvailable 和 ServerStarted 事件。关闭时关监控、AWS 绑定、服务端上下文。同步和放开流量的实现在 Netflix 库。",
+  "slot": "@EnableEurekaServer 放进标记 Bean 才启用；子类可覆盖 initEurekaServerContext、destroyEurekaEnvironment、isAws；监听两个启动事件。",
+  "check": "运行时：初始化抛异常只在启动线程里记日志，应用继续运行，isRunning 保持 false。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerInitializerConfiguration.java",
+    67,
+    "contextInitialized"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+    111,
+    "syncUp"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+    112,
+    "openForTraffic"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerBootstrap.java",
+    95,
+    "initEurekaServerContext"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerInitializerConfiguration.java",
+    92,
+    "contextDestroyed"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EnableEurekaServer.java",
+    39,
+    "EurekaServerMarkerConfiguration"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有「先抄好登记表、最后才放开流量」；关闭时没有先摘牌再等用完；启动在独立线程里，失败不拦住应用。",
+  "also": [
+   "X12/S20",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-08",
+  "name": "服务端登记表事件（InstanceRegistry 与 EurekaInstance*Event）",
+  "what": "别的模块想知道实例的登记、续约、下线，但登记表是 Netflix 库里的类。",
+  "fixed": "子类覆盖 register、renew、cancel、internalCancel：先调父类完成操作，成功才发对应的 Spring 事件（登记无返回值，调完即发）；事件带 replication 标记区分是否来自对等节点。",
+  "slot": "监听 EurekaInstanceRegisteredEvent、RenewedEvent、CanceledEvent；框架内的实例指标就是这样订阅的。",
+  "check": "无，仅约定：监听者改不了结果；Spring 默认同步派发，监听者抛异常时登记表已经改过。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+    82,
+    "register"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+    127,
+    "EurekaInstanceRegisteredEvent"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/InstanceRegistry.java",
+    148,
+    "publishEvent"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/EurekaInstanceMonitor.java",
+    68,
+    "EurekaInstanceRegisteredEvent"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z21-09",
+  "name": "对等节点复制客户端的装配和附加过滤器（RefreshablePeerEurekaNodes）",
+  "what": "服务端之间同步登记表用的客户端要带压缩和身份头，应用还要能加自己的过滤器（如认证）；节点列表要能随配置变化更新。",
+  "fixed": "每个节点：按配置建 Jersey 客户端 → 挂压缩过滤器 → 挂 ReplicationClientAdditionalFilters 里的过滤器 → 挂身份头过滤器 → 包成 PeerEurekaNode。收到 EnvironmentChangeEvent 且改动了地址相关的键就重算节点列表（用 DNS 取地址时不做）。复制本身在 Netflix 库。",
+  "slot": "声明 ReplicationClientAdditionalFilters Bean 放进 ClientRequestFilter；或整个换掉 PeerEurekaNodes Bean。",
+  "check": "启动时或刷新时：建客户端失败包成 RuntimeException 抛出；过滤器内容不检查。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerAutoConfiguration.java",
+    425,
+    "createPeerEurekaNode"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerAutoConfiguration.java",
+    485,
+    "additionalFilters"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerAutoConfiguration.java",
+    185,
+    "replicationClientAdditionalFilters"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/EurekaServerAutoConfiguration.java",
+    498,
+    "updatePeerEurekaNodes"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/ReplicationClientAdditionalFilters.java",
+    35,
+    "getFilters"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "框架先装好客户端、在固定位置把登记的东西挂上去；但只能往里添过滤器，登记靠整个换掉一个持有集合的 Bean，没有多方各自回调，也没有事后校验。",
+  "also": [
+   "X17/S39"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z21-10",
+  "name": "实例指标的标签提供者（EurekaInstanceTagsProvider）",
+  "what": "服务端按标签统计在册实例数，标签怎么取留给应用定。",
+  "fixed": "监听登记、续约、下线事件，交给任务执行器：取全部实例按 tagProvider 给的标签分组计数，整体覆盖 MultiGauge。",
+  "slot": "声明 EurekaInstanceTagsProvider Bean 顶掉默认的（应用名加状态）。eureka.server.metrics.enabled=true 才装配。",
+  "check": "编译器；返回值不检查。",
+  "anchors": [
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/EurekaInstanceTagsProvider.java",
+    30,
+    "eurekaInstanceTags"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/EurekaInstanceMonitor.java",
+    85,
+    "tagProvider"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/EurekaInstanceMonitor.java",
+    89,
+    "register"
+   ],
+   [
+    "spring-cloud-netflix/spring-cloud-netflix-eureka-server/src/main/java/org/springframework/cloud/netflix/eureka/server/metrics/DefaultEurekaInstanceTagsProvider.java",
+    32,
+    "eurekaInstanceTags"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个方法的接口，启动时换一份实现；没有多家并存和选择规则。",
+  "also": [],
+  "refine": ""
+ }
+]

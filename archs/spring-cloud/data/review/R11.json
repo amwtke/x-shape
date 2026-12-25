@@ -1,0 +1,211 @@
+{
+ "shape": "X07",
+ "verdicts": [
+  {
+   "id": "Z02-10",
+   "verdict": "keep",
+   "variant": "S12",
+   "fit": "部分",
+   "why": "RetryLoadBalancerInterceptor.java:78-134 用 RetryTemplate 包住挑实例加发请求，策略在 BlockingLoadBalancedRetryPolicy.java:68-87 先记同实例次数、满了清掉已选实例换下一个，两级各自计数；换实例由本仓库决定。",
+   "gap": "S12 部分（原实例重试、再换实例）：级写死为两级，不能登记新手段，每级只有次数没有时限；循环本身是 Spring Retry 的 RetryTemplate。"
+  },
+  {
+   "id": "Z02-11",
+   "verdict": "keep",
+   "variant": "S12",
+   "fit": "部分",
+   "why": "RetryableLoadBalancerExchangeFilterFunction.java:95-99 建两份重试规格，162 行内层发给同一实例、外层重新挑实例；196-205 换实例时同实例计数清零。与阻塞版代码各写一份，不合并。",
+   "gap": "S12 部分（原实例重试、再换实例）：级写死为两级，不能登记新手段，每级只有次数没有时限；两层循环是 Reactor 的 retryWhen。"
+  },
+  {
+   "id": "Z04-15",
+   "verdict": "merge",
+   "into": "Z02-10",
+   "why": "BlockingLoadBalancedRetryPolicy.java:68-87 就是 Z02-10 那条流程里的策略实现：接口和循环在 commons，实现在 loadbalancer 模块，同一段固定流程。"
+  },
+  {
+   "id": "Z22-10",
+   "verdict": "keep",
+   "variant": "S12",
+   "fit": "部分",
+   "why": "RetryableFeignBlockingLoadBalancerClient.java:106-177 自己写了一份挑实例、改写地址、按状态码抛错进下一轮的循环体，策略复用 commons 的两级计数（216 行）。代码独立于 RestTemplate 拦截器，不合并，判法相同。",
+   "gap": "S12 部分（原实例重试、再换实例）：级写死为两级，不能登记新手段，每级只有次数没有时限；循环本身是 Spring Retry 的 RetryTemplate。"
+  },
+  {
+   "id": "Z05-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConfigServerConfigDataLoader.java:320-399 自己写 for 循环换下一个地址，353/367/377 按异常种类和 MultipleUriStrategy 决定换不换；ConfigServicePropertySourceLocator.java:271 起另抄一份，DefaultConfigResourceClient.java:148-164 第三份。扩展处只有配置。",
+   "gap": "换对端重试：同一请求原样发给下一个对等地址，不在原地址重试、代价不加重，所以不归 S12；也没有版本凭据，不是 S13。没有代码扩展点，循环三处各写一份。"
+  },
+  {
+   "id": "Z05-05",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConfigClientRetryBootstrapper.java:37-40 在 fail-fast 且 retry.enabled 时用模板套住整次装载；RetryTemplateFactory.java:36-85 只做参数校验和建指数退避策略，循环不在本仓库。",
+   "gap": "退避重试（整段动作）：隔一会儿原样再做，不是 S12、S13。循环在 Spring Framework 的 RetryTemplate，本仓库只决定何时套、套在哪、次数和间隔。"
+  },
+  {
+   "id": "Z05-06",
+   "verdict": "drop",
+   "why": "ConfigServerConfigDataLoader.java:210-223 和 ConfigServicePropertySourceLocator.java:183-188 只是按 fail-fast（或 optional:）抛异常或告警返回，一个开关两条出路，没有重试、升级或可填的处置，够不上机制。Loader 96-104 行把异常推迟到引导上下文关闭时抛，只是这个开关的实现细节。"
+  },
+  {
+   "id": "Z08-05",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConsulAutoConfiguration.java:263-269 只用 RetryInterceptorBuilder 配次数和退避；ConsulPropertySourceLocator.java:73、79 和 ConsulAutoServiceRegistration.java:69 贴 @Retryable 指向它，ConsulRetryBootstrapper.java:52-70 同样交给库的模板。按仓库外流程从严降级。",
+   "gap": "退避重试（整段动作）：隔一会儿原样再做，不是 S12、S13。循环在 Spring Retry（拦截器和 RetryTemplate），本仓库只配次数间隔并指定包哪些方法；被包方法能否重做没有检查。"
+  },
+  {
+   "id": "Z14-02",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "RetryGatewayFilterFactory.java:243-248 状态码路径自己判次数、状态、方法、总时限并自己算退避后 reset；251-289 异常路径给 Reactor 的 Retry 填判定和轮间清理；396-409 启动时校验。每轮放不放行、轮间清什么都是本仓库代码。",
+   "gap": "退避重试（按结果放行重发）：原样重发同一请求，没有版本凭据也不换手段，不是 S12、S13。迭代驱动是 Reactor 的 retryWhen/repeatWhen，可否重发的判定、轮次计数和清场在本仓库。"
+  },
+  {
+   "id": "Z14-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "SpringCloudCircuitBreakerFilterFactory.java:107-145 固定了指定状态码当失败、清状态、reset、改写到回退地址、重新分发；160 行抽象钩子由 Resilience4J 子类 41-52 实现超时回 504、打开回 503。",
+   "gap": "熔断回退：不重试、不逐级升级，失败后只有一级回退或固定错误码；要不要放请求由外部熔断库按历史失败率定，两个现有变体都没有。"
+  },
+  {
+   "id": "Z16-06",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "GatewayRetryFilterFunctions.java:80-93 与 FrameworkRetryFilterFunctions.java:69-82 每轮缓存请求体、关掉上次响应、按状态和方法抛 RetryException；Framework 版 143-185 自己计次判定。两套引擎同一流程。",
+   "gap": "退避重试（按结果放行重发）：原样重发同一请求，不是 S12、S13。迭代和退避睡眠在 Spring Retry 或 Spring Framework 的 RetryTemplate，每轮动作和可否重发的判定在本仓库。"
+  },
+  {
+   "id": "Z16-07",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "CircuitBreakerFilterFunctions.java:86-144 在熔断器里跑下游、指定状态码当失败，没有回退路径按异常类别定状态码，有则记下异常并 forward；179 行断言只许 forward。和 Z14-08 是同一种情况，同样判。",
+   "gap": "熔断回退：只有正常调用和回退两条路，没有逐级次数时限，不归 S12；熔断状态机在外部库。"
+  },
+  {
+   "id": "Z18-05",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ConfigDataRetryableConfigMapPropertySourceLocator.java:42-46、57 只是建 spring-retry 模板套 locate；KubernetesBootstrapConfiguration.java:64-69 按开关给同名拦截器或 NeverRetryPolicy 版。fabric8 与 client 的定位器靠 @Retryable 指向它。",
+   "gap": "退避重试（整段动作）：隔一会儿原样再做，不是 S12、S13。循环在 Spring Retry，本仓库只决定何时套、套在哪。"
+  },
+  {
+   "id": "Z23-09",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "AbstractBinder.java:193-236 把属性翻成 RetryPolicy 或取用户的 @StreamRetryTemplate bean；DefaultPollableMessageSource.java:374-392 耗尽后调 recoveryCallback。耗尽后是收场不是换手段，故由 S12 改为退避重试。",
+   "gap": "退避重试（整段动作）加耗尽后转错误通道：第二步不再尝试达成原目标，不算 S12 的一级。循环在 Spring Framework 的 RetryTemplate（推送式消费端由 Spring Integration 驱动）。"
+  },
+  {
+   "id": "Z24-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "BindingService.java:203-219 失败后自己用调度器按固定间隔重新排队直到成功，452-457 配置类异常直接抛；489-519 占位对象用锁处理解绑与迟到成功。扩展点是绑定器的 bind。",
+   "gap": "后台固定间隔重试：没有调用者在等、次数不设上限，先交占位对象；不是 S12、S13。"
+  },
+  {
+   "id": "Z25-02",
+   "verdict": "drop",
+   "why": "KafkaTopicProvisioner.java:209-223 建 RetryTemplate，312、521、676 行拿它包本类自己写死的元数据查询和建主题；可换的只是整个重试器。循环在 Spring Framework，是库的一次内部使用，不是给别人接的机制。"
+  },
+  {
+   "id": "Z25-05",
+   "verdict": "merge",
+   "into": "Z23-09",
+   "why": "KafkaMessageChannelBinder.java:763-776 调的就是 Z23-09 的 buildRetryTemplate 和核心的 recoverer；事务分支 783-829、974 行也只是把同一组属性配给 Spring Kafka 的回滚后处理器。循环都在仓库外，本处只做装配选择；死信部分另有 Z25-06。"
+  },
+  {
+   "id": "Z25-06",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "KafkaMessageChannelBinder.java:1334 起写原主题、位点、异常头，1455-1457 按解析器、dlqName、缺省定目标；DlqSender 1809-1831 限时等发送结果，失败抛错，成功后手工确认。本段自己不重试。",
+   "gap": "耗尽后转死信：只是重试耗尽后的收场，保留出处转存、发成功才确认；没有重试和升级，S12、S13 都没讲这一步。"
+  },
+  {
+   "id": "Z26-11",
+   "verdict": "drop",
+   "why": "InteractiveQueryService.java:86-91 只按配置的次数间隔建 RetryTemplate，114 行包本类写死的查找状态存储；可改的只有查询参数。循环在 Spring Framework，和 Z25-02 同样判。"
+  },
+  {
+   "id": "Z27-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "RabbitMessageChannelBinder.java:709 起的处理器自己加异常头、发布、按确认方式等结果，MANUAL 时再确认原消息；855、920 附近另两条路是拒收不重投。和 Z25-06 同一种收场，由 S12 改过来。",
+   "gap": "耗尽后转死信（或拒收交给 broker 死信）：走哪条由配置在绑定时定死，没有代码扩展点；进程内重试不在这段。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围：data/files/Z*.txt 的 2219 个文件。宽搜 retry|backoff|reconnect|failover|attempt|sleep|while(true)|DeadLetter|Dlq|fallback|CircuitBreaker|Retryer|onErrorResume|repeatWhen|.recover（去掉 import 和注释行）：2510 行、239 个文件；按文件过了命中数清单。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 110 个文件里命中 3 个（SSLContextFactory 空口令再试一次、OAuth2LoadBalancerClientAutoConfiguration 按条件装配、FunctionClassUtils 仅异常文字），看了命中行，都不是机制。",
+  "retryWhen|repeatWhen|new RetryTemplate|RetryTemplate.builder|@Retryable|.retry(：逐行看过；本单元条目以外的 RabbitMessageChannelBinder:1073（只把 Boot 属性配给库）、SupplierExporter:113（写死 retryWhen，已在 Z11-10）、HealthCheck 的 repeatWhen（周期探活，Z04-07）、两个熔断器实现（CircuitBreaker 接口的实现，Z02-01/Z04-14）都不另立。",
+  "打开看过正文：JGitEnvironmentRepository（main 退 master 的一次性退路、删残留 index.lock，非重试机制，Z06-06）、TtlScheduler（下次心跳再试并重新登记，Z08-01）、LeaderElection 的重新参选（Z20-08）、TaskJobLauncherApplicationRunner（失败作业沿用旧参数重启，一次性判断）、SingleInstanceTaskListener（等锁，Z29-04）、CustomRuntimeEventLoop 异常处理（Z11-05）、CuratorFactory（重试策略交给 Curator）、FeignClientsConfiguration（缺省 Retryer.NEVER_RETRY）。",
+  "熔断回退同类：FeignCircuitBreaker（Z22-03，记在 X12/S41）、HTTP 接口客户端降级（Z02-04，记在 X01/S02）、TimeLimiter 超时回退（Z04-12，记在 X16/S36）已有条目、主归属在别处，不重复补。结论：本构形没有要补的。",
+  "S13：搜 @Version|optimistic|compareAndSet|compareAndSwap|ConcurrentModification|OptimisticLock|ModifyIndex|resourceVersion|replace(k,old,new)|BadVersion|LockFailed。没有「读、算、带凭据提交、冲突整段重做」的循环。最像的是 CircuitBreakerRetryPolicy.java:119-181 的 CAS 改熔断状态（输了不重做，且是状态机，Z04-14）和 FluxFirstNonEmptyEmitting 的 CAS 抢胜出（输了就退出）；差的都是冲突后整段重做。ModifyIndex/resourceVersion 只是读回的字段或监听起点。"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "退避重试（整段动作）",
+   "rule": "重做的单位是不是调用方给的整段「做一次」，能否再来只看它抛的异常，外面套一个有次数和退避的重试器？",
+   "ids": [
+    "Z05-05",
+    "Z08-05",
+    "Z18-05",
+    "Z23-09"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "退避重试（按结果放行重发）",
+   "rule": "重发的是不是替别人转发的请求：每轮要按方法、状态码、异常判定可否重发，并在轮间清掉上一次的响应？",
+   "ids": [
+    "Z14-02",
+    "Z16-06"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "熔断回退",
+   "rule": "失败后是不是不再试原目标，而是按历史失败状况决定是否放行，并转到一个回退处理或固定错误码？",
+   "ids": [
+    "Z14-08",
+    "Z16-07"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "耗尽后转死信",
+   "rule": "最后一步是不是把原消息连同出处和异常转存到别处（或拒收让中间件转存），原目标就此放弃？",
+   "ids": [
+    "Z25-06",
+    "Z27-04"
+   ]
+  },
+  {
+   "variant": "S12",
+   "name": "原实例重试、再换实例",
+   "rule": "是不是先在原对端试够次数、再换对端，两级各有自己的计数和上限？（只轮换地址、不在原地址重试的不算。）",
+   "ids": [
+    "Z02-10",
+    "Z02-11",
+    "Z22-10"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,611 @@
+{
+ "unit": "V08",
+ "results": [
+  {
+   "id": "Z06-05",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractScmEnvironmentRepository.java:96-118 按倒序标签逐个取数、合并、最后清理，:123 的 getLocations 由 JGit 和 SvnKit 两个子类实现；失败按 :110 的开关决定中止。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AbstractScmEnvironmentRepository.java",
+     95,
+     117
+    ],
+    "slot": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/SvnKitEnvironmentRepository.java",
+     88,
+     116
+    ],
+    "check": [
+     "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/AbstractScmEnvironmentRepository.java",
+     107,
+     115
+    ]
+   }
+  },
+  {
+   "id": "Z10-04",
+   "verdict": "move",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry.java:376-401 按名字串逐个 andThen，但 :818 是把后一段的 doApply 套在前一段外面，没有步骤间共享的上下文；:816-817 关的是两段的出参转换，入参转换仍逐段做；:840 的报错只在后一段有返回值时走到。",
+   "fix": {
+    "gap": "步骤不靠共享上下文传话，而是函数套函数，上一段返回值直接作下一段入参；没有提前结束、按单跳过和统一记录每步结果。",
+    "fixed": "按竖线拆名字，逐个取包装器，用 andThen 依次接上；每一段仍各自做入参转换，出参转换在各段关掉、由组合后的外层包装器统一做一次；算出组合后的类型（Supplier/Function/Consumer）。任一名字在已登记函数里找不到则 compose 返回 null。",
+    "check": "运行时（组合时）：自己接自己抛 IllegalArgumentException；前一段是 Consumer、后一段有返回值时抛 IllegalArgumentException；多元组参数抛 UnsupportedOperationException。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     376,
+     401
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/HeaderEnricher.java",
+     74,
+     104
+    ],
+    "check": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     793,
+     804
+    ]
+   }
+  },
+  {
+   "id": "Z10-06",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "SimpleFunctionRegistry.java:891-921 是写死的几步；带回消息头发生在按种类调用那一步里面（:1108 的 enrichInvocationResultIfNecessary），早于存结果和转出参，不在最后。",
+   "fix": {
+    "fixed": "apply 可先走环绕包装；doApply 依次：按声明类型套 Flux/Mono、转入参（记住原消息）、按种类调用（路由或组合、Supplier、Consumer、Function；Function 这一步里顺带把原消息头带到结果上）、有后处理器时存下未转换的结果、转出参。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     891,
+     921
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     716,
+     736
+    ],
+    "check": [
+     "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+     1259,
+     1266
+    ]
+   }
+  },
+  {
+   "id": "Z11-05",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CustomRuntimeEventLoop.java:137-175 是取事件、定位、调用、回写的单线程循环，:171-173 统一上报；CustomRuntimeInitializer.java:56-64 只有 _HANDLER 加载类失败才返回 true，能加载但不是 FunctionInvoker 时走到 :67 返回 false。",
+   "fix": {
+    "slot": "使用者只提供函数 Bean；未开启 web 导出、且环境变量 _HANDLER（冒号前部分）非空又不能当类名加载时，CustomRuntimeInitializer 自动登记这个循环。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+     137,
+     176
+    ],
+    "slot": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeInitializer.java",
+     37,
+     49
+    ],
+    "check": [
+     "spring-cloud-function/spring-cloud-function-adapters/spring-cloud-function-adapter-aws/src/main/java/org/springframework/cloud/function/adapter/aws/CustomRuntimeEventLoop.java",
+     297,
+     309
+    ]
+   }
+  },
+  {
+   "id": "Z14-11",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CacheKeyGenerator.java:46-49 是静态清单，:120-130 依次拼接再接排序后的 Vary 头；KeyValueGenerator.java:28 包内可见，有四种实现，没人拦漏项（:49-54 空值按空串）。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/keygenerator/CacheKeyGenerator.java",
+     120,
+     131
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/keygenerator/HeaderKeyValueGenerator.java",
+     45,
+     56
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z14-12",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ResponseCacheManager.java:81-86 在构造时写死五个 mutator，:130 和 :170 未命中、命中两条路都依次跑；没有检查，清单外部加不进去。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/ResponseCacheManager.java",
+     76,
+     87
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/postprocessor/SetStatusCodeAfterCacheExchangeMutator.java",
+     29,
+     37
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z17-06",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "ProxyExchangeHandlerFunction.java:90-125 步骤写死在 handle 里，可插的是 :91 的地址解析和 :103、:120 的头过滤清单；:67 解析不出地址抛异常；自动配置里 bean 带 ConditionalOnMissingBean。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/ProxyExchangeHandlerFunction.java",
+     90,
+     126
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/RemoveHopByHopRequestHeadersFilter.java",
+     50,
+     65
+    ],
+    "check": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/handler/ProxyExchangeHandlerFunction.java",
+     62,
+     69
+    ]
+   }
+  },
+  {
+   "id": "Z18-02",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "NamedSourceData.java:47-103、LabeledSourceData.java:46-81 两个 final compute 流程同构；但按 profile 拼名字只在 Named 版 :58-62，Labeled 版 :53 直接按标签取数。",
+   "fix": {
+    "fixed": "compute 是 final：按名字取时先收集要找的名字（含 profile 变体），按标签取时直接用标签 → 调 dataSupplier → 生成来源名 → 按前缀种类 DEFAULT、KNOWN、DELAYED 三选一摊平 → 出异常时 failFast 就抛 IllegalStateException，否则返回带失败标记的数据。单个对象内部：唯一的 yml/properties 条目整体当文件解析，多条目时按 profile 权重排序后覆盖。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/NamedSourceData.java",
+     57,
+     91
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/NamedSecretContextToSourceDataProvider.java",
+     46,
+     62
+    ],
+    "check": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/config/NamedSourceData.java",
+     93,
+     103
+    ]
+   }
+  },
+  {
+   "id": "Z18-04",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "KubernetesConfigDataLocationResolver.java:81-97 是固定顺序，只有 :100 的 registerBeans 可填；:120 用的是 StandardEnvironment（带系统属性和环境变量），不是只含那三样；ConfigUtils.java:301 的监听挂在引导上下文关闭上。",
+   "fix": {
+    "fixed": "isResolvable、resolve、resolveProfileSpecific 都是 final：认前缀且在 Kubernetes 上 → 绑定各配置属性并登记进引导上下文 → 另造一个临时环境（系统属性和环境变量之外补上应用名、命名空间，并设活动 profile）→ 调 registerBeans → 产出资源。装载器从引导上下文按类型取密钥、配置映射两个定位器，读出后给属性源打 profile 特定等选项。引导期登记的对象在引导上下文关闭时注册成正式 Bean。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/configdata/KubernetesConfigDataLocationResolver.java",
+     77,
+     98
+    ],
+    "slot": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-client-config/src/main/java/org/springframework/cloud/kubernetes/client/config/KubernetesClientConfigDataLocationResolver.java",
+     43,
+     76
+    ],
+    "check": [
+     "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/configdata/KubernetesConfigDataLoader.java",
+     46,
+     54
+    ]
+   }
+  },
+  {
+   "id": "Z23-05",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractMessageChannelBinder.java:327-369 和 :373-469 两段都在失败时调清理方法；只有前一段把异常包成 BinderException（:356-368），后一段 :465-468 只接 RuntimeException 并原样抛出。",
+   "fix": {
+    "check": "编译器查抽象方法；造发送处理器阶段的异常包成 BinderException（BinderException、ProvisioningException 原样抛），启动、订阅阶段的运行时异常清理后原样抛；输出目标不是可订阅通道也不是 FluxMessageChannel 时抛 IllegalStateException。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     327,
+     355
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream-test-binder/src/main/java/org/springframework/cloud/stream/binder/test/TestChannelBinder.java",
+     142,
+     151
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     356,
+     369
+    ]
+   }
+  },
+  {
+   "id": "Z23-06",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractMessageChannelBinder.java:619-692 顺序与描述一致，:694-715 停端点、拆错误设施后按类型抛出；:844 抽象方法由各绑定器实现。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     619,
+     635
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream-test-binder/src/main/java/org/springframework/cloud/stream/binder/test/TestChannelBinder.java",
+     153,
+     177
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     694,
+     715
+    ]
+   }
+  },
+  {
+   "id": "Z25-09",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractKafkaBinderHealthIndicator.java:105-134 固定查主题、调子类、合并；全仓库主代码只有 KafkaBinderHealthIndicator.java:47 一个子类，Kafka Streams 绑定器并没有继承它。",
+   "fix": {
+    "what": "Kafka 绑定器的健康检查骨架：查在用主题的分区有没有主，再并上绑定器自己的运行状态。",
+    "slot": "子类实现 getTopicsInUse、buildBinderSpecificHealthDetails、createHealthBinderExecutorService（框架自带只有 KafkaBinderHealthIndicator 一个子类）；应用声明 KafkaBinderHealth 类型的 bean 可整个替换自带指示器。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/AbstractKafkaBinderHealthIndicator.java",
+     104,
+     134
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaBinderHealthIndicator.java",
+     58,
+     74
+    ],
+    "check": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/common/AbstractKafkaBinderHealthIndicator.java",
+     78,
+     88
+    ]
+   }
+  },
+  {
+   "id": "Z28-08",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractAvroMessageConverter.java:78-124 两个方向步骤固定，:126-130 三个抽象方法；:99、:120 只接 IOException，其它运行时异常原样向外抛。",
+   "fix": {
+    "fixed": "解码：解析内容类型，取写入方模式，取读取方模式，交 AvroSchemaServiceManager 读；编码：取写出模式，取对应 DatumWriter，二进制写出。读写中的 IOException 包成 MessageConversionException。",
+    "check": "编译器要求实现三个抽象方法；运行时 IOException 抛 MessageConversionException，其它异常原样抛出。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AbstractAvroMessageConverter.java",
+     78,
+     103
+    ],
+    "slot": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AvroSchemaMessageConverter.java",
+     106,
+     120
+    ],
+    "check": [
+     "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-client/src/main/java/org/springframework/cloud/stream/schema/registry/avro/AbstractAvroMessageConverter.java",
+     106,
+     124
+    ]
+   }
+  },
+  {
+   "id": "Z29-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "TaskLifecycleListener.java:193 要求 listenerFailed 或 started 才收尾，started 在 :412 即 doTaskStart 返回后才置位，所以建记录阶段抛错只记日志；:234 取的是开始监听器的异常，应用启动失败的异常不参与 ExitCodeGenerator 判断。",
+   "fix": {
+    "fixed": "容器启动阶段建记录（给了 executionid 就认领已有记录，要求存在且未结束）→ 调开始监听器；收到就绪、启动失败事件或容器停止时结束：定结束时间和错误信息 → 算退出码（ExitCodeEvent 优先；否则开始监听器或应用启动失败时取非零：监听器异常是 ExitCodeGenerator 就用它的值，其余为 1）→ 调失败、结束监听器 → 写库 → 按配置关容器。结束只做一次。开始监听器抛错时先走一遍结束再抛出；建记录本身抛错只记一条错误日志后抛出。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+     192,
+     216
+    ],
+    "slot": [
+     "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskExecutionListener.java",
+     34,
+     53
+    ],
+    "check": [
+     "spring-cloud-task/spring-cloud-task-core/src/main/java/org/springframework/cloud/task/listener/TaskLifecycleListener.java",
+     272,
+     285
+    ]
+   }
+  },
+  {
+   "id": "Z30-06",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "VaultPropertySourceLocatorSupport.java:70-80 与 :112-126 是排序后逐个建属性源的模板，:165 抽象方法有普通和带租约两个实现；:117 按注解顺序排序。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultPropertySourceLocatorSupport.java",
+     112,
+     127
+    ],
+    "slot": [
+     "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/LeasingVaultPropertySourceLocator.java",
+     75,
+     84
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-12",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "RestartEndpoint.java:183-199 pause 正序、resume 倒序，:142-156 停组件、关上下文、重跑、重新收集；doPause 循环没有任何捕获或回退，resume 是单独的端点操作。",
+   "fix": {
+    "gap": "有正做和倒着撤的对称清单，但撤销不由失败触发：中途抛错框架不倒退，resume 是另一条独立的运维命令，不是失败回滚的一部分。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-commons/spring-cloud-context/src/main/java/org/springframework/cloud/context/restart/RestartEndpoint.java",
+     183,
+     199
+    ],
+    "slot": [
+     "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/serviceregistry/EurekaPauseHandler.java",
+     40,
+     49
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-02",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "AbstractBindingLifecycle.java:64-71 失败时 :119-128 倒序解绑含失败项；但 BindingService.java:187-199 在重试间隔大于 0（BindingServiceProperties.java:62 缺省 30 秒）时把绑定异常接住改为稍后重试，回滚到不了。",
+   "fix": {
+    "check": "启动时：Bindable 抛出运行时异常则回滚并让启动失败，回滚中的错误记为 suppressed。注意缺省开着绑定重试（间隔 30 秒），绑定器抛的异常除 IllegalState/IllegalArgument 外多半在 BindingService 里接住、稍后重试，不触发回滚。Bindable 漏写解绑方法没人拦（缺省什么也不做）。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/AbstractBindingLifecycle.java",
+     62,
+     74
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/AbstractBindableProxyFactory.java",
+     90,
+     104
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/AbstractBindingLifecycle.java",
+     119,
+     129
+    ]
+   }
+  },
+  {
+   "id": "Z24-03",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "BindingService.java:129-171 只有消费端按目的地、实例号循环并在异常时解绑；:273-300 的 bindProducer 只绑一个、没有撤回；:187-199、:350-359 缺省把绑定异常接住改为 LateBinding 重试。",
+   "fix": {
+    "fixed": "按绑定名选绑定器；支持扩展属性就并进通用属性。消费端按目的地（逗号分隔）和分区实例号逐个绑定，任一抛错就把本次已绑上的 stop、unbind 再抛出；生产端只绑一个，没有撤回。开着绑定重试时（缺省 30 秒），绑定异常（IllegalState/IllegalArgument 在重试时除外）先换成 LateBinding 占位、稍后再绑。成功后记进 consumerBindings / producerBindings。",
+    "check": "启动时：消费端绑定抛出的异常在撤回已绑项后原样抛出；解绑时名字不在台账里只打 warn。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/BindingService.java",
+     134,
+     173
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/Binder.java",
+     59,
+     70
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binding/BindingService.java",
+     393,
+     409
+    ]
+   }
+  },
+  {
+   "id": "R09+1",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "KafkaStreamsBinderUtils.java:157 建工厂即记进目录，:249-264 绑定级停流后逐个 destroy，StreamsBuilderFactoryManager.java:131-133 整体停机再清一遍；漏记无人查。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderUtils.java",
+     249,
+     265
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBindingInformationCatalogue.java",
+     210,
+     218
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-03",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "NettyRoutingFilter.java:157-158、:187 登记到 exchange 属性，NettyWriteResponseFilter.java:89-139 等链完成后写出并在已提交、取消、出错时关连接，ServerWebExchangeUtils.java:224-239 的 reset 由重试和熔断调用。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyWriteResponseFilter.java",
+     113,
+     141
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/NettyRoutingFilter.java",
+     152,
+     169
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-05",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServerWebExchangeUtils.java:393-410 读一次缓存、:418-431 归还，RemoveCachedBodyFilter.java:29 用 doFinally 兜底，RoutePredicateHandlerMapping.java:104 处理没匹配到的情况；并入的 CacheRequestBody 工厂 :79 走的就是这套入口。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/ServerWebExchangeUtils.java",
+     393,
+     411
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/AdaptCachedBodyGlobalFilter.java",
+     58,
+     71
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z13-17",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ObservedRequestHttpHeadersFilter.java:74-79 开始并存入，ObservedResponseHttpHeadersFilter.java:57-58 停掉置标记，ObservationClosingWebExceptionHandler.java:40-53 没标记时记错停掉再抛。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/observation/ObservedRequestHttpHeadersFilter.java",
+     66,
+     80
+    ],
+    "slot": [
+     "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/observation/GatewayObservationConvention.java",
+     28,
+     35
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-12",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DefaultPollableMessageSource.java:367-431 处理、按异常重投或进错误通道，finally 里 autoAck 并跑完成回调；AbstractMessageChannelBinder.java:819-823 缺省抛不支持，:733 Assert 类型。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultPollableMessageSource.java",
+     393,
+     431
+    ],
+    "slot": [
+     "spring-cloud-stream/core/spring-cloud-stream-test-binder/src/main/java/org/springframework/cloud/stream/binder/test/TestChannelBinder.java",
+     179,
+     186
+    ],
+    "check": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+     730,
+     741
+    ]
+   }
+  },
+  {
+   "id": "Z25-11",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "KafkaMessageChannelBinder.java:1301-1305 无事务时按目的地登记，:1311-1332 解绑和销毁时整组归还，:1876-1897 用 compareAndSet 保证只销毁一次。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+     1311,
+     1332
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+     1875,
+     1898
+    ],
+    "check": null
+   }
+  }
+ ]
+}

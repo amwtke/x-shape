@@ -1,0 +1,212 @@
+[
+ {
+  "id": "Z15-01",
+  "name": "按属性开关单个组件（OnEnabledComponent 与 @ConditionalOnEnabledFilter / GlobalFilter / Predicate）",
+  "what": "网关内置几十个过滤器和谓词，使用者要能按名字单独关掉某一个，而不改装配代码。",
+  "fixed": "装配阶段（REGISTER_BEAN）由统一的条件类取组件类（注解 value，缺省取 @Bean 方法返回类型），从类名按固定规则推出属性名 spring.cloud.gateway.server.webflux.{filter|global-filter|predicate}.<名字>.enabled；值等于 false 才不注册，其余一律注册。",
+  "slot": "在 @Bean 方法上标对应注解即自动受开关控制；要换取名规则就继承 OnEnabledComponent 实现 normalizeComponentName 等三个方法（框架有过滤器、全局过滤器、谓词三个实现）。",
+  "check": "启动时：没给 value 又不是标在 @Bean 方法上，Assert.state 抛错；类加载失败抛 IllegalStateException。属性名拼错或值写成 false 以外的内容，无人提示，组件照常注册。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/conditional/OnEnabledComponent.java",
+    47,
+    "getMatchOutcome"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/conditional/OnEnabledComponent.java",
+    78,
+    "\"false\".equalsIgnoreCase"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/conditional/OnEnabledComponent.java",
+    84,
+    "abstract String normalizeComponentName"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/conditional/OnEnabledFilter.java",
+    33,
+    "normalizeFilterFactoryNameAsProperty"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    471,
+    "@ConditionalOnEnabledPredicate"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "表是「组件名→关」，散在外部配置里而不是代码里一张集中的表；标志只有开和关一种，只在装配时查一次，没命中的键没有任何核对。",
+  "also": [],
+  "refine": "按类名推导开关名的缺省全开表"
+ },
+ {
+  "id": "Z15-02",
+  "name": "缺省实现让位于使用者或可选模块（@ConditionalOnMissingBean 加装配顺序）",
+  "what": "路由定义仓库、处理器映射、过滤链处理器、限流键解析器、HttpClient 工厂、代理参数解析器等都给缺省实现，使用者声明同类型 Bean 就换掉。",
+  "fixed": "自动装配先看容器里有没有同类型（或同名）Bean，没有才建缺省的；可选实现所在的装配类用 AutoConfigureBefore 或 After 排在主装配前面，让缺省那份自然让位（Redis 仓库先于内存仓库）；类路径缺负载均衡器时改装一个占位过滤器，遇到 lb 地址报错。",
+  "slot": "声明一个同类型 Bean（如 RouteDefinitionRepository、KeyResolver、HttpClientFactory、GrpcSslConfigurer），或打开属性让可选实现生效（redis-route-definition-repository.enabled=true）。",
+  "check": "启动时：两份候选同时存在而注入点只要一个时由 Spring 报错；装配顺序写错没有检查。属性没打开时静默用缺省实现。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    248,
+    "@ConditionalOnMissingBean(RouteDefinitionRepository.class)"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayRedisAutoConfiguration.java",
+    50,
+    "@AutoConfigureBefore"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayRedisAutoConfiguration.java",
+    80,
+    "new RedisRouteDefinitionRepository"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    682,
+    "@ConditionalOnMissingBean(KeyResolver.class)"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayNoLoadBalancerClientAutoConfiguration.java",
+    57,
+    "class NoLoadBalancerClientFilter"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "选哪一家在启动时定死，运行中不能换；登记靠容器里的 Bean，没有按名字的策略表；缺省让位的次序靠装配注解约定。",
+  "also": [],
+  "refine": "缺省让位：使用者 Bean > 可选模块 > 内置缺省"
+ },
+ {
+  "id": "Z15-03",
+  "name": "出站 HttpClient 的建造与定制器（HttpClientFactory、HttpClientCustomizer、HttpClientSslConfigurer）",
+  "what": "网关转发用的 HttpClient 由框架按属性建好连接池、超时、代理、TLS，使用者只追加自己的几项。",
+  "fixed": "固定次序：按 pool.type 建 ConnectionProvider → 响应解码上限 → HTTP/2 → 连接超时 → 代理 → TLS（HttpClientSslConfigurer 用 AbstractSslConfigurer 读信任证书、密钥库、SslBundle）→ wiretap、压缩 → 最后按 @Order 排序依次调 HttpClientCustomizer。",
+  "slot": "声明 HttpClientCustomizer Bean（返回改过的 HttpClient）；或继承 HttpClientFactory 覆盖 configureProxy、configureSsl、buildConnectionProvider 等受保护方法后以 Bean 替换。",
+  "check": "编译器管签名；maxHeaderSize、maxInitialLineLength 超 int 由属性校验在启动时拦；信任证书读不出来启动时抛异常；定制器跑完没有任何统一校验。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientFactory.java",
+    80,
+    "HttpClient createInstance"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientFactory.java",
+    119,
+    "customizers.sort"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientFactory.java",
+    121,
+    "customizer.customize(httpClient)"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientCustomizer.java",
+    29,
+    "HttpClient customize"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    912,
+    "new HttpClientFactory("
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/AbstractSslConfigurer.java",
+    63,
+    "abstract public S configureSsl"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "HttpClient 不可变，每个回调返回一个新对象而不是改同一份草稿，可以整个丢掉前面的设置；全部跑完没有框架统一的补齐和校验。",
+  "also": [],
+  "refine": "返回新对象的定制链"
+ },
+ {
+  "id": "Z15-04",
+  "name": "按可信代理配置二选一：处理转发头还是剥掉转发头",
+  "what": "Forwarded 与 X-Forwarded-* 头只有来自可信代理才能信；没配可信代理时网关要剥掉它们。",
+  "fixed": "Forwarded 和 X-Forwarded 各有一对互补条件：开关未关且 trusted-proxies 非空装处理过滤器，否则装剥头过滤器，两者恰好装一个；另有一个显式开启的 Netty 定制器，只对可信对端用转发头改写连接信息。",
+  "slot": "使用者填 trusted-proxies 正则和 forwarded.enabled、x-forwarded.enabled 开关。条件类和 TrustedProxies 接口在 filter/headers/TrustedProxies.java（另一半）。",
+  "check": "启动时：条件决定装哪个，属性为空按不可信处理（剥头）；正则写错在编译 Pattern 时抛异常；正则写得过宽无人拦。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    344,
+    "ForwardedTrustedProxiesCondition.class"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    356,
+    "NotForwardedTrustedProxiesCondition.class"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    886,
+    "NettyServerCustomizerEnabledCondition.class"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    892,
+    "trustedProxies.isTrusted"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/TrustedProxies.java",
+    82,
+    "class ForwardedTrustedProxiesCondition"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/headers/TrustedProxies.java",
+    100,
+    "class NotForwardedTrustedProxiesCondition"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有「处理」和「剥掉」两种固定做法，不是按名字登记的策略表；启动时定死，运行中不能换。",
+  "also": [],
+  "refine": "缺配置时落到安全一侧的互补装配"
+ },
+ {
+  "id": "Z15-05",
+  "name": "原生镜像反射提示的自动收集（ConfigurableHintsRegistrationProcessor）",
+  "what": "过滤器和谓词的配置类靠反射绑定，原生镜像要提前登记，手写清单会漏。",
+  "fixed": "AOT 处理时扫描网关根包里所有实现 Configurable 的类，连同父类和泛型实参登记反射提示；依赖可选类库的组件查一张「类→必须存在的类名」表，缺任何一个就跳过。",
+  "slot": "框架内新增组件实现 Configurable 即自动进清单；它若依赖可选类库，要在 beansConditionalOnClasses 表里加一行。",
+  "check": "构建期：扫描时 ClassNotFound 或 NoClassDefFoundError 只记调试日志；忘了在表里登记没有检查。",
+  "anchors": [
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/ConfigurableHintsRegistrationProcessor.java",
+    129,
+    "addIncludeFilter(new AssignableTypeFilter(Configurable.class))"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/ConfigurableHintsRegistrationProcessor.java",
+    68,
+    "beansConditionalOnClasses = Map.of"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/ConfigurableHintsRegistrationProcessor.java",
+    148,
+    "boolean shouldRegisterClass"
+   ],
+   [
+    "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+    819,
+    "new ConfigurableHintsRegistrationProcessor"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "靠实现接口加类路径扫描收集，只扫框架自己的根包，使用者包里的配置类收不到；没有级别和按序执行，清单只用于登记反射提示。",
+  "also": [],
+  "refine": "收集清单用于构建期产物"
+ }
+]

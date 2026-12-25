@@ -261,6 +261,15 @@ def table(ms, part):
 
 
 WEB = ''      # 源码在网上的地址（带提交号），main 里按 zones.json 填
+REPOS = {}    # 一批里有几个仓库时：路径的第一段 → 该仓库带提交号的地址
+
+
+def web(path):
+    """一个源码路径在网上的地址。几个仓库并排放在源码根下面时，第一段是仓库名。"""
+    head, _, rest = path.partition('/')
+    if head in REPOS:
+        return '%s/%s' % (REPOS[head], rest)
+    return '%s/%s' % (WEB, path) if WEB else ''
 LANG = {'java': 'java', 'kt': 'kotlin', 'aj': 'java', 'groovy': 'groovy', 'xml': 'xml'}
 
 
@@ -281,8 +290,8 @@ def excerpt(root, c):
     cut = min(ind) if ind else 0
     body = '\n'.join(l[cut:] if l.strip() else '' for l in ls)
     name = '`%s` 第 %d 到 %d 行' % (c[0].rsplit('/', 1)[-1], c[1], c[2])
-    if WEB:
-        name = '[%s](%s/%s#L%d-L%d)' % (name, WEB, c[0], c[1], c[2])
+    if web(c[0]):
+        name = '[%s](%s#L%d-L%d)' % (name, web(c[0]), c[1], c[2])
     test = '（取自框架的测试代码，主代码里没有实现）' if '/src/test/' in c[0] else ''
     part = '（从方法中间截的，前后还有代码）' if halved('\n'.join(strip(raw).split('\n')[c[1] - 1:c[2]])) else ''
     return '%s%s\n\n<!-- src: %s:%d-%d -->\n```%s\n%s\n```\n' % (
@@ -357,9 +366,18 @@ def case_page(m, x, s, vt, root, ex, row, here):
     pages += [os.path.basename(f) for f in ex if os.path.basename(f) not in pages]
     if m['fit'] != '贴合':
         o.append('这条是「部分」：能说明缺一样会怎样，不要当标准写法照抄。')
-    o.append('写业务代码看例子页的「照着写」一节：%s。\n' % ('、'.join(
-        '[%s](../%s)' % (esc(open(os.path.join(here, f), encoding='utf-8').readline().lstrip('# ').strip()), f)
-        for f in pages[:3]) if pages else '这个变体还没有例子页，回到 [选型页](../README.md)'))
+    fb = row.get('fallback') if row and not row.get('page') else ''
+    if fb:
+        # 这一行是借页或指规格卡的：指到那一页，不要指到同一变体下别的写法的例子页
+        t = esc(open(os.path.join(ROOT, fb), encoding='utf-8').readline().lstrip('# ').strip())
+        who = borrowed(fb)
+        o.append(('这种写法在这个框架里没有单独的例子页，照 %s[%s](../../../../%s) 的「照着写」一节写。\n' % (
+            '自己写的例子页 ' if who == 'own' else '%s 那一批的 ' % who, t, fb)) if who else
+            '这种写法没有例子页，照规格卡 [%s](../../../../%s) 写。\n' % (t, fb))
+    else:
+        o.append('写业务代码看例子页的「照着写」一节：%s。\n' % ('、'.join(
+            '[%s](../%s)' % (esc(open(os.path.join(here, f), encoding='utf-8').readline().lstrip('# ').strip()), f)
+            for f in pages[:3]) if pages else '这个变体还没有例子页，回到 [选型页](../README.md)'))
     o.append('\n## 归类依据\n\n')
     if m.get('audit'):
         o.append('%s\n' % m['audit'])
@@ -622,8 +640,10 @@ def main(argv):
     meta = load(d + '/data/zones.json')
     s = meta['source']
     WEB = '%s/blob/%s' % (s['url'], s['commit']) if s.get('url') else ''
-    src = {'name': s.get('name', argv[0]), 'ref': '%s @ %s' % (s.get('version', s.get('tag', '')), s['commit'][:12]),
-           'root': os.path.normpath(os.path.join(ROOT, s['dir']))}
+    REPOS.update({k: '%s/blob/%s' % (r['url'], r['commit']) for k, r in (s.get('repos') or {}).items()})
+    ref = '%s @ %s' % (s.get('version', s.get('tag', '')), s['commit'][:12]) if s.get('commit') else \
+        '%s（%d 个仓库，各自的提交号见 data/zones.json）' % (s.get('version', s.get('tag', '')), len(REPOS))
+    src = {'name': s.get('name', argv[0]), 'ref': ref, 'root': os.path.normpath(os.path.join(ROOT, s['dir']))}
     keep, gone, into, refs, bad = fold(d)
     flows(d, keep, bad)
     for m in keep.values():

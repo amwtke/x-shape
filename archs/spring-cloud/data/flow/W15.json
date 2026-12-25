@@ -1,0 +1,1140 @@
+{
+ "unit": "W15",
+ "results": [
+  {
+   "id": "Z04-09",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "构造工厂时先备好缺省：两个注册表，加一个按 id 现造缺省配置的函数。定制器拿到的就是这个已经能用的对象。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+      81,
+      92
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "容器里所有 Customizer<工厂> 注入成一个列表；一个都没有时保持空列表。响应式等其他工厂各有自己的列表。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JAutoConfiguration.java",
+      64,
+      65
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "建工厂 Bean 时，new 出来之后、return 之前逐个调定制器。只有容器里还没有 CircuitBreakerFactory 时才走这个方法。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JAutoConfiguration.java",
+      67,
+      77
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "回调没有返回值，结果靠改工厂本身传下去。例如 configureDefault 是直接覆盖字段，多个定制器都调它时，后调的生效。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+      99,
+      103
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "改过的缺省函数到 create(id) 时才用上：按 id 现算并缓存；注册表里按 id 或组名配过的熔断和超时配置优先于它。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+      179,
+      185
+     ]
+    }
+   ],
+   "outside": "列表元素的先后由 Spring 容器注入集合时决定。",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "回调是 void，forEach 外面没有判断也没有 try；定制器抛异常直接让建 Bean 失败。"
+    }
+   ]
+  },
+  {
+   "id": "Z04-10",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "登记就是按 id 放进 Map，一个 id 只留一个，后登记的盖掉先前的。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+      158,
+      163
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "create 时按 id 取出定制器（可能没有）交给新建的熔断器对象；之后再登记，影响不到已经建好的对象。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+      206,
+      210
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "每次 run 先取出底层熔断器（没有就按配置建），装饰业务调用之前调一次定制器；每次执行都会再调。抛异常不走 fallback。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreaker.java",
+      99,
+      103
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "SpringRetry 版同样：每次 run 先把退避和重试策略设回配置值，再调定制器，然后执行。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-spring-retry/src/main/java/org/springframework/cloud/circuitbreaker/springretry/SpringRetryCircuitBreaker.java",
+      56,
+      64
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "舱壁的做法不同：登记时就按各 id 建出舱壁对象并当场调一次，不存回调。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4jBulkheadProvider.java",
+      86,
+      95
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "定制后不复核，直接用这个熔断器对象装饰调用并执行。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreaker.java",
+      113,
+      115
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "回调是 void，调用处既不判断也不捕获；id 对不上时 Map 里取不到，静默不调。"
+    }
+   ]
+  },
+  {
+   "id": "Z07-08",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "装配 Git 仓库工厂时注入定制器列表，原样交给工厂保存；工厂 build 时再传给 HTTP 连接工厂。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/config/EnvironmentRepositoryConfiguration.java",
+      201,
+      215
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "连接工厂给每个以 http 开头的仓库地址建一个构建器并按地址缓存，定制器就在这次建造里跑；其他协议的地址不建。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/HttpClientConfigurableHttpConnectionFactory.java",
+      85,
+      90
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "交给定制器之前，框架已按属性设好证书、代理路由，关掉自动重定向，并把超时填进缺省请求配置。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/HttpClient4Support.java",
+      86,
+      91
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "按列表顺序逐个改同一个构建器，然后原样返回，不做复核。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/support/HttpClient4Support.java",
+      92,
+      93
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "真正建连接时按地址找回构建器再 build；找不到就退回不带自定义配置的连接。",
+     "cite": [
+      "spring-cloud-config/spring-cloud-config-server/src/main/java/org/springframework/cloud/config/server/environment/HttpClientConfigurableHttpConnectionFactory.java",
+      72,
+      83
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "customize 是 void，循环里没有 try；抛异常会一路传出仓库工厂的 build。"
+    }
+   ]
+  },
+  {
+   "id": "Z08-06",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "先按配置建 NewService：实例号、地址、名字、标签、元数据；端口已知时顺带配好健康检查。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+      83,
+      98
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "两类定制器各自收集成列表传进来；没有时拿到 null。使用者自己声明 ConsulAutoRegistration 时整段不走。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoServiceRegistrationAutoConfiguration.java",
+      70,
+      81
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "包成登记对象后、返回之前调定制器。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+      100,
+      103
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "管理端口服务另建一个登记对象，只跑管理端那一组定制器。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+      150,
+      153
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "按列表顺序逐个调，改的都是同一个登记对象；列表为 null 时整段跳过。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoRegistration.java",
+      106,
+      113
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "定制阶段没有校验，内容不合格要到向 Consul 登记时才暴露；fail-fast 关掉时只记一条告警。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulServiceRegistry.java",
+      64,
+      73
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "登记前再补一次端口和健康检查：只在定制后仍没有时才补，已经设了的不覆盖。",
+     "cite": [
+      "spring-cloud-consul/spring-cloud-consul-discovery/src/main/java/org/springframework/cloud/consul/serviceregistry/ConsulAutoServiceRegistration.java",
+      55,
+      61
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z09-06",
+   "steps": [
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "容器期在建 CuratorFramework Bean 时走到这里，把 orderedStream（按 @Order）当作定制器来源传进建造方法。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/ZookeeperAutoConfiguration.java",
+      59,
+      68
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "引导期走另一条：只从 BootstrapRegistry 取一个定制器；取不到抛 IllegalStateException，被接住后当作没有。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+      147,
+      155
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "建造方法先给构建器填好连接来源、会话超时、连接超时和重试策略。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+      48,
+      58
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "build 之前逐个调，改的是同一个构建器；来源给出 null 时跳过。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+      60,
+      63
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "build 出客户端后再设跟踪器并 start，定制内容这时才生效。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+      65,
+      71
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "引导期整个建造过程出错（含定制器抛异常）：非 optional 时转成异常抛出；optional 时只记调试日志并返回 null。",
+     "cite": [
+      "spring-cloud-zookeeper/spring-cloud-zookeeper-core/src/main/java/org/springframework/cloud/zookeeper/CuratorFactory.java",
+      156,
+      169
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z10-14",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "只注入一个 CloudEventHeaderEnricher，可以没有；没有清单和次序。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionExtensionConfiguration.java",
+      37,
+      41
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "函数返回后，只有输入消息本身是 CloudEvent 时才进入出站事件头处理。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/context/catalog/SimpleFunctionRegistry.java",
+      954,
+      957
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "返回值是普通对象时先填 id、source、type；返回值是消息但不是 CloudEvent 时在这里直接返回，不会调到定制器。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionInvocationHelper.java",
+      149,
+      163
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "有定制器就调一次，用它返回的 builder 替换原来的。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionInvocationHelper.java",
+      165,
+      167
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "按输入决定的前缀 build 出消息。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventsFunctionInvocationHelper.java",
+      169,
+      173
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "build 末尾补上缺的 type、source，再断言它是合法的 CloudEvent。",
+     "cite": [
+      "spring-cloud-function/spring-cloud-function-context/src/main/java/org/springframework/cloud/function/cloudevent/CloudEventMessageBuilder.java",
+      207,
+      217
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "调用处不判 null、不捕获：enrich 返回 null，下一步 build 就空指针。"
+    }
+   ]
+  },
+  {
+   "id": "Z15-03",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "建工厂时注入全部 HttpClientCustomizer；已经有 HttpClient 或 HttpClientFactory Bean 时不走这里。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java",
+      907,
+      913
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "createInstance 先按属性建连接池，再设响应解码、HTTP/2、连接超时、代理和 TLS。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientFactory.java",
+      82,
+      98
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "wiretap 和压缩设完，最后一步才交给定制器，所以它们能改前面任何一项。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientFactory.java",
+      100,
+      108
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "先按 @Order 排序，再逐个调；每个返回的新对象交给下一个。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientFactory.java",
+      117,
+      125
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "最后一个返回什么就交付什么，不复核。",
+     "cite": [
+      "spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/config/HttpClientFactory.java",
+      110,
+      111
+     ]
+    }
+   ],
+   "outside": "createInstance 由 Spring 的 AbstractFactoryBean 在初始化时调用。",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "只跳过空列表；定制器返回 null 或抛异常都不处理，null 会直接传给下一个。"
+    }
+   ]
+  },
+  {
+   "id": "Z21-04",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "定制器以 Set 注入缺省的工厂供应器，不按 @Order 排。自己声明了供应器 Bean 时这个不建。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/config/DiscoveryClientOptionalArgsConfiguration.java",
+      141,
+      148
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "第一次新建传输客户端时才向供应器要请求工厂，之后用缓存，定制器因此只在这时跑。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/RestClientTransportClientFactory.java",
+      121,
+      127
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "建请求配置时先把框架自己的连接请求超时填进 builder。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/DefaultEurekaClientHttpRequestFactorySupplier.java",
+      109,
+      114
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "遍历 Set，逐个改同一个 builder，顺序没有保证；改完直接 build，不复核。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/DefaultEurekaClientHttpRequestFactorySupplier.java",
+      115,
+      116
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "请求配置设进 HttpClient 构建器，建出客户端并包成请求工厂。",
+     "cite": [
+      "spring-cloud-netflix/spring-cloud-netflix-eureka-client/src/main/java/org/springframework/cloud/netflix/eureka/http/DefaultEurekaClientHttpRequestFactorySupplier.java",
+      77,
+      82
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "回调是 void，遍历时没有 try；异常会从取请求工厂处抛出，缓存保持为空。"
+    }
+   ]
+  },
+  {
+   "id": "Z22-02",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "先从该客户端的子上下文取出 Builder，装上日志、编解码器和契约，再进入配置叠加。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+      148,
+      164
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "defaultToProperties 决定配置类 Bean 和配置属性谁后写谁生效；属性里先应用缺省段，再应用本客户端段。不继承父上下文时不读属性。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+      186,
+      199
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "走负载均衡时：设好 Client 后、交给 Targeter 前跑定制器。直连 URL 的 getTarget 路径在同样的位置调一次。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+      448,
+      453
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "子上下文里的定制器按 @Order 逐个改 Builder，代码里追加的定制器最后跑，所以能盖掉前者。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+      166,
+      177
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "必需组件用 get 取，取不到抛 IllegalStateException；可选项取不到就不设。定制器抛异常不捕获。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+      416,
+      422
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "Builder 交给 Targeter 生成代理，期间不复核定制结果。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientFactoryBean.java",
+      526,
+      527
+     ]
+    }
+   ],
+   "outside": "子上下文的创建和按名取 Bean 由 spring-cloud-commons 的 NamedContextFactory 做。",
+   "missing": []
+  },
+  {
+   "id": "Z22-07",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "两类定制器都以 ObjectProvider 交给持有者，这时还没有取出。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignClientsConfiguration.java",
+      104,
+      110
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "第一次有人取转换器列表时（编码或解码）才触发初始化。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+      47,
+      50
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "双重检查加锁，只建一次；先建一个局部列表和客户端转换器 builder，并注册缺省转换器。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+      53,
+      59
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "先按 @Order 跑 Boot 定制器改 builder，build 成列表后再跑本仓库定制器直接改列表；后一组用 forEach，不按 @Order 排。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+      62,
+      65
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "全部改完才赋给 volatile 字段发布，之后直接复用。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/support/FeignHttpMessageConverters.java",
+      68,
+      69
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "回调没有返回值、不捕获异常；中途抛出时字段仍为空，下次取用会从头再建。"
+    }
+   ]
+  },
+  {
+   "id": "Z22-12",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "HttpClient 5 的构建器先按属性填好连接管理器、连接超时、重定向开关等缺省值。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/HttpClient5FeignConfiguration.java",
+      98,
+      108
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "Java HttpClient 这条：定制器以 List 注入，逐个改构建器后 build。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/Http2ClientFeignConfiguration.java",
+      75,
+      79
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "连接管理器也有自己的一组定制器，在它 build 之前调。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/HttpClient5FeignConfiguration.java",
+      89,
+      91
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "客户端构建器的定制器按列表顺序逐个改同一个对象，没有则用空列表；随后直接 build 并记在字段里。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/HttpClient5FeignConfiguration.java",
+      110,
+      113
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "build 之后不复核；记下的客户端在配置销毁时优雅关闭。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/clientconfig/HttpClient5FeignConfiguration.java",
+      116,
+      121
+     ]
+    }
+   ],
+   "outside": "列表的排序由 Spring 容器注入时完成。",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "回调是 void，调用处不判断不捕获；抛异常让建 Bean 失败。"
+    }
+   ]
+  },
+  {
+   "id": "Z23-14",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "消费端先按绑定属性造好端点、接上输入通道，这时还没初始化也没启动。端点和发送器定制器缺省都是空实现。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      627,
+      628
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "BinderCustomizer 用 getIfUnique 取：有多个又分不出首选时，一个也不用。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingServiceConfiguration.java",
+      184,
+      186
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "每次向工厂取绑定器，返回前都调一次 BinderCustomizer，缓存过的绑定器也一样。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/DefaultBinderFactory.java",
+      216,
+      219
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "发送端：造出消息处理器后，先调定制器，再初始化。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      348,
+      354
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "消费端：在初始化和启动之前调端点定制器，随后才初始化端点。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      629,
+      632
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "框架只有一个槽位；Rabbit 绑定器自己把多个发送器定制器串成一个，按列表顺序改同一个处理器。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/config/RabbitMessageChannelBinderConfiguration.java",
+      112,
+      121
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "发送端建绑定途中任何异常（含回调抛出的）：先清理已建的东西，再抛 BinderException 或原类型。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      356,
+      369
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "定制后没有复核；开了自动启动就启动端点。",
+     "cite": [
+      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/binder/AbstractMessageChannelBinder.java",
+      633,
+      635
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z25-03",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "以消费者为例：缺省值、绑定器级合并配置、单个绑定的 configuration 依次覆盖。只有绑定级写 bootstrap.servers 会被断言拦下，检查在定制器之前。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-core/src/main/java/org/springframework/cloud/stream/binder/kafka/utils/BindingUtils.java",
+      146,
+      176
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "三类定制器都按 orderedStream 的顺序加进绑定器。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/config/KafkaBinderConfiguration.java",
+      150,
+      152
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "建消费工厂时，先得到合并好的配置 Map。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1593,
+      1594
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "逐个定制器直接改这个 Map，还能拿到绑定名和目的地；后改的覆盖先改的。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1596,
+      1597
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "用改完的 Map 建工厂，不复核；随后 ClientFactoryCustomizer 再逐个改工厂对象。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      1598,
+      1601
+     ]
+    }
+   ],
+   "outside": "配置值本身由 Kafka 客户端库在建客户端时校验。",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "configure 是 void，forEach 外没有 try；定制器抛异常直接让建工厂失败。定制器写进 Map 的值框架不再检查。"
+    }
+   ]
+  },
+  {
+   "id": "Z25-04",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "先建 ContainerProperties，套上 spring.kafka.listener 的全局值；绑定级的值在后面接着套。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      669,
+      679
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "监听容器定制器只注入一个，经构造器交给绑定器；没有时用空实现。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/config/KafkaBinderConfiguration.java",
+      141,
+      144
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "错误处理都装完后才调定制器，按它实现的接口类型挑一个 configure 签名；带死信和重试的那种多拿到目的地解析和退避。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      839,
+      855
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "定制完读回 AckMode 记下来，交出通道适配器；改过的其他设置不复核。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/KafkaMessageChannelBinder.java",
+      856,
+      857
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "why": "只有一个定制器槽位，一次绑定只调一个 configure，返回值为 void，没有逐个传递。"
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "回调是 void，调用处没有 try；抛异常使这次消费端绑定失败。"
+    }
+   ]
+  },
+  {
+   "id": "Z26-04",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "按合并好的配置构造工厂，关掉自动启动，再注册成 stream-builder-函数名 的 Bean。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      343,
+      355
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "定制器按 orderedStream 排好序收成列表，交给函数处理器。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderSupportAutoConfiguration.java",
+      400,
+      403
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "处理函数的输入时，每个函数名第一次才建工厂，定制器随建造跑这一次。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsFunctionProcessor.java",
+      525,
+      529
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "按列表顺序逐个改同一个工厂对象。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      359,
+      361
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "定制后不复核，从容器里按名取回这个工厂。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      362,
+      363
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "很晚的生命周期阶段才启动工厂，定制内容此时起作用；有消费绑定关了自动启动时不启动。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/StreamsBuilderFactoryManager.java",
+      104,
+      108
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "configure 是 void，调用处只判断列表是否为空，不捕获异常。"
+    }
+   ]
+  },
+  {
+   "id": "Z27-03",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "框架先按绑定属性推导出声明对象，这里是生产端缺省分组的持久队列和它的参数。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+      146,
+      147
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "全部 DeclarableCustomizer 以 List 注入，交给供给器保存。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit/src/main/java/org/springframework/cloud/stream/binder/rabbit/config/RabbitMessageChannelBinderConfiguration.java",
+      154,
+      157
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "声明一律经供给器的方法，定制器在里面、发给 broker 之前跑。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+      148,
+      149
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "队列：按列表顺序调，上一个的返回值交给下一个，并强制转回 Queue。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+      541,
+      544
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "交换机同样；绑定关系的声明方法里也有一段相同的循环。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+      709,
+      711
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "返回 null 或类型不对不检查。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+      545,
+      563
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "改过的对象登记进自动声明上下文，以后重新声明用的就是它。",
+     "cite": [
+      "spring-cloud-stream/binders/rabbit-binder/spring-cloud-stream-binder-rabbit-core/src/main/java/org/springframework/cloud/stream/binder/rabbit/provisioning/RabbitExchangeQueueProvisioner.java",
+      735,
+      748
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z30-04",
+   "steps": [
+    {
+     "ring": "框架先备好什么",
+     "say": "新建空的收集器；一个 VaultConfigurer 都没有时，替使用者打开两个缺省开关。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/PropertySourceLocatorConfigurationFactory.java",
+      52,
+      57
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "配置数据方式：只从引导注册表取一个 VaultConfigurer。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigDataLocationResolver.java",
+      181,
+      190
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "引导上下文方式：按类型取全部 Bean，直接用 values()，没有按 @Order 排。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultBootstrapPropertySourceConfiguration.java",
+      102,
+      103
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "建定位器配置时经工厂走到回调；配置数据解析那条路径调同一个方法。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultBootstrapPropertySourceConfiguration.java",
+      108,
+      111
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "有定制器时逐个调，往同一个收集器里加；缺省开关此时不会自动打开。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/PropertySourceLocatorConfigurationFactory.java",
+      58,
+      63
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "传 null 被断言拒绝；按路径存放，同一路径后加的静默覆盖先加的。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/DefaultSecretBackendConfigurer.java",
+      66,
+      74
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "回调跑完之后，才按两个开关往同一个收集器里追加缺省键值后端和自动发现的后端。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/PropertySourceLocatorConfigurationFactory.java",
+      65,
+      96
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z30-10",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "构造自动配置时把四类定制器各自复制成列表，按 @Order 排序。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultAutoConfiguration.java",
+      110,
+      117
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "建 VaultClient Bean 时先拿 RestClient，再建客户端；已有 VaultClient Bean 时不走。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultAutoConfiguration.java",
+      175,
+      178
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "底层 RestClient 在这里建：先用带定制器的 RestTemplateBuilder，再让 RestClient 定制器逐个改。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultAutoConfiguration.java",
+      180,
+      187
+     ]
+    },
+    {
+     "ring": "框架先备好什么",
+     "say": "客户端构建器先填端点提供者，配了命名空间就填缺省命名空间。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+      162,
+      165
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "按排好的顺序逐个改同一个构建器，改完直接 build，不做复核。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+      166,
+      167
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "RestTemplate 这层把定制器挂到 builder 上，build 时才执行；命名空间头在挂完之后补。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfiguration.java",
+      177,
+      183
+     ]
+    },
+    {
+     "ring": "改完框架怎么收口",
+     "say": "建好的客户端直接包进 VaultTemplate；认证方式不是 NONE 时再配上会话管理器。",
+     "cite": [
+      "spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultAutoConfiguration.java",
+      200,
+      206
+     ]
+    }
+   ],
+   "outside": "RestTemplate 定制器的实际调用在 Spring Vault 的 RestTemplateBuilder.build 里，列表注入与接口分别来自 Spring、Spring Vault 和 Spring Boot。",
+   "missing": [
+    {
+     "ring": "返回空或出错怎么办",
+     "why": "回调是 void，调用处不判断不捕获；抛异常让建 Bean 失败。"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,383 @@
+[
+ {
+  "id": "Z19-01",
+  "name": "记录式选主的定时复查与接手（LeaderInitiator / LeadershipController）",
+  "what": "多个副本里选一个领导者，领导者记在一份集群里的记录上；领导者所在 Pod 不就绪时让别人接手。",
+  "fixed": "LeaderInitiator 启动时先开记录监视和本机 Pod 就绪监视，再按固定周期调 LeadershipController.update；停止时关定时器和监视，再 revoke 让位。基类固定记录里的键名（前缀加角色）、从记录里解析领导者，领导者换成别人后另开一个针对它 Pod 的就绪监视。「领导者 Pod 就绪就沿用，否则撤掉或抢占」这段判断写在实现里（fabric8-leader 模块的 Fabric8LeadershipController，Z20）。",
+  "slot": "实现抽象类 LeadershipController 的 update、revoke、createPodReadinessWatcher，以及接口 LeaderRecordWatcher、PodReadinessWatcher（实现在 spring-cloud-kubernetes-fabric8-leader）；周期、角色、记录名、是否自动建记录由 LeaderProperties 配。",
+  "check": "编译器：抽象方法与接口签名。运行时：记录不存在且不许自动建时只告警并可发「抢占失败」事件（实现里）；Pod 是否就绪的判断和写记录的版本检查都在实现里，基类不查。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeaderInitiator.java",
+    65,
+    "scheduleAtFixedRate"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+    66,
+    "update"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+    151,
+    "createPodReadinessWatcher"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeaderInitiator.java",
+    80,
+    "revoke"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "没有续约和到期时间：持有者活不活靠集群的 Pod 就绪状态判断，框架只定周期复查；接手的判断留在实现里。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "租约的一种：不靠自己续约，借外部系统的健康判断当心跳"
+ },
+ {
+  "id": "Z19-02",
+  "name": "领导权变更时通知候选者并发事件（LeadershipController.handleLeaderChange）",
+  "what": "记录里的领导者变了以后，只在本机得到或失去领导权时告诉业务代码。",
+  "fixed": "新旧领导者相同就什么都不做；原来是自己则走撤销通知，否则新的是自己走授予通知。两种通知都先发事件，再调 Candidate 的回调；授予回调被中断时恢复中断标志。抢占失败事件受 publishFailedEvents 开关控制。",
+  "slot": "业务实现 Spring Integration 的 Candidate（onGranted / onRevoked），或订阅 LeaderEventPublisher 发出的事件；回调里拿到 LeaderContext，可调 yield 主动让位。",
+  "check": "编译器：Candidate 接口签名。运行时：只拦 InterruptedException，回调抛别的异常会一直冒到调 update 的地方。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+    94,
+    "handleLeaderChange"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+    119,
+    "publishOnGranted"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeadershipController.java",
+    121,
+    "onGranted"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/LeaderContext.java",
+    42,
+    "yield"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-03",
+  "name": "本机 Pod 就绪后才参加选举（PodReadyRunner）",
+  "what": "副本还没就绪时不让它去抢领导权。",
+  "fixed": "用一个空闲自动关闭的单线程调度器每秒问一次就绪条件；就绪则完成 future，检查抛异常则让 future 失败；future 一有结果就取消这个定时任务。发起方在自己的线程上阻塞等它完成才启动选举，失败则记日志、不启动（发起方在 client-leader 和 fabric8-leader 两个模块，Z20）。",
+  "slot": "发起方给一个 BooleanSupplier（各客户端库自己查 Pod 状态）；waitForPodReady 可关掉这一步。",
+  "check": "运行时：就绪检查抛异常时 future 以异常结束，LeaderElectionInitiatorUtil 记错误并抛出，选举不启动；一直不就绪则一直等，没有期限。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/PodReadyRunner.java",
+    48,
+    "podReady"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/PodReadyRunner.java",
+    60,
+    "getAsBoolean"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/LeaderElectionInitiatorUtil.java",
+    36,
+    "blockReadinessCheck"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S14",
+  "fit": "部分",
+  "gap": "只等一个固定条件（本机 Pod 就绪），没有多部件到齐后聚合启动；条件是传进来的函数，不是登记的依赖。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-04",
+  "name": "选举回调转成应用事件（LeaderElectionCallbacks）",
+  "what": "不同客户端库的选举回调统一成三种应用事件，业务不用碰库的接口。",
+  "fixed": "基类用 final 的 bean 方法固定三个回调：开始当领导、不再当领导、换了新领导；记日志后在 publishEvents 打开时发 StartLeadingEvent / StopLeadingEvent / NewLeaderEvent，事件里带候选者标识。",
+  "slot": "业务用 @EventListener 或 ApplicationListener 订阅事件（框架自带一例：ConfigurationWatcherHACoordinator 当上领导才启动监视、卸任时停）；client-leader 模块的子类和两套库的自动装配把这些回调接到选举器上（Z20）。",
+  "check": "启动时：观察者高可用打开但 publishEvents 关闭，或两个变更监视器都没有，直接抛 IllegalStateException；一般订阅者没有检查。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/LeaderElectionCallbacks.java",
+    55,
+    "onStartLeadingCallback"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/leader/election/LeaderElectionCallbacks.java",
+    60,
+    "StartLeadingEvent"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/ha/ConfigurationWatcherHACoordinator.java",
+    62,
+    "onApplicationEvent"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/ha/ConfigurationWatcherHAAutoConfiguration.java",
+    77,
+    "publishEvents"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-05",
+  "name": "两套客户端库的服务对象归成同一种服务实例（DiscoveryClientUtils）",
+  "what": "官方客户端和 fabric8 的服务、端点对象类型不同，对外要给出同一种 ServiceInstance。",
+  "fixed": "各库先把服务翻成 ServiceMetadata 和端口表，再走公共方法：按开关和前缀拼元数据（标签、注解、端口、命名空间、类型）；按 主端口名 → https → http → 第一个 的次序选端口；用 ServicePortSecureResolver 依次看 secured 标签、注解、已知安全端口、端口名判断是否加密；需要时补 Pod 标签注解和 zone；ExternalName 服务走单独的实例类型。",
+  "slot": "每个客户端库提供「服务→ServiceMetadata」的翻译、取实例标识与地址的 Supplier、按 Pod 名取标签注解的 Function（实现在 client-discovery、fabric8-discovery 和两个 loadbalancer 模块，Z20）；开关由 KubernetesDiscoveryProperties 配。",
+  "check": "编译器：record 与函数类型。运行时：找不到合适端口只告警并取第一个（结果不确定）；没有别的校验。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/discovery/DiscoveryClientUtils.java",
+    141,
+    "serviceInstance"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/discovery/DiscoveryClientUtils.java",
+    64,
+    "serviceInstanceMetadata"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/discovery/DiscoveryClientUtils.java",
+    98,
+    "endpointsPort"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/discovery/ServiceMetadata.java",
+    27,
+    "ServiceMetadata"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/discovery/ServicePortSecureResolver.java",
+    52,
+    "resolve"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "没有登记的翻译器接口：各库自己调这些静态方法，漏一步没人发现。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-06",
+  "name": "服务模式负载均衡：平台 Service 映射成服务实例（KubernetesServiceInstanceMapper）",
+  "what": "负载均衡按 Service 而不是按 Pod 时，把平台的 Service 对象变成一个指向集群内域名的实例。",
+  "fixed": "抽象供给者固定服务名取自负载均衡上下文、持有映射器；子类查出 Service 后逐个调 mapper.map；主机名固定拼成「服务名.命名空间.svc.集群域名」。按名字还是按标签查，由属性和条件注解在启动时选定。",
+  "slot": "实现 KubernetesServiceInstanceMapper<T> 和 KubernetesServicesListSupplier.get（官方客户端与 fabric8 各一套，Z20）；用 ConditionalOnServiceMatchingStrategyCondition 标两种查法。",
+  "check": "编译器：接口签名。启动时：只有与属性值一致的那套供给者被装上。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/KubernetesServiceInstanceMapper.java",
+    29,
+    "map"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/KubernetesServiceInstanceMapper.java",
+    31,
+    "createHost"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/KubernetesServicesListSupplier.java",
+    56,
+    "get"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-commons/src/main/java/org/springframework/cloud/kubernetes/commons/loadbalancer/OnServiceMatchingStrategyCondition.java",
+    45,
+    "fromAnnotation"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "本分区只固定接口、主机名拼法和查法开关；查询再逐个映射的流程在各实现里。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-07",
+  "name": "服务目录轮询与变化心跳事件（KubernetesCatalogWatch 与发现服务器 /state）",
+  "what": "瘦客户端没有监视集群的权限，要靠轮询发现服务器来知道服务目录变了。",
+  "fixed": "客户端按固定间隔取 /state，和上次的列表比较，不同才发 HeartbeatEvent，再记下这次的；出错只记日志、下轮再来。服务器端的 HeartBeatListener 把最新一次心跳事件里的目录存进 AtomicReference，由 /state 原样返回。",
+  "slot": "订阅 HeartbeatEvent 即可得知变化（commons 仓库的事件类型）；间隔用 catalogServicesWatchDelay 配，开关是两个条件注解。服务器端产生心跳的监视器在另一个模块（Z20）。",
+  "check": "启动时：没开开关就不装配。运行时：取目录失败只记 error；返回内容不校验。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-discovery/src/main/java/org/springframework/cloud/kubernetes/discovery/KubernetesCatalogWatch.java",
+    65,
+    "catalogServicesWatch"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-discovery/src/main/java/org/springframework/cloud/kubernetes/discovery/KubernetesCatalogWatch.java",
+    70,
+    "catalogState"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-discovery/src/main/java/org/springframework/cloud/kubernetes/discovery/KubernetesCatalogWatch.java",
+    72,
+    "HeartbeatEvent"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-discoveryserver/src/main/java/org/springframework/cloud/kubernetes/discoveryserver/HeartBeatListener.java",
+    66,
+    "lastState"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-discoveryserver/src/main/java/org/springframework/cloud/kubernetes/discoveryserver/DiscoveryCatalogWatcherController.java",
+    43,
+    "state"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "没有版本号，比的是整份列表；发现变了是广播事件，不是使用者用之前自己比。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "轮询对比快照后推事件：介于用时校验和改时通知之间"
+ },
+ {
+  "id": "Z19-08",
+  "name": "配置资源变更后按注解找到应用、延迟后通知刷新（WatcherUtil 与两个变更监视器）",
+  "what": "一个独立程序盯着 ConfigMap 和 Secret，改了就让用到它的应用刷新，应用自己不用盯。",
+  "fixed": "监视器把变更交给 WatcherUtil：按资源上的注解解析出应用名或应用标签（没写注解就用资源同名应用）；资源没带开启标签就忽略；等固定的 refreshDelay 后调 triggerRefresh，成败只记日志。两个抽象监视器固定 start/stop 和回调接线；非高可用时装配即启动，高可用时当上领导才启动。",
+  "slot": "使用方在 ConfigMap / Secret 上打开启标签、写应用名或标签注解；框架内部靠密封接口 KubernetesSource（两种资源）和 RefreshTrigger（投递）扩展；事件来源是 Z18/Z20 的变更检测器。",
+  "check": "运行时：没有开启标签的资源直接跳过；标签注解里不是 k=v 的项被丢弃；不支持的资源类型抛异常。写错应用名没人发现。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/WatcherUtil.java",
+    61,
+    "delay"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/WatcherUtil.java",
+    53,
+    "isSpringCloudKubernetes"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/KubernetesSourceProvider.java",
+    123,
+    "serviceNames"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/ConfigMapWatcherChangeDetector.java",
+    66,
+    "onEvent"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/SecretKubernetesSource.java",
+    28,
+    "SECRET_SERVICE_NAMES_ANNOTATION"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "依赖关系写在被改的资源上而不是由缓存持有者登记；每个事件各延迟各发，不合并重复事件；通知失败不重发。",
+  "also": [
+   "X11/NEW",
+   "X12/S20"
+  ],
+  "refine": "固定延迟后再通知，但不做去重"
+ },
+ {
+  "id": "Z19-09",
+  "name": "刷新通知的两条投递通道：逐实例 HTTP 或消息总线（RefreshTrigger）",
+  "what": "通知应用刷新可以直接打它的管理端点，也可以经消息总线广播。",
+  "fixed": "密封接口只有 triggerRefresh。HTTP 实现查出目标实例，按元数据注解或配置的端口、路径拼出 refresh 或 shutdown 地址逐个 POST；总线实现按应用名发 RefreshRemoteApplicationEvent 或 ShutdownRemoteApplicationEvent。用哪条由 profile（bus-amqp / bus-kafka）在启动时决定。",
+  "slot": "密封接口，只有框架自己的实现；使用方靠 profile、refreshStrategy、actuatorPath、actuatorPort 和实例元数据 boot.spring.io/actuator 调整。",
+  "check": "编译器：sealed 限定实现。启动时：按 profile 装一种。运行时：按标签发总线通知但没有响应式发现客户端时抛 IllegalStateException；HTTP 发送失败只告警。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/RefreshTrigger.java",
+    29,
+    "triggerRefresh"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/HttpRefreshTrigger.java",
+    72,
+    "triggerRefresh"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/BusRefreshTrigger.java",
+    81,
+    "triggerRefresh"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configuration-watcher/src/main/java/org/springframework/cloud/kubernetes/configuration/watcher/RefreshTriggerAutoConfiguration.java",
+    44,
+    "Profile"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "启动时按 profile 定死，运行中不能换；接口是密封的，使用者加不了新通道。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-10",
+  "name": "配置服务器后端：收集所有属性源供给者拼出环境（KubernetesPropertySourceSupplier）",
+  "what": "让配置服务器把 ConfigMap、Secret 当配置来源，来源种类可以再加。",
+  "fixed": "仓库按请求解析环境名（去重、倒序、补 default），先应用自己的名字再 application；每个环境名依次调全部供给者，把返回的属性源按返回次序加进 Environment；某个环境名出错只告警、继续下一个。",
+  "slot": "登记一个 KubernetesPropertySourceSupplier bean；自带两个（ConfigMap、Secret），按开关装配，可查多个命名空间。",
+  "check": "编译器：函数接口签名。运行时：供给者抛异常只记告警，返回缺了这一部分的结果。",
+  "anchors": [
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configserver/src/main/java/org/springframework/cloud/kubernetes/configserver/KubernetesEnvironmentRepository.java",
+    115,
+    "kubernetesPropertySourceSuppliers"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configserver/src/main/java/org/springframework/cloud/kubernetes/configserver/KubernetesEnvironmentRepository.java",
+    159,
+    "reverse"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configserver/src/main/java/org/springframework/cloud/kubernetes/configserver/KubernetesPropertySourceSupplier.java",
+    31,
+    "get"
+   ],
+   [
+    "spring-cloud-kubernetes/spring-cloud-kubernetes-controllers/spring-cloud-kubernetes-configserver/src/main/java/org/springframework/cloud/kubernetes/configserver/KubernetesConfigServerAutoConfiguration.java",
+    78,
+    "configMapPropertySourceSupplier"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体只有通知、裁决、套层、改缺省对象：这里是每个登记者交回一份贡献、框架按次序合并。供给者之间没有声明顺序的约定，合并后不校验。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": "贡献收集：每个回调返回一批条目，框架汇总"
+ }
+]

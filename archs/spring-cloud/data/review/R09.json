@@ -1,0 +1,138 @@
+{
+ "shape": "X05",
+ "verdicts": [
+  {
+   "id": "Z03-12",
+   "verdict": "keep",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "RestartEndpoint.java:183-199 pause 按清单正序、resume 按下标倒序调同一张 PauseHandler 清单；实现有 IntegrationPauseHandler（RefreshEndpointAutoConfiguration.java:108）和 EurekaPauseHandler。doPause 循环里没有任何 catch，不会把已暂停的倒回去。",
+   "gap": "有正做和倒着撤的对称清单，但中途抛错不自动倒退，撤销只能由运维另发 resume。"
+  },
+  {
+   "id": "Z13-03",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "NettyRoutingFilter.java:158 把连接记进 exchange 属性，NettyWriteResponseFilter.java:103、135-137 在已提交、取消、出错时 dispose，ServerWebExchangeUtils.java:224 的 reset 在重做前关连接并按记下的头名删响应头。",
+   "gap": "登记处是几个写死的属性键，不是通用归还清单，没有多项逆序归还；漏登记无人查。"
+  },
+  {
+   "id": "Z13-05",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ServerWebExchangeUtils.java:393 缓存请求体进属性，RemoveCachedBodyFilter.java:29 用 doFinally 不论结局调 clearCachedRequestBody（418 行）释放。",
+   "gap": "只管请求体这一样资源，归还点写死在最外层过滤器，没有登记表。"
+  },
+  {
+   "id": "Z13-17",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "ObservedRequestHttpHeadersFilter.java:74-79 启动观测并记进属性，ObservedResponseHttpHeadersFilter.java:57-58 停掉并置标记，ObservationClosingWebExceptionHandler.java:40-50 见没有标记才停。同属「记在属性里、离开时收尾」，与 Z13-03、Z13-05 同判。",
+   "gap": "开始时不登记归还动作，收尾写在另外两个部件里；只管一个观测对象，靠标记避免重复停。"
+  },
+  {
+   "id": "Z23-12",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "DefaultPollableMessageSource.java:340 起的 poll 在 424-426 行的 finally 里 AckUtils.autoAck，异常分支另走重投或拒收：拿到消息就欠一次确认，离开时统一还。",
+   "gap": "只欠一样东西（本条消息的确认），没有逐项登记和逆序；处理器可以接走确认自己做。"
+  },
+  {
+   "id": "Z24-02",
+   "verdict": "keep",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "AbstractBindingLifecycle.java:62-72 逐个启动并记下（含失败的那个），119-129 倒序解绑、回滚异常记 suppressed；78-83 行的正常停机按收集顺序而非倒序。",
+   "gap": "步骤是运行时收集的 Bindable，彼此没有声明次序；只有启动失败时倒序撤，正常停机不倒序。"
+  },
+  {
+   "id": "Z24-03",
+   "verdict": "keep",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "BindingService.java:168-170 任一目的地绑定抛错就对本次已绑的逐个 stop、unbind（393-401，按登记顺序）。要绑哪些由配置里的目的地和分区实例号事先定好；成功后转进 consumerBindings（173）长期持有，不随作用域结束归还，所以是失败回滚（S08）而不是 S09。",
+   "gap": "撤销按绑定顺序而非倒序；步骤表是配置展开的目的地列表，没有别人登记步骤或撤销的位置。"
+  },
+  {
+   "id": "Z25-11",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "KafkaMessageChannelBinder.java:1302-1305 建处理器时按目的地登记，1312-1330 在解绑后和绑定器 destroy 时整组取出销毁，1877 用 compareAndSet 保证只关一次。",
+   "gap": "作用域是一条绑定的生命期；只登记死信生产者一类资源，不讲逆序，别人没法登记自己的资源。"
+  }
+ ],
+ "added": [
+  {
+   "name": "Kafka Streams 死信生产者工厂的登记与关闭（KafkaStreamsBindingInformationCatalogue）",
+   "what": "Kafka Streams 绑定器为每个开了死信的输入自建生产者工厂，要在解绑定停流或整体停机时关掉。",
+   "fixed": "绑定消费者时建工厂并按 StreamsBuilderFactoryBean 记进目录；绑定级 stop 在停流后取出这组工厂逐个 destroy；StreamsBuilderFactoryManager.stop 再对目录里全部工厂 destroy 一遍。",
+   "slot": "没有给别人填的位置；规矩是自建的死信生产者工厂必须记进目录。",
+   "check": "无，仅约定：没记进目录的工厂不会被关。",
+   "anchors": [
+    [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderUtils.java",
+     157,
+     "addDlqProducerFactory"
+    ],
+    [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderUtils.java",
+     249,
+     "closeDlqProducerFactories"
+    ],
+    [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KStreamBinder.java",
+     154,
+     "closeDlqProducerFactories"
+    ],
+    [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/StreamsBuilderFactoryManager.java",
+     132,
+     "destroy"
+    ],
+    [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBindingInformationCatalogue.java",
+     210,
+     "addDlqProducerFactory"
+    ]
+   ],
+   "variant": "S09",
+   "fit": "部分",
+   "gap": "与 Z25-11 是平行实现、各有代码：只管一类资源，不讲逆序，别人没法登记；关闭抛错会中断后面的关闭。"
+  }
+ ],
+ "searches": [
+  "范围：data/files/Z*.txt 的 2219 个文件，去掉 import 和注释行。",
+  "finally：66 处，逐处看了后续几行；多数是解锁、关单个流或客户端、清 ThreadLocal，属局部 try/finally，不是机制。打开正文看过 ServerlessMVC、LegacyContextRefresher、DefaultPollableMessageSource、FeignCircuitBreakerInvocationHandler（已在 Z22-03 的 also）。",
+  "doFinally|doOnCancel|doOnDiscard|usingWhen|Mono.using|Flux.using：4 处，即 Z13-03、Z13-05 和 CacheRequestBodyGatewayFilterFactory（Z14-04 的 also 已记）。",
+  "rollback|compensat|undo|addSuppressed|descendingIterator|Collections.reverse|倒序下标循环：56 处；配置后端里的 reverse 都是优先级排序。属撤销的：AbstractMessageChannelBinder.java:497、504、703（doBindProducer / doBindConsumer 失败清理，打开看过，已在 Z23-05、Z23-06 的 also X05/S08）、AbstractBindingLifecycle、BindingService、RestartEndpoint、RefreshEndpointAutoConfiguration（Z03-12 的一个实现）。GcsEnvironmentRepositoryFactory.destroy、AbstractProxyExchange.closeResponse、JGitEnvironmentRepository.onPullInvalidIndex 只是收尾或异常合并。",
+  "lock()|acquire|release|try (…)|DisposableBean|Closeable|setContextClassLoader：126 处；打开看了 DefaultBinderFactory（子上下文，Z23-04）、StreamsBuilderFactoryManager 与 KafkaStreamsBinderUtils（死信生产者工厂，补进 added）、RabbitExchangeQueueProvisioner.cleanAutoDeclareContext（解绑删声明登记，属 Z27-02 的另一半）。",
+  "addCloseListener|registerDisposableBean|registerDestructionCallback|addShutdownHook：引导上下文移交（Z30-11 等）、GenericScope 销毁回调（Z03-05）、AbstractScmAccessor 退出时删临时目录（单一一次性动作）。",
+  "StreamsBuilderFactoryManager.start、TaskLifecycleListener 的启动监听倒序：前者启动中途失败没有撤销步骤，后者是通知顺序（Z29-02），都不另记。"
+ ],
+ "refinements": [
+  {
+   "variant": "S09",
+   "name": "记在请求属性上、由链上固定位置归还",
+   "rule": "借来的东西是不是挂在本次请求的属性上、跨过滤器链由另一个固定位置收尾？",
+   "ids": [
+    "Z13-03",
+    "Z13-05",
+    "Z13-17"
+   ]
+  },
+  {
+   "variant": "S08",
+   "name": "批量启动或绑定失败才回滚",
+   "rule": "撤销是只在建立到一半失败时自动跑（而不是作为一张对外的正反对照表供人手动调）吗？",
+   "ids": [
+    "Z24-02",
+    "Z24-03"
+   ]
+  }
+ ]
+}

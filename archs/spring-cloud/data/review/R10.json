@@ -1,0 +1,50 @@
+{
+ "shape": "X06",
+ "verdicts": [
+  {
+   "id": "Z03-08",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "ContextRefresher.java:103-108 先取快照、updateEnvironment、比差异发事件；ConfigDataContextRefresher.java:70-83 在副本环境上跑全部后处理器，抛错时现用环境未动；但 87-108 行对现用环境逐个 replace/add，不是一次切换。",
+   "gap": "只有加载在副本上做；换入是逐个属性源替换，除加载成功外不校验，之后重绑和作用域失效出错也不退回。"
+  },
+  {
+   "id": "Z12-11",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "AbstractGatewayControllerEndpoint.java:243-250 批量写入先对整批跑 validateRouteDefinition 和 validateRouteId，全过才写仓库；232 行单条同样先查后存；生效另靠 /refresh。",
+   "gap": "只查工厂名、uri 协议和 id；写仓库是 flatMap 逐条落地，不原子；配置参数错要到刷新时才发现。"
+  },
+  {
+   "id": "Z27-07",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "RabbitBindingCleaner.java:86-88 先查完队列（172 行有消费者即抛）和交换机（193 行起是别人目的地即抛），92 行之后才开始删：任一项不过一个都不删。",
+   "gap": "删除是多次独立请求、不原子，查与删之间的变化不防；检查写死，没有别人填的位置；本仓库内没有调用方。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围：data/files/Z*.txt 的 2219 个文件，去掉 import 和注释行。",
+  "prepare/commit/abort/confirm/TransactionTemplate 等方法名：约 30 处，没有「先逐个问、再逐个做、否则逐个取消」的协调器。S10：没有。最像的是 RabbitBindingCleaner（Z27-07，先逐个查再逐个删），差取消这一段，参与方也不能各自表决；Kafka 事务由仓库外的 Spring Kafka 做。",
+  "AtomicReference|volatile 集合或上下文|getAndSet|compareAndSet：约 90 处，多为运行标志、惰性缓存。打开看了 BindersHealthContributor（加锁复制后换引用，只是一个写时复制的 Map，不算机制）、RouterFunctionHolderFactory（Z17-01，靠刷新作用域丢弃重建）、CachingRouteLocator（建完整表再 put，失败留旧表，Z12-06 已记 also X06/S11）。",
+  "replace|reload|rebind|updateBundle 与 SslBundle|KeyStore|rotat：打开看了 VaultCertificateContainerSslBundleRegistrar（证书轮换时整个 SslBundle 建好才 updateBundle，失败保留旧的；轮换调度和替换在仓库外的 Spring Vault / Spring Boot，本仓库只做转换，声明已记在 Z30-09，不另立条）。",
+  "validate|verify|checkAll 方法调用：约 130 处，多为单值参数检查、启动检查；运行中「整批查过再生效」的只有 Z12-11、Z27-07。",
+  "new …(this.x) 复制后改：9 处，仅 BindersHealthContributor 是复制换引用。",
+  "BindingsLifecycleController 的 create/initialize 两步建绑定：读正文，只是先登记属性再启动，没有校验后提交。ConfigurationPropertiesRebinder 是先销毁再初始化（Z03-10），不属 X06。"
+ ],
+ "refinements": [
+  {
+   "variant": "S11",
+   "name": "整批先查、再逐条落地",
+   "rule": "检查通过以后，是一次切换生效，还是一条条写出去（中途失败会留半成品）？",
+   "ids": [
+    "Z12-11",
+    "Z27-07"
+   ]
+  }
+ ]
+}
