@@ -12,7 +12,7 @@
 ## 这个构形是什么
 
 <!-- gen:what:begin -->
-把状态、事件、允许的转移、转移的条件和动作声明成一张图，交给框架执行。图上没有的走法一律被拒绝，业务代码里不再到处写「如果当前状态是……」。有一种最小的状态机单独拿出来说：发出去的凭据只认一次。它的图只有「没用过、用过」一条不能回头的路，难处在「没用过才标成已用」这一步必须一次做完，以及第二次来了怎么处置。
+把状态、事件、允许的转移、转移的条件和动作声明成一张图，交给框架执行。图上没有的走法一律被拒绝，业务代码里不再到处写「如果当前状态是……」。有一种最小的状态机单独拿出来说：发出去的凭据，或者对方请求里带的编号，只认一次。它的图只有「没用过、用过」一条不能回头的路，难处在「没用过才标成已用」这一步必须一次做完，以及第二次来了怎么处置。
 
 **生活里的例子**
 
@@ -35,7 +35,7 @@
 
 ## 来历
 
-这个构形先来自作者自己的仓库 statemachine：一个把审批流程图声明成状态、事件和转移，交给引擎执行的小框架。有了它之后，才回到 Linux 内核里找对应物，结果是内核里状态机很多，但几乎没有状态机引擎，常见写法是一个状态变量加一个修改它的函数。所以下表里的内核行只是同类做法的对照，不是这个变体的来源。
+这个构形先来自作者自己的仓库 statemachine：一个把审批流程图声明成状态、事件和转移，交给引擎执行的小框架。有了它之后，才回到 Linux 内核里找对应物，结果是内核里状态机很多，但几乎没有状态机引擎，常见写法是一个状态变量加一个修改它的函数。所以下表里标 P02 的内核行只是同类做法的对照，不是 P02 的来源；标 S42 的三行是 S42 的内核证据，见表后第二段。
 
 | 取自哪个系统 | 它在那里解决什么问题 | 总结成了哪个变体 |
 |---|---|---|
@@ -44,17 +44,17 @@
 | SCSI 设备（内核里的存储设备层），`drivers/scsi/scsi_lib.c:2509` | 设备状态只许按白名单改，不在白名单就拒绝 | P02 状态机（对照） |
 | USB 设备，`drivers/usb/core/hub.c:2194` | 设备插上、枚举、拔掉，状态集中在一个函数里改，到了终态就不再变 | P02 状态机（对照） |
 | conntrack 的 TCP（连接跟踪，内核防火墙用来记录每条连接走到哪一步），`net/netfilter/nf_conntrack_proto_tcp.c:134` | 根据收到的包判断连接下一步该到哪个状态，非法的包要标出来 | P02 状态机（对照） |
-| IPsec 收包的防重放，`net/xfrm/xfrm_input.c:689`（`xfrm_replay_advance`） | 同一条安全关联下每个序号只认一次；先解密验真，通过了才把序号记成见过 | S42 一次性凭据 |
+| IPsec 收包的防重放，`net/xfrm/xfrm_input.c:689`（`xfrm_replay_advance`） | 开着防重放窗口时，同一条安全关联下每个序号只认一次；先校验（ESP 还要解密），通过了才把序号记成见过 | S42 一次性凭据 |
 | DRM 的认证号，`drivers/gpu/drm/drm_auth.c:113`（`drm_authmagic`） | 客户端领一个号交给显示服务器核销，核销一次就划掉，再来返回错误 | S42 一次性凭据 |
-| 密钥环的请求授权，`security/keys/key.c:467`（`key_invalidate`） | 内核发给辅助程序一把授权钥匙，只能用来建一把指定的钥匙，建成就作废 | S42 一次性凭据 |
+| 密钥环的请求授权，`security/keys/key.c:467`（`key_invalidate`） | 内核发给辅助程序一把授权钥匙，建指定的那一把钥匙要凭它，这件事办完（建成或拒绝）它就作废 | S42 一次性凭据 |
 
-这个变体没有规格卡，内核一侧的依据是普查：`existing-shapes-in-kernel.md` 第 2 章查了 14 个内核状态机，多数是枚举加 `switch` 或一张白名单，只有 conntrack 的 TCP 是一张真正的转移表，连它也没有构建期检查，所以这里不说「内核里反复出现状态机引擎」。更早的源头是协议状态机：TCP 的连接状态在 1981 年的 RFC 793 里就已定义，见 [compare/linux-and-industry.md](compare/linux-and-industry.md)。逐个内核实例的细节见下面「Linux 内核里」一节。
+P02 没有规格卡，它在内核一侧的依据是普查：`existing-shapes-in-kernel.md` 第 2 章查了 14 个内核状态机，多数是枚举加 `switch` 或一张白名单，只有 conntrack 的 TCP 是一张真正的转移表，连它也没有构建期检查，所以这里不说「内核里反复出现状态机引擎」。更早的源头是协议状态机：TCP 的连接状态在 1981 年的 RFC 793 里就已定义，见 [compare/linux-and-industry.md](compare/linux-and-industry.md)。逐个内核实例的细节见下面「Linux 内核里」一节。
 
 第二个变体 S42 是 2026-12-25 加的。它先在对照 Spring Security 时反复出现（一次性登录令牌、授权码、轮换的刷新令牌、防重放），再回内核找到对应做法。它的状态图小到不用画，只有「没用过、用过」，所以 P02 那套声明和校验用不上；要紧的是「没用过才标成已用」这一步一次做完，这一点内核里有 4 家的证据，见 [S42 规格卡](S42-one-time-credential.md) 第 4 节。
 
 ## 使用场景
 
-需求里出现「只有处于某某状态才能做某某」「做完某步就变成某某状态」，或者附了一张带分支的流程图，就该想到它，用 P02。需求里出现「只能用一次」「用过就作废」「不能被重放」，用 S42。
+需求里出现「只有处于某某状态才能做某某」「做完某步就变成某某状态」，或者附了一张带分支的流程图，就该想到它，用 P02。需求里出现「只能用一次」「用过就作废」「不能被重放」，用 S42。如果这个对象除了「没用过、用过」还有别的状态和走法（比如优惠券还能过期、能转赠），仍用 P02，核销那一步照 S42 一次做完。
 
 - **订单状态流转（P02）**。需求写「已发货的订单不能再改收货地址，已签收七天内才能申请售后」。不用它时，每个接口开头都有一串 `if (status == ...)`，加一个状态要翻遍所有接口。用了之后，框架定下「当前状态加事件只能去唯一的下一个状态」，业务只写状态枚举、事件枚举和每条边。以后加一个「部分发货」状态，改转移表，漏掉的走法在构建时报错。
 
@@ -66,7 +66,7 @@
 
 - **优惠券的使用状态（P02）**。需求写「券领取后才能使用，使用后不能再用，过期的不能使用也不能退回」。不用它时，核销、过期、退回三处代码各判一遍状态，漏判就出现一张券用两次。用了之后，核销是「已领取」上的一个事件，过期由定时任务发事件，终态拒绝一切后续事件。以后加「已转赠」，只加边。
 
-- **重置密码的链接（S42）**。需求写「链接 15 分钟内有效，只能用一次，只能改发起人自己的密码」。不用它时，代码先查「这个链接用过没有」，再改密码，最后标记已用；两个请求同时到，都查到没用过，密码被改两次。用了之后，框架定下顺序：先核对链接是发给谁的、过没过期，再用一条带「未用」条件的更新把它认领下来，认领成功才改密码；业务只写怎么生成、绑给谁、有效期和要办的事。以后加「短信验证码登录」，再写一份定义，核销的代码不用重写。
+- **重置密码的链接（S42）**。需求写「链接 15 分钟内有效，只能用一次，只能改发起人自己的密码」。不用它时，代码先查「这个链接用过没有」，再改密码，最后标记已用；两个请求同时到，都查到没用过，密码被改两次。用了之后，框架定下顺序：先核对链接是发给谁的、过没过期，再用一条同时带「未用」「未过期」两个条件的更新把它认领下来，认领成功才改密码；业务只写怎么生成、绑给谁、有效期和要办的事。以后加「短信验证码登录」，再写一份定义，核销的代码不用重写；短信码位数少，还要另外限错误次数，重新发送时作废旧码。
 
 - **第三方支付回调的防重放（S42）**。需求写「同一条通知只处理一次，有人把旧通知重新发过来要拒绝」。不用它时，各个回调接口各自查一遍流水表，有的先入账再查。用了之后，框架先验签、看时间戳，再把「渠道加通知编号」用唯一键记下，记成功才入账；业务只写验签和入账。渠道要求「重复通知也回成功」时，那是幂等，不归 S42，见下面「别用错」。
 
@@ -273,7 +273,7 @@ plannedOrder.fireAndRun(RELEASED, ROUTE_BUY, ctx);
 
 - 每次都走同一条直线，没有分支也没有回头路：用 X05 步骤链，不必画状态图。
 - 所有对象都要经历的固定四步（建好、发布、摘牌、释放）：这是 X10 发布与下线，状态机留给业务自己的状态。
-- 状态只有两个、没有分支的开关，例如启用与停用：一个布尔字段加一处判断就够，用状态机反而多出两个枚举和一张表。
+- 能来回切换的两态开关，例如启用与停用：一个布尔字段加一处判断就够，用状态机反而多出两个枚举和一张表。只许走一次的两态（用过就作废）见 S42。
 - 需要「三天没处理就自动催办」这类超时：状态机本身不内建，要用定时任务去触发事件。
 
 ## 你早就见过它
@@ -293,7 +293,7 @@ plannedOrder.fireAndRun(RELEASED, ROUTE_BUY, ctx);
 | [Elasticsearch](compare/elasticsearch.md) | `ShardRoutingState`（`UNASSIGNED`、`INITIALIZING`、`STARTED`、`RELOCATING`） | 分片状态是集群状态的一部分，源码注释写明每个状态能转到哪些状态。 | P02 |
 
 <details>
-<summary>全部 19 处对照：Spring 3、Spring Boot 1、Redis 1、Kafka 4、MySQL 1、Node.js 2、Python 2、Spark 2、Elasticsearch 3（点开看）</summary>
+<summary>全部 29 处对照：Spring 3、Spring Boot 1、Redis 1、Kafka 4、MySQL 2、Node.js 6、Python 6、Spark 2、Elasticsearch 4（点开看）</summary>
 
 写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
 
@@ -301,7 +301,7 @@ plannedOrder.fireAndRun(RELEASED, ROUTE_BUY, ctx);
 |---|---|---|---|
 | [Spring](compare/spring.md) | Statemachine：`withExternal().source().target().event()` | 状态、事件、转移、条件、动作都声明成一张图交给框架执行。 | P02 |
 | [Spring](compare/spring.md) | Spring Batch：`BatchStatus`、`upgradeTo()` | 部分对应：作业状态是固定枚举，只能按顺序向上升级，`ABANDONED` 的不能重启；没有用户声明的转移图。 | P02 |
-| [Spring](compare/spring.md) | `OneTimeTokenService.generate()`、`consume()` | Spring Security 的一次性登录令牌：生成时记下令牌值、用户和过期时刻；`consume` 一步把记录取走，取到了还要没过期才算数，同一个值第二次来取到的是空。 | S42 |
+| [Spring](compare/spring.md) | `OneTimeTokenService.generate()`、`consume()` | Spring Security 的一次性登录令牌：生成时记下令牌值、用户和过期时刻；`consume` 把记录取走，只有一个请求取得到（内存版是一次 `remove`，数据库版是先查再删、删到 0 行按没取到算），取到了还要没过期才算数，同一个值第二次来取到的是空。 | S42 |
 | [Spring Boot](compare/spring-boot.md) | `LivenessState`、`ReadinessState`、`AvailabilityChangeEvent` | 部分对应：可用性是显式的枚举状态，靠事件切换；但没有转移图，任何状态都能被直接发布。 | P02 |
 | [Redis](compare/redis.md) | `REPL_STATE_NONE` 到 `REPL_STATE_CONNECTED`（`server.repl_state`） | 部分对应：副本复制过程有一组显式状态，转移写在 `syncWithMaster()` 里，没有集中的转移图。 | P02 |
 | [Kafka](compare/kafka.md) | `KafkaStreams.State` 的 `isValidTransition()` | 每个状态在枚举里写明能转到哪些状态，不合法的转移会被拒绝。 | P02 |
@@ -309,15 +309,25 @@ plannedOrder.fireAndRun(RELEASED, ROUTE_BUY, ctx);
 | [Kafka](compare/kafka.md) | `ConsumerGroupState`：Empty、Assigning、Reconciling、Stable、Dead | 新消费者组协议的状态集合与旧协议不同，同样是协调器按状态流转。 | P02 |
 | [Kafka](compare/kafka.md) | 事务协调器的 `TransactionState` | 每个状态登记合法的前置状态集合，协调器只允许表里写明的转移。 | P02 |
 | [MySQL](compare/mysql.md) | XA 状态 `ACTIVE`、`IDLE`、`PREPARED`、`ER_XAER_RMFAIL` | 状态有固定的推进路线，在不允许的状态下发命令会返回 XAER_RMFAIL。 | P02 |
+| [MySQL](compare/mysql.md) | `ALTER USER ... FINISH REGISTRATION SET CHALLENGE_RESPONSE`、`requires_registration` | 部分对应：`INITIATE REGISTRATION` 生成随机挑战记在账户的这个认证因子上；`FINISH REGISTRATION` 时在权限缓存写锁里先查该因子还在待注册状态，把应答和存下的挑战交给 WebAuthn 插件验，通过了才换成公钥凭据并清掉待注册标志，第二、第三因子再来一次报 `ER_PLUGIN_REGISTRATION_DONE`。差别是开源代码里没看到挑战的有效期，注册成功前重复发起拿到的还是同一个；验应答的服务器端插件只在企业版里，没有看到。 | S42 |
 | [Node.js 生态](compare/nodejs.md) | Promise 的三种状态 | 只有 pending、fulfilled、rejected 三态，落定后不能再改。 | P02 |
 | [Node.js 生态](compare/nodejs.md) | XState `createMachine()` | 把状态、事件和转移写成一份声明，由库来驱动。 | P02 |
+| [Node.js 生态](compare/nodejs.md) | Better Auth 的 `magicLink()` 插件、`consumeVerificationValue()` | 点登录链接时先确认查到的记录确实是登录链接用的，再一步取走认领；并发的几个请求只有一个拿得到，拿不到或取到的已过期，就按无效令牌拒绝。 | S42 |
+| [Node.js 生态](compare/nodejs.md) | node-oidc-provider 的授权码换令牌、适配器的 `consume()` | 部分对应：核对客户端、过期时间、PKCE 和回调地址后才把授权码标成已用，用过的码再来就拒绝，并撤销同一次授权发出的令牌。差在「只成功一次」交给适配器的 `consume()` 保证：库自己是先看 `consumed` 再调它，自己写适配器时要把这一步做成原子的。 | S42 |
+| [Node.js 生态](compare/nodejs.md) | `@node-saml/node-saml` 的 `rejectReplayedAssertions`、`cacheProvider.saveIfAbsentAsync()` | 部分对应：打开这个选项后，断言验过签名就用一步「不存在才写入」记下它的编号，再来一次报重放错误。差在缺省是关的，而且记下之后才做有效时间等其余检查。 | S42 |
+| [Node.js 生态](compare/nodejs.md) | Auth.js（`@auth/core`）邮件登录的 `useVerificationToken()` | 部分对应：适配器按账号标识和令牌摘要把记录取出并删掉，取到了还要没过期、标识对得上才登录。差在接口只要求取出并删掉，自己写适配器时要把这两件事做成一步。 | S42 |
 | [Python 生态](compare/python.md) | 标准库 `asyncio.Future` | 部分对应：状态只有未完成、已完成（结果或异常）、已取消，已完成后再 `set_result()` 抛 `InvalidStateError`。 | P02 |
 | [Python 生态](compare/python.md) | `transitions` 的 `Machine`；django-fsm-2 的 `django_fsm.transition` | 状态和允许的转移声明出来，图上没有的走法被拒绝，抛 `MachineError` 或 `TransitionNotAllowed`。 | P02 |
+| [Python 生态](compare/python.md) | django-otp 的 `verify_token()`、`TOTPDevice`、`StaticDevice` | 按指定设备核验一次性口令时，在事务里用 `select_for_update()` 锁住设备行，验对了当场记下用过的时间步（TOTP，只认更大的）或删掉那枚备用码（static，不设有效期），同一个码再来返回失败；要走 `django_otp.verify_token()` 或自带表单才加锁，直接调设备的 `verify_token()` 不加，SQLite 这类不支持行锁的数据库上锁也不生效。 | S42 |
+| [Python 生态](compare/python.md) | Django OAuth Toolkit 的授权码换令牌（`invalidate_authorization_code()`） | 部分对应：先核对授权码属于这个客户端、没过期、回调地址对得上，再按条件删掉授权记录，删到 0 行就报 `invalid_grant`，所以一个码只有一个请求能拿到令牌。差在重复使用时不连带作废第一次发出的令牌。 | S42 |
+| [Python 生态](compare/python.md) | Django `PasswordResetTokenGenerator`、`PasswordResetConfirmView` | 部分对应：重置链接是用账号当前的密码哈希、上次登录时间等算出来的带时限签名，改完密码这些值变了，旧链接就验不过。差在没有单独的「认领」一步，只认一次靠的是改完密码后签名跟着失效。 | S42 |
+| [Python 生态](compare/python.md) | Authlib `AuthorizationCodeGrant` 的 `delete_authorization_code()` | 部分对应：授权码的查询和删除由使用者实现，框架要求删除一步完成、已被别人删掉就抛 `InvalidGrantError`，这时或查不到码时框架调撤销钩子并拒绝。差在原子性和过期判断都靠使用者的实现，撤销钩子缺省什么都不做。 | S42 |
 | [Spark](compare/spark.md) | `SparkAppHandle.State`、`isFinal()` | 应用状态是显式枚举，FINISHED、FAILED、KILLED、LOST 标为终态，其余不是。 | P02 |
 | [Spark](compare/spark.md) | `TaskState`、`isFinished()` | 任务状态集合（LAUNCHING、RUNNING 等）和哪些算结束，都写在这一处。 | P02 |
 | [Elasticsearch](compare/elasticsearch.md) | `ShardRoutingState`（`UNASSIGNED`、`INITIALIZING`、`STARTED`、`RELOCATING`） | 分片状态是集群状态的一部分，源码注释写明每个状态能转到哪些状态。 | P02 |
 | [Elasticsearch](compare/elasticsearch.md) | `Lifecycle.State`（`INITIALIZED`、`STARTED`、`STOPPED`、`CLOSED`）、`canMoveToStarted()` | 组件生命周期只许 INITIALIZED→STARTED→STOPPED→CLOSED，非法转移会抛异常。 | P02 |
 | [Elasticsearch](compare/elasticsearch.md) | ILM 的 phase、action、step | 部分对应：索引按阶段里的动作和步骤逐步前进，阶段定义缓存在索引元数据里。 | P02 |
+| [Elasticsearch](compare/elasticsearch.md) | `POST /_security/oauth2/token`（`grant_type=refresh_token`）、`TokenService.refreshToken` | 部分对应：先查到令牌记录，核对没过期、没作废、来的还是原来那个客户端，再用带 `if_seq_no`、`if_primary_term` 条件的更新把记录标成已刷新，更新成功才发新的一对令牌。差别是标记后 30 秒内同一个客户端再带旧刷新令牌来（并发撞上的也算），拿回的是同一对新令牌，超过 30 秒才拒绝，也不连带作废已发出的令牌。 | S42 |
 
 </details>
 <!-- gen:seen:end -->
@@ -332,7 +342,7 @@ plannedOrder.fireAndRun(RELEASED, ROUTE_BUY, ctx);
 - 构建时整体检查定义：起点和终点、有没有状态走不到、终态有没有出边、同一个（状态，事件）有没有声明两次。所有问题汇总成一条错误一次抛出。
 - 状态上可以挂一个「活动」，活动读业务数据后替业务自动发下一个事件，由框架循环推进，直到该等人了才停下。循环有步数上限，防止图画成了死循环。
 - 框架本身不保存「当前状态」，调用方把当前状态和 Context 交进来，拿回新状态。状态存在哪张表里由业务自己决定。
-- （S42）凭据回来时的顺序固定：先验真、核对绑定和有效期，再一步完成「没用过才标成已用」，认领成功才调业务要办的事。验不过的请求不改任何记录。
+- （S42）凭据回来时的顺序固定：先验真、核对绑定和有效期，再一步完成「没用过才标成已用」，认领成功才调业务要办的事。验不过的请求不动凭据的状态（短码另外记错误次数，见规格卡第 5 节）。
 - （S42）第二次来不办事，记一笔；过期的不认；用过的记录留到这张凭据不可能再被接受为止。
 
 ### 业务拿到的是哪个类型
@@ -382,7 +392,7 @@ static final StateMachine<PoPhase, PoEvent, PoCtx> PLANNED_ORDER =
 - 活动：需要按数据自动分流的状态，写一个回调，返回要发的事件，或者返回「等人」。按金额、天数分叉的逻辑就写在这里。
 - 监听者（listener）：每条边转移成功后都要做的事，例如写审计流水、发通知、标记缓存失效。注册一次，对所有转移生效。**凡是在多个状态变化处重复出现的代码，都该是监听者或边上的动作，而不是在每个服务方法里再抄一遍。**
 - 一个 Context 类：把业务单号、金额、天数这些数据放进去，让条件、动作、活动从里面取。
-- （S42）一份凭据定义：怎么生成、绑给谁和哪件事、有效期多长、第二次来只拒绝还是连带作废；再加认领成功后要办的事。不写状态枚举，也不写转移表。
+- （S42）一份凭据定义：怎么生成、绑给谁和哪件事、有效期多长、第二次来只拒绝还是连带作废；编号是对方带来的，不用写怎么生成，要写怎么验签或解密、窗口多大。再加认领成功后要办的事。不写状态枚举，也不写转移表。S42 目前没有现成的框架实现，示意接口见规格卡第 5 节，没有编译过。
 
 ### 写错了谁来拦
 
@@ -394,8 +404,8 @@ static final StateMachine<PoPhase, PoEvent, PoCtx> PLANNED_ORDER =
 | 对象已经到了终态，还有人想改它 | `运行时检查` | 内核对 `USB_STATE_NOTATTACHED` 这个终态只是忽略后续转移，见 `drivers/usb/core/hub.c:2201` |
 | 同一状态的几条出边，条件互相不互补，或者金额门槛写错 | `只能靠评审` | 内核里也只靠约定：`tcpm_set_state` 的调用散在整个文件里，状态能去哪些地方只能读代码，见 `drivers/usb/typec/tcpm/tcpm.c:1411` |
 | 新增了一个状态，处理的地方漏掉了它 | `只能靠评审` | `_phy_state_machine` 里的 `switch` 没有 `default`，漏了也没有告警，见 `drivers/net/phy/phy.c:1515` |
-| （S42）同一张凭据来了第二次 | `运行时检查` | DRM 的 `drm_authmagic` 查不到就返回 `-EINVAL`，见 `drivers/gpu/drm/drm_auth.c:128`；IPsec 计数并写审计，见 `net/xfrm/xfrm_replay.c:251` |
-| （S42）先查「用过没有」、后标记，分成了两步 | `只能靠评审` | 内核里靠把两步放进同一把锁：WireGuard 的 `test_and_set_bit` 在 `counter->lock` 里，见 `drivers/net/wireguard/receive.c:325`，另有自测覆盖。业务侧要做成存储的一次原子操作，并写并发测试 |
+| （S42）同一张凭据来了第二次 | `运行时检查` | DRM 的 `drm_authmagic` 查不到就返回 `-EINVAL`，见 `drivers/gpu/drm/drm_auth.c:128`；IPsec 在 `net/xfrm/xfrm_replay.c:251` 计数，在 `net/xfrm/xfrm_replay.c:253` 写审计（`xfrm_audit_state_replay`） |
+| （S42）先查「用过没有」、后标记，分成了两步 | `只能靠评审` | 内核里靠把两步放进同一把锁：WireGuard 的 `test_and_set_bit` 在 `counter->lock` 里，见 `drivers/net/wireguard/receive.c:325`；另有自测，只验同一个编号顺序来第二次会被拒，验不了并发。业务侧要做成存储的一次原子操作，并写并发测试 |
 | （S42）还没验真就把编号记成了见过 | `只能靠评审` | 内核里只靠代码顺序：IPsec 先调 `x->type->input` 解密验真，见 `net/xfrm/xfrm_input.c:660`，通过了才 `xfrm_replay_advance` |
 
 表里「谁来拦」是编译器、启动时校验、运行时检查的行，落地成业务框架时应当做成 `build()` 时的检查或者测试；标「只能靠评审」的前两行，最好至少补一个把每条出边走一遍的单元测试；S42 的两行要补并发提交和伪造请求的测试。
@@ -408,7 +418,7 @@ static final StateMachine<PoPhase, PoEvent, PoCtx> PLANNED_ORDER =
 | 图 | 变体 | 什么时候用它 | 它规定了什么 | 详细 |
 |---|---|---|---|---|
 | <img src="figures/P02-statemachine.svg" alt="P02 状态机" width="120"> | **P02 状态机** | 业务自己定的一张图：状态与转移都能事先画出来的，用它。 | 业务对象有有限个状态。状态之间能怎么走、由什么事件触发、要满足什么条件，全部声明成一张图，框架拒绝图上没有的走法。 | [源码走读](examples/P02-statemachine.md) |
-| <img src="figures/S42-one-time-credential.svg" alt="S42 一次性凭据" width="120"> | **S42 一次性凭据** | 只有一条路、只许走一次：发出去的凭据回来核销，第二次来要拒绝，或者连第一次发出的东西一起作废。 | 发出去的凭据只认一次：回来时先验真、核对是发给谁办什么事的，再用一步「没用过才标成已用」把它认领下来，认领成功才办事；第二次来按事先定好的办法处置，过期的不认。 | [规格卡](S42-one-time-credential.md) · [源码走读](examples/S42-one-time-credential.md) |
+| <img src="figures/S42-one-time-credential.svg" alt="S42 一次性凭据" width="120"> | **S42 一次性凭据** | 只有一条路、只许走一次：发出去的凭据回来核销，或者对方带来的编号只认一次；第二次来要拒绝，发出去的凭据还可以连第一次发出的东西一起作废。 | 发出去的凭据只认一次：回来时先验真、核对是发给谁办什么事的，再用一步「没用过才标成已用」把它认领下来，认领成功才办事；第二次来按事先定好的办法处置，过期的不认。 | [规格卡](S42-one-time-credential.md) · [源码走读](examples/S42-one-time-credential.md) |
 <!-- gen:variants:end -->
 
 ## Linux 内核里
@@ -428,7 +438,7 @@ static final StateMachine<PoPhase, PoEvent, PoCtx> PLANNED_ORDER =
 
 最后两行是同一个协议的两种写法：旁观的 conntrack 用表，协议栈本体用 `switch`，所以「TCP 状态机是表驱动」这个说法对内核并不成立。作者仓库里对应的做法写在 `statemachine/…/StateMachineBuilder.java:186-238` 的 `build()` 里：唯一性、终态、可达性一次汇总报错，内核没有对应物。statemachine 的代码走读见上面「变体：怎么选」表格的最后一列。
 
-S42 在内核里是另一类东西，不在上面这张表里：它们不是「一个对象有很多状态」，而是「一个编号只认一次」。按「同一代码库只算一家」数有 4 家：网络（IPsec、WireGuard、MACsec、mac80211 的防重放）、sunrpc 的 RPCSEC_GSS 序号窗口、密钥环的请求授权、DRM 的认证号。各家一致的地方是「判断和标记在同一把锁里」「先验真再标记」；多数是对方带来的编号，自己发出去再收回来的只有密钥环和 DRM。逐家的位置见 [S42 规格卡](S42-one-time-credential.md) 第 3、4 节，IPsec 那一家的源码走读见 [examples/S42-one-time-credential.md](examples/S42-one-time-credential.md)。
+S42 在内核里是另一类东西，不在上面这张表里：它们不是「一个对象有很多状态」，而是「一个编号只认一次」。按「同一代码库只算一家」数有 4 家：网络（IPsec、WireGuard、mac80211 的防重放；MACsec 只拒比窗口更旧的编号，窗口内重复的不查，只算半个）、sunrpc 的 RPCSEC_GSS 序号窗口、密钥环的请求授权、DRM 的认证号。各家一致的地方是「判断和标记在同一把锁里」「先验真再标记」；多数是对方带来的编号，自己发出去再收回来的只有密钥环和 DRM。逐家的位置见 [S42 规格卡](S42-one-time-credential.md) 第 3、4 节，其中 IPsec 的源码走读见 [examples/S42-one-time-credential.md](examples/S42-one-time-credential.md)。
 
 ## 对应的设计模式
 

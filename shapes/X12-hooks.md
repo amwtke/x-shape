@@ -46,10 +46,10 @@
 | seccomp 系统调用过滤 `seccomp_run_filters`（`kernel/seccomp.c:404`） | 用户装入多个过滤程序，每次系统调用都要问遍，取最严的一个结论 | S22 钩子点与裁决栈 |
 | 网络设备叠层 `net/core/dev.c:8944`（`netdev_upper_dev_link`） | vlan 叠在网卡上，对外还是一块网卡；上下层的关系只在一个入口登记，转发要每个上层自己手写 | S41 同接口套层 |
 | 网络排队规则（qdisc）`net/sched/sch_tbf.c:259`（`qdisc_enqueue`） | 限速层要把包交给里面一层，什么时候交、交不交由这一层自己定 | S41 同接口套层 |
-| SCSI 设备配置 `drivers/scsi/scsi_scan.c:1086`（`sdev_configure`） | 中间层先给新设备填缺省值，各家主机驱动只改自己硬件不一样的几项，改完统一校验才登记设备 | S43 先缺省后定制 |
+| SCSI 设备配置 `drivers/scsi/scsi_scan.c:1086`（`sdev_configure`） | 中间层先给新设备填缺省值，各家主机驱动只改自己硬件不一样的几项，改完由块层校验队列限制，通过了才登记设备 | S43 先缺省后定制 |
 | spi-nor 闪存的参数 `drivers/mtd/spi-nor/core.c:3117`（`spi_nor_init_params`） | 参数先取通用缺省，再让厂商、型号的修正钩子一层层盖，最后补齐没人填的 | S43 先缺省后定制 |
 
-能确定它是反复出现的构形，是因为 S20 在 6 个以上独立子系统里出现，S22 在 5 个独立子系统里出现（LSM、netfilter、tc、seccomp、PCI 错误恢复）。更早的源头：《设计模式》一书（1994 年出版）收录了责任链和观察者这两个模式，对应这里的 S22 和 S20，见 [compare/linux-and-industry.md](compare/linux-and-industry.md)；那一页同时说明，没有证据表明 netfilter 的钩子链参照过它。S41 要说得保守些：内核里「同一个接口可以叠多层」的有 6 家，但没有一家走完卡里的全部六步，各家写法也不统一，所以 S41 的规矩主要是对照 Kubernetes 的做法归纳的，内核只说明这种写法到处都有。S43 在内核里有 5 家，「缺省先设、公开前按固定层次改、出错整体放弃」各家都有，但每层只有一个槽位；开放清单下两方改同一项怎么办，是对照 Spring 归纳的。逐个变体的细节见下面「Linux 内核里」一节。
+能确定它是反复出现的构形，是因为 S20 在 6 个以上独立子系统里出现，S22 在 5 个独立子系统里出现（LSM、netfilter、tc、seccomp、PCI 错误恢复）。更早的源头：《设计模式》一书（1994 年出版）收录了责任链和观察者这两个模式，对应这里的 S22 和 S20，见 [compare/linux-and-industry.md](compare/linux-and-industry.md)；那一页同时说明，没有证据表明 netfilter 的钩子链参照过它。S41 要说得保守些：内核里「同一个接口可以叠多层」的有 6 家，但没有一家走完卡里的全部六步，各家写法也不统一，所以 S41 的规矩主要是对照 Kubernetes 的做法归纳的，内核只说明这种写法到处都有。S43 在内核里有 5 家，「缺省先设、回调后改」各家都有；「只在对象公开之前改」只有 SCSI、spi-nor、网络设备三家守；回调能报错、一出错就整体放弃的是 SCSI、spi-nor、ASoC，libata 和网络设备的回调没有返回值。每层只有一个槽位；开放清单下两方改同一项怎么办，是对照 Spring 归纳的。逐个变体的细节见下面「Linux 内核里」一节。
 
 ## 使用场景
 
@@ -64,7 +64,7 @@
 - **数据导出前的脱敏与审批（S22、S20）**。需求里写「导出含手机号的报表要先审批、再脱敏，导出完成后记审计」。不用它时，导出代码里到处是判断，审计靠开发自觉。用了之后，导出前是裁决点，导出后是通知点，审计只是一个订阅者。以后加一条脱敏规则，加一个检查者。
 - **给第三方客户端统一加打点、重试、限速（S41）**。需求里写「调用支付渠道要打点、重试、限流，三件事彼此独立，还要能按渠道分别开关」。不用它时，每个调用点自己写一遍计时、重试和限速，渠道一多就各写各的，改一处漏三处。用了之后，每件事是一层，和渠道客户端实现同一个接口，只覆盖要拦的方法，其余原样往下传；层的先后顺序只在一个地方定。以后加一件事（比如熔断），只新写一层并登记。Spring 里的 `MethodInterceptor`、`DelegatingDataSource` 就是这个做法。
 - **给数据访问层套缓存或演练开关（S41）**。需求里写「仓储前面加一层缓存，读不到再查库，写了要让缓存失效；演练模式下所有写操作只记录、不真正执行」。不用它时，缓存判断和演练判断散在每个业务方法里，调用方还要知道有缓存。用了之后，缓存层只拦读和写，演练层只拦写，调用方拿到的仍是同一个仓储接口。以后加一种开关，多套一层，不改调用方。
-- **公共 HTTP 客户端的缺省配置加各团队的定制（S43）**。需求里写「平台统一配好超时、连接池和公共请求头，各业务线只改自己不一样的几项，安全相关的几项谁也不许改」。不用它时，每个团队复制一份平台的配置再改，平台升级缺省值没人跟；或者各处在客户端建好之后再去改，改到一半已经有人在用。用了之后，框架先建好带缺省值的草稿，按「平台、模块、应用」的固定次序调各方的回调，全部跑完统一校验，通过了才把客户端交出去；业务只写一个改几项的回调。以后平台调缺省值，各团队的回调不用动。Spring Boot 的各种 `Customizer` 就是这个做法。
+- **公共 HTTP 客户端的缺省配置加各团队的定制（S43）**。需求里写「平台统一配好超时、连接池和公共请求头，各业务线只改自己不一样的几项，安全相关的几项谁也不许改」。不用它时，每个团队复制一份平台的配置再改，平台升级缺省值没人跟；或者各处在客户端建好之后再去改，改到一半已经有人在用。用了之后，框架先建好带缺省值的草稿，按「平台、模块、应用」的固定次序调各方的回调，全部跑完统一校验，通过了才把客户端交出去；安全相关的几项在定义里声明为锁定，回调一改就当场报错；业务只写一个改几项的回调。以后平台调缺省值，各团队的回调不用动。Spring Boot 的各种 `Customizer` 用的是其中「缺省先设、按次序改同一个对象」这一段，锁定项和统一校验多半要自己补。
 - **租户参数的分层覆盖（S43）**。需求里写「租户的限额、开关先用平台缺省，再按行业模板改，最后是租户自己的设置；配错了不能上线」。不用它时，读参数的地方各自写「租户有就用租户的，没有就查模板，再没有用缺省」，三层的先后在每处都抄一遍。用了之后，层的次序只在定义里写一次，每一项最后是谁设的有记录，启用前整体校验。以后加一层（比如渠道），改定义里的一行。
 
 **不适合的场景**
@@ -94,7 +94,7 @@
 | [Python 生态](compare/python.md) | Django 中间件 | 每层拿到 `get_response`（里面的那一层），调它之前、之后都能做事，也可以不调就直接返回响应，里面的各层和视图都不会执行；官方文档把它比作洋葱。 | S41 |
 
 <details>
-<summary>全部 40 处对照：Spring 8、Spring Boot 3、Redis 3、Kafka 4、MySQL 4、Node.js 5、Python 6、Spark 3、Elasticsearch 4（点开看）</summary>
+<summary>全部 56 处对照：Spring 8、Spring Boot 3、Redis 3、Kafka 6、MySQL 7、Node.js 9、Python 10、Spark 4、Elasticsearch 6（点开看）</summary>
 
 写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
 
@@ -118,28 +118,44 @@
 | [Kafka](compare/kafka.md) | `CreateTopicPolicy.validate()`、`AlterConfigPolicy.validate()` | 可插拔的否决钩子，参数不合规就抛 PolicyViolationException 拒绝这次操作。 | S22 |
 | [Kafka](compare/kafka.md) | `Authorizer.authorize(requestContext, actions)` | broker 处理每个请求前的固定检查点，返回每个动作的放行或拒绝结论。 | S22 |
 | [Kafka](compare/kafka.md) | `ConsumerRebalanceListener`、`MetricsReporter`、`KafkaStreams.StateListener` | 一方宣布发生了什么，登记过的监听器各自收到通知。 | S20 |
+| [Kafka](compare/kafka.md) | Streams 的 `rocksdb.config.setter`：`RocksDBConfigSetter.setConfig()` | Streams 先建好 RocksDB 的选项对象并填上缺省值，开库之前调用使用者的回调改同一个对象，不配回调照样能开库；只有这一个回调位置。 | S43 |
+| [Kafka](compare/kafka.md) | Connect 的 `rest.extension.classes`：`ConnectRestExtension.register()` | 部分对应：worker 先登记好自带的 REST 资源，启动 REST 上下文之前按配置次序调用各扩展，让它们往同一份 `ResourceConfig` 里添组件；已经登记过的组件再登记会被忽略，所以组件只能追加，后来者盖不掉先来的。 | S43 |
 | [MySQL](compare/mysql.md) | `BEFORE INSERT` 触发器与 `SIGNAL` | BEFORE 触发器失败则这一行不执行，整条语句失败；SIGNAL 是主动报错的办法。 | S22 |
 | [MySQL](compare/mysql.md) | `validate_password` 组件 | 部分对应：设置明文密码的语句先过强度策略检查，不合格返回错误并拒绝。 | S22 |
 | [MySQL](compare/mysql.md) | `Trans_observer`（`before_commit`、`after_commit` 等） | 插件登记这组事务回调挂进提交流程，组复制插件用 `register_trans_observer()` 登记。 | S20 |
 | [MySQL](compare/mysql.md) | `AFTER` 触发器 | 只有 BEFORE 触发器和行操作都成功之后才执行。 | S20 |
+| [MySQL](compare/mysql.md) | 触发器里的 `SET NEW.列名`（`BEFORE INSERT`） | 服务器先拿一条填好列缺省值的空行，写入语句给的值，再按建立次序（或 `FOLLOWS`、`PRECEDES` 指定的次序）跑这张表的 BEFORE 触发器，各个触发器改同一行，后跑的盖住先跑的；跑完检查非空和 CHECK 约束，通过才写入。 | S43 |
+| [MySQL](compare/mysql.md) | 系统变量 `init_connect` | 客户端连上来时，会话变量先按全局值初始化；服务器在执行它的第一条命令之前先跑一遍管理员写的这串 SQL，可以改这个会话的设置，执行出错就断开连接。只有这一个槽位；有 `CONNECTION_ADMIN`、`SUPER` 权限、密码已过期或还没做完多因子认证注册的账户会跳过。 | S43 |
+| [MySQL](compare/mysql.md) | `handler::get_extra_columns_and_keys()` | 建表时服务器先按语句把数据字典里的表定义对象填好，存进字典之前调一次存储引擎的这个方法，引擎往同一个对象里补自己需要的隐藏列和索引（InnoDB 在没有可用的主键时补 `DB_ROW_ID`）；缺省实现什么都不做。 | S43 |
 | [Node.js 生态](compare/nodejs.md) | Node 核心 `EventEmitter`、`diagnostics_channel` | 发布方只管触发，订阅者各自登记，触发时按登记顺序同步调用。 | S20 |
 | [Node.js 生态](compare/nodejs.md) | Express 中间件的 `next()` | 部分对应：每个中间件自己决定调不调 `next()`，但一般不在它返回后再做事；不结束响应也不调 `next()`，请求就卡在那里。 | S41 |
 | [Node.js 生态](compare/nodejs.md) | Fastify `fastify.addHook()` 的请求钩子 | 固定顺序是 onRequest、preParsing、preValidation、preHandler、preSerialization、onSend、onResponse。 | S22 |
 | [Node.js 生态](compare/nodejs.md) | webpack 依赖的 tapable：`SyncBailHook`、`SyncWaterfallHook` | 钩子类名定合并规则：Bail 有返回值就停，Waterfall 把返回值传给下一个。 | S22 |
 | [Node.js 生态](compare/nodejs.md) | Koa 的 `await next()` | 每个中间件手里只有下一层，`next()` 之前的代码先跑、之后的代码在回来时跑，调不调 `next()` 由这一层自己定。 | S41 |
+| [Node.js 生态](compare/nodejs.md) | Fastify `fastify.addHook('onRoute', (routeOptions) => …)` | 部分对应：注册路由时，之前登记的 `onRoute` 钩子依次改同一个 `routeOptions`，改完才检查钩子函数、把路由挂进路由器。差在交给钩子的主要是使用者写的选项，`bodyLimit` 这类服务器缺省值在钩子之后才补。 | S43 |
+| [Node.js 生态](compare/nodejs.md) | Sequelize 的 `beforeDefine` 钩子 | 部分对应：定义模型时先并好全局 `define` 和本次的选项，再让钩子依次改同一份字段定义和选项，之后才据此建出模型并检查字段类型。差在 `timestamps` 等框架缺省值是钩子跑完才补的。 | S43 |
+| [Node.js 生态](compare/nodejs.md) | Vite 插件的 `config` 钩子 | 部分对应：各插件按固定次序改同一份配置（直接改，或返回一小块深度合并进去），之后才解析出最终配置。差在交给插件的是配置文件和命令行合出的原始配置，缺省值后面才补，插件改的还会盖过使用者写的。 | S43 |
+| [Node.js 生态](compare/nodejs.md) | Babel 插件的 `manipulateOptions(options, parserOpts)` | 框架先拼好带缺省值的解析和生成选项，解析代码之前让各插件依次改同一份，语法插件就在这里打开解析器的语法开关；一个插件都不写这个回调也照样编译。 | S43 |
 | [Python 生态](compare/python.md) | Django 信号（`post_save`、`request_finished`、`@receiver`） | 发送方只管发信号，接收方用 `@receiver` 各自登记，发送方不知道谁在听。 | S20 |
 | [Python 生态](compare/python.md) | Django 中间件 | 每层拿到 `get_response`（里面的那一层），调它之前、之后都能做事，也可以不调就直接返回响应，里面的各层和视图都不会执行；官方文档把它比作洋葱。 | S41 |
 | [Python 生态](compare/python.md) | DRF 的 `permission_classes` | 视图运行前逐个检查列表里的权限类，任何一个不过就抛异常，视图主体不运行。 | S22 |
 | [Python 生态](compare/python.md) | 标准库 `sys.addaudithook()`（PEP 578） | 运行时在审计事件上按顺序调用登记的钩子，钩子抛异常就能中止这次操作。 | S22 |
 | [Python 生态](compare/python.md) | pluggy 的 `firstresult=True`、`tryfirst`、`trylast` | 部分对应：钩子按登记顺序调用，可用 `tryfirst`、`trylast` 调次序，`firstresult` 让第一个有结果的接管。 | S22 |
 | [Python 生态](compare/python.md) | WSGI 中间件（PEP 3333） | 部分对应：中间件对服务器是应用，对被包的应用是服务器，同一个接口一层套一层；规范没有规定层数上限或统一转发。 | S41 |
+| [Python 生态](compare/python.md) | Scrapy 插件的 `update_settings(settings)`（`ADDONS`） | 设置对象带着缺省值建好，爬虫类的 `update_settings()` 和 `ADDONS` 里的插件按固定次序改同一个对象；每项值带优先级，插件按文档要求用 `addon` 优先级写时盖不过项目和爬虫的配置。扩展建完就 `freeze()`，之后不能再改，没有统一校验；不装插件照样能跑。 | S43 |
+| [Python 生态](compare/python.md) | SQLAlchemy 连接池的 `connect` 事件（`PoolEvents.connect`） | 驱动新建出一条数据库连接后，登记的监听函数按次序依次在同一条连接上设会话参数（例如打开 SQLite 外键），跑完连接才交给使用者；某个函数抛异常就关掉这条连接。一个都不登记也能用。 | S43 |
+| [Python 生态](compare/python.md) | Sphinx 的 `config-inited` 事件 | 配置对象读完 `conf.py`、带着各项缺省值建好后，扩展登记的回调按 `priority` 从小到大依次改同一个对象；内置的类型检查也排在同一队里（优先级 800，扩展缺省 500），类型不对只发警告，跑完才建项目开始构建。 | S43 |
+| [Python 生态](compare/python.md) | setuptools 的 `setuptools.finalize_distribution_options` 入口点 | `Distribution` 对象在构造时，所有装了的插件按 `order` 从小到大依次改同一个对象，不装插件照样能打包；之后才读 `setup.cfg`、`pyproject.toml`，跑完回调没有专门的统一校验。 | S43 |
 | [Spark](compare/spark.md) | `SparkListener`、`LiveListenerBus` | 调度事件（onJobStart、onStageCompleted、onTaskEnd 等）异步投递给登记的监听器。 | S20 |
 | [Spark](compare/spark.md) | `StreamingQueryListener`、`QueryExecutionListener` | 流查询开始、进展、结束，批查询成功或失败，都会回调登记的监听器。 | S20 |
 | [Spark](compare/spark.md) | `SparkSessionExtensions.injectCheckRule()` | 注入的检查规则在分析阶段之后执行，发现问题就抛异常，否决这条查询。 | S22 |
+| [Spark](compare/spark.md) | `spark.kubernetes.driver.pod.featureSteps`、`spark.kubernetes.executor.pod.featureSteps`、`KubernetesFeatureConfigStep.configurePod` | 框架先取模板 Pod 或空白 Pod，内置步骤按固定顺序填好，再按配置里列的次序调用使用者登记的步骤，每步接过上一步的 Pod、改完交给下一步（接口约定要保留原有内容）；一个都不登记也照常建 Pod。全部跑完没有对结果的整体校验。 | S43 |
 | [Elasticsearch](compare/elasticsearch.md) | `AllocationDeciders`、`Decision.Type`（`NO`、`THROTTLE`、`YES`） | 问遍所有 decider 取最不利的一个，遇到 NO 立刻停；THROTTLE 比 YES 更不利。 | S22 |
 | [Elasticsearch](compare/elasticsearch.md) | `ActionFilter`（`order()`、`apply`） | action 执行前按 order 从小到大过一遍过滤器链，每个过滤器自己调 `chain.proceed` 才往下走，不调就停在这里。 | S41 |
 | [Elasticsearch](compare/elasticsearch.md) | `ClusterStateListener.clusterChanged`、`ClusterStateApplier.applyClusterState` | 集群状态变化时通知登记的监听者；applier 在状态对外可见之前被调用。 | S20 |
 | [Elasticsearch](compare/elasticsearch.md) | `IndexEventListener`、`SearchOperationListener` | 分片创建、启动、关闭和搜索各阶段都有 default 空方法，登记的监听者按需覆盖。 | S20 |
+| [Elasticsearch](compare/elasticsearch.md) | Java 客户端 `Rest5ClientBuilder.setRequestConfigCallback`、`setConnectionConfigCallback`、`setConnectionManagerCallback`、`setHttpClientConfigCallback`（低层客户端 `RestClientBuilder` 只有请求配置和 HTTP 客户端两个回调） | `build()` 里备好带缺省超时、连接数的各个配置构建器，按请求配置、连接配置、连接池、HTTP 客户端的固定顺序交给使用者登记的回调去改，改完才建出客户端并启动；一个回调都不设也能用。每种回调只留一个，再设一次顶掉前一个；用 `setHttpClient` 直接给现成客户端时这些回调都不跑。 | S43 |
+| [Elasticsearch](compare/elasticsearch.md) | `Plugin.onIndexModule(IndexModule)`、`IndicesService.createIndexService` | 节点先建好带内置慢日志监听器的 `IndexModule`，再按插件装载顺序（被依赖的插件在前）逐个调 `onIndexModule`，让插件往同一个对象上加监听器、相似度算法、读取器包装等；之后冻结，没人设的项用缺省实现建出索引服务，再改会抛异常。同名相似度、`setReaderWrapper` 这类只能有一份的项，第二个插件再设会报错，不是后者盖前者。 | S43 |
 
 </details>
 <!-- gen:seen:end -->
@@ -178,9 +194,9 @@
 | 回调签名和钩子点声明的上下文类型不符（例如该返回枚举却返回裸整数） | 编译器 | 通知链按 `atomic_notifier_head` 等四种链头结构体绑定登记和调用函数，混用无法通过编译（`include/linux/notifier.h:60`） |
 | （S41）套层时层数太多或套成环 | 运行时检查 | 网络设备登记上下层关系时返回 `-EMLINK`（`net/core/dev.c:8890`）；qdisc 的 `check_loop` 拒绝套成环（`net/sched/sch_api.c:1421`） |
 | （S41）某一层漏转发了接口里的某个方法 | 只能靠评审 | 内核里没有一家检查「该转发的是否都转发了」：vlan 手写整张 `vlan_netdev_ops` 表（`net/8021q/vlan_dev.c:1010`），漏了没人拦 |
-| （S43）回调把某一项改成了不合法的值 | 运行时检查 | SCSI 的回调改完，`queue_limits_commit_update` 里的 `blk_validate_limits` 校验不过就返回 `-EINVAL`（`block/blk-settings.c:565`），设备不启用 |
+| （S43）回调把某一项改成了不合法的值 | 运行时检查 | SCSI 的回调改完，草稿里的队列限制由 `queue_limits_commit_update` 里的 `blk_validate_limits` 校验（`block/blk-settings.c:565`），不过就返回 `-EINVAL`，设备不启用；回调直接写在设备对象上的项不经这道校验 |
 | （S43）回调出错了，对象却带着改了一半的结果启用 | 运行时检查 | SCSI 的 `sdev_configure` 返回非零就 `queue_limits_cancel_update` 丢掉草稿（`drivers/scsi/scsi_scan.c:1088`） |
-| （S43）两个回调改了同一项，谁后跑谁算数 | 只能靠评审 | 内核里没有检查：每一层只有一个槽位，先后写死在调用它们的函数里（spi-nor 的厂商级先、型号级后，`drivers/mtd/spi-nor/core.c:2949-2962`）；槽位上来了第二方是直接顶掉先来的（ASoC 的组件驱动会换掉机器驱动填的 `be_hw_params_fixup`，`sound/soc/soc-core.c:2034-2040`）。开放清单要自己在收口时查 |
+| （S43）两个回调改了同一项，谁后跑谁算数 | 只能靠评审 | 内核里没有检查：每一层只有一个槽位，先后写死在调用它们的函数里（spi-nor 的厂商级先、型号级后，`drivers/mtd/spi-nor/core.c:2949-2962`）；槽位上来了第二方是直接顶掉先来的（声明要接管这块板子的 ASoC 组件驱动，会换掉机器驱动填的 `be_hw_params_fixup`，`sound/soc/soc-core.c:2034-2040`）。开放清单要自己在收口时查 |
 
 表里前三种「谁来拦」的行，落地成业务框架时应当做成 `build()` 时的检查或者对应的单元测试，不要指望运行到生产环境才发现。
 
@@ -211,8 +227,8 @@
 | S22 | 系统调用过滤 | `kernel/seccomp.c:404` 的 `seccomp_run_filters`，所有过滤器都跑一遍取最严 | 用户态装入的 BPF 过滤程序，返回值用数值大小编码严厉程度 |
 | S41 | 网络设备叠层（vlan、macvlan、bond） | `net/core/dev.c:8944` 的 `netdev_upper_dev_link`，上下层关系只在这一个入口登记，超限返回 `-EMLINK`（`net/core/dev.c:8890`） | 整张 `net_device_ops` 自己手写，没拦的方法也要逐个转发（`vlan_netdev_ops`，`net/8021q/vlan_dev.c:1010`） |
 | S41 | 网络排队规则（qdisc）树 | `net/sched/sch_api.c:1421` 的 `check_loop`，防止套成环 | 实现 `enqueue` 与 `dequeue`，内层调用 `qdisc_enqueue`，拿 `NET_XMIT_SUCCESS` 比较结果（`net/sched/sch_tbf.c:259`） |
-| S43 | SCSI 设备配置 | `drivers/scsi/scsi_scan.c:875` 的 `scsi_add_lun`：取草稿、按例外表改、调回调、校验写回、登记设备 | 主机驱动实现 `sdev_configure`（`include/scsi/scsi_host.h:223`），只改草稿里的几项，返回 0 或错误码 |
-| S43 | spi-nor 闪存的参数 | `drivers/mtd/spi-nor/core.c:3117` 的 `spi_nor_init_params`：缺省、芯片自报的参数表、收尾三段，每段都调厂商和型号的钩子 | 厂商和型号各填一份 `struct spi_nor_fixups`（`drivers/mtd/spi-nor/core.h:428`），只写要修正的那几个钩子 |
+| S43 | SCSI 设备配置 | `drivers/scsi/scsi_scan.c:875` 的 `scsi_add_lun`：取草稿、按例外表改、调回调、校验写回、登记设备 | 主机驱动实现 `sdev_configure`（`include/scsi/scsi_host.h:223`），改队列限制的草稿和设备对象上自己关心的几项，返回 0 或错误码 |
+| S43 | spi-nor 闪存的参数 | `drivers/mtd/spi-nor/core.c:3117` 的 `spi_nor_init_params`：先填缺省（这一步没有钩子），再读芯片自报的参数表（或者走不读表的路径），最后收尾；缺省之后的几个阶段留了厂商和型号的钩子，走哪条路径决定哪些钩子会跑 | 厂商和型号各填一份 `struct spi_nor_fixups`（`drivers/mtd/spi-nor/core.h:428`），只写要修正的那几个钩子 |
 
 S41 的另外几家（块设备、中断域、i2c 复用器、clk）见 [S41 规格卡](S41-wrapper-stack.md) 第 4 节。S43 的另外三家（ATA、网络设备、ASoC）见 [S43 规格卡](S43-defaults-then-customize.md) 第 4 节。每个变体各有一页源码走读，见上面「变体：怎么选」表格的最后一列。
 

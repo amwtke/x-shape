@@ -39,6 +39,8 @@
 | X12 | S22 | `CreateTopicPolicy.validate()`、`AlterConfigPolicy.validate()` | 可插拔的否决钩子，参数不合规就抛 PolicyViolationException 拒绝这次操作。 | [源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/server/policy/CreateTopicPolicy.java)、[源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/server/policy/AlterConfigPolicy.java) |
 | X12 | S22 | `Authorizer.authorize(requestContext, actions)` | broker 处理每个请求前的固定检查点，返回每个动作的放行或拒绝结论。 | [源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/server/authorizer/Authorizer.java) |
 | X12 | S20 | `ConsumerRebalanceListener`、`MetricsReporter`、`KafkaStreams.StateListener` | 一方宣布发生了什么，登记过的监听器各自收到通知。 | [源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/clients/consumer/ConsumerRebalanceListener.java)、[源码](https://github.com/apache/kafka/blob/trunk/streams/src/main/java/org/apache/kafka/streams/KafkaStreams.java) |
+| X12 | S43 | Streams 的 `rocksdb.config.setter`：`RocksDBConfigSetter.setConfig()` | Streams 先建好 RocksDB 的选项对象并填上缺省值，开库之前调用使用者的回调改同一个对象，不配回调照样能开库；只有这一个回调位置。 | [源码](https://github.com/apache/kafka/blob/4.4.0/streams/src/main/java/org/apache/kafka/streams/state/internals/RocksDBStore.java)、[源码](https://github.com/apache/kafka/blob/4.4.0/streams/src/main/java/org/apache/kafka/streams/state/RocksDBConfigSetter.java)、[文档](https://kafka.apache.org/44/streams/developer-guide/config-streams/) |
+| X12 | S43 | Connect 的 `rest.extension.classes`：`ConnectRestExtension.register()` | 部分对应：worker 先登记好自带的 REST 资源，启动 REST 上下文之前按配置次序调用各扩展，让它们往同一份 `ResourceConfig` 里添组件；已经登记过的组件再登记会被忽略，所以组件只能追加，后来者盖不掉先来的。 | [源码](https://github.com/apache/kafka/blob/4.4.0/connect/api/src/main/java/org/apache/kafka/connect/rest/ConnectRestExtension.java)、[源码](https://github.com/apache/kafka/blob/4.4.0/connect/runtime/src/main/java/org/apache/kafka/connect/runtime/rest/RestServer.java)、[源码](https://github.com/apache/kafka/blob/4.4.0/connect/runtime/src/main/java/org/apache/kafka/connect/runtime/rest/ConnectRestServer.java)、[源码](https://github.com/apache/kafka/blob/4.4.0/connect/runtime/src/main/java/org/apache/kafka/connect/runtime/rest/ConnectRestConfigurable.java)、[源码](https://github.com/apache/kafka/blob/4.4.0/connect/runtime/src/main/java/org/apache/kafka/connect/runtime/isolation/Plugins.java) |
 | X13 | S27 | 生产者 `buffer.memory` 与 `max.block.ms` | 部分对应：缓冲区满时 send() 阻塞，最多等 max.block.ms，超时抛异常；没有高低两条水位。 | [源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/java/org/apache/kafka/clients/producer/ProducerConfig.java) |
 | X13 | S27 | `StreamTask.addRecords()` 里对 `mainConsumer.pause()` 的调用 | 部分对应：某分区缓冲记录超过上限就暂停拉取，降到上限以内再恢复；只有一条线。 | [源码](https://github.com/apache/kafka/blob/trunk/streams/src/main/java/org/apache/kafka/streams/processor/internals/StreamTask.java) |
 | X13 | S26 | 客户端配额：user、client-id 及其组合，含默认值 | 部分对应：官方列出 8 级匹配优先级取最具体的一条，超额时 broker 返回延时并静音连接。 | [文档](https://kafka.apache.org/44/design/design/) |
@@ -58,9 +60,12 @@
 - X02 的 S14、S17，X05 的 S08，X03 的 S05：Kafka 里没有查到明显的对应物，本页没有硬配。
 - 同一个构形下面，上表没出现的变体都没有核对到可靠对应物。
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X17 的 S38 未命中填充、X17 的 S39 改时通知失效、X12 的 S41 同接口套层；不硬补。
+- 2026-12-25 增补的变体里，X08 的 S42 一次性凭据没有核对到可靠对应物，不硬补。候选的两行都删了：拉取会话的 `session_epoch`，官方协议页写明是给会话里的请求排序用的序号；共享组的记录确认（`SharePartition.acknowledge()`）是带领取锁的消息状态机，不是发出去只认一次的凭据。
 
 ## 核对记录
 
 候选 38 行，保留 36 行（其中改写 17 行），删除 2 行，新增 2 行。
 
 2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 9 行，由另一位核对者逐行打开出处核对后保留 9 行（其中改写 1 行），删除 0 行。
+
+2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 4 行，由另一位核对者逐行打开出处核对后保留 2 行（其中改写 1 行），删除 2 行。核对所看版本：源码为 4.4.0 标签，文档为 kafka.apache.org/44。

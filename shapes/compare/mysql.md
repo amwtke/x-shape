@@ -32,6 +32,7 @@
 | X07 | S12 | `btr_cur_optimistic_insert()`、`btr_cur_pessimistic_insert()` | 部分对应：B 树插入先走轻的乐观路径，返回 DB_FAIL 才升级到重的悲观路径。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/row/row0ins.cc) |
 | X07 | S12 | `innodb_force_recovery` | 取值 1 到 6，大值包含小值的功能，手册要求从 1 起逐级加大。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/forcing-innodb-recovery.html) |
 | X08 | P02 | XA 状态 `ACTIVE`、`IDLE`、`PREPARED`、`ER_XAER_RMFAIL` | 状态有固定的推进路线，在不允许的状态下发命令会返回 XAER_RMFAIL。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/xa-states.html)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/xa.cc) |
+| X08 | S42 | `ALTER USER ... FINISH REGISTRATION SET CHALLENGE_RESPONSE`、`requires_registration` | 部分对应：`INITIATE REGISTRATION` 生成随机挑战记在账户的这个认证因子上；`FINISH REGISTRATION` 时在权限缓存写锁里先查该因子还在待注册状态，把应答和存下的挑战交给 WebAuthn 插件验，通过了才换成公钥凭据并清掉待注册标志，第二、第三因子再来一次报 `ER_PLUGIN_REGISTRATION_DONE`。差别是开源代码里没看到挑战的有效期，注册成功前重复发起拿到的还是同一个；验应答的服务器端插件只在企业版里，没有看到。 | [源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/auth/sql_mfa.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/auth/sql_user.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/share/messages_to_clients.txt)、[文档](https://dev.mysql.com/doc/refman/8.4/en/webauthn-pluggable-authentication.html) |
 | X09 | P03 | `RowIterator`、`TableScanIterator`、`FilterIterator`、`HashJoinIterator` | 部分对应：8.0 起查询计划是一棵迭代器树，由根向下逐层拉取行。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/iterators/row_iterator.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/iterators/hash_join_iterator.h) |
 | X09 | P03 | `Binlog Dump` 线程、I/O 线程、relay log、`replica_parallel_workers` | 主库 dump 线程发送，副本 I/O 线程写入 relay log，协调线程再分给多个 worker 并行回放。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/replication-threads.html) |
 | X10 | S16 | 元数据锁（MDL） | 在线 DDL 要等持有表锁的事务结束；它排队等的时候，后来的事务也被挡在它后面。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-performance.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/metadata-locking.html) |
@@ -45,6 +46,9 @@
 | X12 | S22 | `validate_password` 组件 | 部分对应：设置明文密码的语句先过强度策略检查，不合格返回错误并拒绝。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/validate-password.html) |
 | X12 | S20 | `Trans_observer`（`before_commit`、`after_commit` 等） | 插件登记这组事务回调挂进提交流程，组复制插件用 `register_trans_observer()` 登记。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/replication.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/plugin/group_replication/src/plugin.cc) |
 | X12 | S20 | `AFTER` 触发器 | 只有 BEFORE 触发器和行操作都成功之后才执行。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/trigger-syntax.html) |
+| X12 | S43 | 触发器里的 `SET NEW.列名`（`BEFORE INSERT`） | 服务器先拿一条填好列缺省值的空行，写入语句给的值，再按建立次序（或 `FOLLOWS`、`PRECEDES` 指定的次序）跑这张表的 BEFORE 触发器，各个触发器改同一行，后跑的盖住先跑的；跑完检查非空和 CHECK 约束，通过才写入。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/trigger-syntax.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/sql_insert.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/sql_base.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/trigger_chain.cc) |
+| X12 | S43 | 系统变量 `init_connect` | 客户端连上来时，会话变量先按全局值初始化；服务器在执行它的第一条命令之前先跑一遍管理员写的这串 SQL，可以改这个会话的设置，执行出错就断开连接。只有这一个槽位；有 `CONNECTION_ADMIN`、`SUPER` 权限、密码已过期或还没做完多因子认证注册的账户会跳过。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_init_connect)、[文档](https://dev.mysql.com/doc/refman/8.4/en/using-system-variables.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/sql_connect.cc) |
+| X12 | S43 | `handler::get_extra_columns_and_keys()` | 建表时服务器先按语句把数据字典里的表定义对象填好，存进字典之前调一次存储引擎的这个方法，引擎往同一个对象里补自己需要的隐藏列和索引（InnoDB 在没有可用的主键时补 `DB_ROW_ID`）；缺省实现什么都不做。 | [源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/handler.h)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/dd/dd_table.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/storage/innobase/handler/ha_innodb.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/sql_table.cc) |
 | X13 | S27 | `innodb_max_dirty_pages_pct_lwm`、`innodb_max_dirty_pages_pct` | 脏页比例到低水位就开始提前刷盘，到高水位（默认 90）则激进刷盘；低水位设 0 关闭提前刷。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool-flushing.html) |
 | X13 | S27 | `innodb_max_purge_lag`、`innodb_max_purge_lag_delay` | 部分对应：purge 滞后超过阈值就给 INSERT、UPDATE、DELETE 加延时，延时有上限。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-purge-configuration.html) |
 | X13 | S27 | `group_replication_flow_control_mode` 等三个变量 | 部分对应：认证队列或应用队列超过阈值（默认 25000）就触发流控，默认模式 QUOTA，只有一条线。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/plugin/group_replication/src/plugin.cc)、[文档](https://dev.mysql.com/doc/refman/8.4/en/group-replication-flow-control.html) |
@@ -95,9 +99,12 @@ MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培�
 - InnoDB 的 doublewrite buffer：它防的是页写到一半（torn page），先写双写区再写到位；这里没有「在副本上准备、校验通过后一次切换」的结构，和 X06 的 S11 对不上，不列行。
 - X14 的互斥锁断言只在调试构建里起作用，发行版里是空语句。
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X17 的 S39 改时通知失效、X12 的 S41 同接口套层；不硬补。
+- 2026-12-25 增补 X12 的 S43 时删掉一行候选：选项文件、命令行、`mysqld-auto.cnf` 的层层覆盖只是配置分层，没有按次序调用的回调，不算这个变体。
 
 ## 核对记录
 
 候选 44 行，保留 42 行（其中改写 25 行），删除 2 行，新增 1 行。2026-12-15 补充：新增 8 行（三层结构与内存管理）。这一批里出自源码的事实对照了从官方仓库 8.4 分支抓下来的原始文件；出自参考手册的事实，因为手册站点对直接抓取返回错误页，是通过网页抓取工具读到的页面内容核对的，没有拿到原始 HTML。
 
 2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 8 行，由另一位核对者逐行打开出处核对后保留 8 行（其中改写 2 行），删除 0 行。
+
+2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 5 行，由另一位核对者逐行打开出处核对后保留 4 行（其中改写 3 行），删除 1 行；收录时又改了 1 行的措辞，没有加事实。核对所看版本：源码为 mysql-8.4.9 标签的原始文件；参考手册仍是通过网页抓取工具读到的页面内容。WebAuthn 的服务器端插件在企业版里，验应答的代码没有看到。

@@ -41,6 +41,7 @@
 | X12 | S20 | `SparkListener`、`LiveListenerBus` | 调度事件（onJobStart、onStageCompleted、onTaskEnd 等）异步投递给登记的监听器。 | [源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/scheduler/SparkListener.scala)、[源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/scheduler/LiveListenerBus.scala) |
 | X12 | S20 | `StreamingQueryListener`、`QueryExecutionListener` | 流查询开始、进展、结束，批查询成功或失败，都会回调登记的监听器。 | [源码](https://github.com/apache/spark/blob/master/sql/api/src/main/scala/org/apache/spark/sql/streaming/StreamingQueryListener.scala)、[源码](https://github.com/apache/spark/blob/master/sql/core/src/main/scala/org/apache/spark/sql/util/QueryExecutionListener.scala) |
 | X12 | S22 | `SparkSessionExtensions.injectCheckRule()` | 注入的检查规则在分析阶段之后执行，发现问题就抛异常，否决这条查询。 | [源码](https://github.com/apache/spark/blob/master/sql/core/src/main/scala/org/apache/spark/sql/SparkSessionExtensions.scala) |
+| X12 | S43 | `spark.kubernetes.driver.pod.featureSteps`、`spark.kubernetes.executor.pod.featureSteps`、`KubernetesFeatureConfigStep.configurePod` | 框架先取模板 Pod 或空白 Pod，内置步骤按固定顺序填好，再按配置里列的次序调用使用者登记的步骤，每步接过上一步的 Pod、改完交给下一步（接口约定要保留原有内容）；一个都不登记也照常建 Pod。全部跑完没有对结果的整体校验。 | [文档](https://spark.apache.org/docs/latest/running-on-kubernetes.html)、[源码](https://github.com/apache/spark/blob/v4.3.0/resource-managers/kubernetes/core/src/main/scala/org/apache/spark/deploy/k8s/submit/KubernetesDriverBuilder.scala)、[源码](https://github.com/apache/spark/blob/v4.3.0/resource-managers/kubernetes/core/src/main/scala/org/apache/spark/scheduler/cluster/k8s/KubernetesExecutorBuilder.scala)、[源码](https://github.com/apache/spark/blob/v4.3.0/resource-managers/kubernetes/core/src/main/scala/org/apache/spark/deploy/k8s/features/KubernetesFeatureConfigStep.scala) |
 | X13 | S26 | `TaskMemoryManager`、`UnifiedMemoryManager`、`ExecutionMemoryPool` | 任务向池申请执行内存，池按任务记账，可能阻塞等待，申请不到的量要溢写。 | [源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/memory/UnifiedMemoryManager.scala)、[源码](https://github.com/apache/spark/blob/master/core/src/main/scala/org/apache/spark/memory/ExecutionMemoryPool.scala) |
 | X13 | S26 | FAIR 调度池的 `weight`、`minShare` | 作业分到池里，池之间按权重和最小份额分资源。 | [文档](https://spark.apache.org/docs/latest/job-scheduling.html) |
 | X13 | S27 | `spark.streaming.backpressure.enabled` | 部分对应：按当前批的调度延迟和处理时间动态调低接收速率，只收系统处理得过来的量。 | [文档](https://spark.apache.org/docs/latest/configuration.html) |
@@ -60,9 +61,12 @@
 
 X04 的 S07（统一的逻辑计划）没有查到能逐字对上的官方说法，先不列。X06 的 S11 只留了流式的两份日志，分析阶段先报错这条没有核实。X09 只留了批处理的 stage 切分，流式作业那条没有官方原话。
 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X12 的 S41 同接口套层；不硬补。
+2026-12-25 增补的变体里，X08 的 S42 一次性凭据没有核对到可靠对应物，不硬补。候选里删掉两行：Spark Connect 的 `operation_id` 是给客户端重试查重用的，属于幂等去重；`SparkSessionExtensions` 是往空的登记簿里登记扩展，不是改一个带缺省值的对象（它已经列在 X02 的 S32 和 X12 的 S22 下）。
 
 ## 核对记录
 
 候选 46 行，保留 42 行（其中改写 9 行），删除 4 行，新增 0 行。
 
 2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 8 行，由另一位核对者逐行打开出处核对后保留 8 行（其中改写 0 行），删除 0 行。
+
+2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 3 行，由另一位核对者逐行打开出处核对后保留 1 行（其中改写 1 行），删除 2 行。核对所看版本：源码为 v4.3.0 标签，文档为 spark.apache.org/docs/latest（核对时是 4.3.0）。
