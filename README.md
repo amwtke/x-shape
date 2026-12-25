@@ -2,6 +2,8 @@
   <img src="shapes/figures/banner.svg" width="100%" alt="x-shape：17 个构形，让每一行代码只有一种写法">
 </p>
 
+https://github.com/user-attachments/assets/3100b604-f4f9-4e0e-89f1-0678fd617986
+
 <p align="center">
   <b>构形</b>，是架构里反复出现的固定结构：框架定下不变的流程，业务只填留给它的扩展点，填错了有检查拦住。<br>
   这 17 个构形是从 Linux 7.0 内核源码里提炼出来的。点开任意一张，看它是什么、从哪儿来、什么时候用。
