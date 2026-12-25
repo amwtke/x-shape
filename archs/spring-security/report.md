@@ -34,7 +34,7 @@
 | [X07 重试与升级](x7/README.md) | S13 乐观重试环（Optimistic Retry Loop） | — | — |  |
 |  | S12 升级阶梯（Escalation Ladder） | — | — |  |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | 2 |  |
-|  | 规格卡以外的新写法 | 3 | 5 | [claim-and-replay-revoke](x8/NEW-claim-and-replay-revoke.md)、[one-time-token](x8/NEW-one-time-token.md)、[rotate-and-detect-theft](x8/NEW-rotate-and-detect-theft.md)、[seen-once-registry](x8/NEW-seen-once-registry.md) |
+|  | S42 一次性凭据（One-Time Credential） | 3 | 5 | [claim-and-replay-revoke](x8/S42-claim-and-replay-revoke.md)、[one-time-token](x8/S42-one-time-token.md)、[rotate-and-detect-theft](x8/S42-rotate-and-detect-theft.md)、[seen-once-registry](x8/S42-seen-once-registry.md) |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | — |  |
 | [X10 发布与下线](x10/README.md) | S15 两段式生命周期（Two-phase Lifecycle） | — | — |  |
 |  | S16 关闸排空（Gate and Drain） | — | — |  |
@@ -44,7 +44,8 @@
 | [X12 钩子](x12/README.md) | S20 事件通知链（Notifier Chain） | 8 | 4 | [audit-security-events](x12/S20-audit-security-events.md) |
 |  | S22 钩子点与裁决栈（Hook Points and Verdict Stack） | 10 | 8 | [allow-deny-vote](x12/S22-allow-deny-vote.md)、[token-validators](x12/S22-token-validators.md) |
 |  | S41 同接口套层（Same-Interface Wrapper Stack） | 7 | 13 | [security-filter-chain](x12/S41-security-filter-chain.md)、[task-identity](x12/S41-task-identity.md) |
-|  | 规格卡以外的新写法 | 2 | 3 |  |
+|  | S43 先缺省后定制（Defaults Then Customizers） | 1 | 3 |  |
+|  | 规格卡以外的新写法 | 1 | — |  |
 | [X13 限额与流控](x13/README.md) | S26 层级配额记账（Hierarchical Charge） | — | 1 | [replay-record-quota](x13/S26-replay-record-quota.md) |
 |  | S27 双水位背压（Dual-watermark Backpressure） | — | — |  |
 |  | S25 约束聚合（Constraint Aggregation） | — | — |  |
@@ -70,7 +71,7 @@
 
 **还是「可插拔」和「钩子」最多，但多了一条硬规矩：没有结论就拒绝。** X01 和 X12 占了贴合实例的三分之二。和 Spring Framework 不同的是，这里挨个问一圈没人认、没有规则匹配、清单是空的，大多按拒绝处理。业务代码写登录和权限时要照这个来。
 
-**「凭据只认一次」是上一批没有的写法。** 一次性令牌、授权码、断言编号、记住我的令牌，一共 8 条，固定流程都是「发出并记下 → 取走或标记已用 → 第二次来拒绝 → 过期怎么算」。现有变体里没有合适的，先记成 X08 下的新写法。框架里几处的写法不同，[例子页](x8/README.md) 的骨架一律写成一步取走，照骨架写。
+**「凭据只认一次」是上一批没有的写法。** 一次性令牌、授权码、断言编号、记住我的令牌，一共 8 条，固定流程都是「发出并记下 → 取走或标记已用 → 第二次来拒绝 → 过期怎么算」。当时现有变体里没有合适的，先记成 X08 下的新写法；2026-12-25 规格卡加了 [S42 一次性凭据](../../shapes/S42-one-time-credential.md)，这 8 条改归它（3 条贴合、5 条部分）。框架里几处的写法不同，[例子页](x8/README.md) 的骨架一律写成一步取走，照骨架写。
 
 **X07、X09、X10、X15 一条实例都没有。** 重试、批处理、优雅停机、宕机恢复，这个框架都不管，留给外面。业务里短信通道超时、批量同步账号、注销通知发一半宕机，都要自己补，选型页里借了别处的页。
 
@@ -80,7 +81,7 @@
 
 ## 细分成了哪些写法
 
-每个构形按「照它写出来的代码结构不一样」分成几种写法，一共 138 种，其中 17 种是规格卡以外的新写法。84 种在这个框架里有实例；没有实例的指向 Spring Framework 那一批的例子页或规格卡。
+每个构形按「照它写出来的代码结构不一样」分成几种写法，一共 138 种，其中 12 种是规格卡以外的新写法。84 种在这个框架里有实例；没有实例的指向 Spring Framework 那一批的例子页或规格卡。
 
 <!-- gen:split -->
 
@@ -146,10 +147,10 @@
 |  | **新写法** | 没人等结果的断线重连 | — | 没有，借 [spring 的例子页](../spring/x7/NEW-reconnect-loop.md) |
 |  | S12 | S12 升级阶梯 | — | 没有，借 [spring 的例子页](../spring/x7/S12-transport-fallback.md) |
 |  | S13 | S13 乐观重试环 | — | 没有，照规格卡 |
-| [X08 状态机](x8/README.md) | **新写法** | 发出去的链接、验证码只认一次 | 5 | [NEW-one-time-token](x8/NEW-one-time-token.md) |
-|  | **新写法** | 认领后办事，重复提交就追回已发的 | 1 | [NEW-claim-and-replay-revoke](x8/NEW-claim-and-replay-revoke.md) |
-|  | **新写法** | 每次用都换新值，旧值再现就整条作废 | 1 | [NEW-rotate-and-detect-theft](x8/NEW-rotate-and-detect-theft.md) |
-|  | **新写法** | 对方带来的请求编号，见过就拒 | 1 | [NEW-seen-once-registry](x8/NEW-seen-once-registry.md) |
+| [X08 状态机](x8/README.md) | S42 | 发出去的链接、验证码只认一次 | 5 | [S42-one-time-token](x8/S42-one-time-token.md) |
+|  | S42 | 认领后办事，重复提交就追回已发的 | 1 | [S42-claim-and-replay-revoke](x8/S42-claim-and-replay-revoke.md) |
+|  | S42 | 每次用都换新值，旧值再现就整条作废 | 1 | [S42-rotate-and-detect-theft](x8/S42-rotate-and-detect-theft.md) |
+|  | S42 | 对方带来的请求编号，见过就拒 | 1 | [S42-seen-once-registry](x8/S42-seen-once-registry.md) |
 |  | **新写法** | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/NEW-callback-inbox.md) |
 |  | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
 |  | P02 | 一个状态字段，比较旧值再推进 | 2 | 写法一样，用 [spring 的例子页](../spring/x8/P02-cas-advance.md) |
@@ -176,7 +177,7 @@
 | [X12 钩子](x12/README.md) | S20 | 记安全事件，记不成不影响登录和放行结果 | 8 | [S20-audit-security-events](x12/S20-audit-security-events.md) |
 |  | S20 | 登出时挨个清理，一步失败后面照做 | 3 | [S20-audit-security-events](x12/S20-audit-security-events.md) |
 |  | S20 | 发事件，订阅方失败就让发起方一起失败 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/S20-application-event.md) |
-|  | **新写法** | 让各模块往同一个对象上加配置（回调不返回值） | 4 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-mutate-in-place.md) |
+|  | S43 | 让各模块往同一个对象上加配置（回调不返回值） | 4 | 写法一样，用 [spring 的例子页](../spring/x12/S43-mutate-in-place.md) |
 |  | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 1 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-relay-rewrite.md) |
 |  | **新写法** | 各家各出一份，框架收齐再合并使用 | — | 没有，借 [spring 的例子页](../spring/x12/NEW-collect-contributions.md) |
 |  | S22 | 几条权限规则合成一个放行或拒绝 | 9 | [S22-allow-deny-vote](x12/S22-allow-deny-vote.md) |
@@ -229,11 +230,11 @@
 
 ## 可以改规格卡的地方
 
-都还没有改 `shapes/`，等确认后再动。
+第一行 2026-12-25 已经改了，其余还没有改 `shapes/`，等确认后再动。
 
 | 哪里 | 建议 |
 |---|---|
-| X08 | 加一个变体「凭据只认一次」。证据 8 条，环节已经定在 [rings.json](../rings.json) |
+| X08 | **已加**：[S42 一次性凭据](../../shapes/S42-one-time-credential.md)。证据 8 条（3 条贴合、5 条部分），环节定在 [rings.json](../rings.json) |
 | X13 | 「同时存在几个」这类名额闸，两批都有（Spring 的并发限流、这里的并发会话），S25、S26、S27 都管不到 |
 | X03 | 「对接方参数表」：一个对接方一行，流程一样只是参数不同。3 条实例，和现有的规则表、字段表都不一样 |
 | S22 钩子点 | 补一句：全都没意见时按什么算，要写明。安全场景一律按拒绝 |

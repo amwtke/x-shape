@@ -57,7 +57,7 @@
 - [配置位置解析器认领链（ConfigDataLocationResolver / ConfigDataLocationResolvers）](../x1/cases/Z02-03.md) `Z02-03` → X01/S04
 - [配置数据加载器按资源类型匹配（ConfigDataLoader / ConfigDataLoaders）](../x1/cases/Z02-04.md) `Z02-04` → X01/S02
 - [按扩展名挑属性文件加载器（PropertySourceLoader）](../x1/cases/Z02-05.md) `Z02-05` → X01/S02
-- [环境后处理器链（EnvironmentPostProcessor，由 EnvironmentPostProcessorApplicationListener 调用）](../x12/cases/Z02-11.md) `Z02-11` → X12/NEW
+- [环境后处理器链（EnvironmentPostProcessor，由 EnvironmentPostProcessorApplicationListener 调用）](../x12/cases/Z02-11.md) `Z02-11` → X12/S43
 - [日志系统挑选（LoggingSystemFactory / LoggingSystem.get）](../x1/cases/Z04-01.md) `Z04-01` → X01/S04
 - [资源协议解析器链（ProtocolResolver / ApplicationResourceLoader）](../x1/cases/Z04-20.md) `Z04-20` → X01/S04
 - [资源路径解析器链（ApplicationResourceLoader.FilePathResolver）](../x1/cases/Z04-21.md) `Z04-21` → X01/S04
@@ -75,6 +75,6 @@
 - [gRPC 服务端工厂挑选（Servlet / 重打包 Netty / Netty，另加进程内）](../x1/cases/Z18-15.md) `Z18-15` → X01/S03
 - [内嵌服务器随应用上下文两段式上线与下线](../x10/cases/Z19-03.md) `Z19-03` → X10/S15
 - [管理子上下文的组合认领链（CompositeHandlerMapping / HandlerAdapter / HandlerExceptionResolver）](../x1/cases/Z21-07.md) `Z21-07` → X01/S04
-- [各种 Customizer：容器按次序收集、依次改同一个对象（RestClientCustomizer、WebClientCustomizer、CodecCustomizer 等）](../x12/cases/Z22-05.md) `Z22-05` → X12/NEW
+- [各种 Customizer：容器按次序收集、依次改同一个对象（RestClientCustomizer、WebClientCustomizer、CodecCustomizer 等）](../x12/cases/Z22-05.md) `Z22-05` → X12/S43
 - [HTTP 服务客户端按分组配置（PropertiesRestClient/WebClientHttpServiceGroupConfigurer + HttpServiceClientProperties）](../x3/cases/Z22-08.md) `Z22-08` → X03/NEW
-- [序列化库 Builder 的定制链：内置属性定制器排在 0，使用者的排后覆盖（Jackson 3 / Jackson 2 / Gson / kotlinx）](../x12/cases/Z28-10.md) `Z28-10` → X12/NEW
+- [序列化库 Builder 的定制链：内置属性定制器排在 0，使用者的排后覆盖（Jackson 3 / Jackson 2 / Gson / kotlinx）](../x12/cases/Z28-10.md) `Z28-10` → X12/S43

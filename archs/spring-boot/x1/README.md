@@ -85,4 +85,4 @@
 - [webDriver 作用域：用例结束后关掉并重建浏览器驱动（WebDriverScope）](../x5/cases/Z21-16.md) `Z21-16` → X05/S09
 - [OAuth2 客户端登记的装配：发现、公共厂商缺省、手填三种底子再叠属性（OAuth2ClientPropertiesMapper）](../x3/cases/Z23-05.md) `Z23-05` → X03/NEW
 - [连接池属性对照表（DataSourceBuilder / MappedDataSourceProperties）](../x4/cases/Z24-01.md) `Z24-01` → X04/S07
-- [Elasticsearch Rest5Client 定制器的多回调点分发（Rest5ClientBuilderCustomizer）](../x12/cases/Z27-09.md) `Z27-09` → X12/NEW
+- [Elasticsearch Rest5Client 定制器的多回调点分发（Rest5ClientBuilderCustomizer）](../x12/cases/Z27-09.md) `Z27-09` → X12/S43

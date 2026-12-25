@@ -1,12 +1,12 @@
 # 每次用都换新值，旧值再现就作废（PersistentTokenBasedRememberMeServices）
 
-[← 返回](README.md) · [构形页](../../../shapes/X08-state-machine.md) · 实例 [`Z13-05`](cases/Z13-05.md)，部分（不是原子的） · [直接看「照着写」](#照着写)
+[← 返回](README.md) · [规格卡](../../../shapes/S42-one-time-credential.md) · 实例 [`Z13-05`](cases/Z13-05.md)，部分（不是原子的） · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
 一个长期有效、反复使用的凭证，被偷了要能发现：「记住我」、刷新令牌、设备免登录。
 业务例子：App 三十天免登录；每次续期换一个新值，旧值又冒出来就说明有两方拿着它，整条线作废。
-别用：只用一次就结束的链接和验证码，照 [只认一次](NEW-one-time-token.md)；凭它办一次事、之后不再换发的，照 [认领与追回](NEW-claim-and-replay-revoke.md)。
+别用：只用一次就结束的链接和验证码，照 [只认一次](S42-one-time-token.md)；凭它办一次事、之后不再换发的，照 [认领与追回](S42-claim-and-replay-revoke.md)。
 
 ## 框架固定的流程
 

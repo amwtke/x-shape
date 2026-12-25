@@ -63,7 +63,7 @@
 
 - [用户对象缓存 UserCache 的未命中装载](../x17/cases/Z01-09.md) `Z01-09` → X17/S38
 - [认证成败事件与异常到事件类型的映射 AuthenticationEventPublisher](../x12/cases/Z01-11.md) `Z01-11` → X12/S20
-- [一次性令牌签发与一次性消费 OneTimeTokenService](../x8/cases/Z01-16.md) `Z01-16` → X08/NEW
+- [一次性令牌签发与一次性消费 OneTimeTokenService](../x8/cases/Z01-16.md) `Z01-16` → X08/S42
 - [角色层级展开 RoleHierarchy](../x3/cases/Z02-06.md) `Z02-06` → X03/NEW
 - [RunAs 临时换身份与归还（RunAsManager）](../x5/cases/Z05-02.md) `Z05-02` → X05/S09
 - [投票式访问决策（AccessDecisionManager + AccessDecisionVoter）](../x12/cases/Z05-04.md) `Z05-04` → X12/S22
@@ -83,7 +83,7 @@
 - [匹配器组合（AndRequestMatcher / OrRequestMatcher / Negated / RequestMatchers）](../x12/cases/Z14-07.md) `Z14-07` → X12/S22
 - [并发会话上限 ConcurrentSessionControlServerAuthenticationSuccessHandler / ServerMaximumSessionsExceededHandler](../x13/cases/Z15-26.md) `Z15-26` → X13/NEW
 - [可替换的请求校验器（Consumer<OAuth2AuthenticationContext> 与 DEFAULT_ 常量）](../x12/cases/Z17-03.md) `Z17-03` → X12/S22
-- [授权同意的可替换决策点（authorizationConsentRequired / authorizationConsentCustomizer）](../x12/cases/Z17-04.md) `Z17-04` → X12/NEW
+- [授权同意的可替换决策点（authorizationConsentRequired / authorizationConsentCustomizer）](../x12/cases/Z17-04.md) `Z17-04` → X12/S43
 - [授权服务器端点过滤器固定流程（OAuth2TokenEndpointFilter 等各 *EndpointFilter）](../x5/cases/Z18-01.md) `Z18-01` → X05/P01
 - [客户端认证过滤器（OAuth2ClientAuthenticationFilter）](../x5/cases/Z18-03.md) `Z18-03` → X05/P01
 - [取已授权客户端的固定流程（AuthorizedClientServiceOAuth2AuthorizedClientManager 及响应式版）](../x17/cases/Z19-01.md) `Z19-01` → X17/S40
@@ -92,7 +92,7 @@
 - [授权请求组装与安全缺省（OAuth2AuthorizationRequestResolver + Customizer）](../x5/cases/Z20-06.md) `Z20-06` → X05/P01
 - [出站请求挂访问令牌（OAuth2ClientHttpRequestInterceptor / ExchangeFilterFunction）](../x12/cases/Z20-12.md) `Z20-12` → X12/S41
 - [JWT 解码固定流程（NimbusJwtDecoder / NimbusReactiveJwtDecoder）](../x5/cases/Z22-01.md) `Z22-01` → X05/P01
-- [发出的请求先暂存，回来时取出配对、用过即删（Saml2AuthenticationRequestRepository / Saml2LogoutRequestRepository）](../x8/cases/Z23-03.md) `Z23-03` → X08/NEW
+- [发出的请求先暂存，回来时取出配对、用过即删（Saml2AuthenticationRequestRepository / Saml2LogoutRequestRepository）](../x8/cases/Z23-03.md) `Z23-03` → X08/S42
 - [对方元数据的中立表示 AssertingPartyMetadata（XML 元数据、数据库行、手工配置都翻成它）](../x4/cases/Z23-07.md) `Z23-07` → X04/S07
-- [WebAuthn 一次性挑战：options 过滤器发出、仓库暂存、验证时取出即删](../x8/cases/Z24-01.md) `Z24-01` → X08/NEW
+- [WebAuthn 一次性挑战：options 过滤器发出、仓库暂存、验证时取出即删](../x8/cases/Z24-01.md) `Z24-01` → X08/S42
 - [WebAuthn 扩展项：按 extensionId 开放透传，不认识的返回扩展跳过](../x4/cases/Z24-05.md) `Z24-05` → X04/S29

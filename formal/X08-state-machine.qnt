@@ -1,6 +1,8 @@
 // -*- mode: Bluespec; -*-
-// 构形 X08「状态机」的形式化描述。只有一个变体 P02 状态机（没有规格卡，依据是
-// shapes/examples/P02-statemachine.md 和 shapes/X08-state-machine.md 里的「写错了谁来拦」表）。
+// 构形 X08「状态机」的形式化描述。两个变体：
+//   P02 状态机（没有规格卡，依据是 shapes/examples/P02-statemachine.md 和
+//     shapes/X08-state-machine.md 里的「写错了谁来拦」表）
+//   S42 一次性凭据（依据是 shapes/S42-one-time-credential.md），在文件后半段
 //
 // P02 自己的规格卡没有提「状态存哪」「并发」「进程没了怎么办」——statemachine 这个
 // 框架本身是进程内、单线程跑的审批流引擎，这些问题不在它的职责范围。但业务系统里，
@@ -310,6 +312,390 @@ module M6_framework_skips_table {
     FRAMEWORK_CHECKS_TABLE = false, BLIND_TARGET_A = "PAID", BLIND_TARGET_B = "CLOSED", CRASHES = 0).*
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// 变体 S42：一次性凭据
+//
+// 验证码、重置链接、授权码这类东西只认一次：回来时先验真、核对发给谁办什么事，再用一步
+// 「没用过才标成已用」认领下来，认领成功才办事。和 P02 的区别：图是固定的（没用过 → 已用，
+// 不能回头），业务不画图；要紧的是并发下只有一次能成、第二次来怎么处置。
+// ═════════════════════════════════════════════════════════════════════════════
+
+module OneTimeCredential {
+
+  // ───────────── 业务填的：一种凭据的定义（扩展点） ─────────────
+
+  // ttl：有效期，0 表示没声明。bindSubject / bindPurpose：声明了绑给谁、办哪件事。
+  // revokeOnReplay：第二次来要不要连带作废第一次发出的东西。
+  type Def = { ttl: int, bindSubject: bool, bindPurpose: bool, revokeOnReplay: bool }
+
+  const DEF: Def
+
+  // 一个回来用凭据的请求。genuine：验真（验签、比对值）过不过。
+  type Request = { genuine: bool, subject: str, purpose: str }
+
+  // 请求 A 固定是真主人。请求 B 开跑时从这个集合里挑一个：可以还是真主人（重放、并发点两次），
+  // 可以是伪造的，可以是别人拿着真凭据来的。
+  const REQS_B: Set[Request]
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  // 记哪一边："issued" 记下发出去的，查不到就不认；
+  //           "seen"   记下见过的（对方自带编号，或签名链接配一张「用过」表），查不到就当没用过
+  const RECORD_KIND: str
+  // 认领是不是一步完成。false = 先查「用没用过」，再另起一步写「已用」
+  const ATOMIC_CLAIM: bool
+  // 是不是先验真再标记
+  const VERIFY_BEFORE_MARK: bool
+  // 回来时核不核对发给谁、办什么事
+  const CHECK_BINDING: bool
+  // 过期在哪儿判："none" 不判，只靠清理任务删记录；"verify" 在验真那一步判；
+  //               "claim" 验真时判，认领那一步里再判一次
+  const EXPIRY_CHECK: str
+  // 清理任务从第几个时刻起可以删记录（发出时刻是 0）
+  const RETENTION: int
+  // 两台机器是不是共用一份记录
+  const SHARED_STORE: bool
+  // 认领和办事是不是在同一个事务里
+  const SAME_TX: bool
+  // 认领之后、办事之前进程死掉，最多模拟几次
+  const CRASHES: int
+  // 进程死了、事没办成时，让不让对方重新申请一张
+  const REISSUE_AFTER_CRASH: bool
+  // 连带作废怎么做："none" 只拒绝不作废；"issued-only" 只作废此刻已经发出的东西；
+  //   "by-id" 按办事前就定好的编号作废，之后才发出来的也算作废
+  const REVOKE_IMPL: str
+
+  // ───────────── 对扩展点的假设 ─────────────
+  // 验真没有副作用，只看请求本身；办的事认领一次调一次，这里一步做完、不会自己失败
+  // （办事失败的处置 R7 没建模）。作废接口本身不会失败。
+
+  // ───────────── 框架：固定的流程 ─────────────
+
+  pure val OWNER: Request = { genuine: true, subject: "甲", purpose: "重置密码" }
+  pure val IDS = Set("A", "B")
+  pure val MAX_CLOCK = 3
+
+  type State = {
+    reqB: Request,
+    clock: int,
+    recs: int -> str,         // 每台机器上的记录："unused" 发出未用、"used" 已用、"none" 没有记录
+    phase: str -> str,        // idle / checked / claimed / done / rejected / crashed
+    checkedAt: str -> int,    // 这个请求验真那一刻的时间
+    acted: Set[str],          // 办过事的请求
+    live: Set[str],           // 办事发出去的东西里，现在还有效的
+    revokedId: bool,          // 那个事先定好的编号已经被作废
+    secondSeen: bool,         // 框架认出过「第二次来」
+    burned: bool,             // 凭据被标过「已用」
+    markedByInvalid: bool,    // 被不该认的请求标过
+    reissued: bool,
+    crashesLeft: int,
+  }
+
+  var s: State
+
+  pure def nodeOf(id: str): int = if (id == "A") 1 else 2
+  pure def storeOf(id: str): int = if (SHARED_STORE) 1 else nodeOf(id)
+  pure def reqOf(st: State, id: str): Request = if (id == "A") OWNER else st.reqB
+
+  // 事实上该不该认（不看框架查了什么）：值是真的，人和事也对得上
+  pure def legit(r: Request): bool =
+    r.genuine and r.subject == OWNER.subject and r.purpose == OWNER.purpose
+
+  // 框架实际做的验真、绑定核对、过期判断
+  pure def passes(st: State, r: Request): bool = and {
+    r.genuine,
+    (CHECK_BINDING and DEF.bindSubject) implies r.subject == OWNER.subject,
+    (CHECK_BINDING and DEF.bindPurpose) implies r.purpose == OWNER.purpose,
+    EXPIRY_CHECK != "none" implies st.clock < DEF.ttl,
+  }
+
+  // 记发出的那一边，「查得到」本身就是验真的一部分
+  pure def found(rec: str): bool = RECORD_KIND == "seen" or rec != "none"
+  // 这条记录还能不能认领
+  pure def free(rec: str): bool = if (RECORD_KIND == "issued") rec == "unused" else rec == "none"
+
+  pure def toPhase(st: State, id: str, p: str): State = { ...st, phase: st.phase.set(id, p) }
+
+  pure def markUsed(st: State, id: str): State = { ...st,
+    recs: st.recs.set(storeOf(id), "used"), burned: true,
+    markedByInvalid: st.markedByInvalid or not(legit(reqOf(st, id))) }
+
+  // 办事：用事先定好的编号发东西；这个编号已经作废了，发出来的也是无效的
+  pure def act(st: State, id: str): State = { ...st,
+    phase: st.phase.set(id, "done"), acted: st.acted.union(Set(id)),
+    live: if (st.revokedId) st.live else st.live.union(Set(id)) }
+
+  // 认领成功：同一个事务就当场办完，否则停在「已认领」
+  pure def claimed(st: State, id: str): State = {
+    pure val marked = markUsed(st, id)
+    if (SAME_TX) act(marked, id) else toPhase(marked, id, "claimed")
+  }
+
+  // 第二次来：不办事，记一笔；声明了连带作废的按落地方式作废
+  pure def second(st: State, id: str): State = {
+    pure val r = { ...toPhase(st, id, "rejected"), secondSeen: true }
+    if (not(DEF.revokeOnReplay) or REVOKE_IMPL == "none") r
+    else if (REVOKE_IMPL == "issued-only") { ...r, live: Set() }
+    else { ...r, live: Set(), revokedId: true }
+  }
+
+  action init = {
+    nondet b = REQS_B.oneOf()
+    s' = {
+      reqB: b, clock: 0,
+      recs: Set(1, 2).mapBy(_n => if (RECORD_KIND == "issued") "unused" else "none"),
+      phase: IDS.mapBy(_i => "idle"), checkedAt: IDS.mapBy(_i => 0),
+      acted: Set(), live: Set(), revokedId: false, secondSeen: false,
+      burned: false, markedByInvalid: false, reissued: false, crashesLeft: CRASHES,
+    }
+  }
+
+  // 第 2 步：验真（先验后标时才单独有这一步）
+  action verify(id: str): bool = {
+    val rec = s.recs.get(storeOf(id))
+    val st = { ...s, checkedAt: s.checkedAt.set(id, s.clock) }
+    all {
+      VERIFY_BEFORE_MARK, s.phase.get(id) == "idle",
+      s' = if (not(passes(s, reqOf(s, id))) or not(found(rec))) toPhase(st, id, "rejected")
+           // 分两步的写法：在这里就读「用没用过」，读到没用过才往下走
+           else if (not(ATOMIC_CLAIM) and not(free(rec))) second(st, id)
+           else toPhase(st, id, "checked"),
+    }
+  }
+
+  // 第 3 步：认领
+  action claim(id: str): bool = {
+    val rec = s.recs.get(storeOf(id))
+    all {
+      s.phase.get(id) == "checked",
+      s' = if (not(ATOMIC_CLAIM)) claimed(s, id)          // 不带条件地写「已用」
+           else if (EXPIRY_CHECK == "claim" and s.clock >= DEF.ttl) toPhase(s, id, "rejected")
+           else if (free(rec)) claimed(s, id)
+           else if (found(rec)) second(s, id)
+           else toPhase(s, id, "rejected"),
+    }
+  }
+
+  // 做错的顺序：先把记录标成已用，再验真；验不过也不把记录改回去
+  action markThenVerify(id: str): bool = {
+    val rec = s.recs.get(storeOf(id))
+    val st = { ...s, checkedAt: s.checkedAt.set(id, s.clock) }
+    val ok = passes(s, reqOf(s, id))
+    all {
+      not(VERIFY_BEFORE_MARK), s.phase.get(id) == "idle",
+      s' = if (free(rec)) (if (ok) claimed(st, id) else toPhase(markUsed(st, id), id, "rejected"))
+           else if (ok and found(rec)) second(st, id)
+           else toPhase(st, id, "rejected"),
+    }
+  }
+
+  // 第 4 步：办事（认领和办事不在一个事务里时）
+  action doIt(id: str): bool = all { s.phase.get(id) == "claimed", s' = act(s, id) }
+
+  action crash(id: str): bool = all {
+    s.crashesLeft > 0, s.phase.get(id) == "claimed",
+    s' = { ...toPhase(s, id, "crashed"), crashesLeft: s.crashesLeft - 1 },
+  }
+
+  action tick = all { s.clock < MAX_CLOCK, s' = { ...s, clock: s.clock + 1 } }
+
+  // 第 6 步：清理任务。什么时候跑不一定，也可能一直没跑到
+  action sweep(n: int): bool = all {
+    s.clock >= RETENTION, s.recs.get(n) != "none",
+    s' = { ...s, recs: s.recs.set(n, "none") },
+  }
+
+  val bothEnded = IDS.forall(i => Set("done", "rejected", "crashed").contains(s.phase.get(i)))
+  val canReissue = and {
+    REISSUE_AFTER_CRASH, bothEnded, not(s.reissued), s.acted == Set(),
+    IDS.exists(i => s.phase.get(i) == "crashed"),
+  }
+  action reissue = all { canReissue, s' = { ...s, reissued: true } }
+
+  action step = any {
+    verify("A"), verify("B"), claim("A"), claim("B"),
+    markThenVerify("A"), markThenVerify("B"),
+    doIt("A"), doIt("B"), crash("A"), crash("B"),
+    tick, sweep(1), sweep(2), reissue,
+    all { bothEnded, not(canReissue), s' = s },
+  }
+
+  // ───────────── 规则一：定义本身要满足的（启动时就能查） ─────────────
+
+  /// 必须声明有效期和两个绑定项（R3、R5；卡第 2 节「扩展点」必填项）。
+  pure val wellFormed = and { DEF.ttl > 0, DEF.bindSubject, DEF.bindPurpose }
+
+  // ───────────── 规则二：运行起来之后要满足的 ─────────────
+
+  /// R1、R6、R11：同一张凭据，事最多办一次。
+  val actedAtMostOnce = s.acted.size() <= 1
+
+  /// R2、R3：不该认的请求（伪造的、别人拿来的）不能把凭据占掉。
+  val invalidNeverMarks = not(s.markedByInvalid)
+
+  /// R3：办了事的请求，值是真的、人和事都对得上。
+  val onlyBoundActs = s.acted.forall(i => legit(reqOf(s, i)))
+
+  /// R5：办了事的请求，用的那一刻（验真时）凭据还没过期。
+  val notUsedAfterExpiry = s.acted.forall(i => s.checkedAt.get(i) < DEF.ttl)
+
+  /// 「落地时要定的事」第 1 条：都走完以后，凭据用掉了就得事办成了，或者对方能重新申请。
+  val burnedMeansDone = (bothEnded and not(canReissue) and s.burned) implies
+    (s.acted != Set() or s.reissued)
+
+  /// R9：声明了连带作废的，认出第二次来以后，第一次发出的东西最终是作废的。
+  val revokedAfterReplay = (DEF.revokeOnReplay and s.secondSeen and bothEnded) implies s.live == Set()
+
+  val allRules = and { actedAtMostOnce, invalidNeverMarks, onlyBoundActs, notUsedAfterExpiry,
+    burnedMeansDone, revokedAfterReplay }
+}
+
+// ───────────── 几种具体的定义和请求：重置密码链接、授权码 ─────────────
+
+module CredentialDefs {
+  pure val code = { ttl: 2, bindSubject: true, bindPurpose: true, revokeOnReplay: true }
+  pure val link = { ttl: 2, bindSubject: true, bindPurpose: true, revokeOnReplay: false }
+  // 坏定义一：没声明有效期
+  pure val noTtl = { ttl: 0, bindSubject: true, bindPurpose: true, revokeOnReplay: false }
+  // 坏定义二：没声明绑给谁（谁拿来都行）
+  pure val noBinding = { ttl: 2, bindSubject: false, bindPurpose: true, revokeOnReplay: false }
+
+  pure val owner = { genuine: true, subject: "甲", purpose: "重置密码" }
+  pure val forger = { genuine: false, subject: "甲", purpose: "重置密码" }
+  pure val stranger = { genuine: true, subject: "乙", purpose: "重置密码" }
+}
+
+// ───────────── 几种落地方式，各查一遍（S42） ─────────────
+
+// 好的（推荐）：记发出的，一步认领，先验真，认领和办事同一个事务，共用一份记录。
+module S42_ok {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = code, REQS_B = Set(owner, forger, stranger), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 1, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "by-id").*
+}
+// 好的：记见过的，保留期等于有效期，过期放进认领那一步里再判一次。
+module S42_seen_ok {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner, forger, stranger), RECORD_KIND = "seen",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "claim",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 1, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：先查后改分两步。
+module S42_check_then_mark {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = false, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：先标记后验真，伪造的请求占掉真主人的凭据。
+module S42_mark_before_verify {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(forger), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = false, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：不核对发给谁。
+module S42_no_binding_check {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(stranger), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = false, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：使用时不判过期，只靠清理任务删记录。
+module S42_sweep_only_expiry {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "none",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：记见过的，清理任务在过期之前就删了记录。
+module S42_early_sweep {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "seen",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "claim",
+    RETENTION = 1, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 对照：同样提前删，但记的是发出的——查不到就不认，不会用第二次。
+module S42_early_sweep_issued {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 1, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：保留期等于有效期，但过期只在验真那一步判。验真和认领之间记录被清掉，又认领成功一次。
+module S42_sweep_mid_claim {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "seen",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：认领和办事分开，中间进程死掉，也不让重新申请。
+module S42_crash_burned {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = false, CRASHES = 1, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 好的：同样分开，但死后允许重新申请。
+module S42_crash_reissue {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = false, CRASHES = 1, REISSUE_AFTER_CRASH = true,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：两台机器各记各的。
+module S42_per_node_store {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = link, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = false, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：声明了连带作废，框架只拒绝不作废。
+module S42_reject_only {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = code, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏的：只作废「此刻已经发出的」，第二次来时第一次还没办完，之后发出来的东西漏掉了。
+module S42_revoke_issued_only {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = code, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = false, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "issued-only").*
+}
+// 坏定义：没声明有效期。
+module S42_bad_no_ttl {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = noTtl, REQS_B = Set(owner), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+// 坏定义：没声明绑给谁。
+module S42_bad_no_binding {
+  import CredentialDefs.*
+  import OneTimeCredential(DEF = noBinding, REQS_B = Set(stranger), RECORD_KIND = "issued",
+    ATOMIC_CLAIM = true, VERIFY_BEFORE_MARK = true, CHECK_BINDING = true, EXPIRY_CHECK = "verify",
+    RETENTION = 2, SHARED_STORE = true, SAME_TX = true, CRASHES = 0, REISSUE_AFTER_CRASH = false,
+    REVOKE_IMPL = "none").*
+}
+
 // ───────────── 检查清单：check.py 读这些行，逐条跑并和预期比对 ─────────────
 // @check T_good uniqueTransition ok static
 // @check T_good terminalsHaveNoOutgoing ok static
@@ -342,3 +728,23 @@ module M6_framework_skips_table {
 // @check M6_framework_skips_table atMostOneWins violation
 // @check M6_framework_skips_table actionAndStateInSync ok
 // @check M6_framework_skips_table rejectionDoesNotAbortCaller ok
+// S42 一次性凭据
+// @check S42_ok wellFormed ok static
+// @check S42_ok allRules ok
+// @check S42_seen_ok allRules ok
+// @check S42_check_then_mark actedAtMostOnce violation
+// @check S42_mark_before_verify invalidNeverMarks violation
+// @check S42_mark_before_verify burnedMeansDone violation
+// @check S42_no_binding_check onlyBoundActs violation
+// @check S42_no_binding_check invalidNeverMarks violation
+// @check S42_sweep_only_expiry notUsedAfterExpiry violation
+// @check S42_early_sweep actedAtMostOnce violation
+// @check S42_early_sweep_issued actedAtMostOnce ok
+// @check S42_sweep_mid_claim actedAtMostOnce violation
+// @check S42_crash_burned burnedMeansDone violation
+// @check S42_crash_reissue allRules ok
+// @check S42_per_node_store actedAtMostOnce violation
+// @check S42_reject_only revokedAfterReplay violation
+// @check S42_revoke_issued_only revokedAfterReplay violation
+// @check S42_bad_no_ttl wellFormed violation static
+// @check S42_bad_no_binding wellFormed violation static

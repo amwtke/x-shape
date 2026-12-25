@@ -20,7 +20,7 @@
 | 表单、请求头、回调翻成凭据对象 | [凭据先翻成一种](../../spring-security/x4/S07-credential-to-one-form.md) | 解析照它；类型是否封闭听本页 |
 | 步骤先后、换会话号、失败清身份 | [登录固定步骤](../../spring-security/x5/P01-login-flow.md) | 先后照它；分派按凭据类型走链，不按方式名查表 |
 | 成败留痕 | [安全事件留痕](../../spring-security/x12/S20-audit-security-events.md) | 事件字段和隔离照它；`Reason` 用本页扩充过的那一套 |
-| 短信验证码核销 | [一次性凭据](../../spring-security/x8/NEW-one-time-token.md) | 规则听它，单实例直接用骨架自带的 `SmsMethod`。多实例换成它的数据库版：写一个 `Method` 调它的 `verifyCode`，成功后按手机号查账号；发码那边 `LoginStart` 也要改成调它的 `issueCode` |
+| 短信验证码核销 | [一次性凭据](../../spring-security/x8/S42-one-time-token.md) | 规则听它，单实例直接用骨架自带的 `SmsMethod`。多实例换成它的数据库版：写一个 `Method` 调它的 `verifyCode`，成功后按手机号查账号；发码那边 `LoginStart` 也要改成调它的 `issueCode` |
 | 限频：发短信、同一来源试很多账号 | [限频](../x13/NEW-rate-limit.md) | 听它；登录口只限来源和全局两维，账号这一维由本页锁定管（两处都限账号，认得的设备也会被锁在外面）。它示例里的 `LoginService` 不照搬 |
 | 同时在线几台 | [并发会话上限](../../spring-security/x13/NEW-concurrent-session-limit.md) | 听它；`Slots` 接它的 `login` 和 `logout`，它的 `enum Login` 改名（和本页 `record Login` 撞名）。**之后每个请求照它查登记表**，只认会话里的身份，被踢的会话照样能用 |
 | 输错锁定 | 本页 | — |
@@ -60,7 +60,7 @@
 | 说法 | 实际是什么 | 走哪 |
 |---|---|---|
 | 企业扫码（用企业通讯软件扫，跳回我们网站） | 第三方授权码回调：`state` 绑浏览器、只认一次；授权码换到对方用户；映射成本系统账号 | 骨架里的 `CorpScanMethod`；解析回调照 S07。接很多家时参数照 [对接方参数表](../../spring-security/x3/NEW-counterparty-table.md) |
-| 自家 App 扫码确认（已登录的手机扫网页上的码） | 我们自己发的一次性票据，手机确认后网页凭它登录 | 票据核销照 [一次性凭据](../../spring-security/x8/NEW-one-time-token.md)，网页等确认照 [结果晚点送来](../../spring/x11/S18-deferred-result.md)，再加一个 `Method` |
+| 自家 App 扫码确认（已登录的手机扫网页上的码） | 我们自己发的一次性票据，手机确认后网页凭它登录 | 票据核销照 [一次性凭据](../../spring-security/x8/S42-one-time-token.md)，网页等确认照 [结果晚点送来](../../spring/x11/S18-deferred-result.md)，再加一个 `Method` |
 
 对方用户没绑定本系统账号：拒绝，不自动开户。要给绑定页的话，把对方用户号存在服务端会话里（不放网址），几分钟过期；用户用已有方式登录后，页面显示对方账号名，**本人点确认**（带 CSRF 令牌）才写绑定。登录完静默写入的话，公用电脑上前一个人扫的号会绑到后一个人名下。骨架没做这一段（`Answer` 里没带对方用户号）。
 

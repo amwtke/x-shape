@@ -60,13 +60,13 @@
 | 需求里说 | 打开哪一页 |
 |---|---|
 | 从头做一个完整的登录；支持密码、短信、扫码多种登录 | [把几页拼成一个完整的登录](../own/x5/P01-login-system.md)（自己写的例子） |
-| 忘记密码、重置密码 | 链接只能用一次：[一次性凭据](x8/NEW-one-time-token.md)。新密码怎么存：[口令编码器](x1/S01-password-encoder.md)。改完把旧会话踢掉：[改权限后作废](x17/S39-permission-change-evict.md)。发送要限频：[一段时间内最多几次](../own/x13/NEW-rate-limit.md) |
-| 短信验证码、扫码票据、邮箱确认链接只能用一次 | [一次性凭据](x8/NEW-one-time-token.md)。发送要限频：[一段时间内最多几次](../own/x13/NEW-rate-limit.md) |
+| 忘记密码、重置密码 | 链接只能用一次：[一次性凭据](x8/S42-one-time-token.md)。新密码怎么存：[口令编码器](x1/S01-password-encoder.md)。改完把旧会话踢掉：[改权限后作废](x17/S39-permission-change-evict.md)。发送要限频：[一段时间内最多几次](../own/x13/NEW-rate-limit.md) |
+| 短信验证码、扫码票据、邮箱确认链接只能用一次 | [一次性凭据](x8/S42-one-time-token.md)。发送要限频：[一段时间内最多几次](../own/x13/NEW-rate-limit.md) |
 | 兑换码、优惠券只能兑一次，兑的时候要调别的系统 | [先占住、办外部的事、再记完成或放开](../spring/x8/P02-cas-advance.md)。兑换尝试要限频，防猜码：[一段时间内最多几次](../own/x13/NEW-rate-limit.md) |
-| 换发令牌（授权码换令牌），重复使用说明可能被盗 | [认领后追回](x8/NEW-claim-and-replay-revoke.md) |
-| 刷新令牌、记住我，每次用都换新的 | [换新和盗用检测](x8/NEW-rotate-and-detect-theft.md) |
+| 换发令牌（授权码换令牌），重复使用说明可能被盗 | [认领后追回](x8/S42-claim-and-replay-revoke.md) |
+| 刷新令牌、记住我，每次用都换新的 | [换新和盗用检测](x8/S42-rotate-and-detect-theft.md) |
 | 合作方来通知我们（已放款、已支付），会重发，只处理一次，还要回成功 | [收到的通知只处理一次](../own/x8/NEW-callback-inbox.md) |
-| 签名请求被人截获后重放，要拒绝 | [见过就拒](x8/NEW-seen-once-registry.md) |
+| 签名请求被人截获后重放，要拒绝 | [见过就拒](x8/S42-seen-once-registry.md) |
 | 同一个账号最多几台设备同时登录 | [并发会话上限](x13/NEW-concurrent-session-limit.md) |
 | 只看登录里的某一块 | 谁来认：[多种登录方式挨个认](x1/S04-login-provider-chain.md)。凭据长得不一样：[先翻成一种](x4/S07-credential-to-one-form.md)。一次登录有哪几步：[登录固定步骤](x5/P01-login-flow.md) |
 | 哪个地址要什么权限 | 集中写一张表：[访问规则表](x3/S23-access-rule-table.md)。写在方法上：[权限注解](x14/S31-permission-annotation.md)。几条规则合起来定：[放行和拒绝怎么合](x12/S22-allow-deny-vote.md) |

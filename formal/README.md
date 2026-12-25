@@ -9,7 +9,7 @@
 - `Xnn-名字.qnt`：描述本身。中文注释，不含任何类、接口或数据库。
 - `Xnn-名字.md`：一页说明。写了什么、和规格卡上每条规则的对照、检查结果、检查器查出了什么。
 
-所有描述加起来声明了 519 条检查，全部由检查器穷举验证过。
+所有描述加起来声明了 565 条检查，全部由检查器穷举验证过。
 
 ## 17 个构形的索引
 
@@ -22,11 +22,11 @@
 | X05 步骤链与撤销 | [说明](X05-steps-and-undo.md) | [描述](X05-steps-and-undo.qnt) | 49 | 进度要落盘、先记后做，决定回退的那一刻也要落盘；因此步骤必须可重做，撤销必须可重复 |
 | X06 先验后提交 | [说明](X06-prepare-then-commit.md) | [描述](X06-prepare-then-commit.qnt) | 27 | 「全体同意」这个决定要在通知任何一方真做之前落盘，晚一步就会重复问、重复做 |
 | X07 重试与升级 | [说明](X07-retry-and-escalate.md) | [描述](X07-retry-and-escalate.qnt) | 23 | 试到第几次、升到第几级只记在内存里，重启后从头再来，次数上限不起作用，不可逆的那一级会做两次 |
-| X08 状态机 | [说明](X08-state-machine.md) | [描述](X08-state-machine.qnt) | 31 | 先读状态再写状态，两个请求会都以为自己迁移成功；要带着旧状态做条件更新 |
+| X08 状态机 | [说明](X08-state-machine.md) | [描述](X08-state-machine.qnt) | 50 | 先读状态再写状态，两个请求会都以为自己迁移成功；要带着旧状态做条件更新。一次性凭据：保留期等于有效期仍会被用两次，认领时要再判一次过期 |
 | X09 数据流图 | [说明](X09-dataflow-graph.md) | [描述](X09-dataflow-graph.qnt) | 30 | 缓冲只在内存时，重启后要么丢数据，要么从头重放造成重复和乱序，二选一 |
 | X10 发布与下线 | [说明](X10-publish-and-retire.md) | [描述](X10-publish-and-retire.qnt) | 22 | 「查到对象」和「开始用（计数加一）」分成两步，中间对象可能已被拆掉；暂停标记放单个实例的内存里等于没暂停 |
 | X11 异步与延后 | [说明](X11-async-and-deferred.md) | [描述](X11-async-and-deferred.qnt) | 26 | 「写下已处理的记号」和「做业务处理」分开时，先写记号会丢结果，先处理会做两次 |
-| X12 钩子 | [说明](X12-hooks.md) | [描述](X12-hooks.qnt) | 29 | 通知在事务提交前发，回滚后订阅者已经当真；提交后发而不落盘，进程一没通知就丢 |
+| X12 钩子 | [说明](X12-hooks.md) | [描述](X12-hooks.qnt) | 56 | 通知在事务提交前发，回滚后订阅者已经当真；提交后发而不落盘，进程一没通知就丢。先缺省后定制：锁定项只在收口时比取值，查不出「写了但值没变」 |
 | X13 限额与流控 | [说明](X13-limits-and-backpressure.md) | [描述](X13-limits-and-backpressure.qnt) | 18 | 「查还够不够」和「记账」必须是一步；预占之后没人确认也没人释放，要有期限或对账收回 |
 | X14 上下文契约 | [说明](X14-context-contract.md) | [描述](X14-context-contract.qnt) | 29 | 运行时检查只拦得住走到的那条路；调用表自身矛盾（甲要求在事务里，它调的乙要求不在事务里）要在启动时查表才查得出 |
 | X15 恢复与对账 | [说明](X15-recovery-and-reconcile.md) | [描述](X15-recovery-and-reconcile.qnt) | 26 | 重启后直接重发而对方不按单号去重，会重复出款；要先查再重发 |
@@ -122,7 +122,7 @@
 
 ```bash
 npm i -g @informalsystems/quint          # 需要 Node；穷举另需要 Java 17 以上
-python3 -I formal/check.py               # 全部文件，穷举，519 条检查
+python3 -I formal/check.py               # 全部文件，穷举，565 条检查
 python3 -I formal/check.py X05 X08       # 只查这两个构形
 python3 -I formal/check.py --sim X05     # 随机模拟，快，但「成立」只是没抽到反例
 python3 -I formal/check.py --audit       # 不跑检查器，只查规则有没有被推翻过、选择有没有起作用

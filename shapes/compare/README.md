@@ -19,16 +19,16 @@
 | [X05 步骤链与撤销](../X05-steps-and-undo.md) | 5 | 2 | 1 | 2 | 4 | 5 | 5 | 3 | 3 |
 | [X06 先验后提交](../X06-prepare-then-commit.md) | 2 |  | 3 | 2 | 4 | 3 | 4 | 3 | 2 |
 | [X07 重试与升级](../X07-retry-and-escalate.md) | 5 |  | 2 | 2 | 4 | 4 | 4 | 3 | 3 |
-| [X08 状态机](../X08-state-machine.md) | 2 | 1 | 1 | 4 | 1 | 2 | 2 | 2 | 3 |
+| [X08 状态机](../X08-state-machine.md) | 3 | 1 | 1 | 4 | 1 | 2 | 2 | 2 | 3 |
 | [X09 数据流图](../X09-dataflow-graph.md) | 3 |  |  | 1 | 2 | 1 | 2 | 1 | 1 |
 | [X10 发布与下线](../X10-publish-and-retire.md) | 2 | 3 | 4 | 3 | 4 | 4 | 5 | 3 | 4 |
 | [X11 异步与延后](../X11-async-and-deferred.md) | 2 |  | 4 | 5 | 3 | 5 | 6 | 5 | 6 |
-| [X12 钩子](../X12-hooks.md) | 7 | 2 | 3 | 4 | 4 | 5 | 6 | 3 | 4 |
+| [X12 钩子](../X12-hooks.md) | 8 | 3 | 3 | 4 | 4 | 5 | 6 | 3 | 4 |
 | [X13 限额与流控](../X13-limits-and-backpressure.md) | 3 | 2 | 2 | 3 | 8 | 2 | 3 | 4 | 5 |
 | [X14 上下文契约](../X14-context-contract.md) | 3 |  | 3 | 1 | 3 | 3 | 4 | 2 | 2 |
 | [X15 恢复与对账](../X15-recovery-and-reconcile.md) | 2 | 1 | 3 | 3 | 3 | 1 | 2 | 2 | 2 |
 | [X16 期限与心跳](../X16-deadlines-and-heartbeats.md) | 3 | 1 | 4 | 4 | 3 | 2 | 3 | 2 | 3 |
 | [X17 缓存与失效](../X17-cache-and-invalidation.md) | 4 | 1 | 2 | 2 | 2 | 1 | 4 | 4 | 1 |
-| 合计 | 59 | 27 | 44 | 47 | 59 | 51 | 69 | 50 | 51 |
+| 合计 | 61 | 28 | 44 | 47 | 59 | 51 | 69 | 50 | 51 |
 
 对照表由 `tools/build_shapes.py` 从各软件页里的表汇总，本页不要手改。

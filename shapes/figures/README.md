@@ -105,7 +105,7 @@
 <table>
 <tr>
 <td width="50%" valign="top"><img src="P02-statemachine.svg" alt="P02 statemachine 审批流状态机"><br><a href="../examples/P02-statemachine.md"><b>P02 statemachine 审批流状态机</b></a><br>点是业务状态，带箭头的线是允许的转移，和 BA 画的审批流程图一一对应。橙色是当前所在的状态，从它出发只能走画出来的线，图上没有的转移会被拒绝。下面那条弧线是退回重走，右上带芯的环是终态。</td>
-<td width="50%"></td>
+<td width="50%" valign="top"><img src="S42-one-time-credential.svg" alt="S42 一次性凭据"><br><a href="../S42-one-time-credential.md"><b>S42 一次性凭据</b></a><br>左边两个实心点是带着同一张凭据来的两个请求。橙色的点是认领：没用过才标成已用，这一步一次做完，所以只有一个请求过得去，过去了才办事（右边的实心点）。另一个请求被挡在外面（叉号），虚线表示它没有往下走。上方的空心环是凭据发出时留下的记录，认领划掉的就是它。</td>
 </tr>
 </table>
 
@@ -149,7 +149,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="S41-wrapper-stack.svg" alt="S41 同接口套层"><br><a href="../S41-wrapper-stack.md"><b>S41 同接口套层</b></a><br>三层方框一层套一层，外层只看得见里面的一层。左边实心点是调用方，一条实线从外往里穿过各层，到最里面的实心点（真正干活的实现）。大多数调用原样穿过去；橙色那个点是中间那层自己拦下的调用（比如缓存命中），它不再往里传，直接答复（虚线回到左下的空心环）。</td>
-<td width="50%"></td>
+<td width="50%" valign="top"><img src="S43-defaults-then-customize.svg" alt="S43 先缺省后定制"><br><a href="../S43-defaults-then-customize.md"><b>S43 先缺省后定制</b></a><br>外框里是还没公开的对象：左边的实心点是框架建好、填了缺省值的对象，它沿横线往右走，经过三个固定的位置（空心环）。上面挂着各方登记的回调，按从左到右的固定次序改它；中间那个位置没人登记，对象照样往下走。橙色是最后跑的使用者的回调，它改的算数。出框之前有一道闸（短粗线）：框架补齐、校验，通过了才交给右边的使用者。</td>
 </tr>
 </table>
 

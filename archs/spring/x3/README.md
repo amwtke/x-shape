@@ -64,7 +64,7 @@
 - [共享 EntityManager / Session 代理（SharedEntityManagerCreator、SharedSessionCreator）](../x12/cases/Z17-09.md) `Z17-09` → X12/S41
 - [R2DBC 异常归一 ConnectionFactoryUtils.convertR2dbcException](../x4/cases/Z17-23.md) `Z17-23` → X04/S07
 - [Jackson 转换器按「目标类型 + 媒体类型」登记专用 mapper](../x1/cases/Z21-03.md) `Z21-03` → X01/S02
-- [公共设置与定制回调下发到每个编解码器（initCodec/configureDefaultCodec/DefaultCodecConfig）](../x12/cases/Z22-04.md) `Z22-04` → X12/NEW
+- [公共设置与定制回调下发到每个编解码器（initCodec/configureDefaultCodec/DefaultCodecConfig）](../x12/cases/Z22-04.md) `Z22-04` → X12/S43
 - [CORS 裁决（CorsProcessor + CorsConfiguration）](../x1/cases/Z23-22.md) `Z23-22` → X01/S01
 - [服务端请求观测与命名约定（ServerRequestObservationConvention）](../x1/cases/Z23-31.md) `Z23-31` → X01/S03
 - 按键查媒体类型的策略模板（AbstractMappingContentNegotiationStrategy） `Z24-19` → [对不上的](../out.md)

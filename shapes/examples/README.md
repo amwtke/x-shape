@@ -4,7 +4,7 @@
 
 - 代码块逐字摘自所标位置（块上面的 `<!-- src: 路径:起-止 -->`），只统一去掉了缩进；`tools/excerpt_check.py` 逐行核对，改一个字就报错。
 - 正文里的 `路径:行号` 由 `tools/cite_check.py` 核对。
-- 41 个内核变体的代码摘自 Linux 7.0，共涉及 182 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
+- 43 个内核变体的代码摘自 Linux 7.0，共涉及 192 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
 
 ```bash
 python3 -I tools/excerpt_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
@@ -91,6 +91,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | 变体 | 选的实例 | 代码块 |
 |---|---|---|
 | [statemachine 审批流状态机](P02-statemachine.md) | 仓库自带的企业采购审批流程（`statemachine-sample-procurement`） | 10 |
+| [S42 一次性凭据](S42-one-time-credential.md) | IPsec 收包时的防重放：序号窗口由 xfrm 核心管，解密验真交给各协议类型 | 10 |
 
 ## [X09 数据流图](../X09-dataflow-graph.md)
 
@@ -128,6 +129,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | [S20 事件通知链](S20-notifier-chain.md) | 通用通知链 `kernel/notifier.c`，生产者是模块加载，订阅者是 `jump_label` 的模块回调 | 13 |
 | [S22 钩子点与裁决栈](S22-hook-verdict-stack.md) | netfilter 的钩子遍历与 IPv4 分片重组钩子 | 12 |
 | [S41 同接口套层](S41-wrapper-stack.md) | 网络设备的叠层：vlan 虚拟设备套在真实网卡上，登记、层数上限、状态通知由核心做，转发写在 vlan 自己手里 | 9 |
+| [S43 先缺省后定制](S43-defaults-then-customize.md) | SCSI 设备的配置：中间层先填缺省值，再让主机驱动的 `sdev_configure` 改，改完由块层校验后才登记设备 | 12 |
 
 ## [X13 限额与流控](../X13-limits-and-backpressure.md)
 

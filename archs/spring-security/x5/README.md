@@ -60,6 +60,6 @@
 - [调用后处理链（AfterInvocationProviderManager）](../x12/cases/Z05-05.md) `Z05-05` → X12/S22
 - [框架预置的处理器清单（响应头写出器、登出处理器、认证成功处理器）](../x12/cases/Z11-06.md) `Z11-06` → X12/S20
 - [会话认证策略链（SessionAuthenticationStrategy / CompositeSessionAuthenticationStrategy）](../x12/cases/Z13-08.md) `Z13-08` → X12/S22
-- [令牌一次性消费与重放撤销（OAuth2TokenSingleUseRegistry）](../x8/cases/Z17-01.md) `Z17-01` → X08/NEW
+- [令牌一次性消费与重放撤销（OAuth2TokenSingleUseRegistry）](../x8/cases/Z17-01.md) `Z17-01` → X08/S42
 - [取已授权客户端的固定流程（AuthorizedClientServiceOAuth2AuthorizedClientManager 及响应式版）](../x17/cases/Z19-01.md) `Z19-01` → X17/S40
 - [测试安全上下文注解 @WithSecurityContext + WithSecurityContextFactory + 监听器](../x1/cases/Z21-06.md) `Z21-06` → X01/S02

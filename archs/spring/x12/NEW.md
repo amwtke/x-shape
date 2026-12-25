@@ -4,38 +4,7 @@
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `v7.1.1 @ e800fef56002`。
 
-共 20 处。点实例名看它的卡片：说明、逐字源码、归类依据。要写代码，看每种写法下面列的例子页。
-
-## 让各模块往同一个对象上加配置（回调不返回值）
-
-「建客户端时各模块都能往上加超时、打点」「对象交付前让扩展方再改一下」「每个新请求统一补几个头」。 别用的时候：每次调用时在前后打点、限流、缓存：用 S41 那两行（这里只在造对象时配一次）。回调要能整个换掉对象：用「前一个改完交给下一个」。各模块只出自己那份数据、要查重名：用「各家各出一份」。
-
-照着写：[装配时让各家依次改同一个对象（ProxyFactoryCustomizer）](NEW-mutate-in-place.md)
-
-**贴合（11）**
-
-| 实例 | 解决什么 | 写错了谁来拦 |
-|---|---|---|
-| [合并定义后处理与重置通知（MergedBeanDefinitionPostProcessor）](cases/Z01-09.md) `Z01-09` | 让后处理器在首次创建前检查并补充合并定义（如登记外部管理的注入点），定义变了时清掉自己的缓存。 | 运行时：处理抛错包成 BeanCreationException；忘记实现重置无人检查。 |
-| [持久化单元后处理链 PersistenceUnitPostProcessor](cases/Z17-06.md) `Z17-06` | 引导 EntityManagerFactory 之前，让使用者改持久化单元定义。 | 编译器查签名；后处理之后若单元名与已登记的重复且不允许覆盖，启动时抛 IllegalStateException；后处理器抛异常会中断启动；改出的其它内容由 JPA 提供方检查。 |
-| [请求创建时的初始化回调（ClientHttpRequestInitializer）](cases/Z22-20.md) `Z22-20` | 不需要包住整个调用，只想给每个新请求补头、属性。 | 编译器查签名，其余无。 |
-| [请求值后处理钩子（HttpRequestValues.Processor）](cases/Z24-11.md) `Z24-11` | 参数解析完、发请求前，让扩展按方法和实参再改请求值。 | 编译器查签名；其余无，仅约定。 |
-| [代理定制钩子（ProxyFactoryCustomizer）](cases/Z24-12.md) `Z24-12` | 生成每个接口代理前让使用者改 ProxyFactory，例如加 AOP 拦截器。 | 编译器查签名；其余无。 |
-| [服务组配置回调（HttpServiceGroupConfigurer / Groups）](cases/Z24-16.md) `Z24-16` | 应用在代理生成前按组定制客户端 builder 和代理工厂 builder。 | 编译器限定 builder 类型；客户端 builder 已创建后再 initClient 抛 "already initialized"。 |
-| [刷新前的上下文初始化器装配（ContextLoader.customizeContext）](cases/Z25-16.md) `Z25-16` | refresh 之前让外部代码改上下文。 | 启动时：类不存在、没实现接口、泛型类型与上下文不符都抛 ApplicationContextException。 |
-| [数据绑定器的建造与 @InitBinder](cases/Z26-22.md) `Z26-22` | 每次绑定前按固定次序配置绑定器。 | 运行时：@InitBinder 有返回值抛 IllegalStateException；WebFlux 还禁止往模型里加属性（MVC 侧无此检查）。 |
-| [ProblemDetail 写出前的回调链（ErrorResponse.Interceptor）](cases/Z29-26.md) `Z29-26` | 错误响应写出前，应用要统一记录或补充 ProblemDetail，不必改各个异常处理方法。 | 无，仅约定：异常被静默忽略，不记日志；清单顺序即调用顺序。 |
-| [上下文定制器（ContextCustomizerFactory / ContextCustomizer）](cases/Z30-14.md) `Z30-14` | 模拟 bean、动态属性、WebSocket 容器等要在 refresh 之前改上下文，且改法不同的测试不能共用缓存。 | 无，仅约定：没写 equals/hashCode 只会让缓存不命中或错误共用，没有检查。 |
-| [打包配置的配置器（MockMvcConfigurer / MockServerConfigurer / WebTestClientConfigurer）](cases/Z31-10.md) `Z31-10` | 第三方把一组测试设置打成一个对象，使用者一句 apply 接上。 | 编译器查签名；两个回调都有空默认实现；用错场合运行时 Assert.state 报错（UserWebTestClientConfigurer）。 |
-
-**部分（3）**
-
-| 实例 | 解决什么 | 和标准写法差在哪 |
-|---|---|---|
-| [织入式给 new 出来的对象注入依赖（@Configurable 切面）](cases/Z03-18.md) `Z03-18` | 不经容器创建的对象也能按 bean 定义装配。 | 固定点是对象的构造和反序列化，靠织入插进去；每个切面只有一个 configureBean，没有登记清单和次序，也没有返回值接力。S20 只通知、这里是要改对象；S22 要裁决；S41 要同接口套层。没织入或没启用时静默不装配。 |
-| [消息头初始化钩子 MessageHeaderInitializer](cases/Z19-02.md) `Z19-02` | 框架内部新建消息时，让使用者统一决定 id、时间戳等头怎么生成。 | 只有一个可空的槽位，不是链，也没有返回值；每个组件要各自装入。S20 只通知、这里是改访问器；S22 要裁决；S41 要同接口套层。 |
-| [公共设置与定制回调下发到每个编解码器（initCodec/configureDefaultCodec/DefaultCodecConfig）](cases/Z22-04.md) `Z22-04` | 内存上限、是否打印请求明细这类设置要一处设定、所有编解码器一致，并允许使用者对每个内置实例再加工。 | 现有变体都装不下：S20 只通知，这里回调的目的就是改结果；S22 要裁决和合并规则，这里没有；S41 要一层包一层，这里是框架拿着清单挨个调。内置设置靠 instanceof 清单下发（519 起），不是登记的回调；新类型漏写无人查。 |
-
+共 6 处。点实例名看它的卡片：说明、逐字源码、归类依据。要写代码，看每种写法下面列的例子页。
 
 ## 前一个改完交给下一个接着改（回调返回新值）
 

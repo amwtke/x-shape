@@ -75,7 +75,7 @@
 - [容器关闭时统一摘下并关闭登记器（MeterRegistryCloser）](../x10/cases/Z17-08.md) `Z17-08` → X10/S15
 - [观测登记器装配 ObservationRegistryPostProcessor / ObservationRegistryConfigurer](../x2/cases/Z18-01.md) `Z18-01` → X02/S32
 - [Tomcat 连接器先摘下、启动成功后才挂回；启动失败清理](../x10/cases/Z19-05.md) `Z19-05` → X10/S15
-- [Tomcat 定制接口与固定装配次序（连接器、协议处理器、上下文、服务器）](../x12/cases/Z19-08.md) `Z19-08` → X12/NEW
+- [Tomcat 定制接口与固定装配次序（连接器、协议处理器、上下文、服务器）](../x12/cases/Z19-08.md) `Z19-08` → X12/S43
 - [中立设置 HttpClientSettings 翻译成各家参数（各 XxxClientHttpRequestFactoryBuilder / XxxHttpClientBuilder）](../x4/cases/Z22-02.md) `Z22-02` → X04/S07
 - [HTTP 服务客户端按分组配置（PropertiesRestClient/WebClientHttpServiceGroupConfigurer + HttpServiceClientProperties）](../x3/cases/Z22-08.md) `Z22-08` → X03/NEW
 - [首个请求时才从应用上下文取依赖的请求匹配器模板（ApplicationContextRequestMatcher / ApplicationContextServerWebExchangeMatcher）](../x17/cases/Z23-03.md) `Z23-03` → X17/S38

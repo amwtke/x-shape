@@ -50,9 +50,9 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 
 ## 17 个构形
 
-目录里一共 44 种具体做法：有规格卡的 41 种（S01 到 S41），加上作者已有的 3 种（P01 到 P03）。其中很多回答的是同一个问题，只是做法略有不同，所以按「回答什么问题」收成 17 个构形（X01 到 X17），44 种具体做法作为各个构形下面的变体保留，编号不变。
+目录里一共 46 种具体做法：有规格卡的 43 种（S01 到 S43），加上作者已有的 3 种（P01 到 P03）。其中很多回答的是同一个问题，只是做法略有不同，所以按「回答什么问题」收成 17 个构形（X01 到 X17），46 种具体做法作为各个构形下面的变体保留，编号不变。
 
-其中 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效这三个构形，以及 S33 到 S41 九个变体，是 2026-12-16 补的：先拿 PostgreSQL 和 Kubernetes 的源码检验原来的 14 个构形（见下面「证据与核对」里的覆盖分析），找出接不住的几类，再回内核核对证据，够条件的才补进来。
+其中 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效这三个构形，以及 S33 到 S41 九个变体，是 2026-12-16 补的：先拿 PostgreSQL 和 Kubernetes 的源码检验原来的 14 个构形（见下面「证据与核对」里的覆盖分析），找出接不住的几类，再回内核核对证据，够条件的才补进来。S42 一次性凭据（X08 下）和 S43 先缺省后定制（X12 下）是 2026-12-25 补的：对照 Spring Security、Spring Boot 的源码时反复出现、原有变体接不住，回内核核对证据后补进来，经过见 [shapes/README.md](shapes/README.md) 的「2026-12-25 增补了什么」。
 
 用法：先在「回答的问题」一栏找到自己的问题，点进那个构形的页面。页面里依次是：大白话的解释、生活和业务里的例子、来历（从什么系统里总结出来的）、使用场景、在 Spring 这类软件里见过的对应物、用起来是什么样、几个变体怎么选、内核里的实例、一段最小示意代码。
 
@@ -73,7 +73,7 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 | [**X05 步骤链与撤销**](shapes/X05-steps-and-undo.md)<br>按固定顺序一步步做，失败按相反顺序退回 | 一件事要分好几步完成：步骤的顺序谁定？中途失败时已经做了的怎么办？ | 内核：CPU 热插拔的状态阶梯、`devm_*` 资源托管<br>业界：Koa、Express 中间件、Django `MIDDLEWARE`、Spring 容器的 `refresh()`、Django 迁移的正向与反向 | [P01 顺序步骤链](shapes/examples/P01-myluncher.md)<br>[S08 可逆步骤梯](shapes/S08-reversible-step-ladder.md)<br>[S09 作用域资源](shapes/S09-scoped-resource.md) |
 | [**X06 先验后提交**](shapes/X06-prepare-then-commit.md)<br>先在一边准备好、全部检查通过，再一次性生效 | 一次改动涉及多处或多方，怎样保证要么全部生效，要么像没发生过？ | 内核：DRM 原子提交、`prepare_creds` 与 `commit_creds`、cgroup 的 `can_attach`<br>业界：MySQL `XA PREPARE`、`XA COMMIT`、Kafka 事务、Django `transaction.atomic()`、Redis RDB 先写临时文件再改名 | [S11 校验后原子提交](shapes/S11-validate-then-commit.md)<br>[S10 三段式协商](shapes/S10-three-phase-negotiation.md) |
 | [**X07 重试与升级**](shapes/X07-retry-and-escalate.md)<br>失败或冲突之后，由框架决定再试几次、换什么手段 | 操作可能失败，也可能和别人撞车：谁来决定再试、试几次、不行了怎么办？ | 内核：内存分配慢路径、SCSI 错误恢复、`read_seqretry`<br>业界：Spring Retry、JPA `@Version` 乐观锁、Redis `WATCH`、`MULTI`、`EXEC`、MySQL 死锁后重试 | [S13 乐观重试环](shapes/S13-optimistic-retry.md)<br>[S12 升级阶梯](shapes/S12-escalation-ladder.md) |
-| [**X08 状态机**](shapes/X08-state-machine.md)<br>对象在有限个状态之间按规定的路线流转 | 一个业务对象有明确的几个状态：什么状态下允许什么操作？谁能把它推到下一个状态？ | 内核：TCP 连接状态、USB Type-C 的 TCPM、SCSI 设备状态<br>业界：Spring Statemachine、`KafkaStreams.State`、Promise 的三种状态、XState | [P02 状态机](shapes/examples/P02-statemachine.md) |
+| [**X08 状态机**](shapes/X08-state-machine.md)<br>对象在有限个状态之间按规定的路线流转 | 一个业务对象有明确的几个状态：什么状态下允许什么操作？谁能把它推到下一个状态？ | 内核：TCP 连接状态、USB Type-C 的 TCPM、SCSI 设备状态；只认一次的凭据见 IPsec 的防重放窗口、DRM 的认证号<br>业界：Spring Statemachine、`KafkaStreams.State`、Promise 的三种状态、XState | [P02 状态机](shapes/examples/P02-statemachine.md)<br>[S42 一次性凭据](shapes/S42-one-time-credential.md) |
 | [**X09 数据流图**](shapes/X09-dataflow-graph.md)<br>数据一批批流过由节点连成的图 | 大量数据要依次经过清洗、关联、汇总等环节，怎样把流程图直接变成代码，并让缓冲、并行、背压由框架负责？ | 内核：媒体控制器的实体与链路、音频 DAPM 路径图、`iomap_iter`<br>业界：Reactor `Flux`、Kafka Streams `Topology`、Node.js Stream 的 `pipe()`、Spark 的 DAG | [P03 数据流图](shapes/examples/P03-pipeliner.md) |
 | [**X15 恢复与对账**](shapes/X15-recovery-and-reconcile.md)<br>做到一半进程没了，回来能接着做完或撤干净 | 一件事做到一半，进程没了（宕机、重启、发布）：回来以后怎样知道做到哪儿了，怎样接着做完或撤干净？ | 内核：XFS 的延迟操作日志、ext4 的孤儿 inode 链、网卡特性的 `wanted_features`<br>业界：MySQL 的 redo log、Redis 的 AOF、Flyway 启动时只跑缺的迁移、Elasticsearch 的 translog | [S33 意图日志与重放](shapes/S33-intent-log-replay.md)<br>[S34 待办标记与重做](shapes/S34-dirty-mark-redo.md)<br>[S35 期望状态对账](shapes/S35-desired-state-reconcile.md) |
 
@@ -90,7 +90,7 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 
 | 构形 | 回答的问题 | 你在哪儿见过 | 变体 |
 |---|---|---|---|
-| [**X12 钩子**](shapes/X12-hooks.md)<br>主流程在固定的点上调用别人登记的回调：通知，或者拦截 | 主流程走到某些关键点时，别的模块要知情、要插手、甚至要否决：怎样让它们接进来而不改主流程？ | 内核：通知链、LSM 安全钩子、netfilter 钩子<br>业界：Spring `@EventListener`、Spring MVC `HandlerInterceptor`、Spring Security 过滤器链、Express 中间件的 `next()` | [S20 事件通知链](shapes/S20-notifier-chain.md)<br>[S22 钩子点与裁决栈](shapes/S22-hook-verdict-stack.md)<br>[S41 同接口套层](shapes/S41-wrapper-stack.md) |
+| [**X12 钩子**](shapes/X12-hooks.md)<br>主流程在固定的点上调用别人登记的回调：通知，或者拦截 | 主流程走到某些关键点时，别的模块要知情、要插手、甚至要否决：怎样让它们接进来而不改主流程？ | 内核：通知链、LSM 安全钩子、netfilter 钩子；先缺省后定制见 SCSI 的设备配置回调、spi-nor 的参数修正钩子<br>业界：Spring `@EventListener`、Spring MVC `HandlerInterceptor`、Spring Security 过滤器链、Express 中间件的 `next()` | [S20 事件通知链](shapes/S20-notifier-chain.md)<br>[S22 钩子点与裁决栈](shapes/S22-hook-verdict-stack.md)<br>[S41 同接口套层](shapes/S41-wrapper-stack.md)<br>[S43 先缺省后定制](shapes/S43-defaults-then-customize.md) |
 | [**X13 限额与流控**](shapes/X13-limits-and-backpressure.md)<br>资源有限时，谁能用多少、快满了怎么办 | 资源（钱、库存、并发、内存、队列）有限：怎样分给各层各方？怎样记账？快到头时怎样让上游慢下来？ | 内核：内存 cgroup 的 `page_counter`、发送队列的停与醒、PM QoS<br>业界：Node.js `write()` 返回 false 与 `drain`、Reactor `limitRate(highTide, lowTide)`、InnoDB 脏页水位、Elasticsearch 分级熔断器 | [S26 层级配额记账](shapes/S26-hierarchical-charge.md)<br>[S27 双水位背压](shapes/S27-watermark-backpressure.md)<br>[S25 约束聚合](shapes/S25-constraint-aggregation.md) |
 | [**X14 上下文契约**](shapes/X14-context-contract.md)<br>把「什么场合能调我」写成声明，让工具检查 | 一段代码只能在特定前提下调用（在事务里、持有某把锁、在特定线程上、已登录、有租户上下文）：怎样不靠口口相传？ | 内核：`might_sleep()`、`lockdep_assert_held()`、`__guarded_by`<br>业界：Spring `Propagation.MANDATORY`、Reactor 的 `block()` 检查、React Hooks 规则、Django `SynchronousOnlyOperation` | [S31 上下文契约](shapes/S31-context-contract.md) |
 <!-- gen:catalog:end -->
@@ -162,14 +162,14 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 |---|---|
 | `shapes/README.md` | 构形目录：17 个构形的总表、三个词的解释、从业务文档选型的三步法、旧编号的去向、规格卡模板、核对状态 |
 | `shapes/Xnn-*.md` | 17 个构形各一页：是什么、生活和业务里的例子、业界软件里的对应物、怎么选变体、内核实例、对应的设计模式、最小示意 |
-| `shapes/Snn-*.md` | 41 张变体规格卡：固定的流程、扩展点、唯一写法规则（每条写明谁来检查）、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
+| `shapes/Snn-*.md` | 43 张变体规格卡：固定的流程、扩展点、唯一写法规则（每条写明谁来检查）、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
 | `shapes/examples/` | 每个变体一页源码走读。41 页的代码逐字摘自 Linux 7.0，3 页摘自三个已有仓库自带的例子 |
 | `shapes/compare/` | 和九类业界软件、23 个设计模式的对照，以及「这些做法是不是出自 Linux」 |
 | `GUIDE.md` | 本页：构形是什么、怎么用、和业界的对照、落地顺序、证据与核对 |
 | `trial/` | 四份实战记录。[试做复盘](trial/README.md)：用聚合支付平台的需求从选型做到改需求，看这 17 个构形在实际项目里管不管用。[对照实验](trial/controlled-experiment.md)：同一个模型同一份需求跑九次，分成「不给方法论／给构形／给 microservices.io」三组，五项指标逐一对比，结论是「更完整但看不出更好，且和另一套方法论分不出高下」。[第二次对照实验](trial/mrp-experiment.md)：换成制造业物料需求计划，接口契约写死在需求里、计划表每一格都有唯一答案，三组各跑一次，结论是三组全部满分分不出高下。[第三次实验](trial/third-experiment.md)：把「照没照构形做」和「照做了是不是更好改」分开量，结论是给了构形确实更多地照着做，但是不是更好改还分不清。代码在仓库之外，这里只有结论 |
-| `formal/` | 17 个构形各一份不依赖编程语言、机器能检查的描述（用 Quint 写），加一页说明：和规格卡每条规则的对照、落地时要定的事、检查器查出了什么。共 519 条检查，`formal/check.py` 一条命令全部重跑 |
+| `formal/` | 17 个构形各一份不依赖编程语言、机器能检查的描述（用 Quint 写），加一页说明：和规格卡每条规则的对照、落地时要定的事、检查器查出了什么。共 565 条检查，`formal/check.py` 一条命令全部重跑 |
 | `shapes/figures/` | 首页的横幅、17 个构形的封面、每个变体一张点线图（SVG）和总览页；`src/` 下是画图用的规格文件 |
-| `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、44 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
+| `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、46 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
 | `shapes/existing-shapes-in-kernel.md` | 责任链、状态机、数据流图在内核里的对应物，以及可以借鉴的做法 |
 | `shapes/enforcement.md` | 内核靠哪七层检查让几千人把构形写成同一个样子，以及它怎样映射成 harness 的分层（第 8 章是本项目的提议） |
 | `shapes/candidates.md` | 26 个二级候选：有苗头，但证据或可迁移性还不够 |

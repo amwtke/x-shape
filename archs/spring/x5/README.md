@@ -102,7 +102,7 @@
 - [异步处理拦截器链（Callable、DeferredResult ProcessingInterceptor）](../x12/cases/Z25-11.md) `Z25-11` → X12/S22
 - [根上下文启动与关闭（ContextLoader、ContextLoaderListener）](../x10/cases/Z25-14.md) `Z25-14` → X10/S15
 - [按名取值的参数声明 AbstractNamedValueArgumentResolver](../x3/cases/Z26-16.md) `Z26-16` → X03/S28
-- [数据绑定器的建造与 @InitBinder](../x12/cases/Z26-22.md) `Z26-22` → X12/NEW
+- [数据绑定器的建造与 @InitBinder](../x12/cases/Z26-22.md) `Z26-22` → X12/S43
 - [HandlerInterceptor 拦截链（HandlerExecutionChain + MappedInterceptor）](../x12/cases/Z28-07.md) `Z28-07` → X12/S22
 - [请求体/响应体改写切面（RequestBodyAdvice / ResponseBodyAdvice）](../x12/cases/Z29-06.md) `Z29-06` → X12/NEW
 - [测试执行监听器链（TestContextManager / TestExecutionListener）](../x12/cases/Z30-01.md) `Z30-01` → X12/S20

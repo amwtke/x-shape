@@ -54,7 +54,7 @@
 ## 主要归在别处，但也用到它
 
 - [自己 new 的对象补走容器生命周期（AutowireBeanFactoryObjectPostProcessor）](../x5/cases/Z08-04.md) `Z08-04` → X05/S09
-- [响应头写入器清单（HeaderWriter / HeaderWriterFilter）](../x12/cases/Z13-21.md) `Z13-21` → X12/NEW
+- [响应头写入器清单（HeaderWriter / HeaderWriterFilter）](../x12/cases/Z13-21.md) `Z13-21` → X12/S43
 - [CSRF 令牌延后加载（DeferredCsrfToken / RepositoryDeferredCsrfToken）](../x17/cases/Z14-04.md) `Z14-04` → X17/S38
 - [异常驱动的授权跳转过滤器（OAuth2AuthorizationRequestRedirectFilter / WebFilter）](../x12/cases/Z20-07.md) `Z20-07` → X12/S41
 - [测试安全上下文注解 @WithSecurityContext + WithSecurityContextFactory + 监听器](../x1/cases/Z21-06.md) `Z21-06` → X01/S02

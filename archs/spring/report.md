@@ -34,6 +34,7 @@
 |  | S12 升级阶梯（Escalation Ladder） | — | 2 | [transport-fallback](x7/S12-transport-fallback.md) |
 |  | 规格卡以外的新写法 | 3 | 2 | [declarative-retry](x7/NEW-declarative-retry.md)、[reconnect-loop](x7/NEW-reconnect-loop.md)、[retry-with-backoff](x7/NEW-retry-with-backoff.md) |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | 12 | [cas-advance](x8/P02-cas-advance.md)、[state-methods](x8/P02-state-methods.md) |
+|  | S42 一次性凭据（One-Time Credential） | — | — |  |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | — |  |
 | [X10 发布与下线](x10/README.md) | S15 两段式生命周期（Two-phase Lifecycle） | 1 | 15 | [build-then-publish](x10/S15-build-then-publish.md)、[executor-lifecycle](x10/S15-executor-lifecycle.md) |
 |  | S16 关闸排空（Gate and Drain） | — | 4 | [pause-and-drain](x10/S16-pause-and-drain.md) |
@@ -44,7 +45,8 @@
 | [X12 钩子](x12/README.md) | S20 事件通知链（Notifier Chain） | 14 | 7 | [application-event](x12/S20-application-event.md)、[isolated-listeners](x12/S20-isolated-listeners.md) |
 |  | S22 钩子点与裁决栈（Hook Points and Verdict Stack） | 12 | 1 | [collect-all](x12/S22-collect-all.md)、[exclude-filter](x12/S22-exclude-filter.md)、[handler-interceptor](x12/S22-handler-interceptor.md) |
 |  | S41 同接口套层（Same-Interface Wrapper Stack） | 23 | 4 | [delegating-decorator](x12/S41-delegating-decorator.md)、[exchange-filter](x12/S41-exchange-filter.md)、[web-filter-chain](x12/S41-web-filter-chain.md) |
-|  | 规格卡以外的新写法 | 17 | 3 | [collect-contributions](x12/NEW-collect-contributions.md)、[mutate-in-place](x12/NEW-mutate-in-place.md)、[relay-rewrite](x12/NEW-relay-rewrite.md) |
+|  | S43 先缺省后定制（Defaults Then Customizers） | 11 | 3 | [mutate-in-place](x12/S43-mutate-in-place.md) |
+|  | 规格卡以外的新写法 | 6 | — | [collect-contributions](x12/NEW-collect-contributions.md)、[relay-rewrite](x12/NEW-relay-rewrite.md) |
 | [X13 限额与流控](x13/README.md) | S26 层级配额记账（Hierarchical Charge） | — | — |  |
 |  | S27 双水位背压（Dual-watermark Backpressure） | — | — |  |
 |  | S25 约束聚合（Constraint Aggregation） | — | — |  |
@@ -78,7 +80,7 @@
 
 ## 细分成了哪些写法
 
-每个变体下按「照它写出来的代码结构不一样」分成几种写法，每条实例都归到了其中一种。「新写法」是构形对得上、规格卡里没有合适变体的。只有一个框架的证据，等 Spring Security、Spring Boot 做完再决定哪些进规格卡。
+每个变体下按「照它写出来的代码结构不一样」分成几种写法，每条实例都归到了其中一种。「新写法」是构形对得上、规格卡里没有合适变体的。当时只有一个框架的证据，说好等 Spring Security、Spring Boot 做完再决定哪些进规格卡。2026-12-25 三个项目都对完，有两种进了规格卡：X08 下的 [S42 一次性凭据](../../shapes/S42-one-time-credential.md)，X12 下的 [S43 先缺省后定制](../../shapes/S43-defaults-then-customize.md)；这里「让各模块往同一个对象上加配置」的 14 条改归 S43（11 条贴合、3 条部分）。
 
 <!-- gen:split -->
 
@@ -144,7 +146,7 @@
 | [X08 状态机](x8/README.md) | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
 |  | P02 | 一个状态字段，比较旧值再推进 | 5 | [P02-cas-advance](x8/P02-cas-advance.md) |
 |  | P02 | 每个状态只写它允许的动作 | 7 | [P02-state-methods](x8/P02-state-methods.md) |
-|  | **新写法** | 发出去的凭据只认一次 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/NEW-one-time-token.md) |
+|  | S42 | 发出去的凭据只认一次 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-one-time-token.md) |
 |  | **新写法** | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/NEW-callback-inbox.md) |
 | [X09 数据流图](x9/README.md) | P03 | P03 流式数据流图 | — | 没有，借 [pipeliner 的例子页](../pipeliner/x9/P03-batch-graph.md) |
 | [X10 发布与下线](x10/README.md) | S15 | 建好了才露面，建失败整体撤掉 | 5 | [S15-build-then-publish](x10/S15-build-then-publish.md) |
@@ -172,7 +174,7 @@
 |  | S22 | 进门可否决，放行过的倒序收尾 | 5 | [S22-handler-interceptor](x12/S22-handler-interceptor.md) |
 |  | S41 | 一串过滤器，每层手里拿着下一步 | 11 | [S41-web-filter-chain](x12/S41-web-filter-chain.md) |
 |  | S41 | 写个同接口的类包住原实现，只改几个方法 | 16 | [S41-delegating-decorator](x12/S41-delegating-decorator.md) |
-|  | **新写法** | 让各模块往同一个对象上加配置（回调不返回值） | 14 | [NEW-mutate-in-place](x12/NEW-mutate-in-place.md) |
+|  | S43 | 让各模块往同一个对象上加配置（回调不返回值） | 14 | [S43-mutate-in-place](x12/S43-mutate-in-place.md) |
 |  | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 3 | [NEW-relay-rewrite](x12/NEW-relay-rewrite.md) |
 |  | **新写法** | 各家各出一份，框架收齐再合并使用 | 3 | [NEW-collect-contributions](x12/NEW-collect-contributions.md) |
 | [X13 限额与流控](x13/README.md) | **新写法** | 一段时间内最多几次 | — | 没有，借 [own 的例子页](../own/x13/NEW-rate-limit.md) |

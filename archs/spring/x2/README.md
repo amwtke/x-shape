@@ -62,7 +62,7 @@
 - [异常处理方法解析（@MessageExceptionHandler 与全局建议）](../x1/cases/Z19-21.md) `Z19-21` → X01/S02
 - [客户端底层资源的启停与所有权（ReactorResourceFactory/JettyResourceFactory/JdkHttpClientResourceFactory）](../x10/cases/Z22-21.md) `Z22-21` → X10/S15
 - [Web 作用域取或建（request、session：AbstractRequestAttributesScope；application：ServletContextScope）](../x17/cases/Z25-04.md) `Z25-04` → X17/S38
-- [刷新前的上下文初始化器装配（ContextLoader.customizeContext）](../x12/cases/Z25-16.md) `Z25-16` → X12/NEW
+- [刷新前的上下文初始化器装配（ContextLoader.customizeContext）](../x12/cases/Z25-16.md) `Z25-16` → X12/S43
 - [ServletContext、ServletConfig 感知注入（ServletContextAwareProcessor）](../x12/cases/Z25-17.md) `Z25-17` → X12/S20
 - [注解方法映射表 AbstractHandlerMethodMapping / RequestMappingHandlerMapping](../x1/cases/Z26-07.md) `Z26-07` → X01/S02
 - [FrameworkServlet 应用上下文生命周期（initServletBean / onRefresh / destroy）](../x10/cases/Z28-14.md) `Z28-14` → X10/S15

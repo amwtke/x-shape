@@ -53,7 +53,7 @@
 
 ## 主要归在别处，但也用到它
 
-- [合并定义后处理与重置通知（MergedBeanDefinitionPostProcessor）](../x12/cases/Z01-09.md) `Z01-09` → X12/NEW
+- [合并定义后处理与重置通知（MergedBeanDefinitionPostProcessor）](../x12/cases/Z01-09.md) `Z01-09` → X12/S43
 - [自定义作用域 SPI（Scope / registerScope）](../x1/cases/Z01-16.md) `Z01-16` → X01/S02
 - 类型转换的认领顺序（TypeConverterDelegate） `Z02-04` → [对不上的](../out.md)
 - [构建期组件索引（spring.components / CandidateComponentsIndex）](../x2/cases/Z03-03.md) `Z03-03` → X02/S32
@@ -76,7 +76,7 @@
 - [静态资源响应流程 ResourceWebHandler](../x5/cases/Z26-35.md) `Z26-35` → X05/P01
 - [ServerResponse 写出模板（AbstractServerResponse.writeTo → writeToInternal）](../x5/cases/Z27-12.md) `Z27-12` → X05/P01
 - [@ExceptionHandler 查找与回退（ExceptionHandlerExceptionResolver）](../x1/cases/Z29-08.md) `Z29-08` → X01/S02
-- [上下文定制器（ContextCustomizerFactory / ContextCustomizer）](../x12/cases/Z30-14.md) `Z30-14` → X12/NEW
+- [上下文定制器（ContextCustomizerFactory / ContextCustomizer）](../x12/cases/Z30-14.md) `Z30-14` → X12/S43
 - [上下文缓存的容量淘汰（DefaultContextCache.evictLruContextIfNecessary）](../x13/cases/Z30-16.md) `Z30-16` → X13/NEW
 - [加载失败次数阈值（failureThreshold）](../x7/cases/Z30-17.md) `Z30-17` → X07/NEW
 - [上下文层级（@ContextHierarchy 与父上下文链）](../x2/cases/Z30-21.md) `Z30-21` → X02/S14

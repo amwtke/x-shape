@@ -51,7 +51,7 @@
 | 规格卡（`shapes/Snn-*.md`） | 每个变体一张：框架固定什么、业务填什么、唯一写法规则、落地时要定的事、给 agent 的硬规则 | 动手设计和写代码 |
 | [源码走读](shapes/examples/README.md) | 逐字摘自 Linux 7.0：框架固定了什么流程，一个真实的实现者只写了哪些代码，写错了谁来拦 | 想看真实代码怎么做 |
 | [和业界的对照](shapes/compare/README.md) | 每个构形在 Spring、Kafka、MySQL、Redis 等软件和经典设计模式里对应什么 | 想从熟悉的东西找到对应 |
-| [机器能检查的描述](formal/README.md) | 17 个构形各一份，用 Quint 写，和编程语言无关。共 519 条检查，另有一张「反复出现的六类问题」表 | 定落地方式、写验收测试、交给不同的模型读 |
+| [机器能检查的描述](formal/README.md) | 17 个构形各一份，用 Quint 写，和编程语言无关。共 565 条检查，另有一张「反复出现的六类问题」表 | 定落地方式、写验收测试、交给不同的模型读 |
 | [试做复盘](trial/README.md) | 用这些构形做了一个聚合支付平台，再加 8 条需求变更：哪些用上了、哪些没用上、构形管不到什么 | 想知道在真实项目里效果怎样 |
 | [对照实验](trial/controlled-experiment.md) | 同一个模型、同一份需求跑九次，分三组：不给方法论、给构形、给 microservices.io。正确性、代码质量、性能、重启恢复、架构扩展性五项逐一对比，连同四处已知缺陷一起摆出来 | 想知道用了构形到底有没有用 |
 | [第二次对照实验](trial/mrp-experiment.md) | 换一个算得出唯一答案的领域（制造业物料需求计划）再跑一次，三组各一次。接口契约写死在需求里、计划表逐格比对，结果三组全部满分，分不出高下；连同判分方自己犯的四个错一起摆出来 | 想知道换个领域结论还成不成立 |
@@ -74,5 +74,5 @@ python3 -I formal/check.py --audit     # 查每条规则是否被推翻过、每
   <a href="GUIDE.md">说明与用法</a> ·
   <a href="shapes/README.md">选型：从业务文档到构形</a> ·
   <a href="shapes/compare/README.md">和业界软件、设计模式的对照</a> ·
-  <a href="shapes/figures/README.md">44 个变体的图</a>
+  <a href="shapes/figures/README.md">46 个变体的图</a>
 </p>

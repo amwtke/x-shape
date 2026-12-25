@@ -37,6 +37,7 @@
 |  | S12 升级阶梯（Escalation Ladder） | — | — |  |
 |  | 规格卡以外的新写法 | — | 4 |  |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | — |  |
+|  | S42 一次性凭据（One-Time Credential） | — | — |  |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | — |  |
 | [X10 发布与下线](x10/README.md) | S15 两段式生命周期（Two-phase Lifecycle） | 1 | 12 | [graceful-shutdown](x10/S15-graceful-shutdown.md)、[last-user-closes](x10/S15-last-user-closes.md)、[start-last-stop-first](x10/S15-start-last-stop-first.md) |
 |  | S16 关闸排空（Gate and Drain） | — | 1 |  |
@@ -46,7 +47,8 @@
 | [X12 钩子](x12/README.md) | S20 事件通知链（Notifier Chain） | 4 | 9 | [startup-phases](x12/S20-startup-phases.md) |
 |  | S22 钩子点与裁决栈（Hook Points and Verdict Stack） | 9 | 8 | [any-yes-or-default](x12/S22-any-yes-or-default.md)、[worst-status-wins](x12/S22-worst-status-wins.md) |
 |  | S41 同接口套层（Same-Interface Wrapper Stack） | 5 | 9 | [callbacks-per-phase](x12/S41-callbacks-per-phase.md)、[layers-from-list](x12/S41-layers-from-list.md) |
-|  | 规格卡以外的新写法 | 19 | — | [defaults-first-user-last](x12/NEW-defaults-first-user-last.md) |
+|  | S43 先缺省后定制（Defaults Then Customizers） | 13 | 2 | [defaults-first-user-last](x12/S43-defaults-first-user-last.md) |
+|  | 规格卡以外的新写法 | 4 | — |  |
 | [X13 限额与流控](x13/README.md) | S26 层级配额记账（Hierarchical Charge） | — | — |  |
 |  | S27 双水位背压（Dual-watermark Backpressure） | — | — |  |
 |  | S25 约束聚合（Constraint Aggregation） | — | 1 |  |
@@ -60,7 +62,7 @@
 | [X17 缓存与失效](x17/README.md) | S38 未命中填充（Fill on Miss） | 2 | 15 |  |
 |  | S39 改时通知失效（Invalidate on Change） | — | 4 | [push-new-value](x17/S39-push-new-value.md) |
 |  | S40 用时校验（Validate on Use） | — | 6 | [same-source-check](x17/S40-same-source-check.md)、[short-ttl-result](x17/S40-short-ttl-result.md) |
-| **合计** | | **110** | **311** | |
+| **合计** | | **108** | **313** | |
 
 另有 [46 处对不上任何构形](out.md)。
 
@@ -70,7 +72,7 @@
 
 **最多的是「挑一家」和「让人改一改」。** X01 有 122 条，X12 有 63 条，加起来占四成。Spring Boot 做的事大多是：看装了什么、配了什么，挑一家出来，按缺省设好，再让使用者改几处。业务里做公共组件，照的就是这两类。
 
-**「平台先设好，使用者后改」有一套固定写法，规格卡里没有。** X12 的 19 条新写法里 13 条是它。固定的部分是：平台的缺省先跑，使用者的回调后跑，后跑的说了算。它和已有的几种钩子都不一样：不表决，也不接力改写一个返回值，大家改的是同一个对象。框架里两个使用者改同一项时后跑的胜出，不报错；业务里多个团队共用组件时要改成冲突就报错，例子页是按这个写的。
+**「平台先设好，使用者后改」有一套固定写法，原来规格卡里没有，2026-12-25 加成了 [S43 先缺省后定制](../../shapes/S43-defaults-then-customize.md)。** X12 原来的 19 条新写法里 15 条归了它（13 条贴合、2 条部分）。固定的部分是：平台的缺省先跑，使用者的回调后跑，后跑的说了算。它和已有的几种钩子都不一样：不表决，也不接力改写一个返回值，大家改的是同一个对象。框架里两个使用者改同一项时后跑的胜出，不报错；业务里多个团队共用组件时要改成冲突就报错，例子页是按这个写的。
 
 **X08、X09、X15 一条实例都没有。** 去重、数据流图、宕机恢复，这个框架都不管。重试只有 4 条，都很小：三处写死的小循环，一处是把配置装成重试策略。这几类选型页里借了别处的页。
 
@@ -82,7 +84,7 @@
 
 ## 细分成了哪些写法
 
-每个构形按「照它写出来的代码结构不一样」分成几种写法，一共 178 种，其中 26 种是规格卡以外的新写法。110 种在这个框架里有实例；没有实例的指向前两批的例子页、自己写的例子或规格卡。
+每个构形按「照它写出来的代码结构不一样」分成几种写法，一共 178 种，其中 20 种是规格卡以外的新写法。110 种在这个框架里有实例；没有实例的指向前两批的例子页、自己写的例子或规格卡。
 
 <!-- gen:split -->
 
@@ -170,10 +172,10 @@
 |  | **新写法** | 没人等结果，一直试到恢复 | 2 | 写法一样，用 [spring 的例子页](../spring/x7/NEW-reconnect-loop.md) |
 |  | S12 | S12 升级阶梯 | — | 没有，借 [spring 的例子页](../spring/x7/S12-transport-fallback.md) |
 |  | S13 | S13 乐观重试环 | — | 没有，照规格卡 |
-| [X08 状态机](x8/README.md) | **新写法** | 发出去的链接、验证码只认一次 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/NEW-one-time-token.md) |
-|  | **新写法** | 认领后办事，重复提交就追回已发的 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/NEW-claim-and-replay-revoke.md) |
-|  | **新写法** | 每次用都换新值，旧值再现就整条作废 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/NEW-rotate-and-detect-theft.md) |
-|  | **新写法** | 对方带来的请求编号，见过就拒 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/NEW-seen-once-registry.md) |
+| [X08 状态机](x8/README.md) | S42 | 发出去的链接、验证码只认一次 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-one-time-token.md) |
+|  | S42 | 认领后办事，重复提交就追回已发的 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-claim-and-replay-revoke.md) |
+|  | S42 | 每次用都换新值，旧值再现就整条作废 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-rotate-and-detect-theft.md) |
+|  | S42 | 对方带来的请求编号，见过就拒 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-seen-once-registry.md) |
 |  | **新写法** | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/NEW-callback-inbox.md) |
 |  | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
 |  | P02 | 一个状态字段，比较旧值再推进 | — | 没有，借 [spring 的例子页](../spring/x8/P02-cas-advance.md) |
@@ -206,9 +208,9 @@
 | [X12 钩子](x12/README.md) | S20 | 启动分阶段，每步通知一次，成败都要告诉 | 4 | [S20-startup-phases](x12/S20-startup-phases.md) |
 |  | S20 | 发事件，订阅方失败就让发起方一起失败 | 8 | 写法一样，用 [spring 的例子页](../spring/x12/S20-application-event.md) |
 |  | S20 | 发事件，各家各做各的，一个出错不连累别人 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/S20-isolated-listeners.md) |
-|  | **新写法** | 平台给默认、各方再改：默认能盖，各方撞了就报错 | 13 | [NEW-defaults-first-user-last](x12/NEW-defaults-first-user-last.md) |
-|  | **新写法** | 往同一个对象上只加不覆盖 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-mutate-in-place.md) |
-|  | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 3 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-relay-rewrite.md) |
+|  | S43 | 平台给默认、各方再改：默认能盖，各方撞了就报错 | 14 | [S43-defaults-first-user-last](x12/S43-defaults-first-user-last.md) |
+|  | S43 | 往同一个对象上只加不覆盖 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/S43-mutate-in-place.md) |
+|  | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 2 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-relay-rewrite.md) |
 |  | **新写法** | 各家各出一份，框架收齐再合并使用 | 2 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-collect-contributions.md) |
 |  | S22 | 任一方说排除就出局 | 10 | 写法一样，用 [spring 的例子页](../spring/x12/S22-exclude-filter.md) |
 |  | S22 | 任一方赞成就定，没人表态按缺省 | 2 | [S22-any-yes-or-default](x12/S22-any-yes-or-default.md) |
@@ -271,11 +273,11 @@
 
 ## 可以改规格卡的地方
 
-都还没有改 `shapes/`，等确认后再动。
+第一行 2026-12-25 已经改了，其余还没有改 `shapes/`，等确认后再动。
 
 | 哪里 | 建议 |
 |---|---|
-| X12 | 加一个变体「缺省先跑，使用者后跑」。这一批 19 条新写法里 13 条是它；前两批也有类似的（Spring 20 条、Spring Security 5 条 X12 新写法，多数也是往同一个对象上改）。要写明两个使用者改同一项时怎么算 |
+| X12 | **已加**：[S43 先缺省后定制](../../shapes/S43-defaults-then-customize.md)。这一批原来的 19 条 X12 新写法里 15 条归了它；前两批按同一标准重新对过源码，归了 18 条（Spring 20 条里的 14 条、Spring Security 5 条里的 4 条）。两个使用者改同一项时怎么算，写在卡的 R8 |
 | X13 | 「同时只许几个」「满了就挤掉最旧的或直接停记」这类上限，三批都有，S25、S26、S27 都管不到。这一批有 7 条 |
 | S29 / S05 | 「改名表」该归哪张卡要写明。旧名翻新名的 4 条，3 条记在 S05 例外表，1 条记在 S29 翻译层；例子页放在 X04 |
 | S15 两段式生命周期 | 13 条里 12 条是「部分」，多数只有一半：有的只管下线，有的只管「最后才开入口」。可以在卡片里写明两半能单独用 |

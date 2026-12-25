@@ -231,6 +231,8 @@ def audit(d, items, into, gone, bad):
     for i, r in rul.get('retag', {}).items():    # 主持人改归类
         items[i]['moved_from'] = '/'.join(filter(None, (items[i]['shape'], items[i]['variant'], items[i]['fit'])))
         items[i].update({k: r[k] for k in ('shape', 'variant', 'fit', 'gap') if k in r})
+        if r.get('when'):                        # 不是第二遍复核改的（比如规格卡后来加了变体），写明是什么时候
+            items[i]['moved_when'] = r['when']
         note(i, r['why'])
         items[i]['also'] = [a for a in items[i].get('also', []) if a != '%s/%s' % (items[i]['shape'], items[i]['variant'])]
 
@@ -362,7 +364,7 @@ def case_page(m, x, s, vt, root, ex, row, here):
     if m.get('audit'):
         o.append('%s\n' % m['audit'])
     if m.get('moved_from'):
-        o.append('\n第二遍复核时从 %s 改到现在的归类。\n' % m['moved_from'])
+        o.append('\n%s从 %s 改到现在的归类。\n' % (m.get('moved_when') or '第二遍复核时', m['moved_from']))
     if m.get('origin'):
         o.append('\n这条是第二遍复核（%s）补进来的。\n' % m['origin'])
     for n in m.get('notes') or []:

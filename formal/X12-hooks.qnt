@@ -1,8 +1,9 @@
 // -*- mode: Bluespec; -*-
-// 构形 X12「钩子」的形式化描述。三个变体各一个模块：
+// 构形 X12「钩子」的形式化描述。四个变体各一个模块：
 //   NotifierChain      S20 事件通知链（只想知情：回调不能改变结果）
 //   HookVerdictStack   S22 钩子点与裁决栈（想有否决权：任一拒绝即拒绝）
 //   WrapperStack       S41 同接口套层（包一层，调用前后都能做事，能改入参结果）
+//   DefaultsThenCustomize  S43 先缺省后定制（框架备好对象，回调在公开前按层改它）
 //
 // 这份文件和任何编程语言、框架、存储都无关。它只说三件事：
 //   1. 业务要填什么（订阅者表 / 检查者表 / 层表）；
@@ -17,6 +18,8 @@
 //        有人拒绝之后，后面的检查者还跑不跑。
 //   S41：这个构形是「同一次调用、同一个线程里」层层转发，没有落盘、没有进程重启、
 //        没有多个参与者同时来，所以这三项「落地要定的事」在这里不适用，模块里会说明。
+//   S43：同一层两方改同一项怎么办；回调出错时改了一半的对象怎么办；
+//        回调存下引用、启用之后再改怎么办。
 //
 // 怎么跑见同目录 README.md 与同名 .md 文件。
 
@@ -509,6 +512,312 @@ module WrapperStack {
   val allRules = and { baseCalledAtMostOnce, cleanupRunsOnThrow, exitsInReverseOrder }
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// 变体 S43：先缺省后定制
+//
+// 框架先把对象建好、填上缺省值，在交给使用者之前按层的次序挨个调回调，各回调只改
+// 自己关心的几项；全部跑完由框架收口（算推出来的值、校验），通过了才启用。
+// 和 S22 的区别：这里的回调不表决，改的是框架备好的同一个对象。
+// 和 S41 的区别：只在启用之前跑一遍，不包裹之后的调用。
+// 例子：出站 HTTP 客户端的配置，三个可改项——超时、连接数、TLS 版本（通常锁定）。
+// ═════════════════════════════════════════════════════════════════════════════
+
+module DefaultsThenCustomize {
+
+  // ───────────── 业务填的：缺省值、层、锁定项、回调表（扩展点） ─────────────
+
+  type Write = { item: str, value: int }
+  // 每个回调：名字、在哪一层、要改哪几项（按顺序改）、会不会抛异常（抛的时候只改了
+  // 前面几项，最后一项还没改）、会不会把草稿的引用存下来、启用之后再改一次。
+  type CallbackDecl = {
+    name: str,
+    layer: str,
+    writes: List[Write],
+    mayThrow: bool,
+    holdsRef: bool,
+  }
+
+  const DEFAULTS: str -> int          // 缺省值函数：项 → 缺省值
+  const LAYERS: List[str]             // 层的次序，从通用到具体，只在这里写一次
+  const LOCKED: Set[str]              // 回调不许改的项
+  const CALLBACKS: List[CallbackDecl]
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  // 同一层的两个回调改了同一项："error" 收口时报错；"last-wins" 静默地后跑的盖住先跑的。
+  const ON_CONFLICT: str
+  // 回调抛异常："discard" 整个对象不启用；"swallow" 吞掉异常，接着往下走。
+  const ON_ERROR: str
+  // 启用时是不是复制出一份不可变的结果。为假：启用的就是草稿本身。
+  const FREEZE_ON_ENABLE: bool
+
+  // ───────────── 框架有没有做该做的事（用来看少做一步会怎样） ─────────────
+
+  // 缺省值是不是在回调之前设。为假：回调先跑，缺省值后设，盖在上面。
+  const DEFAULTS_FIRST: bool
+  // 回调的次序："layer" 按层（同层内按登记先后）；"registration" 只按登记先后。
+  const RUN_ORDER: str
+  // 是不是在回调跑完之前就把对象公开给使用者。
+  const PUBLISH_EARLY: bool
+  // 收口时做不做取值校验。
+  const VALIDATE: bool
+  // 收口时核不核对锁定项。
+  const CHECK_LOCKED: bool
+  // 推出来的值是不是在回调之前就算。
+  const DERIVE_EARLY: bool
+  // 来源记录："last" 记最后改它的；"first" 记第一个改它的回调；"none" 不记。
+  const ORIGIN_MODE: str
+
+  // ───────────── 对扩展点的假设 ─────────────
+  // 回调只改传进来的草稿，不另建对象（R4），这是结构性要求，这里不建模。
+  // 唯一故意放开的"不守规矩"是存下引用（holdsRef），用来检验框架挡不挡得住。
+
+  // ───────────── 状态 ─────────────
+
+  type Phase = Registering | Running | Enabled | Rejected
+
+  // 来源的取值：回调在表里的下标；-1 表示缺省值；-2 表示没记。
+  type State = {
+    phase: Phase,
+    registered: List[int],          // 按登记先后
+    queue: List[int],               // 还没跑的回调
+    draft: str -> int,
+    derived: int,
+    lastWriter: str -> int,         // 事实：这一项现在的值是谁给的
+    origin: str -> int,             // 框架记下来的来源
+    applied: Set[(int, str)],       // 事实：哪个回调真的改过哪一项
+    threw: bool,
+    published: bool,
+    sawUnfinished: bool,            // 使用者看到过没做完的对象
+    atEnable: str -> int,           // 启用那一刻对象的内容
+    lateDone: bool,
+  }
+
+  var s: State
+
+  pure val ITEMS = Set("超时", "连接数", "TLS版本")
+  pure val N = CALLBACKS.length()
+
+  pure def defaultOf(x: str): int = if (DEFAULTS.keys().contains(x)) DEFAULTS.get(x) else 0
+
+  pure def valid(v: str -> int): bool = and {
+    v.get("超时") >= 1, v.get("超时") <= 8,
+    v.get("连接数") >= 1, v.get("连接数") <= 8,
+    v.get("TLS版本") >= 1, v.get("TLS版本") <= 3,
+  }
+
+  // 由可改项推出来的值。
+  pure def derive(v: str -> int): int = v.get("超时") * 10 + v.get("连接数")
+
+  // 层的名次；不在清单里的是 -1。
+  pure def rank(layer: str): int =
+    LAYERS.indices().fold(-1, (acc, k) => if (LAYERS[k] == layer) k else acc)
+
+  // 启动时就能查：缺省值齐全且自己能通过校验；层不重名；回调不重名、声明的层在
+  // 清单里、只改认识的项；锁定项是认识的项。
+  pure val wellFormed = and {
+    ITEMS.forall(x => DEFAULTS.keys().contains(x)),
+    valid(ITEMS.mapBy(x => defaultOf(x))),
+    LAYERS.indices().forall(i => LAYERS.indices().forall(j => i != j implies LAYERS[i] != LAYERS[j])),
+    LOCKED.subseteq(ITEMS),
+    CALLBACKS.indices().forall(i => and {
+      rank(CALLBACKS[i].layer) >= 0,
+      CALLBACKS[i].writes.indices().forall(k => ITEMS.contains(CALLBACKS[i].writes[k].item)),
+      CALLBACKS.indices().forall(j => i != j implies CALLBACKS[i].name != CALLBACKS[j].name),
+    }),
+  }
+
+  action init = {
+    pure val empty = ITEMS.mapBy(x => 0)
+    s' = {
+      phase: Registering, registered: [], queue: [], draft: empty, derived: 0,
+      lastWriter: ITEMS.mapBy(x => -1), origin: ITEMS.mapBy(x => -2), applied: Set(),
+      threw: false, published: false, sawUnfinished: false, atEnable: empty, lateDone: false,
+    }
+  }
+
+  // ───────────── 框架：固定的流程 ─────────────
+
+  // 登记：先后顺序任意（模拟扫描顺序、类路径顺序这类靠不住的东西）。
+  action register = {
+    nondet i = (if (N == 0) Set(0) else 0.to(N - 1)).oneOf()
+    all {
+      s.phase == Registering, i < N,
+      not(s.registered.indices().exists(k => s.registered[k] == i)),
+      s' = { ...s, registered: s.registered.append(i) },
+    }
+  }
+
+  pure def runOrder(registered: List[int]): List[int] =
+    if (RUN_ORDER == "registration") registered
+    else range(0, LAYERS.length()).foldl([], (acc, l) =>
+      acc.concat(registered.select(i => rank(CALLBACKS[i].layer) == l)))
+
+  pure def defaultOrigin(old: int): int = if (ORIGIN_MODE == "none") old else -1
+
+  pure def writeOrigin(old: int, i: int): int =
+    if (ORIGIN_MODE == "none") old
+    else if (ORIGIN_MODE == "first" and old >= 0) old
+    else i
+
+  // 第 1 步：建对象、填缺省值。
+  action create = {
+    val filled = if (DEFAULTS_FIRST) ITEMS.mapBy(x => defaultOf(x)) else s.draft
+    all {
+      s.phase == Registering, s.registered.length() == N,
+      s' = { ...s,
+        phase: Running,
+        queue: runOrder(s.registered),
+        draft: filled,
+        origin: if (DEFAULTS_FIRST) ITEMS.mapBy(x => defaultOrigin(s.origin.get(x))) else s.origin,
+        derived: if (DERIVE_EARLY) derive(filled) else 0,
+        published: PUBLISH_EARLY,
+      },
+    }
+  }
+
+  pure def applyWrite(st: State, i: int, w: Write): State = { ...st,
+    draft: st.draft.set(w.item, w.value),
+    lastWriter: st.lastWriter.set(w.item, i),
+    origin: st.origin.set(w.item, writeOrigin(st.origin.get(w.item), i)),
+    applied: st.applied.union(Set((i, w.item))),
+  }
+
+  // 第 2、3 步：按次序跑一个回调。抛异常时最后一项还没来得及改。
+  pure def afterCallback(st: State, throws: bool): State = {
+    pure val i = st.queue.head()
+    pure val ws = CALLBACKS[i].writes
+    pure val done = if (throws) ws.length() - 1 else ws.length()
+    pure val changed = range(0, done).foldl(st, (acc, k) => applyWrite(acc, i, ws[k]))
+    if (not(throws)) { ...changed, queue: st.queue.tail() }
+    else if (ON_ERROR == "discard") { ...changed, threw: true, queue: [], phase: Rejected }
+    else { ...changed, threw: true, queue: st.queue.tail() }
+  }
+
+  action runCallback = {
+    nondet throws = Set(false, true).oneOf()
+    all {
+      s.phase == Running, s.queue.length() > 0,
+      throws implies CALLBACKS[s.queue.head()].mayThrow,
+      s' = afterCallback(s, throws),
+    }
+  }
+
+  // 同一层的两个回调改过同一项。
+  pure def sameLayerClash(applied: Set[(int, str)]): bool =
+    applied.exists(a => applied.exists(b => and {
+      a._1 != b._1, a._2 == b._2, CALLBACKS[a._1].layer == CALLBACKS[b._1].layer,
+    }))
+
+  // 第 4、5 步：收口，通过了才启用。
+  action finish = {
+    val v = if (DEFAULTS_FIRST) s.draft else ITEMS.mapBy(x => defaultOf(x))
+    val pass = and {
+      ON_CONFLICT == "error" implies not(sameLayerClash(s.applied)),
+      CHECK_LOCKED implies LOCKED.forall(x => v.get(x) == defaultOf(x)),
+      VALIDATE implies valid(v),
+    }
+    all {
+      s.phase == Running, s.queue.length() == 0,
+      s' = { ...s,
+        phase: if (pass) Enabled else Rejected,
+        draft: v,
+        lastWriter: if (DEFAULTS_FIRST) s.lastWriter else ITEMS.mapBy(x => -1),
+        origin: if (DEFAULTS_FIRST) s.origin else ITEMS.mapBy(x => defaultOrigin(s.origin.get(x))),
+        derived: if (DERIVE_EARLY) s.derived else derive(v),
+        published: s.published or pass,
+        atEnable: if (pass) v else s.atEnable,
+      },
+    }
+  }
+
+  // 使用者只要够得着对象，随时可能去读。
+  action userRead = all {
+    s.published, s.phase != Enabled, not(s.sawUnfinished),
+    s' = { ...s, sawUnfinished: true },
+  }
+
+  // 存下了引用的回调，在启用之后又改草稿（改它写过的第一项）。
+  action lateWrite = {
+    nondet i = (if (N == 0) Set(0) else 0.to(N - 1)).oneOf()
+    all {
+      s.phase == Enabled, not(s.lateDone), i < N,
+      CALLBACKS[i].holdsRef,
+      s' = { ...s, draft: s.draft.set(CALLBACKS[i].writes[0].item, 1), lateDone: true },
+    }
+  }
+
+  action step = any {
+    register, create, runCallback, finish, userRead, lateWrite,
+    all { s.phase == Enabled or s.phase == Rejected, s' = s },
+  }
+
+  // 使用者手里的对象现在是什么内容。
+  val view = if (FREEZE_ON_ENABLE) s.atEnable else s.draft
+
+  // ───────────── 规则：必须一直成立的话 ─────────────
+
+  val isEnabled = s.phase == Enabled
+
+  // 某一项被哪些回调改过。
+  def writersOf(x: str): Set[int] = s.applied.filter(a => a._2 == x).map(a => a._1)
+
+  /// R1 回调改过的项，启用时的值来自回调，不能被缺省值盖回去；没人改的项是缺省值。
+  val defaultsNeverClobber = isEnabled implies ITEMS.forall(x =>
+    if (writersOf(x) == Set()) s.atEnable.get(x) == defaultOf(x) else s.lastWriter.get(x) >= 0)
+
+  /// R2 使用者看不到没做完的对象。
+  val neverSeenUnfinished = not(s.sawUnfinished)
+
+  /// R3 一项的值如果来自回调，那个回调所在的层不比任何改过这一项的层靠前。
+  val moreSpecificLayerWins = isEnabled implies ITEMS.forall(x =>
+    s.lastWriter.get(x) >= 0 implies writersOf(x).forall(i =>
+      rank(CALLBACKS[i].layer) <= rank(CALLBACKS[s.lastWriter.get(x)].layer)))
+
+  /// R5 有回调出过错，对象就不启用。
+  val failedMeansNotEnabled = s.threw implies not(isEnabled)
+
+  /// R6 启用的对象是合法的。
+  val enabledIsValid = isEnabled implies valid(s.atEnable)
+
+  /// R7 推出来的值和启用时的可改项对得上。
+  val derivedMatches = isEnabled implies s.derived == derive(s.atEnable)
+
+  /// R8 启用的对象里，没有哪一项是同一层两个回调抢着改过的。
+  val noSameLayerOverwrite = isEnabled implies not(sameLayerClash(s.applied))
+
+  // 标准答案：按层、同层按回调表里的先后，挨个改在缺省值上。它和登记先后无关。
+  pure val canonical = range(0, LAYERS.length()).foldl(ITEMS.mapBy(x => defaultOf(x)), (acc, l) =>
+    range(0, N).select(i => rank(CALLBACKS[i].layer) == l).foldl(acc, (m, i) =>
+      CALLBACKS[i].writes.foldl(m, (m2, w) => m2.set(w.item, w.value))))
+
+  /// R3、R8 同一批回调，不管登记先后，启用出来的对象都一样。
+  val sameResultWhateverRegistration = isEnabled implies s.atEnable == canonical
+
+  /// R9 启用的对象里，锁定项还是缺省值。
+  val lockedUnchanged = isEnabled implies LOCKED.forall(x => s.atEnable.get(x) == defaultOf(x))
+
+  /// R10 每一项记的来源，就是最后给它值的那一方。
+  val originTellsLastWriter = isEnabled implies ITEMS.forall(x => s.origin.get(x) == s.lastWriter.get(x))
+
+  /// R11 启用之后，使用者手里的对象不再变。
+  val enabledNeverChanges = isEnabled implies view == s.atEnable
+
+  val allRules = and {
+    defaultsNeverClobber, neverSeenUnfinished, moreSpecificLayerWins, failedMeansNotEnabled,
+    enabledIsValid, derivedMatches, noSameLayerOverwrite, sameResultWhateverRegistration,
+    lockedUnchanged, originTellsLastWriter, enabledNeverChanges,
+  }
+
+  // ───────────── 探针：想这样假设，让检查器说行不行 ─────────────
+
+  /// 用来确认好实例真的走得到"启用"，不是因为什么都启用不了才没违规。应该被推翻。
+  val probeNeverEnabled = not(isEnabled)
+
+  /// "过了锁定项核对，就说明没有回调改过锁定项"。
+  val probeLockedNeverWritten = isEnabled implies LOCKED.forall(x => writersOf(x) == Set())
+}
+
 // ───────────── 几张具体的表：支付成功后的订阅者 ─────────────
 
 module PaymentSubscribers {
@@ -713,6 +1022,267 @@ module S41_bad_table {
   import WrapperStack(LAYERS = duplicateNames, ENGINE_UNWINDS_ON_THROW = true, ENGINE_UNWINDS_SAME_ORDER = false).*
 }
 
+// ───────────── 几张具体的表：出站 HTTP 客户端的定制回调 ─────────────
+
+module HttpCustomizers {
+  pure val defaults = Map("超时" -> 2, "连接数" -> 3, "TLS版本" -> 3)
+  pure val layers = ["平台", "模块", "应用"]
+  pure val locked = Set("TLS版本")
+  // 三层都有，模块层有两个回调但改的项不同
+  pure val normal = [
+    { name: "公共超时", layer: "平台", writes: [{ item: "超时", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "支付", layer: "模块", writes: [{ item: "连接数", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "风控", layer: "模块", writes: [{ item: "超时", value: 5 }], mayThrow: false, holdsRef: false },
+    { name: "对账", layer: "应用", writes: [{ item: "超时", value: 6 }], mayThrow: false, holdsRef: false },
+  ]
+  // 支付和风控同在模块层，都改连接数
+  pure val clash = [
+    { name: "公共超时", layer: "平台", writes: [{ item: "超时", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "支付", layer: "模块", writes: [{ item: "连接数", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "风控", layer: "模块", writes: [{ item: "连接数", value: 5 }], mayThrow: false, holdsRef: false },
+  ]
+  // 支付改两项，改完第一项可能抛异常
+  pure val throwing = [
+    { name: "公共超时", layer: "平台", writes: [{ item: "超时", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "支付", layer: "模块", writes: [{ item: "超时", value: 5 }, { item: "连接数", value: 4 }], mayThrow: true, holdsRef: false },
+    { name: "对账", layer: "应用", writes: [{ item: "超时", value: 6 }], mayThrow: false, holdsRef: false },
+  ]
+  // 应用把连接数设成不合法的值
+  pure val invalid = [
+    { name: "公共超时", layer: "平台", writes: [{ item: "超时", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "对账", layer: "应用", writes: [{ item: "连接数", value: 9 }], mayThrow: false, holdsRef: false },
+  ]
+  // 支付去改锁定的 TLS 版本
+  pure val touchLocked = [
+    { name: "公共超时", layer: "平台", writes: [{ item: "超时", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "支付", layer: "模块", writes: [{ item: "TLS版本", value: 1 }], mayThrow: false, holdsRef: false },
+  ]
+  // 支付把锁定项又写了一遍，值和缺省值一样
+  pure val sameLocked = [
+    { name: "支付", layer: "模块", writes: [{ item: "TLS版本", value: 3 }], mayThrow: false, holdsRef: false },
+  ]
+  // 支付把草稿的引用存了下来
+  pure val keepsRef = [
+    { name: "公共超时", layer: "平台", writes: [{ item: "超时", value: 4 }], mayThrow: false, holdsRef: false },
+    { name: "支付", layer: "模块", writes: [{ item: "连接数", value: 4 }], mayThrow: false, holdsRef: true },
+  ]
+  // 声明的层不在清单里
+  pure val unknownLayer = [
+    { name: "支付", layer: "租户", writes: [{ item: "连接数", value: 4 }], mayThrow: false, holdsRef: false },
+  ]
+}
+
+// ───────────── 几种落地方式，各查一遍（S43） ─────────────
+// 好的：缺省先设、按层跑、公开在最后、出错丢弃、收口校验、启用时复制。
+module S43_ok {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 好的：一个回调都不登记，对象带着缺省值启用。
+module S43_no_callbacks {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = [],
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：回调先跑，缺省值后设，把使用者改的盖掉了。
+module S43_defaults_last {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = false,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：只按登记先后跑，平台层可能盖住应用层。
+module S43_registration_order {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "registration", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：先把对象公开，再跑回调。
+module S43_publish_early {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = true, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：吞掉回调的异常，接着往下走。
+module S43_swallow {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = throwing,
+    ON_CONFLICT = "error", ON_ERROR = "swallow", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 好的：同样会抛异常，整个对象丢弃。
+module S43_throw_ok {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = throwing,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：收口不做取值校验。
+module S43_no_validate {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = invalid,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = false, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 好的：同样的不合法值，校验时拒绝。
+module S43_validate_ok {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = invalid,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：推出来的值在回调之前就算好了。
+module S43_derive_early {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = true, ORIGIN_MODE = "last").*
+}
+
+// 坏的：同层两方改同一项，静默地后跑的盖住先跑的。
+module S43_last_wins {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = clash,
+    ON_CONFLICT = "last-wins", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 好的：同层两方改同一项，收口时报错。
+module S43_conflict_error {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = clash,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：收口不核对锁定项。
+module S43_no_lock_check {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = touchLocked,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = false,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 好的：改了锁定项，收口时拒绝。
+module S43_lock_ok {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = touchLocked,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 探针用：锁定项被写了一遍但值没变，核对值查不出来。
+module S43_lock_same_value {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = sameLocked,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：启用的就是草稿本身，存了引用的回调事后还能改。
+module S43_alias {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = keepsRef,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = false, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 好的：启用时复制一份，事后改草稿影响不到。
+module S43_freeze_ok {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = keepsRef,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：来源记成第一个改它的回调。
+module S43_origin_first {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "first").*
+}
+
+// 坏的：不记来源。
+module S43_origin_none {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "none").*
+}
+
+// 坏的：回调声明的层不在清单里（启动时就能查）。
+module S43_bad_layer {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = defaults, LAYERS = layers, LOCKED = locked, CALLBACKS = unknownLayer,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
+// 坏的：没有缺省值函数（启动时就能查）。
+module S43_no_defaults {
+  import HttpCustomizers.*
+  import DefaultsThenCustomize(
+    DEFAULTS = Map(), LAYERS = layers, LOCKED = locked, CALLBACKS = normal,
+    ON_CONFLICT = "error", ON_ERROR = "discard", FREEZE_ON_ENABLE = true, DEFAULTS_FIRST = true,
+    RUN_ORDER = "layer", PUBLISH_EARLY = false, VALIDATE = true, CHECK_LOCKED = true,
+    DERIVE_EARLY = false, ORIGIN_MODE = "last").*
+}
+
 // ───────────── 检查清单：check.py 读这些行，逐条跑并和预期比对 ─────────────
 // S20 事件通知链
 // @check S20_ok allRules ok
@@ -746,3 +1316,31 @@ module S41_bad_table {
 // @check S41_throw_ok cleanupRunsOnThrow ok
 // @check S41_reverse_bug exitsInReverseOrder violation
 // @check S41_bad_table wellFormed violation static
+// S43 先缺省后定制
+// @check S43_ok allRules ok
+// @check S43_ok wellFormed ok static
+// @check S43_ok probeNeverEnabled violation
+// @check S43_no_callbacks allRules ok
+// @check S43_no_callbacks probeNeverEnabled violation
+// @check S43_defaults_last defaultsNeverClobber violation
+// @check S43_registration_order moreSpecificLayerWins violation
+// @check S43_registration_order sameResultWhateverRegistration violation
+// @check S43_publish_early neverSeenUnfinished violation
+// @check S43_swallow failedMeansNotEnabled violation
+// @check S43_throw_ok allRules ok
+// @check S43_no_validate enabledIsValid violation
+// @check S43_validate_ok allRules ok
+// @check S43_derive_early derivedMatches violation
+// @check S43_last_wins noSameLayerOverwrite violation
+// @check S43_last_wins sameResultWhateverRegistration violation
+// @check S43_conflict_error allRules ok
+// @check S43_no_lock_check lockedUnchanged violation
+// @check S43_lock_ok allRules ok
+// @check S43_lock_same_value allRules ok
+// @check S43_lock_same_value probeLockedNeverWritten violation
+// @check S43_alias enabledNeverChanges violation
+// @check S43_freeze_ok allRules ok
+// @check S43_origin_first originTellsLastWriter violation
+// @check S43_origin_none originTellsLastWriter violation
+// @check S43_bad_layer wellFormed violation static
+// @check S43_no_defaults wellFormed violation static

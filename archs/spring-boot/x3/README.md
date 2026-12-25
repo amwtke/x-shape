@@ -60,7 +60,7 @@
 ## 主要归在别处，但也用到它
 
 - [日志系统随启动阶段分步初始化与清理（LoggingApplicationListener）](../x5/cases/Z01-16.md) `Z01-16` → X05/P01
-- [结构化日志成员定制链（StructuredLoggingJsonMembersCustomizer）](../x12/cases/Z04-14.md) `Z04-14` → X12/NEW
+- [结构化日志成员定制链（StructuredLoggingJsonMembersCustomizer）](../x12/cases/Z04-14.md) `Z04-14` → X12/S43
 - [构建期自动配置元数据（AutoConfigureAnnotationProcessor → spring-autoconfigure-metadata.properties）](../x2/cases/Z06-07.md) `Z06-07` → X02/S32
 - [按名字分派子命令 CommandRunner（含 Shell 的别名和 ! 前缀）](../x1/cases/Z09-12.md) `Z09-12` → X01/S02
 - [内嵌 Shell 把命令包成派生进程 ForkProcessCommand](../x12/cases/Z09-17.md) `Z09-17` → X12/S41
