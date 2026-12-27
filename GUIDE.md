@@ -170,7 +170,7 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 | `trial/` | 四份实战记录。[试做复盘](trial/README.md)：用聚合支付平台的需求从选型做到改需求，看这 17 个构形在实际项目里管不管用。[对照实验](trial/controlled-experiment.md)：同一个模型同一份需求跑九次，分成「不给方法论／给构形／给 microservices.io」三组，五项指标逐一对比，结论是「更完整但看不出更好，且和另一套方法论分不出高下」。[第二次对照实验](trial/mrp-experiment.md)：换成制造业物料需求计划，接口契约写死在需求里、计划表每一格都有唯一答案，三组各跑一次，结论是三组全部满分分不出高下。[第三次实验](trial/third-experiment.md)：把「照没照构形做」和「照做了是不是更好改」分开量，结论是给了构形确实更多地照着做，但是不是更好改还分不清。代码在仓库之外，这里只有结论 |
 | `formal/` | 17 个构形各一份不依赖编程语言、机器能检查的描述（用 Quint 写），加一页说明：和规格卡每条规则的对照、落地时要定的事、检查器查出了什么。共 1013 条检查，`formal/check.py` 一条命令全部重跑 |
 | `shapes/figures/` | 首页的横幅、17 个构形的封面、每个变体一张点线图（SVG）和总览页；`src/` 下是画图用的规格文件 |
-| `skills/x-shape/` | 给 coding agent 用的 skill 入口，能单独拷走。`SKILL.md` 是手写的：什么时候用、六个步骤、交付什么；里面的变体速查、`references/select.md`（选型三步法）、`references/examples.md`（框架例子页的索引）、`references/shapes/`（52 张规格卡、17 页构形页、3 页 P 类走读和通用规矩页的拷贝，去掉了图，链接改成包内路径或仓库地址）都由脚本生成。`evals/` 下是四道试题 |
+| `skills/x-shape/` | 给 coding agent 用的 skill 入口，能单独拷走。`SKILL.md` 是手写的：什么时候用、六个步骤、交付什么；里面的变体速查、`references/select.md`（选型三步法）、`references/examples.md`（框架例子页的索引）、`references/shapes/`（52 张规格卡、17 页构形页、3 页 P 类走读和通用规矩页的拷贝，去掉了图，链接改成包内路径或仓库地址）都由脚本生成。`evals/` 下是四道试题，和测「会不会被自动选中」用的 32 条查询（`trigger-queries.json`） |
 | `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、55 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
 | `shapes/existing-shapes-in-kernel.md` | 责任链、状态机、数据流图在内核里的对应物，以及可以借鉴的做法 |
 | `shapes/enforcement.md` | 内核靠哪七层检查让几千人把构形写成同一个样子，以及它怎样映射成 harness 的分层（第 8 章是本项目的提议） |
@@ -179,6 +179,7 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 | `survey/` | 21 个分区的勘探笔记、三个已有仓库的分析（z00）、两个内核版本的趋势统计（z19）。笔记是线索，不是证据；它们写得早，用的还是「骨架、槽位、强制」这套词，分别对应现在的「框架的固定流程、扩展点、检查」 |
 | `tools/build_shapes.py` | 把 `shapes/catalog.json` 和对照表展开到各个页面（构形的页面、总表、卡头、走读页的开头） |
 | `tools/build_skill.py` | 重新生成 `skills/x-shape/` 里除手写入口以外的全部内容；`--check` 只比对，并检查每个变体在选型表里有没有被提到 |
+| `tools/skill_trigger.py` | 测装好的 skill 会不会被 Claude Code 自动选中：每条查询在空目录里起一次无界面的 `claude -p`，只看模型开头有没有去调这个 skill。要用到 `claude` 命令行，会消耗账号额度 |
 | `tools/cite_check.py` | 把文档里的每个 `路径:行号` 对到源码上的只读脚本 |
 | `tools/coverage_build.py` | 从 `shapes/coverage/data/` 重算覆盖分析的全部表格并和页面比对；也能把清单里的源码位置对到 PostgreSQL、Kubernetes 源码上 |
 | `tools/excerpt_check.py` | 核对走读页里的每个代码块是不是所标源码位置的逐字摘录 |
