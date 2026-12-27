@@ -119,7 +119,7 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 1. **选构形**。拿到业务文档，对着上面的总表找「回答的问题」，或者按 [shapes/README.md](shapes/README.md) 的「选型」一节走三步。一份文档通常同时用到好几个构形。
 2. **选变体**。进构形的页面，看「变体：怎么选」。每个构形先问一个问题，答案决定用哪个变体。
 3. **看真实代码**。读 [shapes/examples/](shapes/examples/README.md) 下同名的源码走读：框架固定了什么流程、一个真实的实现者只写了哪些代码、写错了谁来拦。代码逐字摘自 Linux 7.0。
-4. **约束 agent**。把变体规格卡的第 7 节（选型判据、硬规则、验收办法）放进 agent 的上下文，连同 [formal/](formal/README.md) 里这个构形的说明页。说明页列出了落地时要定的事和每种选择的后果；描述文件里「好」的实例是该做到的，「坏」的实例是该写成测试去防的。
+4. **约束 agent**。把变体规格卡的第 7 节（选型判据、硬规则、验收办法）放进 agent 的上下文，连同 [formal/](formal/README.md) 里这个构形的说明页。上面第 0 到 3 步和这一步已经打包成一个 skill：把 [skills/x-shape/](skills/x-shape/SKILL.md) 整个目录拷到 agent 找 skill 的地方，它会按「拆需求、选变体、读卡、定落地决定、写代码、照硬规则自查」的顺序走，并按固定的格式交出选型、落地决定和硬规则对照。说明页列出了落地时要定的事和每种选择的后果；描述文件里「好」的实例是该做到的，「坏」的实例是该写成测试去防的。
 5. **做成框架**。规格卡第 5 节列出了哪些规则可以在定义对象 `build()` 时检查。规则尽量放在靠前的层：类型、构建期、启动时校验，其次才是运行期断言、测试和评审。分层办法见 `shapes/enforcement.md` 第 8、9 章。用哪种语言、哪个框架来做，由项目自己定；做之前先把上一节第 3 条说的四项落地决定写下来。
 
 ## 作者已有的三个构形在哪儿
@@ -169,6 +169,7 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 | `trial/` | 四份实战记录。[试做复盘](trial/README.md)：用聚合支付平台的需求从选型做到改需求，看这 17 个构形在实际项目里管不管用。[对照实验](trial/controlled-experiment.md)：同一个模型同一份需求跑九次，分成「不给方法论／给构形／给 microservices.io」三组，五项指标逐一对比，结论是「更完整但看不出更好，且和另一套方法论分不出高下」。[第二次对照实验](trial/mrp-experiment.md)：换成制造业物料需求计划，接口契约写死在需求里、计划表每一格都有唯一答案，三组各跑一次，结论是三组全部满分分不出高下。[第三次实验](trial/third-experiment.md)：把「照没照构形做」和「照做了是不是更好改」分开量，结论是给了构形确实更多地照着做，但是不是更好改还分不清。代码在仓库之外，这里只有结论 |
 | `formal/` | 17 个构形各一份不依赖编程语言、机器能检查的描述（用 Quint 写），加一页说明：和规格卡每条规则的对照、落地时要定的事、检查器查出了什么。共 877 条检查，`formal/check.py` 一条命令全部重跑 |
 | `shapes/figures/` | 首页的横幅、17 个构形的封面、每个变体一张点线图（SVG）和总览页；`src/` 下是画图用的规格文件 |
+| `skills/x-shape/` | 给 coding agent 用的 skill 入口，能单独拷走。`SKILL.md` 是手写的：什么时候用、六个步骤、交付什么；里面的变体速查、`references/select.md`（选型三步法）、`references/examples.md`（框架例子页的索引）、`references/shapes/`（51 张规格卡、17 页构形页、3 页 P 类走读的拷贝，去掉了图，链接改成包内路径或仓库地址）都由脚本生成。`evals/` 下是四道试题 |
 | `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、54 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
 | `shapes/existing-shapes-in-kernel.md` | 责任链、状态机、数据流图在内核里的对应物，以及可以借鉴的做法 |
 | `shapes/enforcement.md` | 内核靠哪七层检查让几千人把构形写成同一个样子，以及它怎样映射成 harness 的分层（第 8 章是本项目的提议） |
@@ -176,6 +177,7 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 | `shapes/coverage/` | 覆盖分析：从 PostgreSQL 19.0 和 Kubernetes 1.37.4 的源码里清点出 1,204 条机制，逐条判断属于哪个构形，看这份从内核总结的目录换一个系统够不够用。含两张机制清单和全部原始判定（`data/`） |
 | `survey/` | 21 个分区的勘探笔记、三个已有仓库的分析（z00）、两个内核版本的趋势统计（z19）。笔记是线索，不是证据；它们写得早，用的还是「骨架、槽位、强制」这套词，分别对应现在的「框架的固定流程、扩展点、检查」 |
 | `tools/build_shapes.py` | 把 `shapes/catalog.json` 和对照表展开到各个页面（构形的页面、总表、卡头、走读页的开头） |
+| `tools/build_skill.py` | 重新生成 `skills/x-shape/` 里除手写入口以外的全部内容；`--check` 只比对，并检查每个变体在选型表里有没有被提到 |
 | `tools/cite_check.py` | 把文档里的每个 `路径:行号` 对到源码上的只读脚本 |
 | `tools/coverage_build.py` | 从 `shapes/coverage/data/` 重算覆盖分析的全部表格并和页面比对；也能把清单里的源码位置对到 PostgreSQL、Kubernetes 源码上 |
 | `tools/excerpt_check.py` | 核对走读页里的每个代码块是不是所标源码位置的逐字摘录 |
@@ -203,6 +205,13 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 
 ```
 python3 -I tools/build_shapes.py
+```
+
+改了目录、任何规格卡、构形页、`shapes/README.md` 的「选型」一节，或者 `archs/` 下的例子页有增删改名之后，重新生成 skill（排在上一条和画图之后）：
+
+```
+python3 -I -B tools/build_skill.py
+python3 -I -B tools/build_skill.py --check
 ```
 
 核对引用和代码摘录：

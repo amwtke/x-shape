@@ -62,7 +62,9 @@ https://github.com/user-attachments/assets/3100b604-f4f9-4e0e-89f1-0678fd617986
 
 ### 交给 AI agent 时
 
-把三样东西放进它的上下文：这段逻辑的步骤表；用到的变体规格卡的第 7 节（选型判据、硬规则、验收办法）；[formal/](formal/README.md) 里对应构形的说明页。评审它的产出时，对着规格卡的规则和说明页里的反例逐条看。
+仓库带了一个现成的 skill 入口：[skills/x-shape/](skills/x-shape/SKILL.md)。把这个目录整个拷到 agent 找 skill 的地方（Claude Code 是 `~/.claude/skills/x-shape/`，或者项目里的 `.claude/skills/x-shape/`），agent 在写重试、限流、状态机这类结构之前会先选卡、照卡写、再照硬规则逐条自查。目录是自足的：里面带着选型表和全部规格卡的拷贝，不依赖仓库的其它部分。它也可以只用来做选型，或者按规格卡评审已有的代码。
+
+不用 skill 时，手工把三样东西放进它的上下文：这段逻辑的步骤表；用到的变体规格卡的第 7 节（选型判据、硬规则、验收办法）；[formal/](formal/README.md) 里对应构形的说明页。评审它的产出时，对着规格卡的规则和说明页里的反例逐条看。
 
 ### 重跑检查
 
