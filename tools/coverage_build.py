@@ -24,6 +24,13 @@
 第二轮（2026-12-25）：目录增补到 17 个构形以后，同样的 1,204 条由另外两位归类者重新归了一遍。
 原始判定在 data/r2/ 里，目录快照是 data/r2/catalog-at-study.json；第一轮的数据和表一个字都不动，
 第二轮的表是 README 里名字以 r2- 开头的那几个 gen 块，两张机制清单各多两列。
+
+第三轮（2026-12-27）：目录又加了 9 个变体（S44 到 S52）以后，没有整份重归，只在第二轮的判定上补一步：
+两位筛查者各自把 1,204 条看一遍，点出可能是新变体实例的条目；点到的交两位复核者对照第二轮的归类，
+决定改不改挂；两位结论不同的交裁决者。没有改挂的条目沿用第二轮的判定（final3）。
+改挂的条目另有一位抽查者回到源码核对复核者的理由（audit）。
+原始判定在 data/r3/ 里，目录快照是 data/r3/catalog-at-study.json；表是 README 里名字以 r3- 开头的
+gen 块，两张机制清单各多一列。前两轮的数据和表不动。
 """
 import json
 import os
@@ -35,6 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COV = os.path.join(ROOT, 'shapes', 'coverage')
 DATA = os.path.join(COV, 'data')
 R2 = os.path.join(DATA, 'r2')
+R3 = os.path.join(DATA, 'r3')
 SYS = [('PG', 'PostgreSQL', 'postgresql'), ('K8s', 'Kubernetes', 'kubernetes')]
 VERDICTS = ['属实', '基本属实', '不属实']
 
@@ -60,6 +68,7 @@ def load():
     d['variants'] = cat['variants']
     d['cands'] = cat['candidates']
     load_r2(d)
+    load_r3(d)
     return d
 
 
@@ -86,6 +95,60 @@ def load_r2(d):
     miss = [it['id'] for it in d['items'] if 'r2' not in it]
     if miss:
         raise SystemExit('data/r2/ 里缺 %d 条，例如 %s' % (len(miss), miss[0]))
+
+
+def load_r3(d):
+    """第三轮：每条机制挂上 r3（两位筛查者 a、b；点到的还有两位复核者 ra、rb，结论不同的有裁决 c）和 f3（最终判定）。"""
+    cat = json.loads(read(os.path.join(R3, 'catalog-at-study.json')))
+    newv = cat['new_variants']
+    d['r3'] = {'shapes': [(x['id'], x['name'], x['slug'], x['variants']) for x in cat['shapes']],
+               'variants': cat['variants'], 'date': cat['date'], 'new_variants': newv,
+               'owner': {v: x['id'] for x in cat['shapes'] for v in x['variants']},
+               'gaps': cat['gaps_named_in_round1'], 'named': cat['named_in_cards']}
+    byid = {it['id']: it for it in d['items']}
+    for _, _, slug in SYS:
+        for x in json.loads(read(os.path.join(R3, slug + '.json'))):
+            i = x['id']
+            if i not in byid or 'r3' in byid[i]:
+                raise SystemExit('data/r3/%s.json: %s 不在清单里，或者出现了两次' % (slug, i))
+            if any(x[w]['hit'] not in newv + [''] for w in 'ab'):
+                raise SystemExit('data/r3/%s.json: %s 的筛查结果不是新变体之一' % (slug, i))
+            hit = bool(x['a']['hit'] or x['b']['hit'])
+            if hit != ('ra' in x and 'rb' in x):
+                raise SystemExit('data/r3/%s.json: %s 被点到的条目要有两位复核者的结论，没点到的不该有' % (slug, i))
+            if hit:
+                if any(x[w]['move'] not in newv + [''] for w in ('ra', 'rb')):
+                    raise SystemExit('data/r3/%s.json: %s 的复核结论不是新变体之一' % (slug, i))
+                if (x['ra']['move'] != x['rb']['move']) != bool(x.get('c')):
+                    raise SystemExit('data/r3/%s.json: %s 两位复核者结论不同才该有裁决' % (slug, i))
+                if x.get('c') and x['c']['move'] not in newv + ['']:
+                    raise SystemExit('data/r3/%s.json: %s 的裁决不是新变体之一' % (slug, i))
+            byid[i]['r3'] = x
+            byid[i]['f3'] = final3(d, byid[i])
+            if byid[i]['f3']['moved'] != ('audit' in x) or ('audit' in x and x['audit']['verdict'] not in VERDICTS):
+                raise SystemExit('data/r3/%s.json: %s 改挂的条目都要有抽查结论（属实、基本属实、不属实），没改的不该有' % (slug, i))
+    miss = [it['id'] for it in d['items'] if 'r3' not in it]
+    if miss:
+        raise SystemExit('data/r3/ 里缺 %d 条，例如 %s' % (len(miss), miss[0]))
+
+
+def final3(d, it):
+    """第三轮的最终判定：两位复核者都改挂到同一个新变体就改，结论不同听裁决；不改的沿用第二轮。
+    改挂条目的「贴合」：两位复核者都写贴合才算（裁决的条目看裁决者）。"""
+    r = it['r3']
+    keep = dict(it['f2'], moved=False)
+    if 'ra' not in r:
+        return keep
+    ra, rb = r['ra'], r['rb']
+    if ra['move'] == rb['move']:
+        mv, by = ra['move'], '一致'
+        fit = '贴合' if ra['fit'] == '贴合' and rb['fit'] == '贴合' else '勉强'
+        one = (ra['fit'] == '贴合') != (rb['fit'] == '贴合')
+    else:
+        mv, by, fit, one = r['c']['move'], '裁决', r['c']['fit'], False
+    if not mv:
+        return keep
+    return {'label': d['r3']['owner'][mv], 'variant': mv, 'fit': fit, 'by': by, 'one_fit': one, 'moved': True}
 
 
 def final_of(it):
@@ -601,7 +664,238 @@ def g_r2_whatif(d):
         tot[0], tot[1] + tot[2], pct(tot[1] + tot[2], tot[0]))
 
 
-GEN = {'r2-whatif': g_r2_whatif, 'r2-headline': g_r2_headline, 'r2-common': g_r2_common, 'r2-flow': g_r2_flow, 'r2-by-shape': g_r2_by_shape,
+
+# ---------------------------------------------------------------- 第三轮（9 个新变体，在第二轮判定上补归）的各张表
+
+def is_x3(it):
+    return it['f3']['label'].startswith('X')
+
+
+def _flagged(it):
+    return 'ra' in it['r3']
+
+
+def _hits(it):
+    return [it['r3'][w]['hit'] for w in 'ab' if it['r3'][w]['hit']]
+
+
+def _vname(d, v):
+    return '%s %s' % (v, d['r3']['variants'][v])
+
+
+def _was(d, it, v=None):
+    """这条机制第二轮在哪儿，相对于新变体 v（缺省取它最后改挂到的那个；没改挂的取被点到的第一个）所属的构形来说。"""
+    f2 = it['f2']
+    lab = f2['label']
+    if lab[0] != 'X':
+        return kind(lab)
+    v = v or (it['f3']['variant'] if it['f3']['moved'] else _hits(it)[0])
+    if lab != d['r3']['owner'][v]:
+        return '别的构形'
+    return '同一个构形，没指到已有的变体' if f2['variant'] in ('new', 'mixed') else '同一个构形的别的变体'
+
+
+WAS3 = ['同一个构形，没指到已有的变体', '同一个构形的别的变体', '别的构形', '候选', '目录外', '不计入']
+
+
+def g_r3_headline(d):
+    items = d['items']
+    cols = [_head(items, 'f2'), _head(items, 'f3')] + [_head([it for it in items if it['sys'] == k], 'f3') for k, _, _ in SYS]
+    def row(name, key, share=True):
+        return [name] + [n_pct(c[key], c['base']) if share else str(c[key]) for c in cols]
+    rows = [row('清点到的机制', 'all', False),
+            row('不是构形层面的东西，不计入', 'na', False),
+            ['**计入的机制**'] + ['**%d**' % c['base'] for c in cols],
+            row('归进构形之一（宽口径）', 'x'),
+            row('　其中：指得出是哪个已有变体', 'var'),
+            row('　其中：至少一位说「贴合」', 'one'),
+            row('　其中：两位都说「贴合」（严口径）', 'fit'),
+            row('归进候选之一', 'c'),
+            row('目录外', 'new')]
+    return tbl(['', '第二轮（17 个构形、%d 个变体）' % len(d['r2']['variants']),
+                '第三轮（17 个构形、%d 个变体）' % len(d['r3']['variants']), '第三轮 PostgreSQL', '第三轮 Kubernetes'],
+               rows, ['---'] + ['---:'] * 4)
+
+
+def g_r3_funnel(d):
+    rows = []
+    for key, name, _ in SYS + [(None, '合计', None)]:
+        its = [it for it in d['items'] if key is None or it['sys'] == key]
+        fl = [it for it in its if _flagged(it)]
+        both = [it for it in fl if len(_hits(it)) == 2]
+        same = [it for it in both if len(set(_hits(it))) == 1]
+        _, k = kappa([(bool(it['r3']['a']['hit']), bool(it['r3']['b']['hit'])) for it in its])
+        agree_mv = [it for it in fl if it['r3']['ra']['move'] == it['r3']['rb']['move'] and it['r3']['ra']['move']]
+        agree_keep = [it for it in fl if it['r3']['ra']['move'] == it['r3']['rb']['move'] and not it['r3']['ra']['move']]
+        adj = [it for it in fl if it['r3'].get('c')]
+        rows.append([name, len(its), len(fl), len(both), len(same), len(fl) - len(both), '%.3f' % k,
+                     len(agree_mv), len(agree_keep), len(adj), sum(1 for it in adj if it['r3']['c']['move']),
+                     sum(1 for it in its if it['f3']['moved'])])
+    return tbl(['', '条数', '至少一位筛查者点到', '两位都点到', '其中点的是同一个变体', '只有一位点到', '点没点的 kappa',
+                '两位复核者都改挂到同一个变体', '两位都不改', '结论不同交裁决', '裁决后改挂', '**最终改挂**'],
+               rows, ['---'] + ['---:'] * 11)
+
+
+def g_r3_new(d):
+    items = d['items']
+    owner = d['r3']['owner']
+    sname = {sid: n for sid, n, _, _ in d['r3']['shapes']}
+    def line(title, pred_final, pred_any):
+        mine = [it for it in items if it['f3']['moved'] and pred_final(it['f3']['variant'])]
+        w = Counter(_was(d, it) for it in mine)
+        return [title, len(mine), sum(1 for it in mine if it['f3']['fit'] == '贴合'),
+                sum(1 for it in mine if it['sys'] == SYS[0][0]), sum(1 for it in mine if it['sys'] == SYS[1][0]),
+                sum(1 for it in items if any(pred_any(h) for h in _hits(it)))] + [w.get(k, 0) for k in WAS3]
+    rows = [line('%s（%s %s）' % (_vname(d, v), owner[v], sname[owner[v]]), lambda x, v=v: x == v, lambda x, v=v: x == v)
+            for v in d['r3']['new_variants']]
+    rows.append(line('**合计**', lambda x: True, lambda x: True))
+    return tbl(['新变体', '最终改挂到它', '其中两位复核者都说贴合', 'PostgreSQL', 'Kubernetes', '至少一位筛查者点到它'] +
+               ['这些条目第二轮：' + WAS3[0]] + WAS3[1:], rows, ['---'] + ['---:'] * 11)
+
+
+def g_r3_flow(d):
+    """被点到的条目第二轮在哪儿、改了多少。"""
+    fl = [it for it in d['items'] if _flagged(it)]
+    def frm(it):
+        lab, var = it['f2']['label'], it['f2']['variant']
+        if lab[0] != 'X':
+            return kind(lab)
+        if lab in ('X03', 'X07', 'X13'):
+            return lab + ('，没指到已有的变体' if var in ('new', 'mixed') else '，归在原有的变体下')
+        return '别的构形'
+    order = [s + t for s in ('X07', 'X13', 'X03') for t in ('，没指到已有的变体', '，归在原有的变体下')] + ['别的构形', '候选', '目录外', '不计入']
+    def total2(r):
+        if r == '别的构形':
+            return sum(1 for it in d['items'] if it['f2']['label'][0] == 'X' and it['f2']['label'] not in ('X03', 'X07', 'X13'))
+        if r in ('候选', '目录外', '不计入'):
+            return sum(1 for it in d['items'] if kind(it['f2']['label']) == r)
+        return sum(1 for it in d['items'] if it['f2']['label'] == r[:3] and
+                   (it['f2']['variant'] in ('new', 'mixed')) == r.endswith('没指到已有的变体'))
+    rows = []
+    for r in order:
+        mine = [it for it in fl if frm(it) == r]
+        rows.append([r, total2(r), len(mine), sum(1 for it in mine if it['f3']['moved']),
+                     sum(1 for it in mine if it['f3']['moved'] and it['f3']['fit'] == '贴合'),
+                     sum(1 for it in mine if not it['f3']['moved'])])
+    rows.append(['**合计**', len(d['items']), len(fl), sum(1 for it in fl if it['f3']['moved']),
+                 sum(1 for it in fl if it['f3']['moved'] and it['f3']['fit'] == '贴合'), sum(1 for it in fl if not it['f3']['moved'])])
+    return tbl(['第二轮的判定', '第二轮条数', '被筛查者点到', '改挂到新变体', '其中两位复核者都说贴合', '点到但没改'],
+               rows, ['---'] + ['---:'] * 5)
+
+
+def g_r3_by_shape(d):
+    items = d['items']
+    base = sum(1 for it in items if it['f3']['label'] != 'NA')
+    novar = lambda it, F: not re.match(r'^[SP]\d+$', it[F]['variant'] or '')
+    rows = []
+    for sid, name, slug, _ in d['r3']['shapes']:
+        m2 = [it for it in items if it['f2']['label'] == sid]
+        m3 = [it for it in items if it['f3']['label'] == sid]
+        if len(m2) == len(m3) and not any(it['f3']['moved'] for it in m3) and not any(it['f3']['moved'] for it in m2):
+            continue
+        rows.append(['[%s %s](../%s-%s.md)' % (sid, name, sid, slug), len(m2), len(m3),
+                     sum(1 for it in m3 if it['f2']['label'] != sid), sum(1 for it in m2 if it['f3']['label'] != sid),
+                     sum(1 for it in m3 if it['f3']['moved'] and it['f2']['label'] == sid),
+                     '%d → %d' % (sum(1 for it in m2 if it['f2']['fit'] == '贴合'), sum(1 for it in m3 if it['f3']['fit'] == '贴合')),
+                     '%d → %d' % (sum(1 for it in m2 if novar(it, 'f2')), sum(1 for it in m3 if novar(it, 'f3')))])
+    x2 = [it for it in items if is_x2(it)]
+    x3 = [it for it in items if is_x3(it)]
+    rows.append(['**17 个构形合计**', len(x2), len(x3), sum(1 for it in x3 if not is_x2(it)), sum(1 for it in x2 if not is_x3(it)),
+                 sum(1 for it in x3 if it['f3']['moved'] and it['f2']['label'] == it['f3']['label']),
+                 '%d → %d' % (sum(1 for it in x2 if it['f2']['fit'] == '贴合'), sum(1 for it in x3 if it['f3']['fit'] == '贴合')),
+                 '%d → %d' % (sum(1 for it in x2 if novar(it, 'f2')), sum(1 for it in x3 if novar(it, 'f3')))])
+    return tbl(['构形', '第二轮条数', '第三轮条数', '挪进来', '挪出去', '在本构形里换到新变体', '两位都说贴合（第二轮 → 第三轮）',
+                '没指到已有变体（第二轮 → 第三轮）'], rows, ['---'] + ['---:'] * 7) + \
+        '\n\n只列有条目进出或者内部换了变体的构形；没列的构形两轮完全一样。占计入机制的比例：第二轮 %s，第三轮 %s。' % (
+            pct(len(x2), sum(1 for it in items if it['f2']['label'] != 'NA')), pct(len(x3), base))
+
+
+def g_r3_variants(d):
+    items = [it for it in d['items'] if is_x3(it)]
+    hit = Counter(it['f3']['variant'] for it in items)
+    newv = set(d['r3']['new_variants'])
+    rows = []
+    for sid, name, _, vs in d['r3']['shapes']:
+        if not newv & set(vs):
+            continue
+        cells = [('**%s %d**' if v in newv else '%s %d') % (_vname(d, v), hit.get(v, 0)) for v in vs]
+        mine = [it for it in items if it['f3']['label'] == sid]
+        rows.append(['%s %s' % (sid, name), '；'.join(cells),
+                     sum(1 for it in mine if not re.match(r'^[SP]\d+$', it['f3']['variant'] or ''))])
+    zero = [_vname(d, v) for _, _, _, vs in d['r3']['shapes'] for v in vs if not hit.get(v)]
+    s = tbl(['构形', '各变体命中的条数（加粗的是新变体）', '没指到已有变体的条数'], rows, ['---', '---', '---:'])
+    return s + '\n\n全目录 %d 个变体里一条也没命中的：' % len(d['r3']['variants']) + ('、'.join(zero) if zero else '无') + '。'
+
+
+def _cell3(d, it):
+    f = it['f3']
+    if f['moved']:
+        return '%s · %s' % (_vname(d, f['variant']), f['fit'])
+    return '没改，仍是 ' + verdict_cell2(d, it)
+
+
+def g_r3_gaps(d):
+    byid = {it['id']: it for it in d['items']}
+    sname = {sid: n for sid, n, _, _ in d['r3']['shapes']}
+    rows, n, mv = [], 0, 0
+    for g in d['r3']['gaps']:
+        for i in g['ids']:
+            it = byid[i]
+            n += 1
+            mv += it['f3']['moved']
+            rows.append(['%s %s' % (g['shape'], sname[g['shape']]), g['what'], i, esc(it['name']), verdict_cell2(d, it),
+                         '、'.join(_hits(it)) or '没人点', _cell3(d, it)])
+    return tbl(['第一轮说缺在哪个构形', '缺的做法', '编号', '机制', '第二轮判定', '筛查者点的', '第三轮'], rows) + \
+        '\n\n第一轮点名的这 %d 条里，第三轮有 %d 条改挂到了新变体。' % (n, mv)
+
+
+def g_r3_moved(d):
+    rows = []
+    for it in d['items']:
+        if not it['f3']['moved']:
+            continue
+        r = it['r3']
+        rows.append([it['id'], esc(it['name']), verdict_cell2(d, it) + ('（%s）' % it['f2']['fit'] if it['f2']['fit'] else ''),
+                     _vname(d, it['f3']['variant']), it['f3']['fit'], it['f3']['by'],
+                     esc((r['c'] if r.get('c') else r['ra'])['why'])])
+    return tbl(['编号', '机制', '第二轮判定', '第三轮改挂到', '贴合', '怎么定的', '一位复核者（裁决的条目是裁决者）的理由'], rows)
+
+
+def g_r3_audit(d):
+    mv = [it for it in d['items'] if it['f3']['moved']]
+    rows = []
+    for key, name, _ in SYS + [(None, '合计', None)]:
+        its = [it for it in mv if key is None or it['sys'] == key]
+        c = Counter(it['r3']['audit']['verdict'] for it in its)
+        rows.append([name, len(its)] + [c.get(v, 0) for v in VERDICTS])
+    out = tbl(['', '抽查条数'] + VERDICTS, rows, ['---'] + ['---:'] * 4)
+    off = [it for it in mv if it['r3']['audit']['verdict'] != VERDICTS[0]]
+    if off:
+        out += '\n\n不是「属实」的 %d 条，抽查者的说明：\n\n' % len(off)
+        out += '\n'.join('- **%s**（%s，改挂到 %s）：%s' % (it['id'], it['r3']['audit']['verdict'], _vname(d, it['f3']['variant']),
+                                                       esc(it['r3']['audit']['note'])) for it in off)
+    return out
+
+
+def g_r3_kept(d):
+    """点到但没改的条目，按被点的变体和第二轮在哪儿数。"""
+    kept = [it for it in d['items'] if _flagged(it) and not it['f3']['moved']]
+    rows = []
+    for v in d['r3']['new_variants']:
+        mine = [it for it in kept if v in _hits(it)]
+        if not mine:
+            continue
+        w = Counter(_was(d, it, v) for it in mine)
+        rows.append([_vname(d, v), len(mine), sum(1 for it in mine if _hits(it) == [v, v])] + [w.get(k, 0) for k in WAS3] +
+                    ['、'.join(it['id'] for it in mine)])
+    return tbl(['被点的新变体', '点到但没改', '其中两位筛查者都点了它'] + ['第二轮：' + WAS3[0]] + WAS3[1:] + ['编号'], rows,
+               ['---'] + ['---:'] * 8 + ['---']) + \
+        '\n\n一条机制被两位筛查者点成不同变体的，在两行里各算一次；点到但没改的一共 %d 条。' % len(kept)
+
+
+GEN = {'r3-headline': g_r3_headline, 'r3-funnel': g_r3_funnel, 'r3-new': g_r3_new, 'r3-flow': g_r3_flow,
+       'r3-by-shape': g_r3_by_shape, 'r3-variants': g_r3_variants, 'r3-gaps': g_r3_gaps, 'r3-moved': g_r3_moved, 'r3-kept': g_r3_kept, 'r3-audit': g_r3_audit,
+       'r2-whatif': g_r2_whatif, 'r2-headline': g_r2_headline, 'r2-common': g_r2_common, 'r2-flow': g_r2_flow, 'r2-by-shape': g_r2_by_shape,
        'r2-variants': g_r2_variants, 'r2-new': g_r2_new, 'r2-outside': g_r2_outside, 'r2-agreement': g_r2_agreement,
        'r2-stability': g_r2_stability,
        'whatif': g_whatif, 'dups': g_dups, 'headline': g_headline, 'by-shape': g_by_shape, 'variants': g_variants, 'candidates': g_candidates,
@@ -653,6 +947,8 @@ def page(d, key, name, slug):
            '- **判定**：两位归类者标签相同就用它，不同就交给裁决者。「目录外」后面跟的是它落在哪个主题。',
            '- **贴合**：这个构形的固定流程、留给实现者写的东西、规则，它都有才算贴合；只沾到问题或只有一半流程算勉强。两位都说贴合才记贴合。',
            '- **第二轮判定、第二轮贴合**：%s 目录增补到 17 个构形以后，另外两位归类者按新目录重新归的结果，规则同上；前面三列是第一轮（14 个构形）的，没有动。两轮差在哪、能不能直接比，见 [覆盖分析](README.md#2026-12-25-按-17-个构形重新归类)。原始判定在 `data/r2/%s.json` 里。' % (d['r2']['date'], slug),
+           '- **第三轮改挂**：%s 目录又加了 %d 个变体（%s 到 %s）以后，没有整份重归，只查了哪些条目该改挂到这几个变体。这一列写的是改挂到哪个变体、贴合还是勉强；「—」表示没有改，仍是第二轮的判定。做法见 [覆盖分析](README.md#2026-12-27-按-9-个新变体补归)。原始判定在 `data/r3/%s.json` 里。' % (
+               d['r3']['date'], len(d['r3']['new_variants']), d['r3']['new_variants'][0], d['r3']['new_variants'][-1], slug),
            '- **源码位置**：只列第一个。每条机制的全部位置、两位归类者各自的判定和理由在 `data/%s.json` 里。' % slug,
            '- 机制的名字和描述是模型读源码后写的，抽查发现细节（数量、函数名、调用位置）常有出入，用之前请回到源码核对。', '']
     for z in d['zones']:
@@ -670,12 +966,16 @@ def page(d, key, name, slug):
             len(cn2), n_pct(sum(1 for it in cn2 if is_x2(it)), len(cn2)),
             sum(1 for it in cn2 if it['f2']['label'].startswith('C')),
             sum(1 for it in cn2 if it['f2']['label'] == 'NEW')), '']
+        out += ['第三轮（%d 个变体）：筛查者点到 %d 条，改挂到新变体 %d 条。' % (
+            len(d['r3']['variants']), sum(1 for it in its if _flagged(it)), sum(1 for it in its if it['f3']['moved'])), '']
         rows = []
         for it in its:
             a = it['anchors'][0]
+            f3 = it['f3']
             rows.append([it['id'], esc(it['name']), verdict_cell(d, it), it['final']['fit'] or '—',
-                         it['final']['by'], verdict_cell2(d, it), it['f2']['fit'] or '—', '`%s:%d`' % (a[0], a[1])])
-        out += [tbl(['编号', '机制', '判定', '贴合', '怎么定的', '第二轮判定', '第二轮贴合', '源码位置'], rows), '']
+                         it['final']['by'], verdict_cell2(d, it), it['f2']['fit'] or '—',
+                         '%s · %s' % (_vname(d, f3['variant']), f3['fit']) if f3['moved'] else '—', '`%s:%d`' % (a[0], a[1])])
+        out += [tbl(['编号', '机制', '判定', '贴合', '怎么定的', '第二轮判定', '第二轮贴合', '第三轮改挂', '源码位置'], rows), '']
     return '\n'.join(out)
 
 
