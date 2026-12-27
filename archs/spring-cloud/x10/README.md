@@ -59,6 +59,6 @@
 - [消息转换器列表的缺省与定制（FeignHttpMessageConverters）](../x12/cases/Z22-07.md) `Z22-07` → X12/S43
 - [底层 HTTP 客户端的缺省与定制（HttpClient5 / Java HttpClient 装配）](../x12/cases/Z22-12.md) `Z22-12` → X12/S43
 - [绑定的生命周期（Bindable + Input/OutputBindingLifecycle）](../x5/cases/Z24-02.md) `Z24-02` → X05/S08
-- [绑定失败后台重试（LateBinding）](../x7/cases/Z24-04.md) `Z24-04` → X07/NEW
+- [绑定失败后台重试（LateBinding）](../x7/cases/Z24-04.md) `Z24-04` → X07/S44
 - [运行中按名字建目的地并缓存（StreamBridge）](../x17/cases/Z24-06.md) `Z24-06` → X17/S38
 - [引导期组件移交给应用容器（VaultConfigDataLoader.registerIfAbsent）](../x11/cases/Z30-11.md) `Z30-11` → X11/S19

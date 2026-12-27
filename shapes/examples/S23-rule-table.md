@@ -10,7 +10,7 @@
 
 - **生活里**：小区门禁规则：业主的车直接进，访客的车要登记，外卖车限时停。
 - **业务里**：风控规则、促销规则、路由分流规则、告警规则，由运营在后台配置。
-- **属于**：[X03 表驱动](../X03-table-driven.md)，一行一个业务元素，加需求就是加一行。同一个构形下的其它变体：[S24 操作定义表](../S24-operation-table.md)、[S28 声明式字段表](../S28-declarative-field-table.md)、[S05 例外表](../S05-quirk-table.md)、[S30 单一事实源](../S30-single-source.md)。
+- **属于**：[X03 表驱动](../X03-table-driven.md)，一行一个业务元素，加需求就是加一行。同一个构形下的其它变体：[S24 操作定义表](../S24-operation-table.md)、[S28 声明式字段表](../S28-declarative-field-table.md)、[S05 例外表](../S05-quirk-table.md)、[S50 分层取值](../S50-layered-settings.md)、[S30 单一事实源](../S30-single-source.md)。
 - **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
 <!-- gen:what:end -->
 

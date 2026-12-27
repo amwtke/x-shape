@@ -168,6 +168,7 @@ Outcome out = registry.dispatch(DocType.PURCHASE, orderCtx);    // 匹配与调�
 - **与 pipeliner**：数据流管道的每个节点类型可以用 S02 注册。
 - **常一起用**：S01 接口表（每个处理方填同一组扩展点函数）、S09 作用域资源（入口函数失败自动回收）、S15 两段式生命周期（发布放最后）、S06 能力协商（各渠道能力不同时的降级）。
 - **容易混淆的其它构形**：S04 认领链按顺序问「是不是你的」，没有键；S05 例外表和 S23 规则表的行只带标志位或动作，没有独立的实现；S24 操作定义表的键是对外接口，行里是处理函数加声明式属性，更偏接口清单。
+- **和 S04 认领链的分界（2026-12-25 补）**：看「归不归我」这个判断写在谁那里。钥匙是数据（名字、类型、编码、请求里的一段），实现登记时把它声明出来，引擎拿请求里的值去查表：用本卡。每个实现自己写一段代码回答「这单归不归我」，引擎只能按次序挨个问：用 S04，哪怕多数实现的那段代码只是比一下类型。差别落在三件事上：本卡能在登记时查出两家抢同一个钥匙、能在启动时列出支持哪些钥匙、选谁和登记的先后无关；S04 这三样都做不到，两家都说「是我的」时只能靠次序定，所以次序必须是声明出来的。一个实现既声明了钥匙、又带一段判断的，按两段写：外层用本卡按钥匙筛，筛出来的几家之间用 S04。
 
 ## 7. 给 coding agent 的约束
 ### 选型判据
@@ -197,3 +198,4 @@ Outcome out = registry.dispatch(DocType.PURCHASE, orderCtx);    // 匹配与调�
 - 笔记里几处行号偏移，卡里已按源码改正：`MODULE_DEVICE_TABLE` 在 `include/linux/module.h:255-257`（笔记写 242-257，且宏文本是转述）；`BOUNDED_SECTION_PRE_LABEL` 在 `include/asm-generic/vmlinux.lds.h:214`（笔记写 230-243）；`rtnl_link_register` 的 `-EEXIST` 在 `net/core/rtnetlink.c:623`（笔记写 620-626）。
 - 证据偏弱：双向晚绑定只在 input 里见到（z12 12.10）；标准项加私有项只在 devlink 同一子系统（z04 04.18）；带「笔记计数」的规模数字未复核；`DEBUG_TEST_DRIVER_REMOVE` 在 Kconfig 里标注为 UNSTABLE 且依赖 `DEBUG_KERNEL`，不能当作生产环境的保证；crypto 查找侧只认已验收实现这一点（api.c）本次没有逐行复核；没有找到检查匹配表哨兵、或 `of_match_table` 与 `MODULE_DEVICE_TABLE` 成对的机器检查。
 - **独立核对（2026-12-14）**：引用共 102 条；改写为完整路径 11 条（含 driver.c 的 `-EBUSY` 引用原被解析成 USB 的同名文件、第 4 节示例说明里的裸行号原本挂在 `module.h` 之后、第 8 节 rtnetlink 的行号原本挂在 `vmlinux.lds.h` 之后）；行号修正 2 条（qdisc 重名返回 `-EEXIST` 的位置改为 `rc` 初值到 `goto out` 一段；Rust 哨兵字段改为 `sentinel` 字段与 `MaybeUninit::zeroed()` 两处）；说法按源码改写 2 条（R2 的 Rust `IdInfo` 约束实际由 `driver.rs` 里 `IdTable<Self::IdInfo>` 绑定，`device_id.rs` 的 `IdTable` 只是带类型参数的 trait；R9 的 USB 路径是同一调用点先后调 `usb_match_dynamic_id` 与 `usb_match_id`，不是「只有一个匹配函数」）；删除证据 0 条；补标识符 24 条；计数抽查 3 个（`module_platform_driver(` 在源码根下 `rg -n --glob '*.c'` 为 3781 行、3778 个文件，卡写 3761 与 3758，差 0.5%；`register_qdisc(` 在源码根下 `rg -l` 为 35 个文件，卡写 34，含引擎自身；`reset-tps380x.c` 共 126 行，一致）、修正 0 个。未能核实：R10 注册表查找侧是否只认已验收实现（`crypto/api.c`）、KVM IO 总线不查重叠的全部路径、USB、rtnetlink、IPVS、testmgr 的笔记计数。
+- **2026-12-25 补了和 S04 的分界**（第 6 节）：起因是对照 Spring 四个项目时，带 `supports(...)` 这类方法的实现该归哪张卡反复拿不准，当时按「钥匙是登记时声明的数据，还是实现自己写的一段判断」来分。这一条是归类口径，没有新增内核证据；「本卡能查重、能列清单」对应的是 R 表里已有的规则。

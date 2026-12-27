@@ -21,8 +21,8 @@
 | 步骤先后、换会话号、失败清身份 | [登录固定步骤](../../spring-security/x5/P01-login-flow.md) | 先后照它；分派按凭据类型走链，不按方式名查表 |
 | 成败留痕 | [安全事件留痕](../../spring-security/x12/S20-audit-security-events.md) | 事件字段和隔离照它；`Reason` 用本页扩充过的那一套 |
 | 短信验证码核销 | [一次性凭据](../../spring-security/x8/S42-one-time-token.md) | 规则听它，单实例直接用骨架自带的 `SmsMethod`。多实例换成它的数据库版：写一个 `Method` 调它的 `verifyCode`，成功后按手机号查账号；发码那边 `LoginStart` 也要改成调它的 `issueCode` |
-| 限频：发短信、同一来源试很多账号 | [限频](../x13/NEW-rate-limit.md) | 听它；登录口只限来源和全局两维，账号这一维由本页锁定管（两处都限账号，认得的设备也会被锁在外面）。它示例里的 `LoginService` 不照搬 |
-| 同时在线几台 | [并发会话上限](../../spring-security/x13/NEW-concurrent-session-limit.md) | 听它；`Slots` 接它的 `login` 和 `logout`，它的 `enum Login` 改名（和本页 `record Login` 撞名）。**之后每个请求照它查登记表**，只认会话里的身份，被踢的会话照样能用 |
+| 限频：发短信、同一来源试很多账号 | [限频](../x13/S47-rate-limit.md) | 听它；登录口只限来源和全局两维，账号这一维由本页锁定管（两处都限账号，认得的设备也会被锁在外面）。它示例里的 `LoginService` 不照搬 |
+| 同时在线几台 | [并发会话上限](../../spring-security/x13/S48-concurrent-session-limit.md) | 听它；`Slots` 接它的 `login` 和 `logout`，它的 `enum Login` 改名（和本页 `record Login` 撞名）。**之后每个请求照它查登记表**，只认会话里的身份，被踢的会话照样能用 |
 | 输错锁定 | 本页 | — |
 | 口令怎么存、换算法 | [口令编码器](../../spring-security/x1/S01-password-encoder.md) | 听它；它收 `String`，接 `PasswordVerifier` 时转一下 |
 | 停用账号、改权限后踢下线 | [改权限后作废](../../spring-security/x17/S39-permission-change-evict.md) | 听它；本页只管登录这一刻 |

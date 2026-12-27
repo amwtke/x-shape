@@ -49,6 +49,7 @@
 - 和 X12 钩子：插件是「选一家来做」，钩子是「每一家都要过一遍」。
 - 和 X03 表驱动：各家要写各自的代码，用插件；各家只是参数不同，用表。
 - 和 X04 对接：X01 管怎么接进来，X04 管接进来以后格式、能力、版本的差异怎么抹平，两者常一起用。
+- S02 和 S04：看「归谁」的判断写在哪。钥匙是登记时声明的数据、由引擎查表，用 S02（能查重、能列清单、和登记先后无关）；每家自己写一段判断、引擎挨个问，用 S04。两段式的，外层 S02、里层 S04。
 
 ## 证据：这个框架里的全部实例
 
@@ -65,7 +66,7 @@
 - [BeanFactory 的建立与装载（refreshBeanFactory：可重刷型与一次性型）](../x5/cases/Z04-04.md) `Z04-04` → X05/P01
 - [按名字取缓存 CacheManager / AbstractCacheManager](../x17/cases/Z05-04.md) `Z05-04` → X17/S38
 - [校验器组合（Validator / SmartValidator 挂在 DataBinder 上）](../x12/cases/Z07-09.md) `Z07-09` → X12/S22
-- [错误码分级展开（MessageCodesResolver）](../x3/cases/Z07-11.md) `Z07-11` → X03/S05
+- [错误码分级展开（MessageCodesResolver）](../x3/cases/Z07-11.md) `Z07-11` → X03/S50
 - [通知适配器登记表（AdvisorAdapterRegistry）](../x4/cases/Z09-02.md) `Z09-02` → X04/S07
 - [异步方法执行支撑（AsyncExecutionAspectSupport）](../x11/cases/Z09-20.md) `Z09-20` → X11/S18
 - [属性源适配：PropertySource](../x4/cases/Z11-01.md) `Z11-01` → X04/S07

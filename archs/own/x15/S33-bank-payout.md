@@ -14,7 +14,7 @@ Spring Framework 里没有 S33 的实例，这一页不是从框架里摘的，�
 
 - 几步都在同一个数据库里：一个本地事务就够，断了自动回滚。
 - 动作是「设成这样」，现状也问得出来：用 [期望状态对账](../../spring/x15/S35-scheduler-registration.md)，不用留记录。
-- 只是丢了可以重发的通知：用 [隔一会儿再试](../../spring/x7/NEW-retry-with-backoff.md)。
+- 只是丢了可以重发的通知：用 [隔一会儿再试](../../spring/x7/S44-retry-with-backoff.md)。
 
 ## 固定的流程
 

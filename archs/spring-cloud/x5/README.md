@@ -39,7 +39,7 @@
 - 手里有从消息队列取的消息要做完再退 → [消费者停机：先停取，做完再确认（自己写的例子）](../../own/x10/S16-consumer-shutdown.md)
 - 停机时要先不接新的、等手上的做完 → [X10 发布与下线：在 Spring Cloud 里怎么写](../x10/README.md)
 - 要跑很久才能做完、怕中途宕机，重启后得接着做 → [X15 恢复与对账：在 Spring Cloud 里怎么写](../x15/README.md)
-- 某一步调外部偶尔超时，要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../../spring/x7/NEW-retry-with-backoff.md)
+- 某一步调外部偶尔超时，要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../../spring/x7/S44-retry-with-backoff.md)
 - 配置改了要热换，建好校验过才生效 → [X06 先验后提交：在 Spring Cloud 里怎么写](../x6/README.md)
 - 要通知好几方，一方出错不能连累别人 → [通知时一个出错不连累别人（ApplicationContextFailureProcessor）](../../spring/x12/S20-isolated-listeners.md)
 
@@ -70,7 +70,7 @@
 - [过滤器函数库：改请求、改响应、环绕三种写法](../x12/cases/Z16-03.md) `Z16-03` → X12/S41
 - [请求头与响应头的过滤链：HttpHeadersFilter](../x12/cases/Z16-04.md) `Z16-04` → X12/NEW
 - [响应体延后写出（CLIENT_RESPONSE_INPUT_STREAM_ATTR 与写函数）](../x11/cases/Z17-09.md) `Z17-09` → X11/S19
-- [配置来源声明表与逐条取数合并（SourceConfigProperties.Source / NormalizedSource / CommonPropertySourceLocator）](../x3/cases/Z18-01.md) `Z18-01` → X03/NEW
+- [配置来源声明表与逐条取数合并（SourceConfigProperties.Source / NormalizedSource / CommonPropertySourceLocator）](../x3/cases/Z18-01.md) `Z18-01` → X03/S50
 - [Eureka 服务端的启动与关闭顺序（EurekaServerInitializerConfiguration、EurekaServerBootstrap）](../x10/cases/Z21-07.md) `Z21-07` → X10/S15
 - [带熔断和回退的调用包装（FeignCircuitBreaker + Targeter）](../x12/cases/Z22-03.md) `Z22-03` → X12/S41
 - [引导期组件移交给应用容器（VaultConfigDataLoader.registerIfAbsent）](../x11/cases/Z30-11.md) `Z30-11` → X11/S19

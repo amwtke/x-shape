@@ -31,7 +31,7 @@
 - 启动多个组件、停机按依赖倒序 → [按依赖倒序销毁（DefaultSingletonBeanRegistry）](../x5/S09-destroy-in-dependency-order.md)
 - 停机分批、每批有总时限，或请求超时要收尾 → [X16 期限与心跳：在 Spring Framework 里怎么写](../x16/README.md)
 - 等事务提交后才对外发通知 → [事务提交后才发消息（`@TransactionalEventListener`）](../x11/S19-transactional-event-listener.md)
-- 不是停机维护，只是限制同时进多少个 → [限同时在场个数：占一个还一个（ConcurrencyThrottleSupport）](../x13/NEW-concurrency-throttle.md)
+- 不是停机维护，只是限制同时进多少个 → [限同时在场个数：占一个还一个（ConcurrencyThrottleSupport）](../x13/S48-concurrency-throttle.md)
 
 ## 别和这些混
 

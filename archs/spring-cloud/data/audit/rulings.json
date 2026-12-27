@@ -30,7 +30,20 @@
    "check": "编译器查抽象方法；运行时异常包成 BinderException（ProvisioningException 原样抛）；嵌入头模式下通道不可插拦截器时的 IllegalStateException 也包在 BinderException 里，原异常作 cause。"
   },
   "Z24-09": {
-   "check": "启动时：配置绑定查类型；绑定名拼错不报错，会得到一份缺省配置。"
+   "check": "启动时：配置绑定查类型；绑定名拼错不报错，会得到一份缺省配置。",
+   "audit": "BindingServiceProperties.java:337-362 缺项时按 default 前缀绑一份并缓存，BindingHandlerAdvise.java:58-68 绑定时铺缺省值。",
+   "cite": {
+    "fixed": [
+     "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingServiceProperties.java",
+     337,
+     362
+    ],
+    "slot": [
+     "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/config/ExtendedBindingHandlerMappingsProviderConfiguration.java",
+     36,
+     45
+    ]
+   }
   },
   "Z11-01": {
    "check": "运行时：先按路径段查函数，查不到退回 spring.cloud.function.definition 配的那个（目录里只有一个函数时，任何名字也会落到它）；都没有才不认领该请求（走别的处理器或 404）。配了清单而函数不在其中回 405；mvc 下通用的 POST 入口调 Supplier、DELETE 调非 Consumer 回 405。没配清单时不限制。"
@@ -89,12 +102,280 @@
    "gap": "计时在 Reactor（响应超时）和 Netty（连接超时），超时与完成只认先到的由响应流保证；处置写死为失败（响应超时转 504），没有处置回调，也不能「再等等」；响应时限只管到响应头回来，不管响应体多久传完（推断，依赖 Reactor Netty 的行为）。"
   },
   "Z04-12": {
-   "fixed": "按 id → 组名取或建 TimeLimiter；阻塞版走线程池时把调用提交到线程池、用 TimeLimiter 包住 Future，响应式版用 timeout 并手动向熔断器记错；任何异常最后交给回退函数。"
+   "fixed": "按 id → 组名取或建 TimeLimiter；阻塞版走线程池时把调用提交到线程池、用 TimeLimiter 包住 Future，响应式版用 timeout 并手动向熔断器记错；任何异常最后交给回退函数。",
+   "also": [
+    "X07/S45"
+   ],
+   "also_why": {}
   },
   "Z30-11": {
    "slot": "调用方给 bean 名、类型、供应函数、容器定制动作和它依赖的组件名；方法是包内静态方法，只供本仓库使用。",
    "check": "无；移交时容器里已有同名的就不移交；依赖名写漏只影响销毁顺序，没人检查。",
    "gap": "只记一笔、到引导上下文关闭这个边界再移交都有；但登记入口是包内方法，不留给使用者（使用者只能靠引导注册表里先占同类型来顶替），填错没人拦，每项是一个独立的关闭监听，没有引擎循环清空和失败处理。"
+  },
+  "Z13-11": {
+   "cite": {}
+  },
+  "Z16-12": {
+   "cite": {}
+  },
+  "Z04-07": {
+   "gap": "按「主动去探」看：没有连续几次不通才摘的门槛（R15），一次不通这一轮就不放进去；真实请求的结果不改这份状态（第 6 步）。"
+  },
+  "Z08-01": {
+   "gap": "按「自己去续」看：不记上次续成的时刻、不用本地时钟算离过期多久（第 4 步、R10），续不上只记日志，不停手；重新登记缺省关着。"
+  },
+  "Z19-01": {
+   "gap": "按「主动去探」看：探的是集群给的 Pod 就绪状态，不是直接问对方；本仓库读到一次不就绪就撤或接手，不另数连续次数（R15，连续几次算不就绪在 Kubernetes 的就绪探针上配）；单次查询只受客户端全局请求超时限制，没有按探测另设时限（R14）。"
+  },
+  "Z20-08": {
+   "gap": "按「自己去续」看：定时续约、本地判过期都在客户端库的 LeaderElector；本仓库只配时限、失去领导权时记日志发事件、结束后重选。"
+  },
+  "Z30-07": {
+   "gap": "按「自己去续」看：续约定时、到期判定和处置都在 Spring Vault 的 SecretLeaseContainer；本仓库只声明租约模式、配阈值和出错策略。"
+  },
+  "Z02-04": {
+   "also": [
+    "X02/S32",
+    "X07/S45",
+    "X12/S41"
+   ],
+   "also_why": {}
+  },
+  "Z22-03": {
+   "also": [
+    "X01/S01",
+    "X05/S09",
+    "X07/S45"
+   ],
+   "also_why": {}
   }
+ },
+ "retag": {
+  "Z05-05": {
+   "variant": "S44",
+   "fit": "部分",
+   "gap": "任何 Exception 都算可再试，鉴权失败这类确定做不成的也照样重试到次数用完；失败归类没有单独的扩展点。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S44 退避重试，这条改归它。整段取配置原样重做：RetryTemplateFactory 第 62 行 includes(Exception.class)，第 78 到 84 行指数退避加次数上限，第 36 到 44 行启动断言；对上 S44，只缺归类。"
+  },
+  "Z08-05": {
+   "variant": "S44",
+   "fit": "部分",
+   "gap": "任何异常都重试，不分确定做不成的；拦截器这一路不校验次数和间隔（引导期那一路由 Spring Retry 的构造器校验），被包的方法能否重做只靠约定。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S44 退避重试，这条改归它。consulRetryInterceptor（ConsulAutoConfiguration 第 261 到 269 行）和 ConsulRetryBootstrapper 都是指数退避加次数上限、原样重做，即 S44；两处都没设异常归类。"
+  },
+  "Z14-02": {
+   "variant": "S44",
+   "fit": "部分",
+   "gap": "和 S44 比：间隔是选填的，缺省不配退避、立即重发，配了也只查首个间隔非空、不要求大于零，上限可以不设（第 3 步、R3）；不读对方回的 Retry-After（R6）。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S44 退避重试，这条改归它。RetryGatewayFilterFactory 按次数、状态、异常、方法、时限判定（第 241 到 270 行），退避带上限和抖动，重发前 reset，validate() 启动校验；是 S44 的替人转发。没配 backoff 时间隔为零。"
+  },
+  "Z14-08": {
+   "variant": "S45",
+   "fit": "部分",
+   "gap": "熔断三态、打开阈值、半开试探都在 ReactiveCircuitBreakerFactory 背后的实现里（常见是外部熔断库），这段过滤器只接入调用、指定哪些状态码算失败、打开或出错时回什么。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S45 熔断与回退，这条改归它。SpringCloudCircuitBreakerFilterFactory 第 107 到 145 行把调用放进 ReactiveCircuitBreaker.run，失败走回退地址或错误码，问闸和三态在外部库，对上 S45 的接入和回退两环。"
+  },
+  "Z16-06": {
+   "variant": "S44",
+   "fit": "部分",
+   "gap": "和 S44 比：缺省不配退避，Spring Retry 那套立即重发、框架那套固定隔 1 秒（第 3 步、R3）；没有抖动可配（R4）；不读对方回的 Retry-After（R6）。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S44 退避重试，这条改归它。FrameworkRetryFilterFunctions 第 69 到 82 行每轮缓存请求体、关上次响应再发，按状态、方法、异常和次数放行，可配指数退避，validate 校验退避参数；是 S44 的替人转发。"
+  },
+  "Z16-07": {
+   "variant": "S45",
+   "fit": "部分",
+   "gap": "熔断三态、打开阈值、半开试探都在 CircuitBreakerFactory 背后的实现里（常见是外部熔断库），这段过滤器只接入调用、指定哪些状态码算失败、打开或出错时回什么。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S45 熔断与回退，这条改归它。CircuitBreakerFilterFunctions 第 81 到 145 行向 CircuitBreakerFactory 要熔断器、按状态码抛错、按异常类别回码或 forward；三态和阈值在工厂背后的库里。"
+  },
+  "Z18-05": {
+   "variant": "S44",
+   "fit": "部分",
+   "gap": "任何异常都重试，不分确定做不成的；引导路径的拦截器不校验重试参数（ConfigData 路径由 Spring Retry 的构造器校验），拦截器名字写错到运行时才报。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S44 退避重试，这条改归它。RetryConfiguration 的拦截器和包装类里的 RetryTemplate 都是指数退避加次数上限、原样重做 locate，即 S44；ConfigUtils.onException 只按 fail-fast 决定抛不抛，不归类。"
+  },
+  "Z23-09": {
+   "variant": "S44",
+   "fit": "部分",
+   "gap": "本仓库不校验重试参数，只有建模板时 Spring Framework 的 RetryPolicy 构造器挡住负数这类值，起步间隔 0 照收，模板名不核对；缺省任何异常都重试，失败归类要使用者自己给名单；自定义模板会顶掉全部属性。循环在 Spring Framework 的 RetryTemplate（推送式消费端由 Spring Integration 驱动）。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S44 退避重试，这条改归它。AbstractBinder.buildRetryTemplate 有可否重试名单、maxAttempts、指数退避和耗尽后的 RecoveryCallback，流程对上 S44；缺的是装配时对参数的检查。"
+  },
+  "Z24-04": {
+   "variant": "S44",
+   "fit": "部分",
+   "gap": "和 S44 比：固定间隔，不递增、不抖动（第 3 步）；次数和总时限都不设，也不用调用方显式选不限（R2）；失败归类写死为两类异常直接抛，没有可填的位置；间隔值没有装配期检查。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S44 退避重试，这条改归它。BindingService 第一次绑定失败后按固定间隔一直重排，IllegalState/IllegalArgument 直接抛出；是 S44「没人等结果一直试到恢复」，固定间隔、不设上限是卡上列的旋钮。"
+  },
+  "Z25-06": {
+   "variant": "S46",
+   "fit": "部分",
+   "gap": "死信主题里的记录没有状态、堆积告警、重投和放弃入口；自动确认模式下原件的确认交给监听容器。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S46 死信转存，这条改归它。KafkaMessageChannelBinder 写出处和原因头、定死信主题、限时等发送结果、失败抛异常、成功才确认（第 1809 到 1838 行），对上 S46 前四环，缺第五环。"
+  },
+  "Z27-04": {
+   "variant": "S46",
+   "fit": "部分",
+   "gap": "连接没开发布确认时直接发、不等结果；发布失败抛拒收不重投，去向看 broker 设置；没有状态、重投和放弃入口。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X07 下加了 S46 死信转存，这条改归它。RabbitMessageChannelBinder 按配置三选一：带原因头重发死信并按确认类型等结果（第 790 到 875 行），或拒收交给 broker；对上 S46 前四环，缺第五环。"
+  },
+  "R19+1": {
+   "variant": "S49",
+   "fit": "部分",
+   "gap": "和 S49 比：请求体版只做第 2 步的开工前预查，第 3 步在本过滤器里没有对应部分；请求头版启动时不校验上限值（第 1 步）。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S49 硬上限，这条改归它。单个请求自己的死上限，超了整次拒绝并说明超了哪一项，就是 S49。RequestSizeGatewayFilterFactory.apply（68-93 行）先 validate 再比 content-length 回 413；RequestHeaderSizeGatewayFilterFactory.apply 逐个头名累加后回 431。"
+  },
+  "R19+2": {
+   "variant": "S49",
+   "fit": "部分",
+   "gap": "和 S49 比：请求体版只做第 2 步的开工前预查，第 3 步没有对应部分；请求头版的声明、计数、拒绝都有。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S49 硬上限，这条改归它。BeforeFilterFunctions.requestSize 与 requestHeaderSize 建路由时断言上限大于 0，超了抛 413、431 并带超限项和上限，是单次操作的硬上限。"
+  },
+  "R19+3": {
+   "variant": "S49",
+   "fit": "部分",
+   "gap": "和 S49 比：计数器每个集合各建一个，不是整次反序列化共用（第 3 步、R4）；上限设 0 或负数表示不限，启动时不校验（第 1 步、R9）；超限抛的是 Jackson 通用的 DatabindException（R5）。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S49 硬上限，这条改归它。CollectionLimitModule 的 ItemCountingParser 每次反序列化新建计数器，边读记号边数第一层元素，一超就抛异常（track 方法），与 S49 固定流程是同一件事；limited() 里 maxItems>0 才生效。"
+  },
+  "Z04-13": {
+   "variant": "S48",
+   "fit": "部分",
+   "gap": "名额数和选哪种舱壁在本仓库定；占名额、有限等待、满了拒绝、归还这几步都在 Resilience4j（仓库外），本仓库只把调用套进去。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S48 并发名额，这条改归它。限的是同时在跑几个，按组名各一组名额，即 S48。Resilience4jBulkheadProvider.decorateCallable 在信号量和线程池舱壁里选一种并套住调用；满了的异常和别的失败一起进回退。"
+  },
+  "Z13-09": {
+   "variant": "S47",
+   "fit": "部分",
+   "gap": "和 S47 比：限额装载校验只有 Redis 版有，Bucket4j 版的容量、周期、扣量不校验（R5）；Redis 版路由缺限额配置要到请求时才报。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S47 按键限速，这条改归它。按键限单位时间请求数，额度随时间补、不归还，就是 S47。RequestRateLimiterGatewayFilterFactory 取键、空键处置、429；request_rate_limiter.lua 一段脚本里补、判、扣并带过期写回；RedisRateLimiter.Config 有启动校验。存储出错各实现写死（Redis 放行、Bucket4j 拒绝）。"
+  },
+  "Z16-08": {
+   "variant": "S47",
+   "fit": "部分",
+   "gap": "和 S47 比：容量和周期建路由时不校验（R5），坏值到请求时才由 Bucket4j 发现；补、扣和记录过期都在库里。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S47 按键限速，这条改归它。按键限速即 S47。Bucket4jFilterFunctions.rateLimit 取键、空键回 403、tryConsumeAndReturnRemaining 扣令牌、放行或回 429；RateLimitConfig 只有 setTokens 做断言，setCapacity、setPeriod 不查。原判贴合，按 S47 的 R5 改为部分。"
+  },
+  "Z29-04": {
+   "variant": "S48",
+   "fit": "部分",
+   "gap": "和 S48 比：占、续期、到期在 Spring Integration（仓库外）；等竞选结果没有总时限（第 2 步）；占着不还只靠锁有效期，缺省近似不过期。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S48 并发名额，这条改归它。同名任务同一时刻只许一个，即 S48 里 N 等于 1、跨机器的情形（S48 卡的来源页就是这一页）。SingleInstanceTaskListener.lockTask 按任务名竞选，没拿到抛 TaskExecutionException，@AfterTask、@FailedTask 释放。"
+  },
+  "Z13-11": {
+   "shape": "X13",
+   "variant": "S51",
+   "fit": "部分",
+   "gap": "和 S51 比：权重范围校验（R2）、总和为零（R3）、选不出时的结果（R6）、中选方不可用时的处置（第 4 步）这几项没有完整对应。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S51 按权重分配，这条改归它。同组路由按权重归一成区间、每请求抽一个随机数落区间，正是 S51 的固定流程。WeightCalculatorWebFilter.addWeightConfig（178-231 行）复制后重算整组换上，filter（248-285 行）抽签，WeightRoutePredicateFactory 只认中选路由；setRandomFunction 拿得到请求，可改成按键选。"
+  },
+  "Z16-12": {
+   "shape": "X13",
+   "variant": "S51",
+   "fit": "部分",
+   "gap": "和 S51 比：权重范围校验（R2）、总和为零（R3）、选不出时的结果（R6）、中选方不可用时的处置（第 4 步）没有完整对应；选法不能按请求里的键。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X13 下加了 S51 按权重分配，这条改归它。WeightCalculatorFilter.addWeightConfig（126-181 行）归一成区间整组换上，doFilter（188-234 行）每请求抽签，GatewayRequestPredicates 的 WeightPredicate 只比对中选路由，和 Z13-11 同一流程；setRandomSupplier 不带请求参数。"
+  },
+  "Z01-14": {
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "两层逐项合，但只有缺省和具体两层；合完不做跨项校验，不记每项由哪层定；映射名不登记、不校验；两家映射撞键时按放入先后定，没有提示。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。DefaultsBindHandlerAdvisor.java:55-57 先按缺省前缀绑出现有值，再让具体前缀逐项盖上；两层都是使用者给的数据、框架来合，不是按对象查行为标志。"
+  },
+  "Z03-02": {
+   "shape": "X03",
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "来源按插入次序定优先级、逐键取第一个；远端层整体插在本地前还是后，由取回内容里的三个开关决定；某个 locator 抛错一律启动失败，没有按层声明档位；合完不校验，本仓库不提供按项查来源（要靠 Spring Boot actuator 的 env 端点）。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。PropertySourceBootstrapConfiguration.java:197-231 按 allowOverride 等开关决定远端属性源插在本地之前还是之后；同名键由靠前的属性源盖掉靠后的（逐键查找在 Spring 的 PropertySourcesPropertyResolver.java:64-81）。"
+  },
+  "Z04-11": {
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "熔断和超时配置是整份换、不逐项合，只有超时开关是单项；次序分在两处写死；不校验、不记哪层定的；键拼错不报错，落到缺省（只有超时配置落到缺省时记一次日志）。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。Resilience4JCircuitBreakerFactory.java:181-199 按 id、组名、工厂缺省逐层找第一个给了的配置，ConfigurationPropertiesUtils.java:51-57 超时开关按 id、组名、全局取；是同一项分层取值。"
+  },
+  "Z06-03": {
+   "shape": "X03",
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "靠前的来源逐键盖过靠后的，但次序撞车和覆盖关系没人查；单家失败由一个总开关定、不分层；合完不做跨项校验。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。同一个键的覆盖发生在 EnvironmentController.java:465-487（倒序 put，靠前的来源最后写）；客户端取 Environment 时也按来源次序组进 CompositePropertySource（ConfigServicePropertySourceLocator.java:151-155），先命中者生效。"
+  },
+  "Z18-01": {
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "同名键后声明的来源盖掉先声明的，没有提示；失败档位是整类来源共用一个 failFast 开关，不按行声明；键名不事先登记；合完不做跨项校验，本仓库也不记某一项最后是哪个来源定的。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。CommonPropertySourceLocator.java:74 把后读到的来源 addFirstPropertySource，同名键由后声明的来源盖掉先声明的；每行一个来源就是一层，引擎逐键取第一个。"
+  },
+  "Z19-10": {
+   "shape": "X03",
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "应用名与环境名的层次定得死，同层多个供给者之间没有声明次序；取数出错没有按层的档位，写死为记告警后接着走；合完不校验。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。KubernetesEnvironmentRepository.java:77-81、159-162 定下应用优先于 application、后写的 profile 优先；115-121 按这个次序追加属性源，同名键在 config server 的 EnvironmentController.java:465-487 由靠前者盖掉靠后者。"
+  },
+  "Z22-13": {
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "只有一项设置、次序写死在一个方法里；按客户端那层取不到令牌直接失败，全局层取不到却接着用主机名；不记最后用的是哪层。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。OAuth2AccessTokenInterceptor.java:124-149 注册号按客户端映射、全局值、目标主机名依次取，前两层是使用者给的数据；表里的值是设置本身不是行为开关，比 S05 更像分层取值。"
+  },
+  "Z24-09": {
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "缺省层加单项覆盖，逐项合并；绑定名没有预先登记的全集，拼错得到一份缺省；不记每项是哪层定的。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。BindingHandlerAdvise.java:58-62 先按缺省前缀铺底、单个绑定的配置逐项盖上，BindingServiceProperties.java:349-362 缺项时整份取缺省层；是同一项分层取值。"
+  },
+  "Z26-03": {
+   "variant": "S50",
+   "fit": "部分",
+   "gap": "层数和次序写死在一个方法里；只有绑定层改连接串这一条限制，没有对合并结果的校验，不记每项由哪层定；键名不登记、不校验。",
+   "when": "2026-12-25 规格卡加了这个变体，",
+   "why": "2026-12-25 规格卡在 X03 下加了 S50 分层取值，这条改归它。AbstractKafkaStreamsBinderProcessor.java:211-300 在全局表副本上依次用函数、指定绑定器、绑定三层逐键覆盖；是同一项分层取值，不是按对象查行为标志。"
+  }
+ },
+ "notes": {
+  "Z04-07": [
+   "2026-12-25 S37 规格卡补了「自己去续」「主动去探」两种站位，「和标准写法差在哪」按补过的卡重写。"
+  ],
+  "Z08-01": [
+   "2026-12-25 S37 规格卡补了「自己去续」「主动去探」两种站位，「和标准写法差在哪」按补过的卡重写。"
+  ],
+  "Z19-01": [
+   "2026-12-25 S37 规格卡补了「自己去续」「主动去探」两种站位，「和标准写法差在哪」按补过的卡重写。"
+  ],
+  "Z20-08": [
+   "2026-12-25 S37 规格卡补了「自己去续」「主动去探」两种站位，「和标准写法差在哪」按补过的卡重写。"
+  ],
+  "Z30-07": [
+   "2026-12-25 S37 规格卡补了「自己去续」「主动去探」两种站位，「和标准写法差在哪」按补过的卡重写。"
+  ]
  }
 }

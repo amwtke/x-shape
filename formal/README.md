@@ -9,7 +9,7 @@
 - `Xnn-名字.qnt`：描述本身。中文注释，不含任何类、接口或数据库。
 - `Xnn-名字.md`：一页说明。写了什么、和规格卡上每条规则的对照、检查结果、检查器查出了什么。
 
-所有描述加起来声明了 565 条检查，全部由检查器穷举验证过。
+所有描述加起来声明了 877 条检查，全部由检查器穷举验证过。
 
 ## 17 个构形的索引
 
@@ -17,20 +17,20 @@
 |---|---|---|---|---|
 | X01 插件 | [说明](X01-plugin.md) | [描述](X01-plugin.qnt) | 37 | 「生效的是哪一家」放共享存储还不够，各实例读一次就缓存的话仍会不一致 |
 | X02 自注册与装配 | [说明](X02-self-registration.md) | [描述](X02-self-registration.qnt) | 32 | 新建租户和给已有租户补登记新模块要互斥，否则刚建的租户会漏掉这个模块 |
-| X03 表驱动 | [说明](X03-table-driven.md) | [描述](X03-table-driven.qnt) | 42 | 字段表按方向分开维护时，只登记了输入方向的敏感字段会原样输出 |
+| X03 表驱动 | [说明](X03-table-driven.md) | [描述](X03-table-driven.qnt) | 93 | 字段表按方向分开维护时，只登记了输入方向的敏感字段会原样输出。分层取值：远端交回一个空批，分不清是清空了还是没取到，要来源明确说才算数 |
 | X04 对接 | [说明](X04-integration.md) | [描述](X04-integration.qnt) | 39 | 不认识的渠道状态码和「发出去没应答」只能翻译成「结果不明」，翻成失败或成功各有一个方向的资金损失 |
 | X05 步骤链与撤销 | [说明](X05-steps-and-undo.md) | [描述](X05-steps-and-undo.qnt) | 49 | 进度要落盘、先记后做，决定回退的那一刻也要落盘；因此步骤必须可重做，撤销必须可重复 |
 | X06 先验后提交 | [说明](X06-prepare-then-commit.md) | [描述](X06-prepare-then-commit.qnt) | 27 | 「全体同意」这个决定要在通知任何一方真做之前落盘，晚一步就会重复问、重复做 |
-| X07 重试与升级 | [说明](X07-retry-and-escalate.md) | [描述](X07-retry-and-escalate.qnt) | 23 | 试到第几次、升到第几级只记在内存里，重启后从头再来，次数上限不起作用，不可逆的那一级会做两次 |
+| X07 重试与升级 | [说明](X07-retry-and-escalate.md) | [描述](X07-retry-and-escalate.qnt) | 156 | 试到第几次、升到第几级只记在内存里，重启后从头再来，次数上限不起作用，不可逆的那一级会做两次。退避重试：用完后的处置做不到恰好调一次，只能至少一次、处置要可重复 |
 | X08 状态机 | [说明](X08-state-machine.md) | [描述](X08-state-machine.qnt) | 50 | 先读状态再写状态，两个请求会都以为自己迁移成功；要带着旧状态做条件更新。一次性凭据：保留期等于有效期仍会被用两次，认领时要再判一次过期 |
 | X09 数据流图 | [说明](X09-dataflow-graph.md) | [描述](X09-dataflow-graph.qnt) | 30 | 缓冲只在内存时，重启后要么丢数据，要么从头重放造成重复和乱序，二选一 |
 | X10 发布与下线 | [说明](X10-publish-and-retire.md) | [描述](X10-publish-and-retire.qnt) | 22 | 「查到对象」和「开始用（计数加一）」分成两步，中间对象可能已被拆掉；暂停标记放单个实例的内存里等于没暂停 |
 | X11 异步与延后 | [说明](X11-async-and-deferred.md) | [描述](X11-async-and-deferred.qnt) | 26 | 「写下已处理的记号」和「做业务处理」分开时，先写记号会丢结果，先处理会做两次 |
 | X12 钩子 | [说明](X12-hooks.md) | [描述](X12-hooks.qnt) | 56 | 通知在事务提交前发，回滚后订阅者已经当真；提交后发而不落盘，进程一没通知就丢。先缺省后定制：锁定项只在收口时比取值，查不出「写了但值没变」 |
-| X13 限额与流控 | [说明](X13-limits-and-backpressure.md) | [描述](X13-limits-and-backpressure.qnt) | 18 | 「查还够不够」和「记账」必须是一步；预占之后没人确认也没人释放，要有期限或对账收回 |
+| X13 限额与流控 | [说明](X13-limits-and-backpressure.md) | [描述](X13-limits-and-backpressure.qnt) | 120 | 「查还够不够」和「记账」必须是一步；预占之后没人确认也没人释放，要有期限或对账收回。按权重分配：按键分时拿键对权重总和取余，只给新版加量也会把已在新版的用户挪回旧版，要在固定的值域上按比例划区间 |
 | X14 上下文契约 | [说明](X14-context-contract.md) | [描述](X14-context-contract.qnt) | 29 | 运行时检查只拦得住走到的那条路；调用表自身矛盾（甲要求在事务里，它调的乙要求不在事务里）要在启动时查表才查得出 |
 | X15 恢复与对账 | [说明](X15-recovery-and-reconcile.md) | [描述](X15-recovery-and-reconcile.qnt) | 26 | 重启后直接重发而对方不按单号去重，会重复出款；要先查再重发 |
-| X16 期限与心跳 | [说明](X16-deadlines-and-heartbeats.md) | [描述](X16-deadlines-and-heartbeats.qnt) | 31 | 期限登记在内存定时器上，重启后全部丢失；到期处置后迟到的「完成」必须有明确的处理办法 |
+| X16 期限与心跳 | [说明](X16-deadlines-and-heartbeats.md) | [描述](X16-deadlines-and-heartbeats.qnt) | 57 | 期限登记在内存定时器上，重启后全部丢失；到期处置后迟到的「完成」必须有明确的处理办法。自己续租的一方：发现续不上就停手，挡不住已经开工的那一步，写入处还要核对身份 |
 | X17 缓存与失效 | [说明](X17-cache-and-invalidation.md) | [描述](X17-cache-and-invalidation.qnt) | 28 | 甲去取（读到旧值），乙改了源头并作废缓存，甲把旧值填回去；加过期时间能把「一直旧」变成「最多旧这么久」 |
 
 ## 反复出现的六类问题
@@ -122,7 +122,7 @@
 
 ```bash
 npm i -g @informalsystems/quint          # 需要 Node；穷举另需要 Java 17 以上
-python3 -I formal/check.py               # 全部文件，穷举，565 条检查
+python3 -I formal/check.py               # 全部文件，穷举，877 条检查
 python3 -I formal/check.py X05 X08       # 只查这两个构形
 python3 -I formal/check.py --sim X05     # 随机模拟，快，但「成立」只是没抽到反例
 python3 -I formal/check.py --audit       # 不跑检查器，只查规则有没有被推翻过、选择有没有起作用

@@ -71,26 +71,8 @@
    "id": "Z01-14",
    "steps": [
     {
-     "ring": "例外表长什么样",
-     "say": "模块用一个 bean 交出映射：左边是具体前缀，右边是缺省前缀。负载均衡这张只有一行，clients 下的项回退到公共前缀。",
-     "cite": [
-      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerDefaultMappingsProviderAutoConfiguration.java",
-      36,
-      44
-     ]
-    },
-    {
-     "ring": "例外表长什么样",
-     "say": "装配时把各模块交来的映射合进一张表，建出绑定拦截器。同一个键有多家给时，后放的盖住先放的。",
-     "cite": [
-      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/commons/config/CommonsConfigAutoConfiguration.java",
-      36,
-      46
-     ]
-    },
-    {
-     "ring": "什么时候查表",
-     "say": "每开始绑定一个配置名就查一次：名字要在某个具体前缀之下，跳过紧跟前缀的那一段（如服务名），其余接到缺省前缀后面。",
+     "ring": "有哪几层、次序在哪定",
+     "say": "层有两个：具体前缀和它映射到的缺省前缀。这里由配置名算出缺省层的名字，跳过紧跟前缀的那一段（如服务名）。",
      "cite": [
       "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/commons/config/DefaultsBindHandlerAdvisor.java",
       66,
@@ -98,17 +80,49 @@
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "查到缺省名就先按它绑一遍，绑到了就当作现有值，之后具体配置盖在上面；查不到则照常绑定。",
+     "ring": "每层的值从哪来",
+     "say": "模块交出「具体前缀→缺省前缀」映射，负载均衡这张把 clients 下的项指向公共前缀；两层的值都是使用者写的配置。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/loadbalancer/LoadBalancerDefaultMappingsProviderAutoConfiguration.java",
+      36,
+      44
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "把各模块交来的映射合进一张表建出绑定拦截器；同一个键有多家给时后放的盖住先放的。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/commons/config/CommonsConfigAutoConfiguration.java",
+      36,
+      46
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "先按缺省前缀绑一遍当现有值，之后具体前缀绑定时只改它写了的项，所以具体层逐项盖过缺省层。",
      "cite": [
       "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/commons/config/DefaultsBindHandlerAdvisor.java",
       52,
-      61
+      57
+     ]
+    },
+    {
+     "ring": "某层没给或取不到怎么办",
+     "say": "没有缺省名或缺省层什么都没绑到，就照常绑定具体层，没写的项留对象自己的初值。",
+     "cite": [
+      "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/commons/config/DefaultsBindHandlerAdvisor.java",
+      58,
+      60
      ]
     }
    ],
    "outside": "",
-   "missing": []
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "拦截器只铺底，不对合并结果做跨项检查，也不记录某一项取自缺省前缀还是具体前缀。"
+    }
+   ]
   },
   {
    "id": "Z03-07",
@@ -157,8 +171,17 @@
    "id": "Z04-11",
    "steps": [
     {
-     "ring": "例外表长什么样",
-     "say": "configure 把建好的整份配置按每个 id 存进工厂自己的表。组名、超时开关等另外几张表在别处登记。",
+     "ring": "有哪几层、次序在哪定",
+     "say": "熔断配置的次序写在这条链上：先查注册表里该 id 的，再查组名的，最后用工厂缺省。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+      181,
+      184
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "使用者调 configure 把整份配置按 id 存进工厂的表，作为缺省那一层的来源之一。",
      "cite": [
       "spring-cloud-commons/spring-cloud-commons/src/main/java/org/springframework/cloud/client/circuitbreaker/AbstractCircuitBreakerFactory.java",
       38,
@@ -166,44 +189,49 @@
      ]
     },
     {
-     "ring": "什么时候查表",
-     "say": "业务按 id 和组名要熔断器时才查表；这里先备好该组的线程池，再进内部的 create。",
-     "cite": [
-      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
-      140,
-      148
-     ]
-    },
-    {
-     "ring": "什么时候查表",
-     "say": "熔断和超时配置各查一遍：注册表的 id，再组名，最后用工厂按 id 记的缺省（首次生成后记住，不按组名查）。",
+     "ring": "每层的值从哪来",
+     "say": "工厂缺省层按 id 取，没有就用缺省函数现造一份并记下。",
      "cite": [
       "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
       179,
-      199
+      180
      ]
     },
     {
-     "ring": "什么时候查表",
-     "say": "超时开关单独一张表：先按 id，再按组名，都没有就用全局的 disableTimeLimiter。",
-     "cite": [
-      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ConfigurationPropertiesUtils.java",
-      43,
-      58
-     ]
-    },
-    {
-     "ring": "命中后怎么影响主流程",
-     "say": "查到的配置直接交给新建的熔断器；按是否禁用线程池分两个分支构造，超时开关在 else 分支里查。",
+     "ring": "每层的值从哪来",
+     "say": "缺省函数用两个注册表的默认配置拼出内置缺省。",
      "cite": [
       "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
-      200,
-      211
+      87,
+      90
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "超时开关是单项取值：表里有该 id 就用它（写 false 也算表态），其次组名，都没有用全局值。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/ConfigurationPropertiesUtils.java",
+      51,
+      57
+     ]
+    },
+    {
+     "ring": "某层没给或取不到怎么办",
+     "say": "超时配置按 id、组名都没给时落到缺省层，每个 id 记一次日志，使用者没配 default 时为告警。",
+     "cite": [
+      "spring-cloud-circuitbreaker/spring-cloud-circuitbreaker-resilience4j/src/main/java/org/springframework/cloud/circuitbreaker/resilience4j/Resilience4JCircuitBreakerFactory.java",
+      185,
+      199
      ]
     }
    ],
    "outside": "按 id、组名存配置的两个注册表是 Resilience4j 库的；熔断和限时的实际执行也在该库里。",
-   "missing": []
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "取到的配置直接交给熔断器，没有跨项检查，也没有记录或接口说明用的是哪一层。"
+    }
+   ]
   },
   {
    "id": "Z09-02",
@@ -530,8 +558,17 @@
    "id": "Z22-13",
    "steps": [
     {
-     "ring": "例外表长什么样",
-     "say": "装配拦截器时把全局注册号和「客户端名→注册号」表从配置交进去。表只在这个拦截器里用。",
+     "ring": "有哪几层、次序在哪定",
+     "say": "三层：按客户端名查的表、全局注册号、目标主机名。前两层是构造时传进来的这两个字段；次序没有单独声明，就写死在 getToken 里几个 if 的先后（下面两步）。",
+     "cite": [
+      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
+      77,
+      79
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "装配拦截器时把全局注册号和「客户端名→注册号」表从配置交进去，是两层使用者数据。",
      "cite": [
       "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/FeignAutoConfiguration.java",
       268,
@@ -539,17 +576,8 @@
      ]
     },
     {
-     "ring": "什么时候查表",
-     "say": "每个出站 Feign 请求都经过这里：先取令牌，再清掉原有的 Authorization 头写上新值。",
-     "cite": [
-      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
-      115,
-      120
-     ]
-    },
-    {
-     "ring": "命中后怎么影响主流程",
-     "say": "取令牌时先按客户端名查表。命中就只认这个注册号，取不到直接抛异常，不往下退。",
+     "ring": "同一项几层都给了听谁的",
+     "say": "先查按客户端的表，给了就只认它，盖过全局值；用它取不到令牌直接抛异常，不往下退。",
      "cite": [
       "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
       122,
@@ -557,33 +585,29 @@
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "没命中才用全局注册号，仍取不到再拿目标地址的主机名当注册号，还不行抛异常。",
+     "ring": "某层没给或取不到怎么办",
+     "say": "客户端层没给才用全局注册号，全局层没给或取不到令牌再用目标主机名当注册号，仍没有就抛异常。",
      "cite": [
       "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
       138,
       149
      ]
-    },
-    {
-     "ring": "命中后怎么影响主流程",
-     "say": "按选定的注册号向授权客户端管理器要令牌；当前没有登录身份时用匿名身份。",
-     "cite": [
-      "spring-cloud-openfeign/spring-cloud-openfeign-core/src/main/java/org/springframework/cloud/openfeign/security/OAuth2AccessTokenInterceptor.java",
-      157,
-      166
-     ]
     }
    ],
    "outside": "取令牌、缓存和刷新由 Spring Security 的 OAuth2AuthorizedClientManager 完成。",
-   "missing": []
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "取到令牌就用，不校验配置里的注册号是否存在，也不记录这次用的是哪层。"
+    }
+   ]
   },
   {
    "id": "Z24-09",
    "steps": [
     {
-     "ring": "例外表长什么样",
-     "say": "映射表固定先放一行 bindings 到 default，各绑定器交来的扩展属性映射再并进去。",
+     "ring": "有哪几层、次序在哪定",
+     "say": "层次在映射表里定：bindings.<名> 的缺省层是 default，各绑定器的扩展属性映射并进同一张表。",
      "cite": [
       "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingHandlerAdvise.java",
       42,
@@ -591,8 +615,17 @@
      ]
     },
     {
-     "ring": "什么时候查表",
-     "say": "启动时绑定配置的过程中，每个名字都查缺省名；缺省绑到值就先铺底，单项配置再盖上。",
+     "ring": "每层的值从哪来",
+     "say": "绑定器交自己扩展属性的缺省前缀，两层的值都由使用者写在配置里。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka/src/main/java/org/springframework/cloud/stream/binder/kafka/config/ExtendedBindingHandlerMappingsProviderConfiguration.java",
+      36,
+      45
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "绑定时缺省层绑到值就先铺底，单个绑定写了的项再盖上。",
      "cite": [
       "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingHandlerAdvise.java",
       58,
@@ -600,17 +633,17 @@
      ]
     },
     {
-     "ring": "什么时候查表",
-     "say": "运行中按绑定名取配置走这里；destination 没配就用绑定名。",
+     "ring": "同一项几层都给了听谁的",
+     "say": "实例数、实例号等只在绑定自己没设时（小于 0 或为空）补全局值。",
      "cite": [
       "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingServiceProperties.java",
-      277,
-      283
+      253,
+      263
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "表里没有这个名字就现造一份并记下；并发时以先放进去的那份为准。",
+     "ring": "某层没给或取不到怎么办",
+     "say": "表里没有这个绑定名就用缺省层现造一份并记下，并发时以先放进去的为准。",
      "cite": [
       "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingServiceProperties.java",
       337,
@@ -618,52 +651,29 @@
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "现造的那份只从 spring.cloud.stream.default 前缀绑定。名字拼错也会走到这里，不报错。",
+     "ring": "某层没给或取不到怎么办",
+     "say": "现造的那份只从 spring.cloud.stream.default 绑定，缺省层也没给的项留对象初值。",
      "cite": [
       "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingServiceProperties.java",
       349,
       362
      ]
-    },
-    {
-     "ring": "命中后怎么影响主流程",
-     "say": "取消费属性时补上全局的实例数、实例号和实例号列表，只补没单独设的。",
-     "cite": [
-      "spring-cloud-stream/core/spring-cloud-stream/src/main/java/org/springframework/cloud/stream/config/BindingServiceProperties.java",
-      253,
-      263
-     ]
     }
    ],
    "outside": "",
-   "missing": [],
-   "wrong": "「谁来拦」里「绑定前 DataBinder 校验」不确切：这一步只做绑定和类型转换，不按约束检查属性值。依据 BindingService.java:439-446。"
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "合并结果就是一个属性对象，不带每项的层和出处；也没有针对合并后整份的跨项规则。"
+    }
+   ]
   },
   {
    "id": "Z26-03",
    "steps": [
     {
-     "ring": "例外表长什么样",
-     "say": "多绑定器时的一层：为每个声明的 Streams 绑定器单独绑一份属性，登记成以绑定器名开头的单例。",
-     "cite": [
-      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderSupportAutoConfiguration.java",
-      125,
-      139
-     ]
-    },
-    {
-     "ring": "例外表长什么样",
-     "say": "最底层：Spring Boot 的 streams 属性；没配应用 ID 时先用 spring.application.name。",
-     "cite": [
-      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderSupportAutoConfiguration.java",
-      181,
-      190
-     ]
-    },
-    {
-     "ring": "什么时候查表",
-     "say": "为每个函数建工厂时取全局配置表并复制一份，后面各层都盖在副本上。",
+     "ring": "有哪几层、次序在哪定",
+     "say": "以全局表为最宽层复制一份，之后各层按代码先后盖在副本上，越后盖的越优先。",
      "cite": [
       "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
       207,
@@ -671,8 +681,26 @@
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "第一层覆盖：按函数名查 binder.functions，有配置项和应用 ID 就盖上去。",
+     "ring": "每层的值从哪来",
+     "say": "多绑定器时每个声明的 Streams 绑定器单独绑一份属性，作为「指定绑定器」那层的来源。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderSupportAutoConfiguration.java",
+      125,
+      139
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "最宽层取 Spring Boot 的 streams 属性；没配应用 ID 时先用 spring.application.name。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/KafkaStreamsBinderSupportAutoConfiguration.java",
+      181,
+      190
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "按函数名查到的配置和应用 ID 盖到副本上，没写的键保持全局值。",
      "cite": [
       "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
       213,
@@ -680,39 +708,39 @@
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "指定了绑定器时（位于该分支内）：盖上它的连接串和应用 ID。",
+     "ring": "同一项几层都给了听谁的",
+     "say": "指定了绑定器时再盖它的连接串、应用 ID、异常处理器和整份 configuration；副本因子只在还没有时补。",
      "cite": [
       "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
       241,
-      247
-     ]
-    },
-    {
-     "ring": "命中后怎么影响主流程",
-     "say": "同一分支末尾：绑定器级的 configuration 整份盖上；副本因子只在还没有时补。",
-     "cite": [
-      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
-      270,
       276
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "最后按绑定覆盖。这一层改 bootstrap.servers 会断言失败；绑定级应用 ID 盖掉前面各层。",
+     "ring": "同一项几层都给了听谁的",
+     "say": "最后按绑定覆盖，绑定级应用 ID 盖掉前面各层。",
      "cite": [
       "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
-      282,
+      288,
       300
      ]
     },
     {
-     "ring": "命中后怎么影响主流程",
-     "say": "各层都没给应用 ID 时，用函数名拼一个固定值，只打日志不报错。",
+     "ring": "某层没给或取不到怎么办",
+     "say": "各层都没给应用 ID 时用函数名拼一个固定值，只打日志不报错。",
      "cite": [
       "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
-      303,
+      302,
       311
+     ]
+    },
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "say": "只查一条「这层不许写」：绑定级改 bootstrap.servers 断言失败；合并后的整份不再校验，也不记出处。",
+     "cite": [
+      "spring-cloud-stream/binders/kafka-binder/spring-cloud-stream-binder-kafka-streams/src/main/java/org/springframework/cloud/stream/binder/kafka/streams/AbstractKafkaStreamsBinderProcessor.java",
+      282,
+      287
      ]
     }
    ],

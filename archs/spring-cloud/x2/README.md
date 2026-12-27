@@ -62,6 +62,6 @@
 - [允许按类型名反序列化的清单（META-INF/deserializable.types）](../x3/cases/Z10-17.md) `Z10-17` → X03/S05
 - [日志脱敏键清单（META-INF/mask.keys，JsonMasker）](../x3/cases/Z10-18.md) `Z10-18` → X03/S05
 - [路由来源汇总：多处来源各自翻译成 RouteDefinition / Route（RouteDefinitionLocator、RouteLocator）](../x12/cases/Z12-04.md) `Z12-04` → X12/NEW
-- [配置服务器后端：收集所有属性源供给者拼出环境（KubernetesPropertySourceSupplier）](../x12/cases/Z19-10.md) `Z19-10` → X12/NEW
+- [配置服务器后端：收集所有属性源供给者拼出环境（KubernetesPropertySourceSupplier）](../x3/cases/Z19-10.md) `Z19-10` → X03/S50
 - [服务发现的本地缓存：启动 informer 并限时等同步，好了才提供查询（*DiscoveryClient.postConstruct）](../x10/cases/Z20-04.md) `Z20-04` → X10/S15
 - [租约选主的启动、重新参选和停机（*LeaderElectionInitiator）](../x16/cases/Z20-08.md) `Z20-08` → X16/S37

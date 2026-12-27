@@ -13,6 +13,7 @@
 | X03 | S28 | Ajv（JSON Schema 校验器） | 字段规则写成 JSON Schema 数据，Ajv 按它生成通用的校验函数。 | [文档](https://github.com/ajv-validator/ajv) |
 | X03 | S30 | `package.json` 的 `"exports"` | 包对外有哪些入口写在这一处，import 与 require 可各指一个文件。 | [文档](https://nodejs.org/api/packages.html) |
 | X03 | S23 | ESLint 配置里的 rules | 部分对应：规则 ID 对应级别（off、warn、error）和选项，改检查就是改配置。 | [文档](https://github.com/eslint/eslint/blob/main/docs/src/use/configure/rules.md) |
+| X03 | S50 | npm 的配置分层、`npm config list` | 命令行、环境变量、项目、用户、全局、内置 npmrc、缺省值按固定次序取；`list` 按层列出，被盖掉的注明是谁盖的。缺省层要加 `-l` 才显示。 | [文档](https://github.com/npm/cli/blob/v11.21.3/docs/lib/content/using-npm/config.md)、[文档](https://github.com/npm/cli/blob/v11.21.3/docs/lib/content/commands/npm-config.md)、[源码](https://github.com/npm/cli/blob/v11.21.3/lib/commands/config.js)、[源码](https://github.com/npm/cli/blob/v11.21.3/workspaces/config/lib/index.js) |
 | X04 | S06 | Express `req.accepts()`、`res.format()` | 按请求的 Accept 头和服务端备好的格式协商，挑一个都认的。 | [源码](https://github.com/expressjs/express/blob/master/lib/response.js)、[源码](https://github.com/expressjs/express/blob/master/lib/request.js) |
 | X04 | S06 | Node 核心 `tls.createServer()` 的 `ALPNProtocols` | 双方各报自己支持的协议，在一条 TLS 连接上协商出共用的那个。 | [文档](https://nodejs.org/api/tls.html) |
 | X04 | S29 | Node-API（`node_api.h`、`NAPI_VERSION`） | 扩展声明要用的 Node-API 版本，已编译的扩展在后续大版本上免重新编译。 | [文档](https://nodejs.org/api/n-api.html) |
@@ -26,10 +27,13 @@
 | X06 | S11 | React 的 render 阶段与 commit 阶段 | 部分对应：render 只做纯计算，算出的差异要到 commit 阶段才去改 DOM。 | [文档](https://react.dev/learn/render-and-commit) |
 | X06 | S11 | npm 的 `write-file-atomic` | 先写临时文件，写完再用 `rename` 换成目标文件。 | [源码](https://github.com/npm/write-file-atomic/blob/main/lib/index.js) |
 | X06 | S11 | Sequelize `sequelize.transaction(async t => …)` | 回调正常返回就提交，抛出错误就整体回滚。 | [文档](https://sequelize.org/docs/v6/other-topics/transactions/) |
-| X07 | S13 | `p-retry` 的 `pRetry(fn, { retries })` | 部分对应：重试循环在库里，业务只给一个可以重做的函数；触发的是失败，不是冲突，不要照 S13 写。 | [文档](https://github.com/sindresorhus/p-retry/blob/main/readme.md) |
-| X07 | S13 | `async-retry` 的 `retry(fn, { retries })` | 部分对应：函数抛错就由库重试，想放弃时调用 `bail`；触发的是失败，不是冲突，不要照 S13 写。 | [文档](https://github.com/vercel/async-retry) |
+| X07 | S44 | `p-retry` 的 `pRetry(fn, { retries })` | 失败后按指数递增的间隔重做同一个函数，次数、总时长可限，可中途取消，抛 `AbortError` 就不再试。部分对应：默认不加抖动，单次间隔和总时长默认不设上限。 | [文档](https://github.com/sindresorhus/p-retry/blob/v9.0.0/readme.md)、[源码](https://github.com/sindresorhus/p-retry/blob/v9.0.0/index.js) |
+| X07 | S44 | `async-retry` 的 `retry(fn, { retries })` | 函数抛错就隔一段递增且默认带抖动的时间再做，想放弃时调 `bail`。部分对应：默认所有错误都重试，分类要业务自己写。 | [文档](https://github.com/vercel/async-retry/blob/1.3.3/README.md)、[源码](https://github.com/vercel/async-retry/blob/1.3.3/lib/index.js) |
 | X07 | S13 | MongoDB Node 驱动 `session.withTransaction()` | 回调或提交带 `TransientTransactionError` 标签时，驱动重新执行整个回调。 | [源码](https://github.com/mongodb/node-mongodb-native/blob/main/src/sessions.ts) |
 | X07 | S12 | PM2 的 `kill_timeout`、`exp_backoff_restart_delay` | 先发 SIGINT，超过 `kill_timeout` 再 SIGKILL；崩溃重启的间隔每次乘 1.5。 | [文档](https://pm2.keymetrics.io/docs/usage/signals-clean-restart/)、[文档](https://pm2.keymetrics.io/docs/usage/restart-strategies/) |
+| X07 | S44 | undici 的 `RetryAgent`（`maxRetries`、`minTimeout`、`timeoutFactor`、`retryAfter`） | 按方法、状态码、错误码判断能否重试，间隔递增有上限，默认听 `Retry-After`，缺省不重试 POST。部分对应：没有总时限，也不加抖动。 | [文档](https://github.com/nodejs/undici/blob/v8.14.1/docs/docs/api/RetryAgent.md)、[源码](https://github.com/nodejs/undici/blob/v8.14.1/lib/handler/retry-handler.js) |
+| X07 | S45 | `opossum` 的 `new CircuitBreaker(action, options)`、`breaker.fallback()` | 错误率超阈值就打开，不调下游而走备用函数；过 `resetTimeout` 半开，放一次试探，成了关上、败了再开。部分对应：闸换状态前发出、之后才回来的旧结果不丢，仍能改变闸的状态。 | [文档](https://github.com/nodeshift/opossum/blob/v10.0.0/README.md)、[源码](https://github.com/nodeshift/opossum/blob/v10.0.0/lib/circuit.js) |
+| X07 | S46 | BullMQ 的 failed 集合、`job.retry()` | 试满 `attempts` 次或抛 `UnrecoverableError`，任务带 `failedReason` 进 failed 集合，可重投。部分对应：只挪编号；没有放弃状态和告警；`removeOnFail` 会删。 | [文档](https://github.com/taskforcesh/bullmq/blob/v6.9.1/docs/gitbook/guide/retrying-failing-jobs.md)、[文档](https://github.com/taskforcesh/bullmq/blob/v6.9.1/docs/gitbook/guide/queues/auto-removal-of-jobs.md)、[源码](https://github.com/taskforcesh/bullmq/blob/v6.9.1/src/commands/moveToFinished-14.lua)、[源码](https://github.com/taskforcesh/bullmq/blob/v6.9.1/src/classes/job.ts) |
 | X08 | P02 | Promise 的三种状态 | 只有 pending、fulfilled、rejected 三态，落定后不能再改。 | [文档](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise) |
 | X08 | P02 | XState `createMachine()` | 把状态、事件和转移写成一份声明，由库来驱动。 | [文档](https://github.com/statelyai/xstate) |
 | X08 | S42 | Better Auth 的 `magicLink()` 插件、`consumeVerificationValue()` | 点登录链接时先确认查到的记录确实是登录链接用的，再一步取走认领；并发的几个请求只有一个拿得到，拿不到或取到的已过期，就按无效令牌拒绝。 | [文档](https://github.com/better-auth/better-auth/blob/v1.7.32/docs/content/docs/plugins/magic-link.mdx)、[源码](https://github.com/better-auth/better-auth/blob/v1.7.32/packages/better-auth/src/plugins/magic-link/index.ts)、[源码](https://github.com/better-auth/better-auth/blob/v1.7.32/packages/better-auth/src/db/internal-adapter.ts) |
@@ -56,7 +60,13 @@
 | X12 | S43 | Vite 插件的 `config` 钩子 | 部分对应：各插件按固定次序改同一份配置（直接改，或返回一小块深度合并进去），之后才解析出最终配置。差在交给插件的是配置文件和命令行合出的原始配置，缺省值后面才补，插件改的还会盖过使用者写的。 | [文档](https://github.com/vitejs/vite/blob/v8.4.6/docs/guide/api-plugin.md)、[源码](https://github.com/vitejs/vite/blob/v8.4.6/packages/vite/src/node/config.ts) |
 | X12 | S43 | Babel 插件的 `manipulateOptions(options, parserOpts)` | 框架先拼好带缺省值的解析和生成选项，解析代码之前让各插件依次改同一份，语法插件就在这里打开解析器的语法开关；一个插件都不写这个回调也照样编译。 | [源码](https://github.com/babel/babel/blob/v8.1.9/packages/babel-core/src/transformation/normalize-opts.ts)、[源码](https://github.com/babel/babel/blob/v8.1.9/packages/babel-core/src/config/validation/plugins.ts)、[源码](https://github.com/babel/babel/blob/v8.1.9/packages/babel-plugin-syntax-jsx/src/index.ts) |
 | X13 | S27 | Node 核心 `writable.write()` 返回 false、`'drain'` 事件 | 缓冲超过 `highWaterMark`，`write()` 返回 false，应等 `'drain'` 再写。 | [文档](https://nodejs.org/api/stream.html) |
-| X13 | S26 | `new http.Agent({ maxSockets, maxTotalSockets })` | `maxSockets` 限每个主机，`maxTotalSockets` 限所有主机合计，默认都是 Infinity。 | [文档](https://nodejs.org/api/http.html) |
+| X13 | S48 | `new http.Agent({ maxSockets, maxTotalSockets })` | 每个来源和全部合计限住同时打开的连接数（默认不限），满了请求排队，有连接腾出来再发。部分对应：队列没有长度和等待时限。 | [文档](https://nodejs.org/docs/v26.15.1/api/http.html)、[源码](https://github.com/nodejs/node/blob/v26.15.1/lib/internal/http/agent.js) |
+| X13 | S47 | `express-rate-limit` 的 `rateLimit({ windowMs, limit, keyGenerator })` | 按键（默认来源 IP）在时间窗里计数，超过 `limit` 回 429，窗口过了重新数，过期记录自动丢掉。部分对应：固定窗口，边界两侧能放过两份；缺省记在单进程内存里。 | [文档](https://github.com/express-rate-limit/express-rate-limit/blob/v8.7.6/readme.md)、[源码](https://github.com/express-rate-limit/express-rate-limit/blob/v8.7.6/source/rate-limit.ts)、[源码](https://github.com/express-rate-limit/express-rate-limit/blob/v8.7.6/source/memory-store.ts) |
+| X13 | S48 | `p-limit` 的 `pLimit(concurrency)` | 同一时刻最多跑 N 个函数，其余排队；不管成败，做完就把名额让给下一个。部分对应：队列没有长度上限，也不能限时等。 | [文档](https://github.com/sindresorhus/p-limit/blob/v7.3.3/readme.md)、[源码](https://github.com/sindresorhus/p-limit/blob/v7.3.3/index.js) |
+| X13 | S48 | Node 核心 `server.maxConnections`、`'drop'` 事件 | 同时连接数到了上限，新连接当场关掉并触发 `'drop'`，连接关闭后名额自然空出。部分对应：只能拒，不能排队；cluster 模式缺省转给别的进程。 | [文档](https://nodejs.org/docs/v26.15.1/api/net.html)、[源码](https://github.com/nodejs/node/blob/v26.15.1/lib/net.js) |
+| X13 | S49 | Node 核心 `--max-http-header-size`、`maxHeaderSize` 选项 | 请求头超过定死的字节数（默认 16 KiB）就解析失败，整条请求不进处理函数，服务端默认回 431。 | [文档](https://nodejs.org/docs/v26.15.1/api/cli.html)、[文档](https://nodejs.org/docs/v26.15.1/api/http.html) |
+| X13 | S49 | Express、body-parser 的 `express.json({ limit })`（底层 `raw-body`） | 先按声明的长度查一次，再边收边累加，超过 `limit`（默认 100kb）就回 413 并带上限值，请求体整个不交给业务。 | [文档](https://github.com/expressjs/body-parser/blob/v2.4.0/README.md)、[源码](https://github.com/stream-utils/raw-body/blob/v3.0.2/index.js)、[源码](https://github.com/expressjs/express/blob/v5.2.1/lib/express.js) |
+| X13 | S49 | Node 核心 `zlib` 的 `maxOutputLength` 选项 | 一次性解压时边出边累加输出字节，超过上限就丢掉已有结果、抛 `ERR_BUFFER_TOO_LARGE`。部分对应：流式用法只限单块，不限总量。 | [文档](https://nodejs.org/docs/v26.15.1/api/zlib.html)、[源码](https://github.com/nodejs/node/blob/v26.15.1/lib/zlib.js) |
 | X14 | S31 | React Hooks 规则与 `eslint-plugin-react-hooks` | Hook 只能在组件或自定义 Hook 的顶层调用，由 lint 插件检查。 | [文档](https://react.dev/reference/rules/rules-of-hooks)、[文档](https://github.com/facebook/react/blob/main/packages/eslint-plugin-react-hooks/README.md) |
 | X14 | S31 | worker 线程里调 `process.chdir()` | 源码里它在 worker 中被换成直接抛 `ERR_WORKER_UNSUPPORTED_OPERATION` 的函数。 | [文档](https://nodejs.org/api/worker_threads.html)、[源码](https://github.com/nodejs/node/blob/main/lib/internal/bootstrap/switches/does_not_own_process_state.js) |
 | X14 | S31 | Node-API `napi_threadsafe_function` | 文档规定附加线程不能直接用 `napi_env` 调 JavaScript，须经它来回调。 | [文档](https://nodejs.org/api/n-api.html) |
@@ -71,6 +81,7 @@
 - X02 S32：原生扩展的 `NODE_MODULE`、`NAPI_MODULE_INIT` 只是声明初始化函数，由 `require()` 按路径加载，没有扫描收集再统一拉起，已删除；只有 NestJS 装饰器部分对应。
 - X03 S28 中的 Zod 与 Joi 没有查到官方出处，只保留 Ajv。
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S33 意图日志与重放、X15 的 S34 待办标记与重做、X17 的 S39 改时通知失效、X17 的 S40 用时校验；不硬补。
+- 2026-12-25 稍后增补的 8 个变体（S44 到 S51）里，没有核对到可靠对应物的有：S51 按权重分配（undici 8.14.1 的 `BalancedPool` 虽是加权轮转，但权重由框架按连接成败自动升降，使用者不能给各方指定比例）；不硬补。
 
 ## 核对记录
 
@@ -81,3 +92,5 @@
 2026-12-23 删除 1 行：「Koa 中间件里 `await next()` 之后的代码」原来挂在 X05 的 S08 下。这段代码在里面那一层正常返回后执行，不是失败了才撤销；X12 的 S41 下已经有 Koa 的 `await next()` 一行，不另挂。
 
 2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 8 行，由另一位核对者逐行打开出处核对后保留 8 行（其中改写 7 行），删除 0 行；收录时又改了 2 行的措辞（把适配器的分工写成自己写适配器时的要求），没有加事实。出处按发布标签取原始文件核对：Better Auth v1.7.32、node-oidc-provider v9.16.3、node-saml v5.2.0、@auth/core 0.41.3、Fastify v5.12.10、Sequelize v6.37.8、Vite v8.4.6、Babel v8.1.9。Sequelize 的 `beforeDefine` 和 Babel 的 `manipulateOptions` 在官方文档里没有查到说明，这两行只有源码出处。
+
+2026-12-25 稍后增补 S44 到 S51 八个变体：候选 13 行（其中改挂 3 行、新增 10 行），由另一位核对者逐行打开出处核对后保留 13 行（其中改写 4 行，另有 2 行只补了出处），删除 0 行。`p-retry`、`async-retry` 从 S13 改挂 S44，`http.Agent` 从 S26 改挂 S48。核对所看版本：Node.js v26.15.1、npm 11.21.3、p-retry 9.0.0、async-retry 1.3.3、undici 8.14.1、opossum 10.0.0、BullMQ 6.9.1、express-rate-limit 8.7.6、p-limit 7.3.3、Express 5.2.1、body-parser 2.4.0、raw-body 3.0.2。出处里的 GitHub 文件按发布标签取原始文件核对。

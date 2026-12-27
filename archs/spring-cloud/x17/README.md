@@ -70,7 +70,7 @@
 - [配置里的路由表转成 RouterFunction，并随刷新重建（RouterFunctionHolderFactory、GatewayMvcPropertiesBeanDefinitionRegistrar）](../x3/cases/Z17-01.md) `Z17-01` → X03/S23
 - [客户端方法上的响应缓存（CachingCapability + FeignCachingInvocationHandlerFactory）](../x12/cases/Z22-04.md) `Z22-04` → X12/S41
 - [按每套绑定器配置建独立子上下文并缓存 DefaultBinderFactory.getBinderInstance](../x2/cases/Z23-04.md) `Z23-04` → X02/S17
-- [按绑定名算生效配置（缺省层 + 单个覆盖）](../x3/cases/Z24-09.md) `Z24-09` → X03/S05
+- [按绑定名算生效配置（缺省层 + 单个覆盖）](../x3/cases/Z24-09.md) `Z24-09` → X03/S50
 - [模式登记客户端的缓存层 CachingRegistryClient](../x12/cases/Z28-07.md) `Z28-07` → X12/S41
 - [秘密租约的登记、续期与轮换接线（SecretLeaseContainer 装配）](../x16/cases/Z30-07.md) `Z30-07` → X16/S37
 - [Vault 托管证书包的声明与登记（VaultSslBundleRegistrar / VaultSslBundleRegistry）](../x2/cases/Z30-09.md) `Z30-09` → X02/S32

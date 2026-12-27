@@ -35,7 +35,7 @@
 - 只要找到一个能处理的，不是每家都叫 → [X01 插件：在 Spring Framework 里怎么写](../x1/README.md)
 - 限额、并发名额这类要占用的量 → [X13 限额与流控：在 Spring Framework 里怎么写](../x13/README.md)
 - 几步都改了数据，失败要按顺序撤销 → [X05 步骤链与撤销：在 Spring Framework 里怎么写](../x5/README.md)
-- 调用失败了要隔一会儿再试，还要决定哪些错可以重试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/NEW-retry-with-backoff.md)
+- 调用失败了要隔一会儿再试，还要决定哪些错可以重试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/S44-retry-with-backoff.md)
 - 最里层有好几个实现，要按渠道或类型挑一个 → [X01 插件：在 Spring Framework 里怎么写](../x1/README.md)
 - 要限制同时在途的调用数，超了排队或拒绝 → [X13 限额与流控：在 Spring Framework 里怎么写](../x13/README.md)
 
@@ -49,6 +49,7 @@
 - S22 和 S43：S22 的回调交一个结论（过不过），S43 的回调改对象、不表决，只有出错才整体放弃。
 - S43 和 X03 的例外表（S05）：差异能写成一行数据（按型号查到几个标志）的用例外表；要写代码才说得清的用 S43。两者常一起用：先按表设标志，再调回调。
 - S43 和 X13 的约束聚合（S25）：S43 只在对象启用之前跑一遍；各方的要求要长期挂着、随时增减的，用 S25。
+- S20 和「发一个事件」：只有发事件这个动作不算通知链。要有登记在册的接收方、定好的先后、接收方出错时的统一处置，三样齐了才照 S20 写。
 
 ## 证据：这个框架里的全部实例
 
@@ -70,8 +71,8 @@
 - [BeanFactoryPostProcessor 分级发现与调用（PostProcessorRegistrationDelegate.invokeBeanFactoryPostProcessors）](../x2/cases/Z04-05.md) `Z04-05` → X02/S32
 - [声明式读缓存模板 CacheAspectSupport（@Cacheable / @CacheResult）](../x17/cases/Z05-11.md) `Z05-11` → X17/S38
 - [事务内缓存写延后到提交后 TransactionAwareCacheDecorator](../x11/cases/Z05-15.md) `Z05-15` → X11/S19
-- [方法级重试 @Retryable / AbstractRetryInterceptor](../x7/cases/Z05-18.md) `Z05-18` → X07/NEW
-- [重试循环 RetryTemplate](../x7/cases/Z06-13.md) `Z06-13` → X07/NEW
+- [方法级重试 @Retryable / AbstractRetryInterceptor](../x7/cases/Z05-18.md) `Z05-18` → X07/S44
+- [重试循环 RetryTemplate](../x7/cases/Z06-13.md) `Z06-13` → X07/S44
 - [方法级校验（MethodValidationPostProcessor / MethodValidationAdapter）](../x3/cases/Z07-14.md) `Z07-14` → X03/S28
 - [代理配置改动与链缓存失效（AdvisedSupport.adviceChanged）](../x17/cases/Z09-06.md) `Z09-06` → X17/S39
 - [元数据读取结果缓存（CachingMetadataReaderFactory）](../x17/cases/Z10-19.md) `Z10-19` → X17/S38

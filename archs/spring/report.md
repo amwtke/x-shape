@@ -20,7 +20,8 @@
 | [X03 表驱动](x3/README.md) | S24 操作定义表（Operation Definition Table） | — | 8 | [transaction-attribute](x3/S24-transaction-attribute.md) |
 |  | S28 声明式字段表（Declarative Field Table） | 2 | 4 | [named-value](x3/S28-named-value.md) |
 |  | S23 规则表（Rule Table） | — | 3 | [url-handler-filter](x3/S23-url-handler-filter.md) |
-|  | S05 例外表（Quirk Table） | 2 | 5 | [rollback-rules](x3/S05-rollback-rules.md) |
+|  | S05 例外表（Quirk Table） | 2 | 4 | [rollback-rules](x3/S05-rollback-rules.md) |
+|  | S50 分层取值（Layered Settings） | — | 1 |  |
 |  | S30 单一事实源（Single Source of Truth） | — | 2 | [instrumented-method](x3/S30-instrumented-method.md) |
 | [X04 对接](x4/README.md) | S07 中立中间表示（Neutral Intermediate Representation） | 20 | 12 | [exception-translator](x4/S07-exception-translator.md)、[property-source](x4/S07-property-source.md)、[provider-adapter](x4/S07-provider-adapter.md) |
 |  | S06 能力协商与回退（Capability Negotiation + Fallback） | 6 | 3 | [media-type-negotiation](x4/S06-media-type-negotiation.md)、[optional-capability-interface](x4/S06-optional-capability-interface.md) |
@@ -31,8 +32,10 @@
 | [X06 先验后提交](x6/README.md) | S11 校验后原子提交（Validate-then-Commit） | — | 3 | [stage-then-commit](x6/S11-stage-then-commit.md) |
 |  | S10 三段式协商（Three-phase Negotiation） | — | — |  |
 | [X07 重试与升级](x7/README.md) | S13 乐观重试环（Optimistic Retry Loop） | — | — |  |
+|  | S44 退避重试（Backoff Retry） | 2 | 2 | [declarative-retry](x7/S44-declarative-retry.md)、[reconnect-loop](x7/S44-reconnect-loop.md)、[retry-with-backoff](x7/S44-retry-with-backoff.md) |
 |  | S12 升级阶梯（Escalation Ladder） | — | 2 | [transport-fallback](x7/S12-transport-fallback.md) |
-|  | 规格卡以外的新写法 | 3 | 2 | [declarative-retry](x7/NEW-declarative-retry.md)、[reconnect-loop](x7/NEW-reconnect-loop.md)、[retry-with-backoff](x7/NEW-retry-with-backoff.md) |
+|  | S45 熔断与回退（Circuit Breaker） | — | 1 |  |
+|  | S46 死信转存（Dead Letter） | — | — |  |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | 12 | [cas-advance](x8/P02-cas-advance.md)、[state-methods](x8/P02-state-methods.md) |
 |  | S42 一次性凭据（One-Time Credential） | — | — |  |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | — |  |
@@ -49,8 +52,12 @@
 |  | 规格卡以外的新写法 | 6 | — | [collect-contributions](x12/NEW-collect-contributions.md)、[relay-rewrite](x12/NEW-relay-rewrite.md) |
 | [X13 限额与流控](x13/README.md) | S26 层级配额记账（Hierarchical Charge） | — | — |  |
 |  | S27 双水位背压（Dual-watermark Backpressure） | — | — |  |
+|  | S47 按键限速（Rate Limit） | — | — |  |
+|  | S48 并发名额（Concurrency Permits） | 1 | 1 | [concurrency-throttle](x13/S48-concurrency-throttle.md) |
+|  | S49 硬上限（Hard Cap） | — | 6 | [hard-cap](x13/S49-hard-cap.md) |
+|  | S51 按权重分配（Weighted Share） | — | — |  |
 |  | S25 约束聚合（Constraint Aggregation） | — | — |  |
-|  | 规格卡以外的新写法 | 2 | 11 | [concurrency-throttle](x13/NEW-concurrency-throttle.md)、[demand-backpressure](x13/NEW-demand-backpressure.md)、[drop-or-disconnect](x13/NEW-drop-or-disconnect.md)、[hard-cap](x13/NEW-hard-cap.md)、[spill-to-disk](x13/NEW-spill-to-disk.md) |
+|  | 规格卡以外的新写法 | 1 | 4 | [demand-backpressure](x13/NEW-demand-backpressure.md)、[drop-or-disconnect](x13/NEW-drop-or-disconnect.md)、[spill-to-disk](x13/NEW-spill-to-disk.md) |
 | [X14 上下文契约](x14/README.md) | S31 上下文契约（Context Contract） | 2 | 8 | [bound-context](x14/S31-bound-context.md)、[state-guard](x14/S31-state-guard.md)、[sync-only-type](x14/S31-sync-only-type.md)、[transaction-required](x14/S31-transaction-required.md) |
 | [X15 恢复与对账](x15/README.md) | S33 意图日志与重放（Intent Log and Replay） | — | — |  |
 |  | S34 待办标记与重做（Dirty Mark and Redo） | — | — |  |
@@ -60,7 +67,7 @@
 | [X17 缓存与失效](x17/README.md) | S38 未命中填充（Fill on Miss） | 6 | 37 | [cache-get-loader](x17/S38-cache-get-loader.md)、[derived-table](x17/S38-derived-table.md)、[load-and-evict](x17/S38-load-and-evict.md)、[view-cache](x17/S38-view-cache.md) |
 |  | S39 改时通知失效（Invalidate on Change） | 2 | 9 | [advice-changed](x17/S39-advice-changed.md)、[cascade-reset](x17/S39-cascade-reset.md) |
 |  | S40 用时校验（Validate on Use） | 1 | 8 | [conditional-request](x17/S40-conditional-request.md)、[drop-on-failure](x17/S40-drop-on-failure.md)、[message-reload](x17/S40-message-reload.md)、[refreshable-script](x17/S40-refreshable-script.md) |
-| **合计** | | **264** | **408** | |
+| **合计** | | **263** | **409** | |
 
 另有 [46 处对不上任何构形](out.md)。
 
@@ -81,6 +88,8 @@
 ## 细分成了哪些写法
 
 每个变体下按「照它写出来的代码结构不一样」分成几种写法，每条实例都归到了其中一种。「新写法」是构形对得上、规格卡里没有合适变体的。当时只有一个框架的证据，说好等 Spring Security、Spring Boot 做完再决定哪些进规格卡。2026-12-25 三个项目都对完，有两种进了规格卡：X08 下的 [S42 一次性凭据](../../shapes/S42-one-time-credential.md)，X12 下的 [S43 先缺省后定制](../../shapes/S43-defaults-then-customize.md)；这里「让各模块往同一个对象上加配置」的 14 条改归 S43（11 条贴合、3 条部分）。
+
+同一天四个项目都对完以后，规格卡又加了 8 个变体（S44 到 S51），这一批有 14 条改归：退避重试和断线重连 4 条归 [S44 退避重试](../../shapes/S44-backoff-retry.md)（2 条贴合、2 条部分）；测试上下文加载失败到阈值就不再加载的 1 条归 [S45 熔断与回退](../../shapes/S45-circuit-breaker.md)（部分，只有熔断的前一半）；限同时在跑几个的 2 条归 [S48 并发名额](../../shapes/S48-concurrency-permits.md)（1 条贴合、1 条部分）；单次操作死上限的 6 条归 [S49 硬上限](../../shapes/S49-hard-cap.md)（都是部分）；按消息码从具体到通用逐级找文案的 1 条归 [S50 分层取值](../../shapes/S50-layered-settings.md)（部分）。另有 6 条 S37 的实例没换变体，按补过的卡（加了「自己去续」「主动去探」两种站位）重写了「和标准写法差在哪」。改归前每条都回源码按新卡重新对过，再由另一人独立核对。X07 下已经没有新写法；X13 下还留着的新写法是「下游要多少给多少」「满了丢最旧的或断开」「内存放不下转磁盘」。
 
 <!-- gen:split -->
 
@@ -118,7 +127,8 @@
 |  | S23 | S23 决策表：条件加动作，可整表校验替换 | — | 没有，照规格卡 |
 |  | S05 | 按异常或错误码挑处理结果，只记例外 | 4 | [S05-rollback-rules](x3/S05-rollback-rules.md) |
 |  | S05 | 点名的版本、客户、型号挂特殊处理 | 1 | 没有，照规格卡 |
-|  | S05 | 个别提示文案按固定键名覆盖 | 2 | 没有，照规格卡 |
+|  | S05 | 个别提示文案按固定键名覆盖 | 1 | 没有，照规格卡 |
+|  | S50 | 同一句文案从具体到通用逐级找，先找到的算数 | 1 | 写法一样，用 [spring-cloud 的例子页](../spring-cloud/x3/S50-layered-override.md) |
 |  | S30 | S30 清单只写一次，名单和分发都从它展开 | 1 | [S30-instrumented-method](x3/S30-instrumented-method.md) |
 |  | S30 | 从已有声明反推另一份东西 | 1 | 没有，照规格卡 |
 | [X04 对接](x4/README.md) | S07 | 各家的报错翻成自家一套 | 6 | [S07-exception-translator](x4/S07-exception-translator.md) |
@@ -139,8 +149,10 @@
 |  | S09 | 常驻组件建好就登记，停机按依赖倒序关 | 4 | [S09-destroy-in-dependency-order](x5/S09-destroy-in-dependency-order.md) |
 | [X06 先验后提交](x6/README.md) | S11 | S11 校验后原子提交 | 3 | [S11-stage-then-commit](x6/S11-stage-then-commit.md) |
 |  | S10 | S10 三段式协商 | — | 没有，照规格卡 |
-| [X07 重试与升级](x7/README.md) | **新写法** | 有人等结果的退避重试 | 3 | [NEW-retry-with-backoff](x7/NEW-retry-with-backoff.md) |
-|  | **新写法** | 没人等结果的断线重连 | 2 | [NEW-reconnect-loop](x7/NEW-reconnect-loop.md) |
+| [X07 重试与升级](x7/README.md) | S44 | 有人等结果的退避重试 | 2 | [S44-retry-with-backoff](x7/S44-retry-with-backoff.md) |
+|  | S44 | 没人等结果的断线重连 | 2 | [S44-reconnect-loop](x7/S44-reconnect-loop.md) |
+|  | S45 | 熔断加回退：连着出错就先不调，给备用结果 | 1 | 写法一样，用 [spring-cloud 的例子页](../spring-cloud/x7/S45-circuit-breaker-fallback.md) |
+|  | S46 | 重试用完转死信，存成了才算处理掉 | — | 没有，借 [spring-cloud 的例子页](../spring-cloud/x7/S46-dead-letter.md) |
 |  | S12 | S12 升级阶梯 | 2 | [S12-transport-fallback](x7/S12-transport-fallback.md) |
 |  | S13 | S13 乐观重试环 | — | 没有，照规格卡 |
 | [X08 状态机](x8/README.md) | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
@@ -177,13 +189,14 @@
 |  | S43 | 让各模块往同一个对象上加配置（回调不返回值） | 14 | [S43-mutate-in-place](x12/S43-mutate-in-place.md) |
 |  | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 3 | [NEW-relay-rewrite](x12/NEW-relay-rewrite.md) |
 |  | **新写法** | 各家各出一份，框架收齐再合并使用 | 3 | [NEW-collect-contributions](x12/NEW-collect-contributions.md) |
-| [X13 限额与流控](x13/README.md) | **新写法** | 一段时间内最多几次 | — | 没有，借 [own 的例子页](../own/x13/NEW-rate-limit.md) |
-|  | **新写法** | 限同时在跑几个：短调用等一小会儿或当场拒 | 2 | [NEW-concurrency-throttle](x13/NEW-concurrency-throttle.md) |
-|  | **新写法** | 限同时在跑几个：长任务受理后排队，稍后来取 | — | [NEW-concurrency-throttle](x13/NEW-concurrency-throttle.md) |
+| [X13 限额与流控](x13/README.md) | S47 | 一段时间内最多几次 | — | 没有，借 [own 的例子页](../own/x13/S47-rate-limit.md) |
+|  | S48 | 限同时在跑几个：短调用等一小会儿或当场拒 | 2 | [S48-concurrency-throttle](x13/S48-concurrency-throttle.md) |
+|  | S48 | 限同时在跑几个：长任务受理后排队，稍后来取 | — | [S48-concurrency-throttle](x13/S48-concurrency-throttle.md) |
 |  | **新写法** | 下游要多少给多少，不要就停收 | 2 | [NEW-demand-backpressure](x13/NEW-demand-backpressure.md) |
 |  | **新写法** | 满了丢最旧的，或断开对方 | 2 | [NEW-drop-or-disconnect](x13/NEW-drop-or-disconnect.md) |
-|  | **新写法** | 单次操作设死上限，超了整次失败 | 6 | [NEW-hard-cap](x13/NEW-hard-cap.md) |
+|  | S49 | 单次操作设死上限，超了整次失败 | 6 | [S49-hard-cap](x13/S49-hard-cap.md) |
 |  | **新写法** | 内存放不下就转磁盘，再超才拒 | 1 | [NEW-spill-to-disk](x13/NEW-spill-to-disk.md) |
+|  | S51 | 按权重把请求分给几方 | — | 没有，照规格卡 |
 |  | S26 | S26 层级配额记账 | — | 没有，照规格卡 |
 |  | S27 | S27 双水位背压 | — | 没有，照规格卡 |
 |  | S25 | S25 约束聚合 | — | 没有，照规格卡 |
@@ -221,14 +234,14 @@
 |---|---|---|
 | S41 同接口套层 | 说框架不保管整串。Spring 的过滤器链整串就在框架里 | 判据换成「谁决定往不往下走」：层自己调下一步是 S41；层只给结论、由框架决定是 S22 |
 | S20、S22 | 都说事前否决归自己 | 事前表决默认用 S22，一票否决也是。检查者本来就是事件的订阅方、当场做了准备、被否决后要靠事件通知撤回，才用 S20。进门就占、做完由框架收尾的仍是 S22 |
-| S13 乐观重试、X07 | 把「对方暂时不可用，稍后重发」也算进来，但它没有凭据，也有外部副作用 | 从 S13 移出去，指到这里的 [退避重试](x7/NEW-retry-with-backoff.md) 和 [断线重连](x7/NEW-reconnect-loop.md)。没有新立规格卡，等更多框架的证据 |
+| S13 乐观重试、X07 | 把「对方暂时不可用，稍后重发」也算进来，但它没有凭据，也有外部副作用 | 从 S13 移出去，指到这里的 [退避重试](x7/S44-retry-with-backoff.md) 和 [断线重连](x7/S44-reconnect-loop.md)。没有新立规格卡，等更多框架的证据 |
 | X14、S31 | 「参数不能为空」算不算没说 | 不算。它管的是值，上下文契约只管在什么场合调用 |
 | [compare/spring.md](../../shapes/compare/spring.md) | `HandlerInterceptor` 的收尾记成 S08 | 改成 S09，部分对应：成功时也要收尾 |
 | S02 注册表 | 硬规则要求键是枚举，场景又说后台可以追加编码 | 别处代码也认得的键用枚举；只拿来查表、从外部带进来的用字符串，在登记处校验 |
 | S22 钩子点 | 不许返回布尔值，但没说带原因的裁决怎么写；没提醒检查通过不等于占到；业务内容太靠后 | 补了封闭类型的写法和「扣减那一步自己带条件」；页首指明写业务代码只读第 1、5、7 节 |
 | S19 边界兑现 | 「事务性发件箱」写的其实是内存登记；预算要求前后不一致 | 拆成「提交后通知」和「发件箱」两条；条数可能无限多的才必须有预算 |
 | S27、P03 | 三条线和两条线，业务代码照哪个没说 | 默认两条线、按积压计。有平时不跑的后台要叫起来时才用三条线。请求在等的必须有等待上限，后台工人可以一直等但要看停止标志 |
-| X13 限额与流控 | 「也叫」里列了舱壁，正文没有 | 写明三个变体都不管它，指到 [限同时在跑的个数](x13/NEW-concurrency-throttle.md) |
+| X13 限额与流控 | 「也叫」里列了舱壁，正文没有 | 写明三个变体都不管它，指到 [限同时在跑的个数](x13/S48-concurrency-throttle.md) |
 | X05 步骤链 | 构形页说先排步骤表，例子页说默认写一个方法 | 步骤表是先把顺序想清楚。落成代码有两种：步骤固定、都由自己写，一个方法顺序调用；会增减、别的模块要加、要跳过或好几处提前得出结论，才登记成清单 |
 | P03 pipeliner 例子页 | 没有「照着写」 | 页首指到 [能照抄的那一页](../pipeliner/x9/P03-batch-graph.md) |
 | `shapes/` 指向 `formal/` 的链接 | 试写者说会落到 `shapes/formal/` | **不是问题**，没有改。链接写的是 `../formal/`，指到的就是仓库根下的目录；是试写者自己解错了路径 |
@@ -268,7 +281,7 @@
 | 例子页 | 作者写，另一人核对说明文字和骨架 | 见下 |
 | 试写 | 只凭文档写 8 道业务题，两轮 | 见下 |
 
-第二遍之后是 **718 条：贴合 264，部分 408，对不上 46**。和第一遍比：贴合少了 18 条（20 条降成部分，1 条升上来，新增 1 条），11 条换了构形或变体（其中 5 条从「对不上」认领回来），267 条的说明文字改过。
+第二遍之后是 **718 条：贴合 264，部分 408，对不上 46**（2026-12-25 规格卡加变体、改归之后是贴合 263，部分 409，对不上 46）。和第一遍比：贴合少了 18 条（20 条降成部分，1 条升上来，新增 1 条），11 条换了构形或变体（其中 5 条从「对不上」认领回来），267 条的说明文字改过。
 
 读的时候请记住这些限度：
 

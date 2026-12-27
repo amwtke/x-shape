@@ -11,7 +11,7 @@
 什么时候别用：
 
 - 一次只处理一个请求，几步顺序做完：用 [顺序步骤](../../spring/x5/P01-plain-sequence.md)。
-- 只是限制同时跑几个：用 [名额闸](../../spring/x13/NEW-concurrency-throttle.md)。
+- 只是限制同时跑几个：用 [名额闸](../../spring/x13/S48-concurrency-throttle.md)。
 - 一个进程跑不完，或者重跑整轮太贵、必须断点到批：直接用 pipeliner 这类框架。本页骨架是单进程的，不要把它扩成分布式。
 
 ## 框架固定的流程

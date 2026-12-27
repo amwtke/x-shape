@@ -64,6 +64,7 @@
 - 和 X12 钩子：插件是「选一家来做」，钩子是「每一家都要过一遍」。
 - 和 X03 表驱动：各家要写各自的代码，用插件；各家只是参数不同，用表。
 - 和 X04 对接：X01 管怎么接进来，X04 管接进来以后格式、能力、版本的差异怎么抹平，两者常一起用。
+- S02 和 S04：看「归谁」的判断写在哪。钥匙是登记时声明的数据、由引擎查表，用 S02（能查重、能列清单、和登记先后无关）；每家自己写一段判断、引擎挨个问，用 S04。两段式的，外层 S02、里层 S04。
 
 ## 证据：这个框架里的全部实例
 
@@ -76,16 +77,16 @@
 
 ## 主要归在别处，但也用到它
 
-- [远程配置来源：PropertySourceLocator 依次定位并按覆盖开关插入环境](../x12/cases/Z03-02.md) `Z03-02` → X12/NEW
+- [远程配置来源：PropertySourceLocator 依次定位并按覆盖开关插入环境](../x3/cases/Z03-02.md) `Z03-02` → X03/S50
 - [实例列表缓存（CachingServiceInstanceListSupplier、LoadBalancerCacheManager）](../x17/cases/Z04-06.md) `Z04-06` → X17/S38
 - [熔断工厂和舱壁供给器的缺省后定制（Customizer<工厂>）](../x12/cases/Z04-09.md) `Z04-09` → X12/S43
 - [Webhook 请求验签过滤器（WebhookValidatorFilter / WebhookRequestValidator）](../x12/cases/Z05-02.md) `Z05-02` → X12/S22
 - [配置变更转发器（PropertyPathNotifier：总线或直连 HTTP）](../x12/cases/Z05-03.md) `Z05-03` → X12/S20
-- [组合仓库按序汇总 CompositeEnvironmentRepository](../x12/cases/Z06-03.md) `Z06-03` → X12/NEW
+- [组合仓库按序汇总 CompositeEnvironmentRepository](../x3/cases/Z06-03.md) `Z06-03` → X03/S50
 - [gRPC 消息转换器链（GrpcMessageConverter、AbstractGrpcMessageConverter）](../x4/cases/Z11-12.md) `Z11-12` → X04/S07
 - [路由来源汇总：多处来源各自翻译成 RouteDefinition / Route（RouteDefinitionLocator、RouteLocator）](../x12/cases/Z12-04.md) `Z12-04` → X12/NEW
-- [限流器接口和限流键（RateLimiter / KeyResolver）](../x13/cases/Z13-09.md) `Z13-09` → X13/NEW
-- [重试过滤器：RetryFilterFunctions 与两套引擎](../x7/cases/Z16-06.md) `Z16-06` → X07/NEW
+- [限流器接口和限流键（RateLimiter / KeyResolver）](../x13/cases/Z13-09.md) `Z13-09` → X13/S47
+- [重试过滤器：RetryFilterFunctions 与两套引擎](../x7/cases/Z16-06.md) `Z16-06` → X07/S44
 - [反射调用器：按方法签名查必填、取值、转换类型（ReflectiveOperationInvoker）](../x3/cases/Z17-03.md) `Z17-03` → X03/S28
 - [供给器登记与发现：PredicateSupplier、HandlerSupplier、FilterSupplier 交出方法清单](../x2/cases/Z17-04.md) `Z17-04` → X02/S32
 - [每客户端 Feign.Builder 的装配与覆盖次序（FeignClientFactoryBean.configureFeign）](../x12/cases/Z22-02.md) `Z22-02` → X12/S43

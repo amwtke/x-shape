@@ -1,6 +1,6 @@
 # 构形目录
 
-这个目录是从 Linux 7.0 源码里提炼出来的 17 个构形（`X01` 到 `X17`），下面一共 46 个变体。43 个变体有规格卡（`S01` 到 `S43`），内核里的证据写在卡上；3 个来自作者已有的仓库（`P01` MyLuncher、`P02` statemachine、`P03` pipeliner）。「构形」在早期版本里叫「形」或「形状」，指的是同一个东西。其中 X15、X16、X17 三个构形和 S33 到 S41 九个变体是 2026-12-16 增补的，起因和证据强弱见下面「2026-12-16 增补了什么」。S42、S43 两个变体是 2026-12-25 增补的，见「2026-12-25 增补了什么」。
+这个目录是从 Linux 7.0 源码里提炼出来的 17 个构形（`X01` 到 `X17`），下面一共 54 个变体。51 个变体有规格卡（`S01` 到 `S51`），内核里的证据写在卡上；3 个来自作者已有的仓库（`P01` MyLuncher、`P02` statemachine、`P03` pipeliner）。「构形」在早期版本里叫「形」或「形状」，指的是同一个东西。其中 X15、X16、X17 三个构形和 S33 到 S41 九个变体是 2026-12-16 增补的，起因和证据强弱见下面「2026-12-16 增补了什么」。S42、S43 两个变体是 2026-12-25 增补的，见「2026-12-25 增补了什么」；S44 到 S51 八个变体是同一天稍后增补的，见「2026-12-25 第二次增补了什么」。
 
 ## 这个目录怎么读
 
@@ -9,8 +9,8 @@
 | 层 | 文件 | 里面有什么 | 什么时候读 |
 |---|---|---|---|
 | 构形 | `Xnn-*.md`，17 页 | 回答什么问题、大白话解释、生活和业务里的例子、来历（从什么系统里总结出来的）、使用场景、Spring 等软件里的对应物、变体怎么选、内核实例、对应的设计模式、一段最小示意 | 拿到业务文档，判断该用什么 |
-| 变体的源码走读 | `examples/`，44 页 | 用一处真实代码走一遍：框架固定了什么流程，一个实现者只写了哪些代码，写错了谁来拦 | 想看它在真实代码里长什么样 |
-| 变体的规格卡 | `Snn-*.md`，43 张 | 全部规则和每条规则的内核证据、设计上要做的选择、迁移到业务系统的草图、给 coding agent 的硬规则和验收办法 | 真要落地，或者要拿它约束 agent |
+| 变体的源码走读 | `examples/`，54 页 | 用一处真实代码走一遍：框架固定了什么流程，一个实现者只写了哪些代码，写错了谁来拦 | 想看它在真实代码里长什么样 |
+| 变体的规格卡 | `Snn-*.md`，51 张 | 全部规则和每条规则的内核证据、设计上要做的选择、迁移到业务系统的草图、给 coding agent 的硬规则和验收办法 | 真要落地，或者要拿它约束 agent |
 
 配套的还有：[compare/](compare/README.md)（和九类业界软件、23 个设计模式的对照）、[figures/](figures/README.md)（17 个构形的封面、每个变体一张点线图）、`existing-shapes-in-kernel.md`（责任链、状态机、数据流图在内核里的对应物）、`enforcement.md`（内核靠什么让几千人写成同一个样子）、`candidates.md`（还没进目录的候选）、[coverage/](coverage/README.md)（拿 PostgreSQL 和 Kubernetes 的源码检验当时的 14 个构形换一个系统够不够用；X15 到 X17 就是照它指出的缺口补的）。
 
@@ -44,7 +44,7 @@
 |---|---|---|---|
 | [**X01 插件**](X01-plugin.md)<br>一个接口，多家实现，按规则选一家 | 同一件事有多种做法或多个提供方，怎样接进来，每次用哪一个？ | 内核：VFS 的 `file_operations`、驱动的匹配表加 `probe`、TCP 拥塞控制算法<br>业界：Spring `WebMvcConfigurer`、MySQL 存储引擎接口、Spark 数据源 `format("…")`、Redis `maxmemory-policy` | [S01 接口表](S01-ops-table.md)<br>[S02 注册与匹配表](S02-registry-match-table.md)<br>[S03 可切换策略](S03-switchable-policy.md)<br>[S04 认领链](S04-claim-chain.md) |
 | [**X02 自注册与装配**](X02-self-registration.md)<br>就地声明，集中收集，按序拉起 | 系统由许多部件组成：加一个部件要改几处？启动时谁先谁后？每个租户要不要各起一份？ | 内核：`module_init` 与各级 `*_initcall`、`-EPROBE_DEFER`、`pernet_operations`<br>业界：Spring `@Component` 扫描、Spring Boot 自动配置、Flask `@app.route()`、Celery `@app.task`、pytest 收集测试 | [S32 自注册](S32-self-registration.md)<br>[S14 依赖就绪与聚合装配](S14-deferred-readiness.md)<br>[S17 每租户实例](S17-per-tenant-instance.md) |
-| [**X03 表驱动**](X03-table-driven.md)<br>一行一个业务元素，加需求就是加一行 | 有一批同类的业务元素（操作、字段、规则、特例），彼此只是参数不同，怎样做到加一个只加一行？ | 内核：DRM 的 ioctl 表、`fs_parameter_spec`、nf_tables 规则、USB 的 quirk 表<br>业界：Spring MVC 请求映射、Bean Validation 注解、Redis 命令表、Kafka `ConfigDef` | [S24 操作定义表](S24-operation-table.md)<br>[S28 声明式字段表](S28-declarative-field-table.md)<br>[S23 规则表](S23-rule-table.md)<br>[S05 例外表](S05-quirk-table.md)<br>[S30 单一事实源](S30-single-source.md) |
+| [**X03 表驱动**](X03-table-driven.md)<br>一行一个业务元素，加需求就是加一行 | 有一批同类的业务元素（操作、字段、规则、特例、设置项），彼此只是参数不同，怎样做到加一个只加一行？ | 内核：DRM 的 ioctl 表、`fs_parameter_spec`、nf_tables 规则、USB 的 quirk 表<br>业界：Spring MVC 请求映射、Bean Validation 注解、Redis 命令表、Kafka `ConfigDef` | [S24 操作定义表](S24-operation-table.md)<br>[S28 声明式字段表](S28-declarative-field-table.md)<br>[S23 规则表](S23-rule-table.md)<br>[S05 例外表](S05-quirk-table.md)<br>[S50 分层取值](S50-layered-settings.md)<br>[S30 单一事实源](S30-single-source.md) |
 | [**X04 对接**](X04-integration.md)<br>各家不一样，先抹平再处理 | 外面有许多家（渠道、设备、客户端版本），格式、能力、版本各不相同，核心逻辑怎样只写一遍？ | 内核：`flow_rule`、网卡特性位 `NETIF_F_*`、`copy_struct_from_user`<br>业界：Spring 数据访问异常翻译、Kafka `ApiVersionsRequest`、Redis `HELLO 3`、Kafka Connect `Converter` | [S07 中立中间表示](S07-neutral-ir.md)<br>[S06 能力协商与回退](S06-capability-negotiation.md)<br>[S29 可扩展接口契约](S29-extensible-contract.md) |
 
 **流程：一件事分几步、往哪儿走**
@@ -53,7 +53,7 @@
 |---|---|---|---|
 | [**X05 步骤链与撤销**](X05-steps-and-undo.md)<br>按固定顺序一步步做，失败按相反顺序退回 | 一件事要分好几步完成：步骤的顺序谁定？中途失败时已经做了的怎么办？ | 内核：CPU 热插拔的状态阶梯、`devm_*` 资源托管<br>业界：Koa、Express 中间件、Django `MIDDLEWARE`、Spring 容器的 `refresh()`、Django 迁移的正向与反向 | [P01 顺序步骤链](examples/P01-myluncher.md)<br>[S08 可逆步骤梯](S08-reversible-step-ladder.md)<br>[S09 作用域资源](S09-scoped-resource.md) |
 | [**X06 先验后提交**](X06-prepare-then-commit.md)<br>先在一边准备好、全部检查通过，再一次性生效 | 一次改动涉及多处或多方，怎样保证要么全部生效，要么像没发生过？ | 内核：DRM 原子提交、`prepare_creds` 与 `commit_creds`、cgroup 的 `can_attach`<br>业界：MySQL `XA PREPARE`、`XA COMMIT`、Kafka 事务、Django `transaction.atomic()`、Redis RDB 先写临时文件再改名 | [S11 校验后原子提交](S11-validate-then-commit.md)<br>[S10 三段式协商](S10-three-phase-negotiation.md) |
-| [**X07 重试与升级**](X07-retry-and-escalate.md)<br>失败或冲突之后，由框架决定再试几次、换什么手段 | 操作可能失败，也可能和别人撞车：谁来决定再试、试几次、不行了怎么办？ | 内核：内存分配慢路径、SCSI 错误恢复、`read_seqretry`<br>业界：Spring Retry、JPA `@Version` 乐观锁、Redis `WATCH`、`MULTI`、`EXEC`、MySQL 死锁后重试 | [S13 乐观重试环](S13-optimistic-retry.md)<br>[S12 升级阶梯](S12-escalation-ladder.md) |
+| [**X07 重试与升级**](X07-retry-and-escalate.md)<br>失败或冲突之后，由框架决定再试几次、换什么手段 | 操作可能失败，也可能和别人撞车：谁来决定再试、试几次、不行了怎么办？ | 内核：内存分配慢路径、SCSI 错误恢复、`read_seqretry`、NFS 出错后的延迟重发<br>业界：Spring Retry、JPA `@Version` 乐观锁、Redis `WATCH`、`MULTI`、`EXEC`、MySQL 死锁后重试 | [S13 乐观重试环](S13-optimistic-retry.md)<br>[S44 退避重试](S44-backoff-retry.md)<br>[S12 升级阶梯](S12-escalation-ladder.md)<br>[S45 熔断与回退](S45-circuit-breaker.md)<br>[S46 死信转存](S46-dead-letter.md) |
 | [**X08 状态机**](X08-state-machine.md)<br>对象在有限个状态之间按规定的路线流转 | 一个业务对象有明确的几个状态：什么状态下允许什么操作？谁能把它推到下一个状态？ | 内核：TCP 连接状态、USB Type-C 的 TCPM、SCSI 设备状态；只认一次的凭据见 IPsec 的防重放窗口、DRM 的认证号<br>业界：Spring Statemachine、`KafkaStreams.State`、Promise 的三种状态、XState | [P02 状态机](examples/P02-statemachine.md)<br>[S42 一次性凭据](S42-one-time-credential.md) |
 | [**X09 数据流图**](X09-dataflow-graph.md)<br>数据一批批流过由节点连成的图 | 大量数据要依次经过清洗、关联、汇总等环节，怎样把流程图直接变成代码，并让缓冲、并行、背压由框架负责？ | 内核：媒体控制器的实体与链路、音频 DAPM 路径图、`iomap_iter`<br>业界：Reactor `Flux`、Kafka Streams `Topology`、Node.js Stream 的 `pipe()`、Spark 的 DAG | [P03 数据流图](examples/P03-pipeliner.md) |
 | [**X15 恢复与对账**](X15-recovery-and-reconcile.md)<br>做到一半进程没了，回来能接着做完或撤干净 | 一件事做到一半，进程没了（宕机、重启、发布）：回来以后怎样知道做到哪儿了，怎样接着做完或撤干净？ | 内核：XFS 的延迟操作日志、ext4 的孤儿 inode 链、网卡特性的 `wanted_features`<br>业界：MySQL 的 redo log、Redis 的 AOF、Flyway 启动时只跑缺的迁移、Elasticsearch 的 translog | [S33 意图日志与重放](S33-intent-log-replay.md)<br>[S34 待办标记与重做](S34-dirty-mark-redo.md)<br>[S35 期望状态对账](S35-desired-state-reconcile.md) |
@@ -72,7 +72,7 @@
 | 构形 | 回答的问题 | 你在哪儿见过 | 变体 |
 |---|---|---|---|
 | [**X12 钩子**](X12-hooks.md)<br>主流程在固定的点上调用别人登记的回调：通知，或者拦截 | 主流程走到某些关键点时，别的模块要知情、要插手、甚至要否决：怎样让它们接进来而不改主流程？ | 内核：通知链、LSM 安全钩子、netfilter 钩子；先缺省后定制见 SCSI 的设备配置回调、spi-nor 的参数修正钩子<br>业界：Spring `@EventListener`、Spring MVC `HandlerInterceptor`、Spring Security 过滤器链、Express 中间件的 `next()` | [S20 事件通知链](S20-notifier-chain.md)<br>[S22 钩子点与裁决栈](S22-hook-verdict-stack.md)<br>[S41 同接口套层](S41-wrapper-stack.md)<br>[S43 先缺省后定制](S43-defaults-then-customize.md) |
-| [**X13 限额与流控**](X13-limits-and-backpressure.md)<br>资源有限时，谁能用多少、快满了怎么办 | 资源（钱、库存、并发、内存、队列）有限：怎样分给各层各方？怎样记账？快到头时怎样让上游慢下来？ | 内核：内存 cgroup 的 `page_counter`、发送队列的停与醒、PM QoS<br>业界：Node.js `write()` 返回 false 与 `drain`、Reactor `limitRate(highTide, lowTide)`、InnoDB 脏页水位、Elasticsearch 分级熔断器 | [S26 层级配额记账](S26-hierarchical-charge.md)<br>[S27 双水位背压](S27-watermark-backpressure.md)<br>[S25 约束聚合](S25-constraint-aggregation.md) |
+| [**X13 限额与流控**](X13-limits-and-backpressure.md)<br>资源有限时，谁能用多少、快满了怎么办 | 资源（钱、库存、并发、内存、队列）有限：怎样分给各层各方？怎样记账？快到头时怎样让上游慢下来？单位时间几次、同时几个、单次多大，各在哪里卡？ | 内核：内存 cgroup 的 `page_counter`、发送队列的停与醒、PM QoS、块层请求标签、netfilter 的限速匹配<br>业界：Node.js `write()` 返回 false 与 `drain`、Reactor `limitRate(highTide, lowTide)`、InnoDB 脏页水位、Elasticsearch 分级熔断器 | [S26 层级配额记账](S26-hierarchical-charge.md)<br>[S27 双水位背压](S27-watermark-backpressure.md)<br>[S47 按键限速](S47-rate-limit.md)<br>[S48 并发名额](S48-concurrency-permits.md)<br>[S49 硬上限](S49-hard-cap.md)<br>[S51 按权重分配](S51-weighted-share.md)<br>[S25 约束聚合](S25-constraint-aggregation.md) |
 | [**X14 上下文契约**](X14-context-contract.md)<br>把「什么场合能调我」写成声明，让工具检查 | 一段代码只能在特定前提下调用（在事务里、持有某把锁、在特定线程上、已登录、有租户上下文）：怎样不靠口口相传？ | 内核：`might_sleep()`、`lockdep_assert_held()`、`__guarded_by`<br>业界：Spring `Propagation.MANDATORY`、Reactor 的 `block()` 检查、React Hooks 规则、Django `SynchronousOnlyOperation` | [S31 上下文契约](S31-context-contract.md) |
 <!-- gen:catalog:end -->
 
@@ -242,6 +242,13 @@
 - S42：「判断和标记一步完成」「先验真再标记」内核里 4 家都有，证据是硬的；但六步流程没有一家全有，「自己发出去、回来取走」只有密钥环和 DRM 两家，「第二次来连带作废」「只存摘要」内核里没有。整套做法主要来自 Spring Security。
 - S43：内核里 5 家，五步全有的只有 SCSI（收口借的是块层的校验）；「回调只在对象公开之前跑」只有 SCSI、spi-nor、网络设备三家守，libata 和 ASoC 之后还会再跑；每层只有一个槽位，没有开放清单，「两方改同一项怎么办」「锁定项」「记来源」内核里没有，来自对照 Spring 时的归纳。
 
+- S44：归类、上限、间隔递增、收场这条主干内核 6 家都有，证据是硬的；间隔加抖动内核里只零星见到，「结果不明先查」「进程中途退出怎么办」内核里没有对应物，这几条来自对照 Spring 时的归纳。
+- S45：「失败后跳过、走另一条路」内核 5 家一致；「半开时只放固定个数的真实请求」这 5 家没有一家做到，这一步和备用结果的规矩来自对照 Spring Cloud 时的归纳。
+- S46：内核 4 家只有局部对应，没有一家六步走全；内核记下的多是「哪里坏了」，不是「哪件事没做成」，「重投」内核里没有。这张卡的规矩主要来自 Spring Cloud 的死信，是这一批里内核证据最薄的一张。
+- S47：扣减和判断一步完成、补满有封顶，内核多家一致；「按键各建一份、闲了回收」只有网络一家做全，内核也没有统一的限额框架。
+- S49：「超了返回错误、这次不算数」内核 4 家一致；把超了哪一项告诉调用方的只有 BPF 校验器一家，「启动时校验配置值」内核里基本没有对应物。
+- S50：「按固定次序取最优先的那个」内核 5 家都有；「合并后整份校验」只有 ext4 做了，「能查出是哪层定的」只有 3 家做了一部分，「必填项没给就报错」内核里没见到。
+
 另外，X08 状态机和 X09 数据流图来自作者自己的仓库，不是从内核提炼的：内核里状态机很多，但几乎没有通用的状态机引擎；数据流图在内核里只有零散的片段。两页的「Linux 内核里」一节如实写了这一点。
 
 ## 2026-12-16 增补了什么
@@ -270,6 +277,27 @@
 同时做了的：两页源码走读、两张图；`formal/` 里 X08 加 19 条检查、X12 加 27 条（总数从 519 到 565），检查器查出的三处已回写到卡上；`compare/` 里 Spring 一页加 2 行，Spring Boot 一页改挂 1 行、加 1 行；`archs/` 里三个项目原来标成「新写法」的条目改归这两个变体。
 
 当时没有做的两件事，同一天稍后补上了：另外七类软件（Redis、Kafka、MySQL、Node.js、Python、Spark、Elasticsearch）的对照表为这两个变体补了 26 行；PostgreSQL 和 Kubernetes 的覆盖分析按 17 个构形重新归了一遍。结果和核对情况见本页末尾「核对状态」。
+
+## 2026-12-25 第二次增补了什么
+
+目录从 46 个变体增补到 54 个，构形还是 17 个。起因是同一天对照完的 Spring Cloud 2026.0.1：[那一批的报告](../archs/spring-cloud/report.md#可以改规格卡的地方)列了 9 条可以改规格卡的地方。重试、限额、设置分层这几类写法，在四批对照里一直只能挂「新写法」，例子页已经攒了 20 页。这次回内核核对证据，8 种升格成变体，另外几条改在旧卡上。
+
+| 增补的 | 起因：四批对照里归过来的 | 内核证据 |
+|---|---|---|
+| X07 重试与升级下的 [S44 退避重试](S44-backoff-retry.md) | 14 条（2 条贴合、12 条部分） | 6 家，置信度高 |
+| X07 下的 [S45 熔断与回退](S45-circuit-breaker.md) | 3 条（都是部分） | 5 家，置信度中 |
+| X07 下的 [S46 死信转存](S46-dead-letter.md) | 2 条（都是部分） | 4 家只有局部对应，置信度低，见上一节 |
+| X13 限额与流控下的 [S47 按键限速](S47-rate-limit.md) | 2 条（都是部分）；原候选 C24 令牌桶 | 4 家，置信度中 |
+| X13 下的 [S48 并发名额](S48-concurrency-permits.md) | 7 条（1 条贴合、6 条部分） | 5 家，置信度高 |
+| X13 下的 [S49 硬上限](S49-hard-cap.md) | 10 条（都是部分） | 4 家，置信度中 |
+| X13 下的 [S51 按权重分配](S51-weighted-share.md) | 2 条（都是部分，原来判的是对不上） | 4 家，置信度高 |
+| X03 表驱动下的 [S50 分层取值](S50-layered-settings.md) | 14 条（都是部分） | 5 家，置信度中 |
+
+改在旧卡上的：[S37 心跳与租约](S37-heartbeat-lease.md)补了两种站位（被盯的一方自己怎么续、盯着的一方主动去探），卡和走读页都加了内核证据；S02 和 S04、S15、S20、S43 各补了分界或一条说明；S13、S26、S27 里原来写「还没有规格卡」的地方改成指到新变体。X03、X07、X13、X16 四页构形页的手写部分跟着补了。
+
+同时做了的：8 页源码走读、8 张图；`formal/` 里 X03、X07、X13、X16 四个文件加了检查，查出的地方回写到卡上；`compare/` 九类软件的对照表为这 8 个变体补了 118 行；`archs/` 里四批原来标成「新写法」或挂在别的变体下的 54 条改归这 8 个变体，20 页例子页跟着改了名。条数和核对情况见本页末尾「核对状态」。
+
+没有做的：[覆盖分析](coverage/README.md)没有按这 8 个变体重新归类，它用的仍是加之前的 46 个变体。
 
 ## 规格卡模板
 
@@ -384,6 +412,17 @@
 - **两页构形页的独立复核**：X08、X12 两页为 S42、S43 补的文字，各请另一个模型逐句回内核源码核对。X08 页核对 37 处，查出 15 处（2 处是错，7 处说得不准，6 处可以写得更清楚）；X12 页核对 31 处，查出 7 处（3 处是错，2 处说得不准，2 处可以写得更清楚）。每一处都再回源确认属实后才改，22 处全部改了；连带改了 S43 卡 3 处、S43 走读页 2 处、S42 卡 1 处、Spring 对照页 1 行、`catalog.json` 2 处。改完以后两张卡、两页走读、两页构形页重新通过 `tools/cite_check.py` 和 `tools/excerpt_check.py`。
 - **另外七类软件的对照表**：每类软件先由一个 agent 查官方文档和发布标签上的源码写出候选，再由另一个 agent 逐行打开出处独立核对。候选共 34 行，核对后保留 27 行（其中改写 20 行），删除 7 行；收录时又去掉 1 行（Redis 的启动配置层层覆盖：只有配置分层、没有回调，和 MySQL 页被删的那一行是同一种情况，统一不收），另有 6 行改了措辞、没有加事实。最后进表的是 26 行：S42 一次性凭据 10 行（MySQL 1、Node.js 4、Python 4、Elasticsearch 1），S43 先缺省后定制 16 行（Kafka 2、MySQL 3、Node.js 4、Python 4、Spark 1、Elasticsearch 2）；26 行里 12 行标的是「部分对应」。没有对上的：Redis 两个变体都没有，Kafka、Spark 没有 S42，原因写在各页「没有对上的」一节。九类软件的对照表现在一共 486 行。26 行的 88 个出处链接逐个请求过：84 个正常返回，4 个是 MySQL 参考手册的页面，对直接抓取返回 403，这是那一页一直有的情况。
 - **覆盖分析按 17 个构形重新归类**：同样的 1,204 条机制，由另外两位归类者按现在的目录各自重新归类，191 条分歧交裁决；第一轮的数据和表格没有动，第二轮的原始判定存在 `coverage/data/r2/`，表格由 `tools/coverage_build.py` 生成并通过它的 `--check`，两套源码按登记的提交号下载后 4,750 个源码位置全部核对得上。结果：归进构形的条数几乎没变（877 条到 875 条），新增的三个构形接住 114 条，其中 53 条是从别的构形挪过来的；第一轮估算会补进来的 80 条有 67 条归进了构形；两位都说贴合的从 303 条变成 227 条，没有上去；S42 一条也没有命中，S43 命中 5 条、都是勉强。**两轮的百分比不能直接比**：这一轮的归类者把 245 条判成「不计入」（第一轮 116 条），分母小了，宽口径 91.2% 不能和第一轮的 80.6% 放在一起读。这一轮还是回头考原题（新增的构形本来就是照这两套源码的缺口补的，规格卡里点名了其中 29 条），归类者拿到的每条机制的信息也比第一轮少。细数和局限见[那一页](coverage/README.md#2026-12-25-按-17-个构形重新归类)。
+
+2026-12-25 第二次增补（S44 到 S51 八个变体，S37 补两种站位）之后的状态：
+
+- **`路径:行号` 引用**：8 张新卡 588 条，8 页新走读 146 条。连同原来的，51 张规格卡、17 页构形页、54 页走读和三份配套文档共 125 个文件、6,918 条，全部通过 `tools/cite_check.py`，四类错误都是 0。
+- **代码摘录**：8 页新走读共 90 个代码块、730 行代码，S37 的走读页补了两节、8 个代码块，全部通过 `tools/excerpt_check.py`；连同原来的，54 页走读一共 594 个代码块。
+- **规格卡**：写卡时逐条回源并通过脚本核对。写完后每张卡各请另一位做了独立的第二遍核对，逐条回源，不带行号的句子也看：8 张卡共查出 142 处（S44 20、S45 16、S46 22、S47 16、S48 17、S49 19、S50 13、S51 19），其中 40 处是错，其余是说得比源码强或可以写得更清楚。每一处都再回源确认属实后才改，记在各卡第 8 节末尾。S37 补的两种站位同样核了一遍：卡上查出 11 处（3 处是错），走读页新补的两节查出 7 处（1 处是错）。
+- **构形页**：X03、X07、X13、X16 四页为新变体补的文字，各请另一位逐句回源核对，共核对 218 处，查出 23 处（14 处说得不准、9 处可以写得更清楚，没有错的），全部改了。
+- **形式检查**：X03 加 51 条（42 到 93），X07 加 133 条（23 到 156），X13 加 102 条（18 到 120），X16 加 26 条（31 到 57），穷举重跑全部和预期一致，全仓合计 877 条。检查器查出的地方回写到卡上：S37 5 处、S44 4 处、S45 3 处、S46 4 处、S50 8 处、S47 3 处、S48 4 处、S49 1 处、S51 5 处，一共 37 处，大多落在标「迁移新增」的那一半规则上，各卡第 8 节有记录。其中几处是卡上原来说得不对的：S44「用完后的处置只调一次」做不到，S46「次数从头数」会让弄崩进程的那条永远进不了死信，S47「把负的时间差当 0」不够，S51「用完之后才记账」和「对权重总和取余」各被反例推翻。
+- **业界对照**：九类软件各由一位查官方文档和发布标签上的源码写出候选，再由另一位逐行打开出处独立核对。候选共 125 行，核对后保留 118 行（其中改写 74 行），删除 7 行。118 行里 20 行是把原来挂在别的变体下的行改挂过来，98 行是新加的，九张对照表从 486 行变成 584 行；118 行里 92 行标的是「部分对应」。各变体行数：S44 24、S45 6、S46 12、S47 11、S48 21、S49 22、S50 16、S51 6。新行的出处链接逐个请求过，没有打不开的。
+- **`archs/` 里改归这 8 个变体的 54 条**（3 条贴合、51 条部分），加上 S37 下重写了「差在哪」的 11 条：先通过 `tools/arch_flow.py` 等脚本，再由没有参与改归的人逐条对照框架源码复核这 65 条。没有一条被判为归错；30 条按复核意见改了说法，其中 5 条由贴合降成部分。跟着改名的例子页 20 页；连同更早就有规格卡的 S42、S43 六页，一共 26 页的页尾「和规格卡不一样的地方」改成了对照规格卡，101 条，另请三位逐条核对卡上的规则编号和页里的说法，查出 23 处（8 处是错），已改。四批的生成、选型、归类、流程检查全部 0 处问题，241 页例子页的骨架重新编译通过。
+- **没有做的**：覆盖分析没有按新变体重新归类。26 页例子页只改了页尾，规则和骨架没有照新卡重写（只有一次性令牌那页的数据库版核销语句补了「未过期」条件）；页里和卡不一样的地方、业务代码该听谁的，都写在页尾那一节。新卡第 5 节的 Java 示意没有编译过。8 张新卡 208 到 230 行，其中 5 张比模板的 220 行略长；S37 补完两种站位后 284 行。
 
 没有核实的东西有四类，使用时要留意：
 

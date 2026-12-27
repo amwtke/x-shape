@@ -49,6 +49,7 @@
 - 和 X12 钩子：插件是「选一家来做」，钩子是「每一家都要过一遍」。
 - 和 X03 表驱动：各家要写各自的代码，用插件；各家只是参数不同，用表。
 - 和 X04 对接：X01 管怎么接进来，X04 管接进来以后格式、能力、版本的差异怎么抹平，两者常一起用。
+- S02 和 S04：看「归谁」的判断写在哪。钥匙是登记时声明的数据、由引擎查表，用 S02（能查重、能列清单、和登记先后无关）；每家自己写一段判断、引擎挨个问，用 S04。两段式的，外层 S02、里层 S04。
 
 ## 证据：这个框架里的全部实例
 
@@ -81,7 +82,7 @@
 - [会话固定保护模板（AbstractSessionFixationProtectionStrategy）](../x5/cases/Z13-10.md) `Z13-10` → X05/P01
 - [请求缓存：认证前存下请求，通过后回放一次（RequestCache / SavedRequest）](../x11/cases/Z14-05.md) `Z14-05` → X11/S19
 - [匹配器组合（AndRequestMatcher / OrRequestMatcher / Negated / RequestMatchers）](../x12/cases/Z14-07.md) `Z14-07` → X12/S22
-- [并发会话上限 ConcurrentSessionControlServerAuthenticationSuccessHandler / ServerMaximumSessionsExceededHandler](../x13/cases/Z15-26.md) `Z15-26` → X13/NEW
+- [并发会话上限 ConcurrentSessionControlServerAuthenticationSuccessHandler / ServerMaximumSessionsExceededHandler](../x13/cases/Z15-26.md) `Z15-26` → X13/S48
 - [可替换的请求校验器（Consumer<OAuth2AuthenticationContext> 与 DEFAULT_ 常量）](../x12/cases/Z17-03.md) `Z17-03` → X12/S22
 - [授权同意的可替换决策点（authorizationConsentRequired / authorizationConsentCustomizer）](../x12/cases/Z17-04.md) `Z17-04` → X12/S43
 - [授权服务器端点过滤器固定流程（OAuth2TokenEndpointFilter 等各 *EndpointFilter）](../x5/cases/Z18-01.md) `Z18-01` → X05/P01

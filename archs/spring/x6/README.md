@@ -43,6 +43,6 @@
 
 - [Quartz 作业与触发器的启动期登记 SchedulerAccessor](../x15/cases/Z06-21.md) `Z06-21` → X15/S35
 - [事务同步回调（TransactionSynchronization / TransactionSynchronizationManager，含响应式版与 JTA 适配）](../x11/cases/Z16-11.md) `Z16-11` → X11/S19
-- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/NEW
+- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/S44
 - [返回值编码模板 AbstractEncoderMethodReturnValueHandler](../x5/cases/Z19-20.md) `Z19-20` → X05/P01
 - [响应提交状态：提交后状态码和头不可改](../x8/cases/Z23-15.md) `Z23-15` → X08/P02

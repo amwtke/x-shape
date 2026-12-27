@@ -49,4 +49,4 @@
 
 - [路由表快照：缺了就取，收到刷新事件后台重建整体换上（CachingRouteLocator）](../x17/cases/Z12-06.md) `Z12-06` → X17/S39
 - [按路由元数据汇总跨域配置（CorsGatewayFilterApplicationListener）](../x17/cases/Z13-12.md) `Z13-12` → X17/S39
-- 按权重分流：WeightCalculatorFilter `Z16-12` → [对不上的](../out.md)
+- [按权重分流：WeightCalculatorFilter](../x13/cases/Z16-12.md) `Z16-12` → X13/S51

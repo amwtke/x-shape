@@ -1,10 +1,11 @@
 // -*- mode: Bluespec; -*-
-// 构形 X03「表驱动」的形式化描述。五个变体各一个模块：
+// 构形 X03「表驱动」的形式化描述。六个变体，前五个各一个模块，S50 分四个：
 //   OperationTable   S24 操作定义表（一行是一个对外的操作）
 //   FieldTable       S28 声明式字段表（一行是一个字段）
 //   RuleTable        S23 规则表（一行是一条「条件→动作」的规则）
 //   QuirkTable       S05 例外表（一行是一个例外）
 //   SingleSource     S30 单一事实源（一份表生成多处）
+//   LayeredMerge、LayerLoad、SnapshotSwap、ConcurrentReload   S50 分层取值
 //
 // 这份文件和任何编程语言、框架、存储都无关。它只说三件事：
 //   1. 业务要填什么（一张表，不同变体表的形状不同）；
@@ -804,6 +805,1387 @@ module Z_bad_table {
     HANDWRITTEN_ENUM = correctEnum, HANDWRITTEN_DOC = correctDoc, HANDWRITTEN_NAMES = correctNames).*
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// 变体 S50：分层取值
+//
+// 同一项设置几层都能给，按写死的次序决定用谁的，能查出是哪层定的。分成四个模块：
+//   LayeredMerge     一次合并：没设怎么表示、合并后校验、来源记录、各种启动检查
+//   LayerLoad        某一层取不到、空批、重启、落盘
+//   SnapshotSwap     合好以后怎么换上、业务处理中途换了版本、多个实例
+//   ConcurrentReload 两次重新合并同时进行、各层分开读
+// ═════════════════════════════════════════════════════════════════════════════
+
+module LayeredMerge {
+
+  // ───────────── 业务填的：项的登记和各层的内容（扩展点） ─────────────
+
+  // 三层，编号越大越优先：0 全公司、1 渠道组、2 商户。
+  // 一层交上来的一批：项名 → 值，-1 表示这层没给这一项。
+  type Batch = str -> int
+
+  const ITEMS: Set[str]                 // 登记过的项
+  const BATCHES: Set[Batch]             // 每一层可能交上来的内容
+  const BUILTIN: str -> int             // 内置缺省，-1 表示没有缺省（必填）
+  const WRITABLE: str -> Set[int]       // 每一项许哪些层写
+  const TOGETHER: Set[str]              // 必须出自同一层的一套项
+  const TYPO_LAYERS: Set[int]           // 哪些层可能写错项名
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  // 「是谁定的」这个查询里又写了一遍层的次序（从低到高）。和合并用的次序一致才对。
+  const ORIGIN_ORDER: List[int]
+  const ZERO_IS_UNSET: bool             // 把 0（空值）当成「没给」
+  const LAYER_PADS_DEFAULTS: bool       // 一层没给的项，拿内置缺省填满再交上来
+  // 跨项校验放在哪：
+  //   "merged"    对合并后的整份做
+  //   "per-layer" 每一层单独配上缺省各查一遍
+  //   "none"      不做
+  const VALIDATE: str
+  // 两项互相矛盾时：
+  //   "by-source"    都是显式写的就报错，有一项是缺省带来的就让缺省让步
+  //   "always-yield" 一律悄悄让步
+  //   "always-error" 一律报错
+  const CONFLICT_POLICY: str
+  const MARK_YIELD: bool                // 被让步改掉的项，来源记成「让步」而不是「内置缺省」
+  const CHECK_NAMES: bool               // 没登记的项名要拒绝
+  const REPORT_ALL: bool                // 启动时的问题一次列全
+  const CHECK_WRITABLE: bool            // 越层写要拒绝
+  const CHECK_TOGETHER: bool            // 成套的项缺了要拒绝
+  const FILL_REQUIRED: bool             // 必填项没人给时编一个空值顶上
+  const READ_DIRECT: bool               // 业务代码绕过合并结果，直接读最宽那一层
+
+  pure val LAYERS = [0, 1, 2]
+  pure val LAYER_SET = Set(0, 1, 2)
+  pure val NONE = -1                    // 值：没给；来源：内置缺省
+  pure val YIELDED = -2                 // 来源：缺省让步
+
+  // ───────────── 状态 ─────────────
+
+  type Result = {
+    ok: bool,
+    value: str -> int,
+    origin: str -> int,
+    winner: str -> int,
+    used: str -> int,      // 业务代码实际拿去用的值
+    errors: Set[str],
+  }
+  type State = { layers: int -> Batch, typo: Set[int], done: bool, out: Result }
+
+  var s: State
+
+  // ───────────── 事实（不看框架做了什么） ─────────────
+
+  pure def said(ls: int -> Batch, l: int, i: str): bool = ls.get(l).get(i) != NONE
+  pure def topSaid(ls: int -> Batch, i: str): int =
+    LAYERS.foldl(NONE, (acc, l) => if (said(ls, l, i)) l else acc)
+  pure def truth(ls: int -> Batch, i: str): int =
+    val t = topSaid(ls, i)
+    if (t == NONE) BUILTIN.get(i) else ls.get(t).get(i)
+
+  pure val HAS_NUMS = ITEMS.contains("timeout") and ITEMS.contains("attempts")
+  pure val HAS_FLAGS = ITEMS.contains("batch") and ITEMS.contains("sync")
+
+  // 跨项约束：超时乘次数不超过总时限
+  pure def tooLong(v: str -> int): bool = HAS_NUMS and v.get("timeout") * v.get("attempts") > 10
+  pure def clash(v: str -> int): bool = HAS_FLAGS and v.get("batch") == 1 and v.get("sync") == 1
+  pure def truthMap(ls: int -> Batch): str -> int = ITEMS.mapBy(i => truth(ls, i))
+  pure def explicitClash(ls: int -> Batch): bool =
+    clash(truthMap(ls)) and topSaid(ls, "batch") != NONE and topSaid(ls, "sync") != NONE
+  // 缺省开着的「攒批」本来就该给显式写的「逐笔落盘」让步
+  pure def shouldYield(ls: int -> Batch, i: str): bool =
+    i == "batch" and clash(truthMap(ls)) and topSaid(ls, "batch") == NONE
+
+  // 启动时本该挑出来的毛病
+  pure def nameProblems(typo: Set[int]): Set[str] =
+    typo.map(l => if (l == 0) "项名0" else if (l == 1) "项名1" else "项名2")
+  pure def writeProblems(ls: int -> Batch): Set[str] =
+    ITEMS.filter(i => LAYER_SET.exists(l => said(ls, l, i) and not(WRITABLE.get(i).contains(l))))
+      .map(i => if (i == "url") "越层url" else if (i == "key") "越层key" else "越层其它")
+  pure def togetherProblems(ls: int -> Batch): Set[str] =
+    if (LAYER_SET.exists(l => TOGETHER.exists(i => said(ls, l, i)) and TOGETHER.exists(i => not(said(ls, l, i)))))
+      Set("成套缺项") else Set()
+  pure def requiredProblems(ls: int -> Batch): Set[str] =
+    ITEMS.filter(i => BUILTIN.get(i) == NONE and topSaid(ls, i) == NONE)
+      .map(i => if (i == "url") "必填url" else if (i == "key") "必填key" else "必填其它")
+  pure def allProblems(ls: int -> Batch, typo: Set[int]): Set[str] =
+    nameProblems(typo).union(writeProblems(ls)).union(togetherProblems(ls)).union(requiredProblems(ls))
+
+  // 表自己合不合规，启动时就能查（R10~R13 的定义部分）：必填项至少有一层许写；
+  // 成套的几项，缺省要么都有要么都没有，许写的层一致。
+  pure val wellFormed = and {
+    ITEMS.forall(i => BUILTIN.get(i) == NONE implies WRITABLE.get(i) != Set()),
+    TOGETHER.forall(a => TOGETHER.forall(b => and {
+      (BUILTIN.get(a) == NONE) iff (BUILTIN.get(b) == NONE),
+      WRITABLE.get(a) == WRITABLE.get(b),
+    })),
+  }
+
+  // ───────────── 框架：固定的流程 ─────────────
+
+  // 一层交上来的内容
+  pure def submitted(ls: int -> Batch, l: int, i: str): int =
+    val v = ls.get(l).get(i)
+    if (v == NONE and LAYER_PADS_DEFAULTS) BUILTIN.get(i) else v
+  pure def counts(ls: int -> Batch, l: int, i: str): bool =
+    val v = submitted(ls, l, i)
+    v != NONE and not(ZERO_IS_UNSET and v == 0)
+
+  pure def merge(ls: int -> Batch, typo: Set[int]): Result = {
+    val winner = ITEMS.mapBy(i => LAYERS.foldl(NONE, (acc, l) => if (counts(ls, l, i)) l else acc))
+    val plain = ITEMS.mapBy(i =>
+      val w = winner.get(i)
+      if (w != NONE) submitted(ls, w, i)
+      else if (BUILTIN.get(i) == NONE and FILL_REQUIRED) 0
+      else BUILTIN.get(i))
+    val explicit = clash(plain) and winner.get("batch") != NONE and winner.get("sync") != NONE
+    val yieldItem =
+      if (not(clash(plain))) "无"
+      else if (CONFLICT_POLICY == "always-yield") "batch"
+      else if (CONFLICT_POLICY == "by-source" and not(explicit)) "batch"
+      else "无"
+    val value = ITEMS.mapBy(i => if (i == yieldItem) 0 else plain.get(i))
+    val origin = ITEMS.mapBy(i =>
+      if (i == yieldItem and MARK_YIELD) YIELDED
+      else ORIGIN_ORDER.foldl(NONE, (acc, l) => if (counts(ls, l, i)) l else acc))
+    val nameErr = if (CHECK_NAMES) nameProblems(typo) else Set()
+    val writeErr = if (CHECK_WRITABLE) writeProblems(ls) else Set()
+    val setErr = if (CHECK_TOGETHER) togetherProblems(ls) else Set()
+    val reqErr = if (FILL_REQUIRED) Set() else requiredProblems(ls)
+    // 只报第一类就停
+    val basic =
+      if (REPORT_ALL) nameErr.union(writeErr).union(setErr).union(reqErr)
+      else if (nameErr != Set()) nameErr
+      else if (writeErr != Set()) writeErr
+      else if (setErr != Set()) setErr
+      else reqErr
+    val perLayerBad = HAS_NUMS and LAYER_SET.exists(l =>
+      tooLong(ITEMS.mapBy(i => if (said(ls, l, i)) ls.get(l).get(i) else BUILTIN.get(i))))
+    val crossBad = if (VALIDATE == "merged") tooLong(value) else if (VALIDATE == "per-layer") perLayerBad else false
+    val conflictBad = clash(value)
+    val errors = basic.union(if (crossBad) Set("跨项超时限") else Set())
+      .union(if (conflictBad) Set("两项矛盾") else Set())
+    {
+      ok: errors == Set(),
+      value: value,
+      origin: origin,
+      winner: winner,
+      used: ITEMS.mapBy(i =>
+        if (READ_DIRECT) (if (said(ls, 0, i)) ls.get(0).get(i) else BUILTIN.get(i)) else value.get(i)),
+      errors: errors,
+    }
+  }
+
+  pure val EMPTY_RESULT = { ok: false, value: ITEMS.mapBy(i => -1), origin: ITEMS.mapBy(i => -1),
+    winner: ITEMS.mapBy(i => -1), used: ITEMS.mapBy(i => -1), errors: Set() }
+
+  action init = {
+    nondet b0 = BATCHES.oneOf()
+    nondet b1 = BATCHES.oneOf()
+    nondet b2 = BATCHES.oneOf()
+    nondet typo = TYPO_LAYERS.powerset().oneOf()
+    s' = { layers: Map(0 -> b0, 1 -> b1, 2 -> b2), typo: typo, done: false, out: EMPTY_RESULT }
+  }
+
+  action doMerge = all {
+    not(s.done),
+    s' = { ...s, done: true, out: merge(s.layers, s.typo) },
+  }
+
+  action step = any { doMerge, all { s.done, s' = s } }
+
+  // ───────────── 规则 ─────────────
+
+  val accepted = s.done and s.out.ok
+
+  /// R1、R3、R4：最优先的、真的给了这一项的那层说了算（0 也算给了）；没人给才轮到缺省。
+  val highestGivenWins = accepted implies ITEMS.forall(i =>
+    s.out.value.get(i) == (if (shouldYield(s.layers, i)) 0 else truth(s.layers, i)))
+
+  /// R1、R9：记下来的「哪层定的」，和实际生效的值对得上。
+  val originMatchesValue = accepted implies ITEMS.forall(i =>
+    val o = s.out.origin.get(i)
+    if (o >= 0) s.layers.get(o).get(i) == s.out.value.get(i)
+    else if (o == NONE) s.out.value.get(i) == BUILTIN.get(i)
+    else true)
+
+  /// R2：业务拿到的就是合并结果。
+  val businessSeesResolved = accepted implies ITEMS.forall(i => s.out.used.get(i) == s.out.value.get(i))
+
+  /// R7：生效的整份满足跨项约束。
+  val crossCheckHolds = accepted implies not(tooLong(s.out.value))
+
+  /// R7、R8：合起来本来合法的设置不该被拒绝。
+  val validSettingsAccepted = (s.done and allProblems(s.layers, s.typo) == Set()
+    and not(tooLong(truthMap(s.layers))) and not(explicitClash(s.layers))) implies s.out.ok
+
+  /// R10：写错项名启动失败。
+  val badNamesRejected = accepted implies s.typo == Set()
+
+  /// R10：被拒绝时，该挑的毛病一次列全。
+  val allProblemsReported = (s.done and not(s.out.ok))
+    implies allProblems(s.layers, s.typo).subseteq(s.out.errors)
+
+  /// R11：越层写启动失败。
+  val onlyAllowedLayersWrite = accepted implies writeProblems(s.layers) == Set()
+
+  /// R12：成套的几项出自同一层。
+  val togetherFromOneLayer = accepted implies
+    TOGETHER.forall(a => TOGETHER.forall(b => s.out.winner.get(a) == s.out.winner.get(b)))
+
+  /// R13：必填项没人给就启动失败，不编值。
+  val requiredNeverMadeUp = accepted implies requiredProblems(s.layers) == Set()
+
+  val allRules = and {
+    highestGivenWins, originMatchesValue, businessSeesResolved, crossCheckHolds, validSettingsAccepted,
+    badNamesRejected, allProblemsReported, onlyAllowedLayersWrite, togetherFromOneLayer, requiredNeverMadeUp,
+  }
+}
+
+// ───────────── 三套具体的项：支付渠道参数 ─────────────
+
+module PaySettings {
+  // 超时和次数：超时乘次数不超过 10。超时可以显式写 0。
+  pure val numItems = Set("timeout", "attempts")
+  pure val numBatches = tuples(Set(-1, 0, 4, 9), Set(-1, 1, 3))
+    .map(p => Map("timeout" -> p._1, "attempts" -> p._2))
+  pure val numBuiltin = Map("timeout" -> 4, "attempts" -> 2)
+  pure val numWritable = Map("timeout" -> Set(0, 1, 2), "attempts" -> Set(0, 1, 2))
+  // 地址和密钥：都必填、必须成套、商户层不许写
+  pure val pairItems = Set("url", "key")
+  pure val pairBatches = tuples(Set(-1, 1), Set(-1, 1)).map(p => Map("url" -> p._1, "key" -> p._2))
+  pure val pairBuiltin = Map("url" -> -1, "key" -> -1)
+  pure val pairWritable = Map("url" -> Set(0, 1), "key" -> Set(0, 1))
+  // 攒批（缺省开）和逐笔落盘（缺省关），两个不能同时开
+  pure val flagItems = Set("batch", "sync")
+  pure val flagBatches = tuples(Set(-1, 0, 1), Set(-1, 0, 1)).map(p => Map("batch" -> p._1, "sync" -> p._2))
+  pure val flagBuiltin = Map("batch" -> 1, "sync" -> 0)
+  pure val flagWritable = Map("batch" -> Set(0, 1, 2), "sync" -> Set(0, 1, 2))
+}
+
+// 全做对：超时和次数两项。
+module S50_ok_num {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = numItems,
+    BATCHES = numBatches,
+    BUILTIN = numBuiltin,
+    WRITABLE = numWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 全做对：地址和密钥两项，渠道组和商户层可能写错项名。
+module S50_ok_pair {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = pairItems,
+    BATCHES = pairBatches,
+    BUILTIN = pairBuiltin,
+    WRITABLE = pairWritable,
+    TOGETHER = Set("url", "key"),
+    TYPO_LAYERS = Set(1, 2),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 全做对：攒批和逐笔落盘两项。
+module S50_ok_flag {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = flagItems,
+    BATCHES = flagBatches,
+    BUILTIN = flagBuiltin,
+    WRITABLE = flagWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 「是谁定的」另写了一遍次序，写反了两层。
+module S50_origin_order {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = numItems,
+    BATCHES = numBatches,
+    BUILTIN = numBuiltin,
+    WRITABLE = numWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 2, 1],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 把显式写的 0 当成没给。
+module S50_zero_unset {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = numItems,
+    BATCHES = numBatches,
+    BUILTIN = numBuiltin,
+    WRITABLE = numWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = true,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 每层没给的项拿内置缺省填满再交。
+module S50_pads_defaults {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = numItems,
+    BATCHES = numBatches,
+    BUILTIN = numBuiltin,
+    WRITABLE = numWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = true,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 业务代码直接读全公司层。
+module S50_read_direct {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = numItems,
+    BATCHES = numBatches,
+    BUILTIN = numBuiltin,
+    WRITABLE = numWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = true).*
+}
+// 不做跨项校验。
+module S50_no_cross {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = numItems,
+    BATCHES = numBatches,
+    BUILTIN = numBuiltin,
+    WRITABLE = numWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "none",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 跨项校验放在合并前，每层配上缺省各查一遍。
+module S50_per_layer_check {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = numItems,
+    BATCHES = numBatches,
+    BUILTIN = numBuiltin,
+    WRITABLE = numWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "per-layer",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 两项矛盾时一律悄悄让步。
+module S50_always_yield {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = flagItems,
+    BATCHES = flagBatches,
+    BUILTIN = flagBuiltin,
+    WRITABLE = flagWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "always-yield",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 两项矛盾时一律报错。
+module S50_always_error {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = flagItems,
+    BATCHES = flagBatches,
+    BUILTIN = flagBuiltin,
+    WRITABLE = flagWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "always-error",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 缺省让步了，来源仍记成「内置缺省」。
+module S50_yield_unmarked {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = flagItems,
+    BATCHES = flagBatches,
+    BUILTIN = flagBuiltin,
+    WRITABLE = flagWritable,
+    TOGETHER = Set(),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = false,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 不认识的项名静默忽略。
+module S50_no_name_check {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = pairItems,
+    BATCHES = pairBatches,
+    BUILTIN = pairBuiltin,
+    WRITABLE = pairWritable,
+    TOGETHER = Set("url", "key"),
+    TYPO_LAYERS = Set(1, 2),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = false,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 报出第一类问题就停。
+module S50_report_first {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = pairItems,
+    BATCHES = pairBatches,
+    BUILTIN = pairBuiltin,
+    WRITABLE = pairWritable,
+    TOGETHER = Set("url", "key"),
+    TYPO_LAYERS = Set(1, 2),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = false,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 越层写不拦。
+module S50_no_writable_check {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = pairItems,
+    BATCHES = pairBatches,
+    BUILTIN = pairBuiltin,
+    WRITABLE = pairWritable,
+    TOGETHER = Set("url", "key"),
+    TYPO_LAYERS = Set(1, 2),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = false,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 成套缺项不拦。
+module S50_no_together_check {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = pairItems,
+    BATCHES = pairBatches,
+    BUILTIN = pairBuiltin,
+    WRITABLE = pairWritable,
+    TOGETHER = Set("url", "key"),
+    TYPO_LAYERS = Set(1, 2),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = false,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+// 必填项没人给时编一个空值。
+module S50_fill_required {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = pairItems,
+    BATCHES = pairBatches,
+    BUILTIN = pairBuiltin,
+    WRITABLE = pairWritable,
+    TOGETHER = Set("url", "key"),
+    TYPO_LAYERS = Set(1, 2),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = true,
+    READ_DIRECT = false).*
+}
+// 定义写错：必填的地址没有任何层许写。
+module S50_bad_def {
+  import PaySettings.*
+  import LayeredMerge(
+    ITEMS = pairItems,
+    BATCHES = pairBatches,
+    BUILTIN = pairBuiltin,
+    WRITABLE = Map("url" -> Set(), "key" -> Set(0, 1)),
+    TOGETHER = Set("url", "key"),
+    TYPO_LAYERS = Set(),
+    ORIGIN_ORDER = [0, 1, 2],
+    ZERO_IS_UNSET = false,
+    LAYER_PADS_DEFAULTS = false,
+    VALIDATE = "merged",
+    CONFLICT_POLICY = "by-source",
+    MARK_YIELD = true,
+    CHECK_NAMES = true,
+    REPORT_ALL = true,
+    CHECK_WRITABLE = true,
+    CHECK_TOGETHER = true,
+    FILL_REQUIRED = false,
+    READ_DIRECT = false).*
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// S50 之二：某一层取不到、空批、重启
+// ═════════════════════════════════════════════════════════════════════════════
+
+module LayerLoad {
+
+  // 一项和钱有关的设置「单笔限额」。下层是随程序发布的缺省（100，永远读得到），
+  // 上层是远端后台（会挂）。运营在后台只会做两种操作：把限额收紧到 5，或清除自己的设置。
+
+  // ───────────── 业务填的：这一层声明的失败档位（扩展点） ─────────────
+
+  const MODE: str                 // "required" 必需 | "skip" 可跳过 | "keep-last" 沿用上次
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  const ERROR_AS_ABSENT: bool     // 取数出错当成「这层没给」
+  const RECORD_SKIP: bool         // 没读到远端时，结果里有没有留下记号
+  const HAS_TIMEOUT: bool         // 取数有没有时限
+  const RANGE_CHECK: bool         // 取回来的值超范围算不算这层失败
+  // 远端交回空批怎么认：
+  //   "failure"   一律算这层失败
+  //   "absent"    一律当成这层没给
+  //   "confirmed" 来源另给「确实一项都没有」的记号：带记号的算没给，不带的算失败
+  const EMPTY_MEANS: str
+  const PATCH_IN_PLACE: bool      // 远端删掉一项时只改交上来的项，旧值留在原处
+  const NOLAST: str               // 沿用上次，但手里没有上次："fail" 不启动 | "skip" 当可跳过
+  const ON_REFRESH_SKIP: str      // 可跳过的层刷新时取不到："keep-old" 保留现在这份 | "drop" 跳过它重新合
+  // 上次成功的那批存不存盘："none" 只在内存 | "after-use" 先启用后存 | "before-use" 先存后启用
+  const PERSIST: str
+  const CRASHES: int              // 进程最多死几次
+
+  pure val BASE = 100
+  pure val CLEARED = -1           // 远端确实没有这一项
+  pure val NOTHING = -2           // 手里没有任何一批
+  pure val BAD = 999              // 超范围的值
+
+  // ───────────── 状态 ─────────────
+
+  // 版本：远端每改一次加一。-1 表示这份结果里没有用到远端的任何内容。
+  type Batch = { v: int, ver: int }
+  type State = {
+    src: int, srcVer: int,        // 远端此刻的内容
+    limit: int, ver: int,         // 现在生效的限额和它依据的远端版本；limit 为 0 表示没在服务
+    mem: Batch, disk: Batch,
+    fetching: bool, hung: bool, waited: int,
+    persisting: bool, applying: bool, pending: Batch,   // 两步之间
+    degraded: bool,               // 结果里记着「远端没读到」
+    lastFault: bool,              // 事实：最近一次取数是坏的
+    sawCleared: bool,             // 事实：最近一次取数如实读到「已清除」
+    maxApplied: int,              // 事实：真正生效过的最新远端版本
+    changes: int, fetches: int, crashes: int,
+  }
+
+  var s: State
+
+  pure val NO_BATCH = { v: -2, ver: -1 }
+
+  pure def effective(v: int): int = if (v == CLEARED) BASE else v
+
+  action init = s' = {
+    src: 10, srcVer: 0, limit: 0, ver: -1, mem: NO_BATCH, disk: NO_BATCH,
+    fetching: false, hung: false, waited: 0, persisting: false, applying: false, pending: NO_BATCH,
+    degraded: false, lastFault: false, sawCleared: false, maxApplied: -1,
+    changes: 2, fetches: 3, crashes: CRASHES,
+  }
+
+  action adminChange = {
+    nondet v = Set(5, CLEARED).oneOf()
+    all {
+      s.changes > 0, v != s.src,
+      s' = { ...s, src: v, srcVer: s.srcVer + 1, changes: s.changes - 1 },
+    }
+  }
+
+  val busy = s.fetching or s.persisting or s.applying
+
+  // 启动或刷新：开始取远端这一层
+  action startFetch = {
+    nondet hang = Set(true, false).oneOf()
+    all {
+      not(busy), s.fetches > 0,
+      s' = { ...s, fetching: true, hung: hang, waited: 0, fetches: s.fetches - 1 },
+    }
+  }
+
+  action tick = all {
+    s.fetching, s.hung, s.waited < 3,
+    HAS_TIMEOUT implies s.waited < 2,
+    s' = { ...s, waited: s.waited + 1 },
+  }
+
+  // 生效这一步
+  pure def use(st: State, limit: int, ver: int, deg: bool): State =
+    { ...st, limit: limit, ver: ver, degraded: deg,
+      maxApplied: if (ver > st.maxApplied) ver else st.maxApplied }
+
+  // 读到了一批：按落盘顺序启用
+  pure def succeed(st: State, b: Batch): State = {
+    val keepOld = PATCH_IN_PLACE and b.v == CLEARED and st.limit != 0
+    val lim = if (keepOld) st.limit else effective(b.v)
+    val withMem = { ...st, mem: b }
+    if (PERSIST == "before-use") { ...withMem, persisting: true, pending: b }
+    else if (PERSIST == "after-use") { ...use(withMem, lim, b.ver, false), persisting: true, pending: b }
+    else use(withMem, lim, b.ver, false)
+  }
+
+  // 这层取不到：按声明的档位办
+  pure def onFail(st: State): State = {
+    val last = if (st.mem.v != NOTHING) st.mem else st.disk
+    val running = st.limit != 0
+    if (MODE == "required") { ...st, degraded: running }   // 启动时不起来；运行中保留现在这份
+    else if (MODE == "skip")
+      if (running and ON_REFRESH_SKIP == "keep-old") { ...st, degraded: RECORD_SKIP }
+      else use(st, BASE, -1, RECORD_SKIP)
+    else
+      if (last.v != NOTHING) use(st, effective(last.v), last.ver, RECORD_SKIP)
+      else if (NOLAST == "skip") use(st, BASE, -1, RECORD_SKIP)
+      else { ...st, degraded: running }
+  }
+
+  action completeFetch = {
+    // 远端这次的表现：如实回答、报错、出毛病交回空批、交回超范围的值
+    nondet how = Set("ok", "error", "bogus-empty", "bad").oneOf()
+    val timedOut = s.hung and s.waited >= 2
+    val kind = if (timedOut) "error" else how
+    val realClear = kind == "ok" and s.src == CLEARED
+    val fault = kind != "ok"
+    val got: Batch =
+      if (kind == "ok" and s.src != CLEARED) { v: s.src, ver: s.srcVer }
+      else if (realClear and EMPTY_MEANS != "failure") { v: CLEARED, ver: s.srcVer }
+      else if (kind == "bogus-empty" and EMPTY_MEANS == "absent") { v: CLEARED, ver: -1 }
+      else if (kind == "bad" and not(RANGE_CHECK)) { v: BAD, ver: s.srcVer }
+      else if (kind == "error" and ERROR_AS_ABSENT) { v: CLEARED, ver: -1 }
+      else NO_BATCH
+    val st = { ...s, fetching: false, lastFault: fault, sawCleared: realClear }
+    all {
+      s.fetching,
+      timedOut or not(s.hung),
+      s' = if (got.v == NOTHING) onFail(st) else succeed(st, got),
+    }
+  }
+
+  // 落盘那一步。先存后启用时，存完再启用。
+  action persist = all {
+    s.persisting,
+    s' = if (PERSIST == "before-use") { ...s, persisting: false, applying: true, disk: s.pending }
+         else { ...s, persisting: false, disk: s.pending },
+  }
+
+  action apply = {
+    val keepOld = PATCH_IN_PLACE and s.pending.v == CLEARED and s.limit != 0
+    all {
+      s.applying,
+      s' = { ...use(s, if (keepOld) s.limit else effective(s.pending.v), s.pending.ver, false),
+             applying: false },
+    }
+  }
+
+  // 进程死掉重启：内存全没，盘和远端还在
+  action crash = all {
+    s.crashes > 0,
+    s' = { ...s, limit: 0, ver: -1, mem: NO_BATCH, fetching: false, hung: false, waited: 0,
+           persisting: false, applying: false, pending: NO_BATCH, degraded: false,
+           lastFault: false, sawCleared: false, crashes: s.crashes - 1 },
+  }
+
+  action step = any {
+    adminChange, startFetch, tick, completeFetch, persist, apply, crash,
+    all { s.fetches == 0, not(busy), s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  val serving = s.limit != 0
+
+  /// R5：取数出了问题还在服务，结果里要看得出远端没读到。
+  val failureNotSilent = (serving and s.lastFault and not(busy)) implies s.degraded
+
+  /// R6：声明了「必需」的层，没读到过就不服务。
+  val requiredNeverRunsWithout = (MODE == "required" and serving) implies s.ver >= 0
+
+  /// R14：取数有时限，挂住的来源不能让启动一直等。
+  val fetchNeverHangs = s.waited < 3
+
+  /// R14：超范围的值不生效。
+  val activeInRange = s.limit <= BASE
+
+  /// R15 和落地时要定的事：生效过的远端设置，不会因为取不到或重启而退回更旧的。
+  val neverRollsBack = serving implies s.ver >= s.maxApplied
+
+  /// 第 2 节「删掉某层的一项」：如实读到远端已清除，之后生效的就是下一层的值。
+  val deletionTakesEffect = (serving and s.sawCleared and not(busy)) implies s.limit == BASE
+
+  val allRules = and {
+    failureNotSilent, requiredNeverRunsWithout, fetchNeverHangs, activeInRange, neverRollsBack,
+    deletionTakesEffect,
+  }
+}
+
+// 全做对：远端层必需。
+module S50_load_required_ok {
+  import LayerLoad(
+    MODE = "required",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 全做对：远端层沿用上次，上次的那批先存盘再启用，什么都没有就不启动。
+module S50_load_keep_ok {
+  import LayerLoad(
+    MODE = "keep-last",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 沿用上次、只放内存，但手里没有上次时不启动。
+module S50_load_keep_memory {
+  import LayerLoad(
+    MODE = "keep-last",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "none",
+    CRASHES = 1).*
+}
+// 可跳过的层，刷新时取不到保留现在这份，进程不死。
+module S50_load_skip_no_restart {
+  import LayerLoad(
+    MODE = "skip",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 0).*
+}
+// 同上，但进程会重启。
+module S50_load_skip_restart {
+  import LayerLoad(
+    MODE = "skip",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 可跳过的层刷新时取不到，就跳过它重新合。
+module S50_load_skip_on_refresh {
+  import LayerLoad(
+    MODE = "skip",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "drop",
+    PERSIST = "before-use",
+    CRASHES = 0).*
+}
+// 取数出错当成这层没给。
+module S50_load_error_as_absent {
+  import LayerLoad(
+    MODE = "required",
+    ERROR_AS_ABSENT = true,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 跳过了但不留记号。
+module S50_load_skip_unrecorded {
+  import LayerLoad(
+    MODE = "skip",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = false,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 取数没有时限。
+module S50_load_no_timeout {
+  import LayerLoad(
+    MODE = "required",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = false,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 取回来的值不查范围。
+module S50_load_no_range {
+  import LayerLoad(
+    MODE = "required",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = false,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 空批一律算失败（R14 现在的说法）。
+module S50_load_empty_is_failure {
+  import LayerLoad(
+    MODE = "keep-last",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "failure",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 空批一律当没给（第 2 节扩展点表现在的说法）。
+module S50_load_empty_is_absent {
+  import LayerLoad(
+    MODE = "required",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "absent",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 删项时在原处打补丁。
+module S50_load_patch_in_place {
+  import LayerLoad(
+    MODE = "required",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = true,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "before-use",
+    CRASHES = 1).*
+}
+// 沿用上次、只放内存，没有上次时当可跳过。
+module S50_load_keep_memory_skip {
+  import LayerLoad(
+    MODE = "keep-last",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "skip",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "none",
+    CRASHES = 1).*
+}
+// 先启用，后存盘。
+module S50_load_persist_after_use {
+  import LayerLoad(
+    MODE = "keep-last",
+    ERROR_AS_ABSENT = false,
+    RECORD_SKIP = true,
+    HAS_TIMEOUT = true,
+    RANGE_CHECK = true,
+    EMPTY_MEANS = "confirmed",
+    PATCH_IN_PLACE = false,
+    NOLAST = "fail",
+    ON_REFRESH_SKIP = "keep-old",
+    PERSIST = "after-use",
+    CRASHES = 1).*
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// S50 之三：合好以后怎么换上
+// ═════════════════════════════════════════════════════════════════════════════
+
+module SnapshotSwap {
+
+  // 一份配置有两项。远端依次出第 1 版（合法）和第 2 版（跨项校验不过）、第 3 版（合法）。
+  // 两项的值就用版本号代表：两项版本不同就是「半份」。两台机器各自持有一份。
+  // 一笔业务分两步读：先读第一项，再读第二项。
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  const WHOLE_SWAP: bool        // 整份换引用；false 是在原对象上一项一项改
+  const VALIDATE_FIRST: bool    // 验过才换
+  // 一笔业务怎么保证前后一致：
+  //   "none"     每一步读那台机器当前的值
+  //   "ref"      开头取一份引用用到底（只在本进程里有效）
+  //   "version"  开头记下版本号，后面各步按这个版本号取
+  const PIN: str
+  const CROSS_MACHINE: bool     // 第二步会不会落到另一台机器上
+
+  pure val BADVER = 2
+  pure val NODES = Set(1, 2)
+
+  type Snap = { a: int, b: int }
+  type State = {
+    latest: int,                 // 远端出到第几版
+    node: int -> Snap,
+    half: int -> int,            // 原地改到一半时，正在改成哪一版；0 表示没在改
+    phase: str,                  // "idle" | "mid" | "done"
+    readA: int, readB: int,
+  }
+
+  var s: State
+
+  action init = s' = { latest: 0, node: NODES.mapBy(n => { a: 0, b: 0 }), half: NODES.mapBy(n => 0),
+                       phase: "idle", readA: 0, readB: 0 }
+
+  action publish = all { s.latest < 3, s' = { ...s, latest: s.latest + 1 } }
+
+  action reload = {
+    nondet n = NODES.oneOf()
+    val v = s.latest
+    all {
+      v > s.node.get(n).a, s.half.get(n) == 0,
+      VALIDATE_FIRST implies v != BADVER,
+      s' = if (WHOLE_SWAP) { ...s, node: s.node.set(n, { a: v, b: v }) }
+           else { ...s, node: s.node.set(n, { ...s.node.get(n), a: v }), half: s.half.set(n, v) },
+    }
+  }
+
+  action finishPatch = {
+    nondet n = NODES.oneOf()
+    all {
+      s.half.get(n) != 0,
+      s' = { ...s, node: s.node.set(n, { ...s.node.get(n), b: s.half.get(n) }), half: s.half.set(n, 0) },
+    }
+  }
+
+  action readFirst = all {
+    s.phase == "idle",
+    s' = { ...s, phase: "mid", readA: s.node.get(1).a },
+  }
+
+  action readSecond = {
+    val n = if (CROSS_MACHINE) 2 else 1
+    val v =
+      if (PIN == "version") s.readA
+      else if (PIN == "ref" and not(CROSS_MACHINE)) s.readA     // 引用还是开头那份对象
+      else s.node.get(n).b
+    all { s.phase == "mid", s' = { ...s, phase: "done", readB: v } }
+  }
+
+  action step = any { publish, reload, finishPatch, readFirst, readSecond, s' = s }
+
+  // ───────────── 规则 ─────────────
+
+  /// R15：任何时刻读到的都是整份，不是改到一半的。
+  val neverHalfApplied = NODES.forall(n => s.node.get(n).a == s.node.get(n).b)
+
+  /// R7、R15：没验过的一版不会被任何人读到。
+  val invalidNeverVisible = NODES.forall(n => s.node.get(n).a != BADVER and s.node.get(n).b != BADVER)
+
+  /// 落地时要定的事：同一笔业务前后用同一版。
+  val oneVersionPerOrder = s.phase == "done" implies s.readA == s.readB
+
+  val allRules = and { neverHalfApplied, invalidNeverVisible, oneVersionPerOrder }
+}
+
+// 全做对：整份换、验过才换、业务按版本号取。
+module S50_swap_ok {
+  import SnapshotSwap(
+    WHOLE_SWAP = true,
+    VALIDATE_FIRST = true,
+    PIN = "version",
+    CROSS_MACHINE = true).*
+}
+// 全做对（单进程）：开头取引用用到底。
+module S50_swap_ref_local {
+  import SnapshotSwap(
+    WHOLE_SWAP = true,
+    VALIDATE_FIRST = true,
+    PIN = "ref",
+    CROSS_MACHINE = false).*
+}
+// 在原对象上一项一项改。
+module S50_swap_in_place {
+  import SnapshotSwap(
+    WHOLE_SWAP = false,
+    VALIDATE_FIRST = true,
+    PIN = "version",
+    CROSS_MACHINE = true).*
+}
+// 不验就换。
+module S50_swap_no_validate {
+  import SnapshotSwap(
+    WHOLE_SWAP = true,
+    VALIDATE_FIRST = false,
+    PIN = "version",
+    CROSS_MACHINE = true).*
+}
+// 整份换了，但业务每一步各读一次当前值。
+module S50_swap_no_pin {
+  import SnapshotSwap(
+    WHOLE_SWAP = true,
+    VALIDATE_FIRST = true,
+    PIN = "none",
+    CROSS_MACHINE = false).*
+}
+// 取引用用到底，但第二步落在另一台机器上。
+module S50_swap_ref_cross {
+  import SnapshotSwap(
+    WHOLE_SWAP = true,
+    VALIDATE_FIRST = true,
+    PIN = "ref",
+    CROSS_MACHINE = true).*
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// S50 之四：两次重新合并同时进行
+// ═════════════════════════════════════════════════════════════════════════════
+
+module ConcurrentReload {
+
+  // 两层各有一项。改配置的人在一个事务里同时改两层（两项版本号一起加一），并通知重新合并。
+  // 重新合并分三步：读下层、读上层、换上。最多两个合并同时在跑。
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  const SAME_MOMENT: bool    // 两层在同一个只读事务里读
+  // 同时来两次重新合并怎么办：
+  //   "none"          各做各的，做完就换
+  //   "start-order"   按开始的先后编号，编号小的不许盖掉编号大的
+  //   "version"       来源给版本号，读到的版本比现在旧就不换
+  //   "serial-drop"   同时只做一个，做的时候来的通知丢掉
+  //   "serial-rerun"  同时只做一个，做的时候来的通知记下，做完再做一次
+  const GUARD: str
+
+  pure val WORKERS = Set(1, 2)
+
+  type Worker = { phase: str, lo: int, hi: int, ticket: int }
+  type State = {
+    src: int,
+    pending: int,              // 还没开始处理的通知
+    w: int -> Worker,
+    lo: int, hi: int,          // 现在生效的两项
+    ticket: int, applied: int, // 已发出的编号、已换上的编号
+    newest: int,               // 事实：换上过的最新版本
+  }
+
+  var s: State
+
+  pure val FREE = { phase: "free", lo: 0, hi: 0, ticket: 0 }
+
+  val serial = GUARD == "serial-drop" or GUARD == "serial-rerun"
+  val running = WORKERS.exists(k => s.w.get(k).phase != "free")
+
+  action init = s' = { src: 0, pending: 0, w: WORKERS.mapBy(k => FREE), lo: 0, hi: 0,
+                       ticket: 0, applied: 0, newest: 0 }
+
+  action change = all {
+    s.src < 3,
+    s' = { ...s, src: s.src + 1,
+           pending: if (GUARD == "serial-drop" and running) s.pending
+                    else if (GUARD == "serial-rerun") 1
+                    else s.pending + 1 },
+  }
+
+  action start = {
+    nondet k = WORKERS.oneOf()
+    all {
+      s.pending > 0, s.w.get(k).phase == "free",
+      serial implies not(running),
+      s' = { ...s, pending: s.pending - 1, ticket: s.ticket + 1,
+             w: s.w.set(k, { phase: "readLo", lo: 0, hi: 0, ticket: s.ticket + 1 }) },
+    }
+  }
+
+  action readLo = {
+    nondet k = WORKERS.oneOf()
+    val me = s.w.get(k)
+    all {
+      me.phase == "readLo",
+      s' = { ...s, w: s.w.set(k,
+        if (SAME_MOMENT) { ...me, phase: "publish", lo: s.src, hi: s.src }
+        else { ...me, phase: "readHi", lo: s.src }) },
+    }
+  }
+
+  action readHi = {
+    nondet k = WORKERS.oneOf()
+    val me = s.w.get(k)
+    all { me.phase == "readHi", s' = { ...s, w: s.w.set(k, { ...me, phase: "publish", hi: s.src }) } }
+  }
+
+  action swap = {
+    nondet k = WORKERS.oneOf()
+    val me = s.w.get(k)
+    val allowed =
+      if (GUARD == "start-order") me.ticket > s.applied
+      else if (GUARD == "version") me.hi >= s.hi
+      else true
+    all {
+      me.phase == "publish",
+      s' = if (allowed)
+             { ...s, lo: me.lo, hi: me.hi, applied: me.ticket, w: s.w.set(k, FREE),
+               newest: if (me.hi > s.newest) me.hi else s.newest }
+           else { ...s, w: s.w.set(k, FREE) },
+    }
+  }
+
+  action step = any { change, start, readLo, readHi, swap, s' = s }
+
+  // ───────────── 规则 ─────────────
+
+  /// 落地时要定的事：合进一份里的几层是同一时刻的。
+  val mergedFromOneMoment = s.lo == s.hi
+
+  /// R15 要补的：旧的合并结果不能盖掉新的。
+  val neverGoesBack = s.hi >= s.newest
+
+  /// R15 要补的：都忙完了、没有待处理的通知时，生效的就是来源现在的内容。
+  val latestEventuallyApplied = (not(running) and s.pending == 0) implies (s.hi == s.src and s.lo == s.src)
+
+  val allRules = and { mergedFromOneMoment, neverGoesBack, latestEventuallyApplied }
+}
+
+// 全做对：同时只做一个，中途来的通知做完补做。
+module S50_reload_rerun_ok {
+  import ConcurrentReload(
+    SAME_MOMENT = true,
+    GUARD = "serial-rerun").*
+}
+// 全做对：两层同一时刻读，旧版本不许盖新版本。
+module S50_reload_version_ok {
+  import ConcurrentReload(
+    SAME_MOMENT = true,
+    GUARD = "version").*
+}
+// 两层分两次读。
+module S50_reload_split_read {
+  import ConcurrentReload(
+    SAME_MOMENT = false,
+    GUARD = "serial-rerun").*
+}
+// 各做各的，做完就换。
+module S50_reload_unguarded {
+  import ConcurrentReload(
+    SAME_MOMENT = true,
+    GUARD = "none").*
+}
+// 按开始先后编号挡旧结果：后开始的那次可能读得更早，仍能盖掉先开始、后读到的新内容。
+module S50_reload_start_order {
+  import ConcurrentReload(
+    SAME_MOMENT = true,
+    GUARD = "start-order").*
+}
+// 同时只做一个，忙时的通知丢掉。
+module S50_reload_serial_drop {
+  import ConcurrentReload(
+    SAME_MOMENT = true,
+    GUARD = "serial-drop").*
+}
+
 // ───────────── 检查清单：check.py 读这些行，逐条跑并和预期比对 ─────────────
 // S24 操作定义表
 // @check A_ok wellFormed ok static
@@ -852,3 +2234,57 @@ module Z_bad_table {
 // @check X_doc_drift docMatchesList violation static
 // @check Y_names_drift namesMatchList violation static
 // @check Z_bad_table wellFormed violation static
+// S50 分层取值：一次合并
+// @check S50_ok_num wellFormed ok static
+// @check S50_ok_num allRules ok
+// @check S50_ok_pair allRules ok
+// @check S50_ok_flag allRules ok
+// @check S50_origin_order originMatchesValue violation
+// @check S50_origin_order highestGivenWins ok
+// @check S50_zero_unset highestGivenWins violation
+// @check S50_pads_defaults highestGivenWins violation
+// @check S50_read_direct businessSeesResolved violation
+// @check S50_no_cross crossCheckHolds violation
+// @check S50_per_layer_check crossCheckHolds violation
+// @check S50_per_layer_check validSettingsAccepted violation
+// @check S50_always_yield highestGivenWins violation
+// @check S50_always_error validSettingsAccepted violation
+// @check S50_yield_unmarked originMatchesValue violation
+// @check S50_no_name_check badNamesRejected violation
+// @check S50_report_first allProblemsReported violation
+// @check S50_no_writable_check onlyAllowedLayersWrite violation
+// @check S50_no_together_check togetherFromOneLayer violation
+// @check S50_fill_required requiredNeverMadeUp violation
+// @check S50_bad_def wellFormed violation static
+// S50 分层取值：取层、空批、重启
+// @check S50_load_required_ok allRules ok
+// @check S50_load_keep_ok allRules ok
+// @check S50_load_keep_memory neverRollsBack ok
+// @check S50_load_skip_no_restart neverRollsBack ok
+// @check S50_load_skip_restart failureNotSilent ok
+// @check S50_load_skip_restart neverRollsBack violation
+// @check S50_load_skip_on_refresh neverRollsBack violation
+// @check S50_load_error_as_absent failureNotSilent violation
+// @check S50_load_error_as_absent requiredNeverRunsWithout violation
+// @check S50_load_skip_unrecorded failureNotSilent violation
+// @check S50_load_no_timeout fetchNeverHangs violation
+// @check S50_load_no_range activeInRange violation
+// @check S50_load_empty_is_failure deletionTakesEffect violation
+// @check S50_load_empty_is_absent failureNotSilent violation
+// @check S50_load_patch_in_place deletionTakesEffect violation
+// @check S50_load_keep_memory_skip neverRollsBack violation
+// @check S50_load_persist_after_use neverRollsBack violation
+// S50 分层取值：换上与并发
+// @check S50_swap_ok allRules ok
+// @check S50_swap_ref_local allRules ok
+// @check S50_swap_in_place neverHalfApplied violation
+// @check S50_swap_no_validate invalidNeverVisible violation
+// @check S50_swap_no_pin oneVersionPerOrder violation
+// @check S50_swap_ref_cross oneVersionPerOrder violation
+// @check S50_reload_rerun_ok allRules ok
+// @check S50_reload_version_ok allRules ok
+// @check S50_reload_split_read mergedFromOneMoment violation
+// @check S50_reload_unguarded neverGoesBack violation
+// @check S50_reload_unguarded latestEventuallyApplied violation
+// @check S50_reload_start_order neverGoesBack violation
+// @check S50_reload_serial_drop latestEventuallyApplied violation

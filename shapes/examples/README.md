@@ -4,7 +4,7 @@
 
 - 代码块逐字摘自所标位置（块上面的 `<!-- src: 路径:起-止 -->`），只统一去掉了缩进；`tools/excerpt_check.py` 逐行核对，改一个字就报错。
 - 正文里的 `路径:行号` 由 `tools/cite_check.py` 核对。
-- 43 个内核变体的代码摘自 Linux 7.0，共涉及 192 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
+- 51 个内核变体的代码摘自 Linux 7.0，共涉及 230 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
 
 ```bash
 python3 -I tools/excerpt_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
@@ -44,6 +44,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | [S28 声明式字段表](S28-declarative-field-table.md) | VFS 挂载参数表（`fs_parameter_spec`） | 8 |
 | [S23 规则表](S23-rule-table.md) | nf_tables 的链求值、`immediate` 表达式与装载期校验 | 10 |
 | [S05 例外表](S05-quirk-table.md) | USB 核心设备例外表 | 14 |
+| [S50 分层取值](S50-layered-settings.md) | 声卡的引脚配置：硬件报的、驱动改的、使用者写的三层，取值时按固定次序决定用谁的 | 10 |
 | [S30 单一事实源](S30-single-source.md) | KVM x86 的 `kvm-x86-ops.h` 操作清单 | 10 |
 
 ## [X04 对接](../X04-integration.md)
@@ -82,7 +83,10 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | 变体 | 选的实例 | 代码块 |
 |---|---|---|
 | [S13 乐观重试环](S13-optimistic-retry.md) | DRM 的 modeset 加锁协议 | 10 |
+| [S44 退避重试](S44-backoff-retry.md) | NFSv4 客户端遇到服务端回「稍后再来」：错误处理函数归类、等待、置重试标志，调用方只写一个 `do … while` | 10 |
 | [S12 升级阶梯](S12-escalation-ladder.md) | SCSI 错误恢复阶梯，实现者是 qlogicfas 主机驱动 | 8 |
+| [S45 熔断与回退](S45-circuit-breaker.md) | NFS 并行读写：数据服务器连不上，就改经元数据服务器读写，过 120 秒再试 | 12 |
+| [S46 死信转存](S46-dead-letter.md) | RAID1 写失败时，把坏扇区记进坏块表，记录落盘后才向上层交差 | 12 |
 
 ## [X08 状态机](../X08-state-machine.md)
 
@@ -139,6 +143,10 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 |---|---|---|
 | [S26 层级配额记账](S26-hierarchical-charge.md) | `page_counter` 与 hugetlb cgroup | 9 |
 | [S27 双水位背压](S27-watermark-backpressure.md) | 网络发送队列的停队与唤醒宏 | 10 |
+| [S47 按键限速](S47-rate-limit.md) | netfilter 的 hashlimit 匹配：每个来源（或目的、端口）各一个令牌桶，闲置的定时回收 | 12 |
+| [S48 并发名额](S48-concurrency-permits.md) | 块层请求标签：占、等、还、叫醒、超时都在块层核心里，驱动只说有几个名额 | 12 |
+| [S49 硬上限](S49-hard-cap.md) | nftables 装规则时限制链的跳转层数：层数上限和递归检查由核心管，会跳转的表达式各自接上 | 11 |
+| [S51 按权重分配](S51-weighted-share.md) | IPVS 的加权轮转：核心管后端的增删改和每个连接的分派，调度器只写怎么按权重挑 | 11 |
 | [S25 约束聚合](S25-constraint-aggregation.md) | PM QoS 的 CPU 延迟约束 | 9 |
 
 ## [X14 上下文契约](../X14-context-contract.md)

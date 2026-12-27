@@ -77,7 +77,7 @@ WebAuthn 的挑战（`WebAuthnAuthenticationFilter.java:112-117`，先读、判�
 6. 核销用返回值说「不对」（`false`、空），不抛异常；存储故障才抛。不存在、过期、用过、输错、超次，账号在不在，对外都是一句话。检查：几种情况的响应相同。
 7. 短码限错误次数：先原子地占掉一次机会，再比对；占满就作废。计数单独提交，不跟着失败回滚。检查：并发发 100 个错码，比对不超过上限次。
 8. 同一主体同一用途重新发出时，旧的作废。检查：连点两次「发送」，第一条打不开。
-9. 发送要限频，记录和凭据分开存：发出、核销、作废、重发都不清它；按归一化后的邮箱或手机号计，注册没注册一样计，再按来源计一道（写法见 [限频页](../../own/x13/NEW-rate-limit.md)）。检查：错满后立刻重发仍被冷却挡住。
+9. 发送要限频，记录和凭据分开存：发出、核销、作废、重发都不清它；按归一化后的邮箱或手机号计，注册没注册一样计，再按来源计一道（写法见 [限频页](../../own/x13/S47-rate-limit.md)）。检查：错满后立刻重发仍被冷却挡住。
 
 重置密码另有三件事：新密码加盐哈希后才存（照 [口令编码器](../x1/S01-password-encoder.md)）；改完踢掉已登录的会话（照 [改权限马上生效](../x17/S39-permission-change-evict.md)，改口令要让登录版本加一）；管理员停用、封禁的账号不发链接，核销后改密码时带「未停用」条件再查一次。只是输错太多被临时锁定的账号照发，重置成功清掉失败计数。
 
@@ -311,8 +311,9 @@ final class JdbcTickets {
             if (id.isEmpty() || update(c, "update ticket set tries=tries+1 where id=? and used_at is null "
                     + "and expires_at>? and tries<?", id.get(), now(), MAX_TRIES) != 1) return false;
             // 规则 3：比对和作废是同一条语句
-            return update(c, "update ticket set used_at=? where id=? and used_at is null and secret_hash=?",
-                    now(), id.get(), hash("code:" + id.get() + ":" + (code == null ? "" : code))) == 1;
+            return update(c, "update ticket set used_at=? where id=? and used_at is null and expires_at>? "
+                    + "and secret_hash=?", now(), id.get(), now(),
+                    hash("code:" + id.get() + ":" + (code == null ? "" : code))) == 1;
         } catch (SQLException e) {
             throw new StoreException(e);
         }
@@ -418,4 +419,6 @@ final class PasswordReset {  // 调用方：reset 只挂在 POST 上
 
 ### 和规格卡不一样的地方
 
-- 本变体没有规格卡。构形页讲声明出来的状态和转移图；这里只有「未用、已用」两态，照本页即可。框架数据库版是「查、删、看行数」三步，业务代码照本页：一条带条件的更新，短码再加次数条件。
+- 框架数据库版是「查、删、看行数」三步。认领怎么写听规格卡硬规则 1、4：一条带条件的更新，条件里带上「未用」和「未过期」（本页规则 3、4）。
+- 规格卡硬规则 8 要求第二次来记一笔，本页骨架只返回「不对」。听规格卡：加计数或审计，对外回话不变。
+- 规格卡硬规则 6 要求用过的记录留够有效期，本页内存版核销成功就删。照本页：记的是发出去的值，查不到就不认。

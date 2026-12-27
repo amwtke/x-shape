@@ -54,6 +54,7 @@
 - S22 和 S43：S22 的回调交一个结论（过不过），S43 的回调改对象、不表决，只有出错才整体放弃。
 - S43 和 X03 的例外表（S05）：差异能写成一行数据（按型号查到几个标志）的用例外表；要写代码才说得清的用 S43。两者常一起用：先按表设标志，再调回调。
 - S43 和 X13 的约束聚合（S25）：S43 只在对象启用之前跑一遍；各方的要求要长期挂着、随时增减的，用 S25。
+- S20 和「发一个事件」：只有发事件这个动作不算通知链。要有登记在册的接收方、定好的先后、接收方出错时的统一处置，三样齐了才照 S20 写。
 
 ## 证据：这个框架里的全部实例
 
@@ -85,7 +86,7 @@
 - [类路径改动的分类处置 ClassPathRestartStrategy 与 ClassPathChangedEvent](../x1/cases/Z13-09.md) `Z13-09` → X01/S03
 - [健康贡献者登记表（AbstractRegistry / HealthContributorRegistry）](../x2/cases/Z16-01.md) `Z16-01` → X02/S32
 - [登记器后处理流水线（MeterRegistryPostProcessor：定制 → 过滤 → 挂全局 → 绑定指标）](../x5/cases/Z17-01.md) `Z17-01` → X05/P01
-- [属性驱动的指标过滤器（PropertiesMeterFilter：按名字最长前缀配启用、分位、桶、阈值）](../x3/cases/Z17-06.md) `Z17-06` → X03/S05
+- [属性驱动的指标过滤器（PropertiesMeterFilter：按名字最长前缀配启用、分位、桶、阈值）](../x3/cases/Z17-06.md) `Z17-06` → X03/S50
 - [单个标签的取值个数上限（MaximumAllowableTagsMeterFilter）](../x13/cases/Z17-07.md) `Z17-07` → X13/NEW
 - [证书到期指标随证书包登记和更新而重建（SslMeterBinder）](../x17/cases/Z17-10.md) `Z17-10` → X17/S39
 - [观测处理器分组 ObservationHandlerGroup / ObservationHandlerGroups](../x1/cases/Z18-02.md) `Z18-02` → X01/S04

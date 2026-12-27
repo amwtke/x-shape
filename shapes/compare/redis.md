@@ -14,6 +14,7 @@
 | X03 | S30 | `src/commands/*.json`、`utils/generate-command-code.py` | 命令的 JSON 定义只写一次，脚本从中生成 `commands.def` 这张命令表。 | [源码](https://github.com/redis/redis/blob/unstable/utils/generate-command-code.py)、[源码](https://github.com/redis/redis/blob/unstable/src/commands/shutdown.json) |
 | X03 | S28 | `config.c` 的 `standardConfig static_configs[]` | 每个配置项一行：名字、类型、取值范围、默认值、能否运行时修改，由通用代码统一解析校验。 | [源码](https://github.com/redis/redis/blob/unstable/src/config.c) |
 | X03 | S23 | `ACL SETUSER alice on >pwd ~cache:* +@read` | 权限规则是数据，运行中可改，由 `ACLCheckAllPerm()` 统一求值。 | [文档](https://redis.io/docs/latest/commands/acl-setuser/)、[源码](https://github.com/redis/redis/blob/unstable/src/acl.c) |
+| X03 | S50 | 默认值、`redis.conf`、命令行参数、`CONFIG SET` | 部分对应：单值的配置项后给的盖先给的，命令行接在配置文件内容之后解析，运行中还能用 `CONFIG SET` 改；内部记了启动来源，但 `CONFIG GET` 只回值。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/config/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/config.c)、[源码](https://github.com/redis/redis/blob/8.12.2/src/server.h) |
 | X04 | S06 | `HELLO 3` | 客户端请求 RESP3，服务端不支持该版本就回 `-NOPROTO`，连接留在 RESP2。 | [文档](https://redis.io/docs/latest/commands/hello/)、[源码](https://github.com/redis/redis/blob/unstable/src/networking.c) |
 | X04 | S06 | `REPLCONF capa eof capa psync2`、`PSYNC` | 副本先声明自己的能力；增量同步条件不满足时主节点回 `+FULLRESYNC`，退回全量同步。 | [文档](https://redis.io/docs/latest/commands/psync/)、[源码](https://github.com/redis/redis/blob/unstable/src/replication.c) |
 | X04 | S29 | RDB 文件头 `REDIS` 加四位版本号 | 加载时读出版本号，高于自己认识的 `RDB_VERSION` 就拒绝加载，低版本照常读。 | [源码](https://github.com/redis/redis/blob/unstable/src/rdb.c) |
@@ -23,6 +24,9 @@
 | X06 | S11 | `CONFIG SET` 一次带多个参数（7.0 起） | 先逐个设值，再逐个应用；任何一步失败就把所有参数恢复成旧值，回错误。 | [文档](https://redis.io/docs/latest/commands/config-set/)、[源码](https://github.com/redis/redis/blob/unstable/src/config.c) |
 | X07 | S13 | `WATCH`、`MULTI`、`EXEC` | 被监视的键在 `EXEC` 前被改过，`EXEC` 回 nil，不执行任何命令，由客户端整段重做。 | [文档](https://redis.io/docs/latest/commands/exec/)、[源码](https://github.com/redis/redis/blob/unstable/src/multi.c) |
 | X07 | S12 | Sentinel 的 SDOWN、ODOWN、选 leader、故障转移 | 部分对应：判断一步比一步重，主观下线、客观下线、选出 leader 之后才开始故障转移。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/) |
+| X07 | S44 | AOF 重写限流（`aofRewriteLimited()`） | 部分对应：自动重写连续失败 3 次起，隔 1、2、4 分钟地拉长再试，封顶 60 分钟，成功即清零；不限次数、不加抖动，手动 `BGREWRITEAOF` 不受限。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/aof.c)、[源码](https://github.com/redis/redis/blob/8.12.2/src/server.c) |
+| X07 | S44 | 副本断线后重连主节点（`replicationCron()`） | 部分对应：链路断了就一直重连，连上后先试着只补缺的那段；已建立的链路断开时先立刻连一次，之后约每秒试一次，间隔不递增、次数不限。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/replication.c)、[源码](https://github.com/redis/redis/blob/8.12.2/src/server.c) |
+| X07 | S46 | Streams 的投递次数与另开一个流（`XPENDING`、`XNACK ... FATAL`） | 部分对应：官方建议的做法，不是服务端机制。次数超过自定的数，应用把消息放到另一个流并通知管理员；服务器只记次数、可标永久失败。 | [文档](https://redis.io/docs/latest/develop/data-types/streams/)、[文档](https://redis.io/docs/latest/commands/xnack/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/t_stream.c) |
 | X08 | P02 | `REPL_STATE_NONE` 到 `REPL_STATE_CONNECTED`（`server.repl_state`） | 部分对应：副本复制过程有一组显式状态，转移写在 `syncWithMaster()` 里，没有集中的转移图。 | [源码](https://github.com/redis/redis/blob/unstable/src/server.h)、[源码](https://github.com/redis/redis/blob/unstable/src/replication.c) |
 | X10 | S15 | `UNLINK` | 先把键从键空间摘掉，别人再也查不到，再由另一个线程回收内存。 | [文档](https://redis.io/docs/latest/commands/unlink/)、[源码](https://github.com/redis/redis/blob/unstable/src/db.c) |
 | X10 | S15 | 加载数据期间回 `-LOADING` | 数据没加载完之前，不带 `loading` 标志的命令一律被拒绝，不对外提供服务。 | [源码](https://github.com/redis/redis/blob/unstable/src/server.c) |
@@ -37,6 +41,12 @@
 | X12 | S22 | `RedisModule_RegisterCommandFilter()` | 部分对应：每条命令执行前依次过所有已登记的过滤器，但过滤器只能改写命令，不能拒绝。 | [源码](https://github.com/redis/redis/blob/unstable/src/module.c)、[源码](https://github.com/redis/redis/blob/unstable/src/redismodule.h) |
 | X13 | S27 | `client-output-buffer-limit <class> <hard> <soft> <seconds>` | 部分对应：两条线，达到硬限立即断开，达到软限并持续满指定秒数才断开，越线后没有放行一说。 | [文档](https://github.com/redis/redis/blob/unstable/redis.conf)、[源码](https://github.com/redis/redis/blob/unstable/src/networking.c) |
 | X13 | S26 | `maxmemory`、`maxmemory-clients`（7.0 起） | 部分对应：整体额度之下再给全部客户端连接划一块，超限先断开占内存最多的连接。 | [文档](https://github.com/redis/redis/blob/unstable/redis.conf)、[源码](https://github.com/redis/redis/blob/unstable/src/config.c) |
+| X13 | S47 | `INCREX` 带 `UBOUND`、`EX`、`ENX`（8.8 起） | 部分对应：一条命令里比上限并加一，超了不加、回实际增量 0，到期后计数重来；是固定窗口，上限和时长由客户端每次带上，超了怎么回自己写。 | [文档](https://redis.io/docs/latest/commands/increx/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/t_string.c) |
+| X13 | S48 | `maxclients` | 同时连接数定一个上限（默认 10000，集群总线连接也算在内），新连接来时先比较，满了回错误并关掉，不排队；断开即空出。 | [文档](https://redis.io/docs/latest/develop/reference/clients/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/networking.c)、[源码](https://github.com/redis/redis/blob/8.12.2/redis.conf) |
+| X13 | S48 | Sentinel 的 `parallel-syncs` | 部分对应：故障切换后同时改挂新主的副本最多 N 个，做完才轮到下一个；发出指令久无进展的按做完算、让出名额，整个切换超时后不再守这个数。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/sentinel.c)、[源码](https://github.com/redis/redis/blob/8.12.2/sentinel.conf) |
+| X13 | S49 | `proto-max-bulk-len` | 请求里单个字符串有长度上限（默认 512MB），读到对方声明的长度就先比较，超了回协议错误并关连接，命令不执行；主从复制链路不查。 | [源码](https://github.com/redis/redis/blob/8.12.2/redis.conf)、[源码](https://github.com/redis/redis/blob/8.12.2/src/networking.c)、[源码](https://github.com/redis/redis/blob/8.12.2/src/config.c) |
+| X13 | S49 | `client-query-buffer-limit` | 部分对应：单个连接缓冲的请求连 `MULTI` 排队参数有上限（默认 1GB，未认证 1MB），边收边比，超了断开、没执行的作废；只记日志和计数，不回错误。 | [源码](https://github.com/redis/redis/blob/8.12.2/redis.conf)、[源码](https://github.com/redis/redis/blob/8.12.2/src/networking.c)、[源码](https://github.com/redis/redis/blob/8.12.2/src/config.c) |
+| X13 | S51 | `redis-cli --cluster rebalance --cluster-weight` | 部分对应：给主节点定权重，按比例算出各自应得的哈希槽数再搬迁，权重 0 表示搬空；是手动跑一次的运维工具，不是按请求分配。 | [源码](https://github.com/redis/redis/blob/8.12.2/src/redis-cli.c) |
 | X14 | S31 | 命令标志 `noscript`、`no_multi`、`loading`、`stale`、`allow_busy` | 命令表声明每条命令允许在什么场合执行，`processCommand()` 统一检查。 | [文档](https://redis.io/docs/latest/commands/shutdown/)、[源码](https://github.com/redis/redis/blob/unstable/src/server.c) |
 | X14 | S31 | `CLIENT_DENY_BLOCKING` | `EXEC` 执行队列前置此标志，事务里的阻塞命令不会真的阻塞。 | [源码](https://github.com/redis/redis/blob/unstable/src/multi.c)、[源码](https://github.com/redis/redis/blob/unstable/src/server.h) |
 | X14 | S31 | `RedisModule_ThreadSafeContextLock()` | 模块在别的线程里调用 Redis API 之前必须先拿这把全局锁，用完再 `Unlock`。 | [文档](https://redis.io/docs/latest/develop/reference/modules/modules-api-ref/)、[源码](https://github.com/redis/redis/blob/unstable/src/module.c) |
@@ -54,9 +64,10 @@
 
 - X09：核对时没有在 Redis 里找到可以挂靠的机制，不硬补。
 - X05 只对上 P01 一个变体；X06 的 S11 多为部分对应，Redis 没有「在副本上准备好再整体替换」的通用机制，`EXEC` 也不回滚。
-- X07 只对上 S13 和 S12：集群的 `-MOVED`、`-ASK` 属于重定向，和「做完发现被改过再重做」的重试环不同，候选里的这一行已删除。
+- X07 对上 S13、S12、S44 和 S46（S46 只是官方建议的做法）：集群的 `-MOVED`、`-ASK` 属于重定向，和「做完发现被改过再重做」的重试环不同，候选里的这一行已删除。
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X12 的 S41 同接口套层；不硬补。
 - 2026-12-25 增补的两个变体（X08 的 S42 一次性凭据、X12 的 S43 先缺省后定制）都没有核对到可靠对应物，不硬补。候选的两行都没收：集群故障转移投票（`lastVoteEpoch`）是「每个任期只投一票」的选举互斥，纪元号只用来给选举排序，不是发给谁、再由谁带回来的凭据；启动时内置默认值、配置文件、命令行参数一层层覆盖，只是配置分层，没有按次序调用的回调。
+- 2026-12-25 稍后增补的 8 个变体（S44 到 S51）里，没有核对到可靠对应物的有：X07 的 S45 熔断与回退；不硬补。AOF 重写限流是同一个后台任务拉长间隔再试，没有给调用方的备用结果，归在 S44。
 
 ## 核对记录
 
@@ -67,3 +78,5 @@
 2026-12-16 增补 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效三个构形和 X12 的 S41 同接口套层：候选 9 行，由另一位核对者逐行打开出处核对后保留 9 行（其中改写 1 行），删除 0 行。
 
 2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 2 行，由另一位核对者逐行打开出处核对后保留 1 行（其中改写 1 行），删除 1 行；留下的那一行是启动配置的层层覆盖，核对者定为部分对应，收录时为了和 MySQL 页同一种情况的处理一致（只有配置分层、没有回调的不收）也没有收，所以这次没有新增行。核对所看版本：源码为 8.12.2 标签，文档为 redis.io/docs/latest。
+
+2026-12-25 稍后增补 S44 到 S51 八个变体：候选 10 行（其中改挂 0 行、新增 10 行），由另一位核对者逐行打开出处核对后保留 10 行（其中改写 8 行），删除 0 行。改写里有一行换了对应物：候选给 S47 的是 `INCR` 页上拼限速器的范例，核对时发现服务端已有 `INCREX` 命令（8.8 起），改写成它。核对所看版本：源码为 8.12.2 标签，文档为 redis.io/docs/latest。

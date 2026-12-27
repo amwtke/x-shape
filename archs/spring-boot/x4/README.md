@@ -65,7 +65,7 @@
 - [测试注解属性映射成配置属性（@PropertyMapping）](../x3/cases/Z08-06.md) `Z08-06` → X03/S28
 - [可按位置读取的数据块接口 DataBlock（文件切片、字节数组、拼接出来的虚拟 zip）](../x1/cases/Z10-08.md) `Z10-08` → X01/S01
 - [构建包引用的认领链（BuildpackResolvers）](../x1/cases/Z11-17.md) `Z11-17` → X01/S04
-- [远程更新的客户端上传 ClassPathChangeUploader](../x7/cases/Z13-11.md) `Z13-11` → X07/NEW
+- [远程更新的客户端上传 ClassPathChangeUploader](../x7/cases/Z13-11.md) `Z13-11` → X07/S44
 - [jarmode 工具的命令表 Command / Runner](../x3/cases/Z13-20.md) `Z13-20` → X03/S24
 - [层索引决定每个条目归哪层 IndexedLayers](../x3/cases/Z13-22.md) `Z13-22` → X03/S23
 - [可用性状态到健康状态的全覆盖映射（AvailabilityStateHealthIndicator）](../x3/cases/Z16-11.md) `Z16-11` → X03/S30

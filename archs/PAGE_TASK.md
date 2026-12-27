@@ -24,7 +24,7 @@
    "signal": "需求里会出现的话和情形，如：调第三方偶尔超时、对方限流、网络抖动。",
    "when": "一两句：什么条件下用它。",
    "not": "什么时候别用，该去哪种写法。",
-   "page": "NEW-retry-with-backoff.md", "more": ["NEW-declarative-retry.md"],
+   "page": "S44-retry-with-backoff.md", "more": ["S44-declarative-retry.md"],
    "ids": ["Z06-13", "Z05-18"]},
   {"variant": "S13", "name": "S13 乐观重试环", "signal": "…", "when": "…", "not": "…",
    "fallback": "shapes/S13-optimistic-retry.md", "ids": []}

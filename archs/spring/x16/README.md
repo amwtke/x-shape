@@ -50,12 +50,12 @@
 
 - [应用上下文关闭流程与 JVM 关闭钩子 close / doClose / registerShutdownHook](../x10/cases/Z04-02.md) `Z04-02` → X10/S15
 - [Lifecycle 分级启动 DefaultLifecycleProcessor.startBeans](../x2/cases/Z04-10.md) `Z04-10` → X02/S32
-- [方法级重试 @Retryable / AbstractRetryInterceptor](../x7/cases/Z05-18.md) `Z05-18` → X07/NEW
-- [重试循环 RetryTemplate](../x7/cases/Z06-13.md) `Z06-13` → X07/NEW
-- [并发名额限流 ConcurrencyThrottleSupport](../x13/cases/Z12-10.md) `Z12-10` → X13/NEW
+- [方法级重试 @Retryable / AbstractRetryInterceptor](../x7/cases/Z05-18.md) `Z05-18` → X07/S44
+- [重试循环 RetryTemplate](../x7/cases/Z06-13.md) `Z06-13` → X07/S44
+- [并发名额限流 ConcurrencyThrottleSupport](../x13/cases/Z12-10.md) `Z12-10` → X13/S48
 - [事务绑定的持久化资源取用（EntityManagerFactoryUtils / ConnectionFactoryUtils / SpringSessionContext）](../x5/cases/Z17-08.md) `Z17-08` → X05/S09
 - [监听容器停机排空 DefaultMessageListenerContainer](../x10/cases/Z18-03.md) `Z18-03` → X10/S16
-- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/NEW
+- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/S44
 - [JmsTemplate 执行模板与回调](../x5/cases/Z18-15.md) `Z18-15` → X05/S09
 - [请求-应答发送 sendAndReceive](../x11/cases/Z18-16.md) `Z18-16` → X11/S18
 - [请求回复的临时回复通道 GenericMessagingTemplate.TemporaryReplyChannel](../x11/cases/Z19-12.md) `Z19-12` → X11/S18

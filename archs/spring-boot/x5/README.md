@@ -34,7 +34,7 @@
 
 - 手里有从消息队列取的消息要做完再退 → [消费者停机：先停取，做完再确认（自己写的例子）](../../own/x10/S16-consumer-shutdown.md)
 - 要跑很久才能做完、怕中途宕机，重启后得接着做 → [X15 恢复与对账：在 Spring Boot 里怎么写](../x15/README.md)
-- 某一步调外部偶尔超时，要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../../spring/x7/NEW-retry-with-backoff.md)
+- 某一步调外部偶尔超时，要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../../spring/x7/S44-retry-with-backoff.md)
 - 停机时要先不接新的、等手上的做完 → [发布时老请求别断：停收、等完、到点强停（GracefulShutdown）](../x10/S15-graceful-shutdown.md)
 - 配置改了要热换，建好校验过才生效 → [X06 先验后提交：在 Spring Boot 里怎么写](../x6/README.md)
 - 要通知好几方，一方出错不能连累别人 → [通知时一个出错不连累别人（ApplicationContextFailureProcessor）](../../spring/x12/S20-isolated-listeners.md)
@@ -77,7 +77,7 @@
 - [Tomcat 连接器先摘下、启动成功后才挂回；启动失败清理](../x10/cases/Z19-05.md) `Z19-05` → X10/S15
 - [Tomcat 定制接口与固定装配次序（连接器、协议处理器、上下文、服务器）](../x12/cases/Z19-08.md) `Z19-08` → X12/S43
 - [中立设置 HttpClientSettings 翻译成各家参数（各 XxxClientHttpRequestFactoryBuilder / XxxHttpClientBuilder）](../x4/cases/Z22-02.md) `Z22-02` → X04/S07
-- [HTTP 服务客户端按分组配置（PropertiesRestClient/WebClientHttpServiceGroupConfigurer + HttpServiceClientProperties）](../x3/cases/Z22-08.md) `Z22-08` → X03/NEW
+- [HTTP 服务客户端按分组配置（PropertiesRestClient/WebClientHttpServiceGroupConfigurer + HttpServiceClientProperties）](../x3/cases/Z22-08.md) `Z22-08` → X03/S50
 - [首个请求时才从应用上下文取依赖的请求匹配器模板（ApplicationContextRequestMatcher / ApplicationContextServerWebExchangeMatcher）](../x17/cases/Z23-03.md) `Z23-03` → X17/S38
 - [连接信息压到已建连接池上（JdbcConnectionDetailsBeanPostProcessor）](../x4/cases/Z24-06.md) `Z24-06` → X04/S07
 - [迁移工具用哪个数据源（Flyway、Liquibase 的 getMigrationDataSource）](../x1/cases/Z25-01.md) `Z25-01` → X01/S04

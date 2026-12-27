@@ -4,7 +4,7 @@
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `2026.0.1（13 个仓库，各自的提交号见 data/zones.json）`。
 
-共 13 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
+共 11 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
 
 ## 反复出现的主题
 
@@ -20,8 +20,6 @@
 | **请求里的应用名、标签、路径先过统一校验再碰文件系统（PathUtils）** `Z07-09` | 防止请求参数拼成目录穿越、通配符或 URL，各个入口用同一组判定。 |  | `PathUtils.java:97`、`PathUtils.java:317`、`ResourceController.java:205` |
 | **把 Supplier 的产出推到外部 HTTP 端点的导出管道（SupplierExporter、HttpSupplier、RequestBuilder）** `Z11-10` | 非 Web 应用里让 Supplier 主动往外发，不用自己写循环和 HTTP 调用；反过来也可把远端 HTTP 当成一个 Supplier。 | SupplierExporter.java:88-119 把各 Supplier 的 Flux 用 mergeWith 合并后整体 retryWhen，:158-165 逐元素解析目的地再 POST。使用者只给 Supplier 和地址、请求构造器，声明不了节点和连线；缓冲、背压全是 Reactor 算子。回答的问题是「把产出转发到一个 HTTP 端点」，不是把流程图变成代码。 | `SupplierExporter.java:88`、`SupplierExporter.java:158`、`SupplierExporter.java:113` |
 | **Java/Kotlin 路由 DSL：分阶段的构造器（RouteLocatorBuilder 与各 Spec）** `Z12-12` | 用代码声明路由，阶段由返回类型引导：先给条件，再接与或非或过滤器，最后给 uri。 |  | `RouteLocatorBuilder.java:92`、`PredicateSpec.java:70`、`BooleanSpec.java:75` |
-| **按权重在同组路由间分流（WeightCalculatorWebFilter）** `Z13-11` | 同一组路由按配置的比例分请求，用于灰度。 | 问的是按比例分流量：被选的是一条条路由数据，不是同一接口的多家实现，也没有限额、状态流转或回调否决；固定的是一段抽签算法。 | `WeightCalculatorWebFilter.java:263`、`WeightCalculatorWebFilter.java:111`、`WeightCalculatorWebFilter.java:178` |
-| **按权重分流：WeightCalculatorFilter** `Z16-12` | 同组多条路由按权重分请求。 | WeightCalculatorFilter.java:126-180 把同组权重归一成区间，:188-240 每个请求抽一个随机数落区间：核心是一个加权抽签算法，区间表是它的内部状态。使用者写的行就是路由定义（已在 Z17-01 那张路由表里），没有另一张由通用引擎按行解释的表。 | `WeightCalculatorFilter.java:141`、`WeightCalculatorFilter.java:180`、`WeightCalculatorFilter.java:222` |
 | **查哪些命名空间：三档取值的统一做法（getApplicationNamespace、SelectiveNamespaces）** `Z20-09` | 发现、目录监视、负载均衡、配置读取和重载都要先定命名空间：可以是全部、配置的名单、或本应用所在的一个；单个命名空间按“显式值→提供者→（fabric8 再问客户端）”取，都没有就报错。 |  | `KubernetesClientUtils.java:99`、`KubernetesClientUtils.java:114`、`Fabric8Utils.java:91` |
 | **按函数签名接线与发送（FunctionToDestinationBinder / supplierInitializer）** `Z24-08` | 同一个函数 bean 可能是命令式、响应式、多路或生产者，框架按签名选接法，并统一处理进出消息头和按消息头改投目的地。 |  | `FunctionConfiguration.java:486`、`FunctionConfiguration.java:776`、`FunctionConfiguration.java:717` |
 | **从绑定配置推导交换机、队列、死信队列和绑定（RabbitExchangeQueueProvisioner）** `Z27-01` | 把目的地名、消费组、分区号和扩展属性换算成 RabbitMQ 的交换机、队列、死信队列和绑定。 |  | `RabbitExchangeQueueProvisioner.java:196`、`RabbitExchangeQueueProvisioner.java:364`、`RabbitExchangeQueueProvisioner.java:479` |
@@ -64,19 +62,6 @@
   - `spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/BooleanSpec.java:75` `filters`
   - `spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/UriSpec.java:41` `customize`
   - `spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/route/builder/GatewayFilterSpec.java:145` `OrderedGatewayFilter`
-
-- `Z13-11` 按权重在同组路由间分流（WeightCalculatorWebFilter）
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java:263` `randomFunction`
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java:111` `setRandomFunction`
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/WeightCalculatorWebFilter.java:178` `addWeightConfig`
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/support/WeightConfig.java:26` `WeightConfig`
-
-- `Z16-12` 按权重分流：WeightCalculatorFilter
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java:141` `put`
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java:180` `put`
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/filter/WeightCalculatorFilter.java:222` `get`
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/common/WeightConfig.java:45` `WeightConfig`
-  - `spring-cloud-gateway/spring-cloud-gateway-server-webmvc/src/main/java/org/springframework/cloud/gateway/server/mvc/predicate/GatewayRequestPredicates.java:602` `WeightConfig`
 
 - `Z20-09` 查哪些命名空间：三档取值的统一做法（getApplicationNamespace、SelectiveNamespaces）
   - `spring-cloud-kubernetes/spring-cloud-kubernetes-client-autoconfig/src/main/java/org/springframework/cloud/kubernetes/client/KubernetesClientUtils.java:99` `getApplicationNamespace`

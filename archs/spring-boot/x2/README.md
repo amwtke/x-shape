@@ -76,5 +76,5 @@
 - [内嵌服务器随应用上下文两段式上线与下线](../x10/cases/Z19-03.md) `Z19-03` → X10/S15
 - [管理子上下文的组合认领链（CompositeHandlerMapping / HandlerAdapter / HandlerExceptionResolver）](../x1/cases/Z21-07.md) `Z21-07` → X01/S04
 - [各种 Customizer：容器按次序收集、依次改同一个对象（RestClientCustomizer、WebClientCustomizer、CodecCustomizer 等）](../x12/cases/Z22-05.md) `Z22-05` → X12/S43
-- [HTTP 服务客户端按分组配置（PropertiesRestClient/WebClientHttpServiceGroupConfigurer + HttpServiceClientProperties）](../x3/cases/Z22-08.md) `Z22-08` → X03/NEW
+- [HTTP 服务客户端按分组配置（PropertiesRestClient/WebClientHttpServiceGroupConfigurer + HttpServiceClientProperties）](../x3/cases/Z22-08.md) `Z22-08` → X03/S50
 - [序列化库 Builder 的定制链：内置属性定制器排在 0，使用者的排后覆盖（Jackson 3 / Jackson 2 / Gson / kotlinx）](../x12/cases/Z28-10.md) `Z28-10` → X12/S43

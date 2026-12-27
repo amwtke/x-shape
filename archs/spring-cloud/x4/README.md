@@ -60,7 +60,7 @@
 - [函数目录：按名字登记和查找函数（FunctionCatalog / FunctionRegistry / FunctionRegistration）](../x1/cases/Z10-01.md) `Z10-01` → X01/S02
 - [调用包装器的固定步骤：按声明类型转入参、调用、转出参（FunctionInvocationWrapper）](../x5/cases/Z10-06.md) `Z10-06` → X05/P01
 - [响应体编解码器：MessageBodyDecoder / MessageBodyEncoder 按 Content-Encoding 查表](../x1/cases/Z14-07.md) `Z14-07` → X01/S02
-- [熔断与回退：SpringCloudCircuitBreakerFilterFactory（回退地址、异常头）](../x7/cases/Z14-08.md) `Z14-08` → X07/NEW
+- [熔断与回退：SpringCloudCircuitBreakerFilterFactory（回退地址、异常头）](../x7/cases/Z14-08.md) `Z14-08` → X07/S45
 - [健康状态汇总成 Eureka 实例状态（EurekaHealthCheckHandler）](../x12/cases/Z21-02.md) `Z21-02` → X12/S22
 - [Eureka HTTP 传输客户端的三选一（Jersey、WebClient、RestClient）](../x1/cases/Z21-03.md) `Z21-03` → X01/S03
 - [参数注解处理器登记表（SpringMvcContract + AnnotatedParameterProcessor）](../x1/cases/Z22-05.md) `Z22-05` → X01/S02

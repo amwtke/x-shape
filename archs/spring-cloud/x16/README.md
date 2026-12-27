@@ -57,8 +57,8 @@
 
 - [远端链接的定时发现与复核（RemoteResource / DiscoveredResource / RemoteResourceRefresher）](../x17/cases/Z01-11.md) `Z01-11` → X17/S40
 - [Serverless Web 容器后台启动、请求限时等就绪（ServerlessMVC）](../x10/cases/Z11-07.md) `Z11-07` → X10/S15
-- [重试过滤器：RetryGatewayFilterFactory 按状态码和异常重发同一个请求](../x7/cases/Z14-02.md) `Z14-02` → X07/NEW
+- [重试过滤器：RetryGatewayFilterFactory 按状态码和异常重发同一个请求](../x7/cases/Z14-02.md) `Z14-02` → X07/S44
 - [服务发现的本地缓存：启动 informer 并限时等同步，好了才提供查询（*DiscoveryClient.postConstruct）](../x10/cases/Z20-04.md) `Z20-04` → X10/S15
 - [绑定器健康检查模板（AbstractKafkaBinderHealthIndicator、KafkaBinderHealth）](../x5/cases/Z25-09.md) `Z25-09` → X05/P01
-- [同名任务只许跑一个的锁（SingleInstanceTaskListener）](../x13/cases/Z29-04.md) `Z29-04` → X13/NEW
+- [同名任务只许跑一个的锁（SingleInstanceTaskListener）](../x13/cases/Z29-04.md) `Z29-04` → X13/S48
 - [Vault 托管证书包的声明与登记（VaultSslBundleRegistrar / VaultSslBundleRegistry）](../x2/cases/Z30-09.md) `Z30-09` → X02/S32

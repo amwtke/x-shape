@@ -31,13 +31,13 @@
 
 - 后面的动作要等事务提交成功才做，回滚了就不做 → [事务提交后才发消息（`@TransactionalEventListener`）](../x11/S19-transactional-event-listener.md)
 - 要通知好几方，一方出错不能连累别人 → [通知时一个出错不连累别人（ApplicationContextFailureProcessor）](../x12/S20-isolated-listeners.md)
-- 某一步调外部偶尔超时，要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/NEW-retry-with-backoff.md)
+- 某一步调外部偶尔超时，要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/S44-retry-with-backoff.md)
 - 进程中途没了也要能接着做完 → [X15 恢复与对账：在 Spring Framework 里怎么写](../x15/README.md)
 - 下一步取决于事件，能停在中间等外部结果 → [X08 状态机：在 Spring Framework 里怎么写](../x8/README.md)
 - 边做边拿资源，拿几样事先说不准，结束时都要还 → [请求结束时归还（AbstractRequestAttributes）](../x5/S09-request-destruction-callback.md)
 - 步骤固定，失败要按每步各自的撤销办法倒着退 → [启动失败就停掉已启动的（DefaultLifecycleProcessor）](../x5/S08-lifecycle-rollback-on-failure.md)
 - 进程中途没了，占在外面的锁和额度也要能收回 → [X16 期限与心跳：在 Spring Framework 里怎么写](../x16/README.md)
-- 归还失败了要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/NEW-retry-with-backoff.md)
+- 归还失败了要隔一会儿再试 → [瞬时故障隔一会儿再试（RetryTemplate）](../x7/S44-retry-with-backoff.md)
 
 ## 别和这些混
 

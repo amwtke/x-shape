@@ -21,6 +21,7 @@
 |  | S28 声明式字段表（Declarative Field Table） | — | 2 |  |
 |  | S23 规则表（Rule Table） | 1 | 3 | [access-rule-table](x3/S23-access-rule-table.md)、[per-record-grant](x3/S23-per-record-grant.md) |
 |  | S05 例外表（Quirk Table） | — | 2 | [type-allowlist](x3/S05-type-allowlist.md) |
+|  | S50 分层取值（Layered Settings） | — | — |  |
 |  | S30 单一事实源（Single Source of Truth） | — | 1 |  |
 |  | 规格卡以外的新写法 | 4 | 1 | [counterparty-table](x3/NEW-counterparty-table.md)、[required-checklist](x3/NEW-required-checklist.md)、[role-hierarchy](x3/NEW-role-hierarchy.md) |
 | [X04 对接](x4/README.md) | S07 中立中间表示（Neutral Intermediate Representation） | 6 | 3 | [credential-to-one-form](x4/S07-credential-to-one-form.md) |
@@ -32,7 +33,10 @@
 | [X06 先验后提交](x6/README.md) | S11 校验后原子提交（Validate-then-Commit） | — | 2 | [reissue-then-swap](x6/S11-reissue-then-swap.md) |
 |  | S10 三段式协商（Three-phase Negotiation） | — | — |  |
 | [X07 重试与升级](x7/README.md) | S13 乐观重试环（Optimistic Retry Loop） | — | — |  |
+|  | S44 退避重试（Backoff Retry） | — | — |  |
 |  | S12 升级阶梯（Escalation Ladder） | — | — |  |
+|  | S45 熔断与回退（Circuit Breaker） | — | — |  |
+|  | S46 死信转存（Dead Letter） | — | — |  |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | 2 |  |
 |  | S42 一次性凭据（One-Time Credential） | 3 | 5 | [claim-and-replay-revoke](x8/S42-claim-and-replay-revoke.md)、[one-time-token](x8/S42-one-time-token.md)、[rotate-and-detect-theft](x8/S42-rotate-and-detect-theft.md)、[seen-once-registry](x8/S42-seen-once-registry.md) |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | — |  |
@@ -48,8 +52,12 @@
 |  | 规格卡以外的新写法 | 1 | — |  |
 | [X13 限额与流控](x13/README.md) | S26 层级配额记账（Hierarchical Charge） | — | 1 | [replay-record-quota](x13/S26-replay-record-quota.md) |
 |  | S27 双水位背压（Dual-watermark Backpressure） | — | — |  |
+|  | S47 按键限速（Rate Limit） | — | — |  |
+|  | S48 并发名额（Concurrency Permits） | — | 2 | [concurrent-session-limit](x13/S48-concurrent-session-limit.md) |
+|  | S49 硬上限（Hard Cap） | — | — |  |
+|  | S51 按权重分配（Weighted Share） | — | — |  |
 |  | S25 约束聚合（Constraint Aggregation） | — | — |  |
-|  | 规格卡以外的新写法 | — | 3 | [concurrent-session-limit](x13/NEW-concurrent-session-limit.md) |
+|  | 规格卡以外的新写法 | — | 1 |  |
 | [X14 上下文契约](x14/README.md) | S31 上下文契约（Context Contract） | 2 | 5 | [permission-annotation](x14/S31-permission-annotation.md) |
 | [X15 恢复与对账](x15/README.md) | S33 意图日志与重放（Intent Log and Replay） | — | — |  |
 |  | S34 待办标记与重做（Dirty Mark and Redo） | — | — |  |
@@ -77,7 +85,9 @@
 
 **同一件事常有命令式和响应式两套代码，细节不总一样。** 例如没有身份时，一套抛异常，另一套当匿名用户接着判。从一套换到另一套时要重新测，不能只看名字一样。
 
-**框架里没有「一段时间内最多几次」。** 发短信、试口令都要限频，两批源码里都没找到，补了一页[自己写的](../own/x13/NEW-rate-limit.md)。
+**框架里没有「一段时间内最多几次」。** 发短信、试口令都要限频，两批源码里都没找到，补了一页[自己写的](../own/x13/S47-rate-limit.md)。后来在 Spring Cloud Gateway 里找到了实例，2026-12-25 规格卡加了 [S47 按键限速](../../shapes/S47-rate-limit.md)，这一页归在它名下。
+
+**2026-12-25 规格卡又加了 8 个变体（S44 到 S51），这一批受影响的只有 2 条。** 「同一账号最多几个会话同时在线」的两条（命令式和响应式各一）改归 [S48 并发名额](../../shapes/S48-concurrency-permits.md)，都是部分：框架里查数和登记是两步，规格卡要求一步。改归前每条都回源码按新卡重新对过，再由另一人独立核对。
 
 ## 细分成了哪些写法
 
@@ -119,6 +129,7 @@
 |  | **新写法** | 要求清单：条件全部满足，缺项一次列全 | 1 | [NEW-required-checklist](x3/NEW-required-checklist.md) |
 |  | S05 | 点名的账号追加要求 | 1 | [NEW-required-checklist](x3/NEW-required-checklist.md) |
 |  | S05 | 类型白名单：没登记的一律不还原 | 1 | [S05-type-allowlist](x3/S05-type-allowlist.md) |
+|  | S50 | S50 分层取值：同一项设置几层都能给，按固定次序定听谁的 | — | 没有，借 [spring-cloud 的例子页](../spring-cloud/x3/S50-layered-override.md) |
 |  | S28 | S28 声明字段表：字段名对应类型和校验 | 2 | 写法一样，用 [spring 的例子页](../spring/x3/S28-named-value.md) |
 |  | S24 | S24 对外操作总表（带权限、幂等、审计） | — | 没有，照规格卡 |
 |  | S30 | S30 清单只写一次，名单和查表都从它生成 | 1 | 写法一样，用 [spring 的例子页](../spring/x3/S30-instrumented-method.md) |
@@ -143,8 +154,10 @@
 | [X06 先验后提交](x6/README.md) | S11 | 重新签发一批凭证，全部备齐验过才换上 | 2 | [S11-reissue-then-swap](x6/S11-reissue-then-swap.md) |
 |  | S11 | 一批改动整体校验后一次生效 | — | 没有，借 [spring 的例子页](../spring/x6/S11-stage-then-commit.md) |
 |  | S10 | S10 三段式协商 | — | 没有，照规格卡 |
-| [X07 重试与升级](x7/README.md) | **新写法** | 有人等结果的退避重试 | — | 没有，借 [spring 的例子页](../spring/x7/NEW-retry-with-backoff.md) |
-|  | **新写法** | 没人等结果的断线重连 | — | 没有，借 [spring 的例子页](../spring/x7/NEW-reconnect-loop.md) |
+| [X07 重试与升级](x7/README.md) | S44 | 有人等结果的退避重试 | — | 没有，借 [spring 的例子页](../spring/x7/S44-retry-with-backoff.md) |
+|  | S44 | 没人等结果的断线重连 | — | 没有，借 [spring 的例子页](../spring/x7/S44-reconnect-loop.md) |
+|  | S45 | 熔断加回退：连着出错就先不调，给备用结果 | — | 没有，借 [spring-cloud 的例子页](../spring-cloud/x7/S45-circuit-breaker-fallback.md) |
+|  | S46 | 重试用完转死信，存成了才算处理掉 | — | 没有，借 [spring-cloud 的例子页](../spring-cloud/x7/S46-dead-letter.md) |
 |  | S12 | S12 升级阶梯 | — | 没有，借 [spring 的例子页](../spring/x7/S12-transport-fallback.md) |
 |  | S13 | S13 乐观重试环 | — | 没有，照规格卡 |
 | [X08 状态机](x8/README.md) | S42 | 发出去的链接、验证码只认一次 | 5 | [S42-one-time-token](x8/S42-one-time-token.md) |
@@ -189,9 +202,11 @@
 |  | S41 | 写个同接口的类包住原实现 | 7 | 写法一样，用 [spring 的例子页](../spring/x12/S41-delegating-decorator.md) |
 |  | S41 | 异步任务带上提交人身份 | 2 | [S41-task-identity](x12/S41-task-identity.md) |
 |  | S41 | 给出站调用套一层（挂访问令牌） | 1 | 写法一样，用 [spring 的例子页](../spring/x12/S41-exchange-filter.md) |
-| [X13 限额与流控](x13/README.md) | **新写法** | 一段时间内最多几次 | — | 没有，借 [own 的例子页](../own/x13/NEW-rate-limit.md) |
-|  | **新写法** | 同一账号最多几个同时在线 | 2 | [NEW-concurrent-session-limit](x13/NEW-concurrent-session-limit.md) |
+| [X13 限额与流控](x13/README.md) | S47 | 一段时间内最多几次 | — | 没有，借 [own 的例子页](../own/x13/S47-rate-limit.md) |
+|  | S48 | 同一账号最多几个同时在线 | 2 | [S48-concurrent-session-limit](x13/S48-concurrent-session-limit.md) |
 |  | **新写法** | 用过即记的记录表限总条数 | 1 | [S26-replay-record-quota](x13/S26-replay-record-quota.md) |
+|  | S49 | 单次操作设死上限，超了整次失败 | — | 没有，借 [spring 的例子页](../spring/x13/S49-hard-cap.md) |
+|  | S51 | 按权重把请求分给几方 | — | 没有，照规格卡 |
 |  | S26 | S26 层级配额记账：总量和每个来源各有上限 | 1 | [S26-replay-record-quota](x13/S26-replay-record-quota.md) |
 |  | S27 | S27 双水位背压 | — | 没有，照规格卡 |
 |  | S25 | S25 约束聚合 | — | 没有，照规格卡 |
@@ -281,7 +296,7 @@
 | 例子页和选型行 | 作者写，另一人核对说明文字和骨架 | 见下 |
 | 试写 | 只凭文档写 8 道业务题，两轮 | 见下 |
 
-最后是 **299 条：贴合 86，部分 189，对不上 24**。
+最后是 **299 条：贴合 86，部分 189，对不上 24**（2026-12-25 改归 2 条之后三个数不变）。
 
 读的时候请记住这些限度：
 

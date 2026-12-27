@@ -65,7 +65,7 @@
 - [按限定名查找并缓存事务管理器（TransactionAspectSupport.determineTransactionManager）](../x1/cases/Z16-02.md) `Z16-02` → X01/S02
 - [绑定标记抽象与命名参数展开（BindMarkers / NamedParameterExpander）](../x4/cases/Z17-16.md) `Z17-16` → X04/S07
 - Hibernate 组件由容器创建并回退（SpringBeanContainer） `Z17-25` → [对不上的](../out.md)
-- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/NEW
+- [监听连接恢复与退避 recoverAfterListenerSetupFailure](../x7/cases/Z18-08.md) `Z18-08` → X07/S44
 - [单连接共享代理 SingleConnectionFactory](../x12/cases/Z18-10.md) `Z18-10` → X12/S41
 - [JMS 会话缓存池 CachingConnectionFactory](../x5/cases/Z18-12.md) `Z18-12` → X05/S09
 - [@JmsListener 扫描与端点登记](../x2/cases/Z18-22.md) `Z18-22` → X02/S32
@@ -78,5 +78,5 @@
 - [@ExceptionHandler 查找与回退（ExceptionHandlerExceptionResolver）](../x1/cases/Z29-08.md) `Z29-08` → X01/S02
 - [上下文定制器（ContextCustomizerFactory / ContextCustomizer）](../x12/cases/Z30-14.md) `Z30-14` → X12/S43
 - [上下文缓存的容量淘汰（DefaultContextCache.evictLruContextIfNecessary）](../x13/cases/Z30-16.md) `Z30-16` → X13/NEW
-- [加载失败次数阈值（failureThreshold）](../x7/cases/Z30-17.md) `Z30-17` → X07/NEW
+- [加载失败次数阈值（failureThreshold）](../x7/cases/Z30-17.md) `Z30-17` → X07/S45
 - [上下文层级（@ContextHierarchy 与父上下文链）](../x2/cases/Z30-21.md) `Z30-21` → X02/S14

@@ -10,7 +10,7 @@
 
 - **生活里**：家庭预算：孩子花零花钱，既记在孩子名下，也记在全家总账上，哪一层超了都不行。
 - **业务里**：集团→部门→个人的预算；商户→门店→收银员的交易限额；租户→项目→用户的资源配额。
-- **属于**：[X13 限额与流控](../X13-limits-and-backpressure.md)，资源有限时，谁能用多少、快满了怎么办。同一个构形下的其它变体：[S27 双水位背压](../S27-watermark-backpressure.md)、[S25 约束聚合](../S25-constraint-aggregation.md)。
+- **属于**：[X13 限额与流控](../X13-limits-and-backpressure.md)，资源有限时，谁能用多少、快满了怎么办。同一个构形下的其它变体：[S27 双水位背压](../S27-watermark-backpressure.md)、[S47 按键限速](../S47-rate-limit.md)、[S48 并发名额](../S48-concurrency-permits.md)、[S49 硬上限](../S49-hard-cap.md)、[S51 按权重分配](../S51-weighted-share.md)、[S25 约束聚合](../S25-constraint-aggregation.md)。
 - **下面三节怎么读**：第 1 节看框架固定了什么流程；第 2 节看一个真实的实现者只写了哪些代码；第 3 节看写错的时候由谁拦下，这决定了哪些规则可以交给机器检查。
 <!-- gen:what:end -->
 
