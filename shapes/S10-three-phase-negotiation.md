@@ -181,6 +181,8 @@ DRM 的文档把这一点写得很直白：它明确不采用「先试着提交�
 - 构造「全体同意」的用例：断言每个 confirm 恰好调一次，没有 cancel。
 - 构造「拒绝者在 try 里已经预留了一半」的用例：断言它自己清理（R4）。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 **与主 agent 归纳不一致，以源码为准**：
 1. 「取消逆序」不成立。cgroup 的取消循环与问循环同向，从编号小的走到拒绝者之前（`kernel/cgroup/cgroup.c:2762-2770`）；通知链的回滚事件沿链正向重放（`kernel/notifier.c:122`）；`cgroup_can_fork` 内部的回退也是正向（`kernel/cgroup/cgroup.c:6923-6928`（`cgroup_can_fork` 的 `out_revert` 循环，`j >= i` 时 `break`））。只有 Live Update 的 `finish` 阶段倒序（`kernel/liveupdate/luo_file.c:699` 的 `list_last_entry`），它不是取消。本卡把逆序列为 R10 的「迁移新增」选项，没有当作内核规则。

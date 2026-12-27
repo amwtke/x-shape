@@ -162,6 +162,8 @@ DictCheck.of(OrderStatus.class)
   6. 新增一项只允许改枚举和各表里新增的那一行，不改任何分发代码；评审时检查 diff 是否只含这两类改动。
 - **验收办法**：往枚举里临时加一个成员，期望构建在每个未覆盖的表上失败，并列出表名和缺项；删除或改动一个已发布编号，期望基线检查失败；手工改导出文档一个字，期望对账测试失败。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 - **YNL 防手改**：核对范围是顶层 `Makefile`、`Kbuild`、`scripts/`（`grep ynl` 零命中）和 `tools/net/ynl/`（`Makefile`、`generated/Makefile`、`ynl-regen.sh`、`tests/` 文件列表；`pyynl/ynl_gen_c.py` 只看了 `--cmp-out` 选项，没有通读）。树内无 `.github`、`.gitlab-ci.yml`，所以「树内没有让手改失败的检查」在这个范围内成立；树外（外部 CI）是否有无法确认。`tools/net/ynl/Makefile:62` 的 `schema_check` 校验 spec，不校验产物。
 - **纠正笔记**：z13 13.14 写「atomic 的 sha1 是否有校验脚本未核实」，回源确认有：`Kbuild:57-84`，且 `prepare` 依赖它，漂移构建失败。z20 20.5 说 x86 有生成后一致性检查，`arch/x86/tools/Makefile:19-25` 的 `posttest` 确实存在，但只在 `CONFIG_X86_DECODER_SELFTEST=y` 时才在 `bzImage` 目标上运行（`arch/x86/Makefile:306-309`），不是默认强制。

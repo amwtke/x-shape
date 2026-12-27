@@ -4,7 +4,7 @@
 
 - 代码块逐字摘自所标位置（块上面的 `<!-- src: 路径:起-止 -->`），只统一去掉了缩进；`tools/excerpt_check.py` 逐行核对，改一个字就报错。
 - 正文里的 `路径:行号` 由 `tools/cite_check.py` 核对。
-- 51 个内核变体的代码摘自 Linux 7.0，共涉及 230 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
+- 52 个内核变体的代码摘自 Linux 7.0，共涉及 232 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
 
 ```bash
 python3 -I tools/excerpt_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
@@ -45,6 +45,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | [S23 规则表](S23-rule-table.md) | nf_tables 的链求值、`immediate` 表达式与装载期校验 | 10 |
 | [S05 例外表](S05-quirk-table.md) | USB 核心设备例外表 | 14 |
 | [S50 分层取值](S50-layered-settings.md) | 声卡的引脚配置：硬件报的、驱动改的、使用者写的三层，取值时按固定次序决定用谁的 | 10 |
+| [S52 对接方参数表](S52-peer-parameter-table.md) | 显示面板：一种面板型号一行参数，同一个 `panel-simple` 驱动照行里的值点亮它 | 9 |
 | [S30 单一事实源](S30-single-source.md) | KVM x86 的 `kvm-x86-ops.h` 操作清单 | 10 |
 
 ## [X04 对接](../X04-integration.md)
@@ -174,7 +175,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | 变体 | 选的实例 | 代码块 |
 |---|---|---|
 | [S36 请求期限与超时处置](S36-request-deadline.md) | 块层 blk-mq 的请求超时（期限登记、到期扫描、`mq_ops->timeout` 回调），nvme 驱动是写回调的实现者 | 11 |
-| [S37 心跳与租约](S37-heartbeat-lease.md) | nfsd 的 NFSv4 客户端租约（续约、`nfs4_laundromat` 周期检查、过期收回） | 10 |
+| [S37 心跳与租约](S37-heartbeat-lease.md) | nfsd 的 NFSv4 客户端租约（续约、`nfs4_laundromat` 周期检查、过期收回） | 18 |
 
 ## [X17 缓存与失效](../X17-cache-and-invalidation.md)
 

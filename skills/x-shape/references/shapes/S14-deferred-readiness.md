@@ -205,6 +205,8 @@ engine.arrive(orderId, Part.RISK, riskResult);                        // 到达�
 - 无副作用与重复登记：未就绪的单元外部零写入；同一部件重复到达不产生第二次装配。
 - 超时测试：只到两个部件，断言超时后失败、原因里列出缺失的部件，名单已清空。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - **笔记与源码不符，已按源码写**：（1）线索说「引擎维护挂起名单，每当有新东西就绪就重新驱动」对 component 不成立：component 没有挂起名单，主件未到齐时 `try_to_bring_up_aggregate_device` 返回 0 静默等待，之后由 `component_add` 的 `try_to_bring_up_masters` 重新判定（`drivers/base/component.c:227-274`）。只有主件的 bind 返回 `-EPROBE_DEFER` 时（`drivers/base/component.c:252`、`:678`），才落到驱动模型的挂起名单。（2）线索「可选的获取返回空对象，所有接口都接受它」只对 clk、gpio、reset 成立；regulator 的必需型在缺失时给哑 regulator 并告警（`drivers/regulator/core.c:2437-2440`），可选型则返回错误，语义不同。（3）v4l2-async 如笔记所说，core 本身不返回 `-EPROBE_DEFER`（`v4l2-async.c` 内无该字符串，本次 `grep` 确认），等待靠 `waiting_list` 非空使 `complete` 不触发（`drivers/media/v4l2-core/v4l2-async.c:257-274` 的 `v4l2_async_nf_can_complete`）。

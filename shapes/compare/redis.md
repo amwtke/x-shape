@@ -15,6 +15,7 @@
 | X03 | S28 | `config.c` 的 `standardConfig static_configs[]` | 每个配置项一行：名字、类型、取值范围、默认值、能否运行时修改，由通用代码统一解析校验。 | [源码](https://github.com/redis/redis/blob/unstable/src/config.c) |
 | X03 | S23 | `ACL SETUSER alice on >pwd ~cache:* +@read` | 权限规则是数据，运行中可改，由 `ACLCheckAllPerm()` 统一求值。 | [文档](https://redis.io/docs/latest/commands/acl-setuser/)、[源码](https://github.com/redis/redis/blob/unstable/src/acl.c) |
 | X03 | S50 | 默认值、`redis.conf`、命令行参数、`CONFIG SET` | 部分对应：单值的配置项后给的盖先给的，命令行接在配置文件内容之后解析，运行中还能用 `CONFIG SET` 改；内部记了启动来源，但 `CONFIG GET` 只回值。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/config/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/config.c)、[源码](https://github.com/redis/redis/blob/8.12.2/src/server.h) |
+| X03 | S52 | Sentinel 的 `sentinel monitor <主库名> <ip> <端口> <票数>` 和按主库名给的参数 | 一个主库一组参数（地址、票数、超时、口令），同一套监视和切换流程；没填的取缺省，重名或给没登记的名字设参数报错；副本自动发现，不用各占一行。部分对应：没见整组校验。 | [文档](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/)、[源码](https://github.com/redis/redis/blob/8.12.2/src/sentinel.c)、[源码](https://github.com/redis/redis/blob/8.12.2/sentinel.conf) |
 | X04 | S06 | `HELLO 3` | 客户端请求 RESP3，服务端不支持该版本就回 `-NOPROTO`，连接留在 RESP2。 | [文档](https://redis.io/docs/latest/commands/hello/)、[源码](https://github.com/redis/redis/blob/unstable/src/networking.c) |
 | X04 | S06 | `REPLCONF capa eof capa psync2`、`PSYNC` | 副本先声明自己的能力；增量同步条件不满足时主节点回 `+FULLRESYNC`，退回全量同步。 | [文档](https://redis.io/docs/latest/commands/psync/)、[源码](https://github.com/redis/redis/blob/unstable/src/replication.c) |
 | X04 | S29 | RDB 文件头 `REDIS` 加四位版本号 | 加载时读出版本号，高于自己认识的 `RDB_VERSION` 就拒绝加载，低版本照常读。 | [源码](https://github.com/redis/redis/blob/unstable/src/rdb.c) |
@@ -80,3 +81,5 @@
 2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 2 行，由另一位核对者逐行打开出处核对后保留 1 行（其中改写 1 行），删除 1 行；留下的那一行是启动配置的层层覆盖，核对者定为部分对应，收录时为了和 MySQL 页同一种情况的处理一致（只有配置分层、没有回调的不收）也没有收，所以这次没有新增行。核对所看版本：源码为 8.12.2 标签，文档为 redis.io/docs/latest。
 
 2026-12-25 稍后增补 S44 到 S51 八个变体：候选 10 行（其中改挂 0 行、新增 10 行），由另一位核对者逐行打开出处核对后保留 10 行（其中改写 8 行），删除 0 行。改写里有一行换了对应物：候选给 S47 的是 `INCR` 页上拼限速器的范例，核对时发现服务端已有 `INCREX` 命令（8.8 起），改写成它。核对所看版本：源码为 8.12.2 标签，文档为 redis.io/docs/latest。
+
+2026-12-27 增补 S52 对接方参数表：候选 1 行（其中改挂 0 行、新增 1 行），由另一位核对者逐行打开出处核对后保留 1 行（其中改写 1 行），删除 0 行。核对所看版本：源码为 8.12.2 标签（读的是同一标签的原始文件），文档为 redis.io/docs/latest。

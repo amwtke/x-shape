@@ -3,9 +3,10 @@
 //   ChannelAdapter          S07 中立中间表示（各家格式不同，先翻译成统一的内部结果）
 //   CapabilityNegotiation   S06 能力协商与回退（各家能力不同，求交集，缺的框架兜底）
 //   ExtensibleContract      S29 可扩展接口契约（版本不同，接口只增不改）
+//   RenameTable、RenameRollout  S29 的改名表（旧名读入时改写成新名）
 //
 // 这份文件和任何编程语言、框架、存储都无关。背景一次支付系统试做留下的教训，
-// 写进了这三个模块的「落地时要定的事」和「规则」里：各家渠道的返回码先翻译成统一结果
+// 写进了前三个模块的「落地时要定的事」和「规则」里：各家渠道的返回码先翻译成统一结果
 // （成功、明确失败、处理中、结果不明），没见过的码必须翻译成「结果不明」；
 // 「请求没发出去」和「发出去没应答」是两种不同的处境，不能混为一谈；
 // 能力缺了要么框架兜底要么明确拒绝，不能调下去才发现；
@@ -635,6 +636,1041 @@ module S29_bad_schema {
     OLD_FIELD_MEANING_CHANGED = false, RECEIVER_IS_OLD = true, CODE_UNKNOWN_POLICY = "error").*
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// 变体 S29 的改名表（卡第 2 节「改名怎么办」、硬规则 9 和 11、验收办法 (f)）
+//
+// 改名登记成一张表：旧名、新名（或「已删除」加原因）、从哪一版起弃用、哪一版删除。
+// 读入时框架先查表改写，主流程只认新名。下面两个模块：
+//   RenameTable    一个程序：启动查表、读入改写、分层合并、版本往前走
+//   RenameRollout  几个实例滚动发布、回滚，同一份配置新老程序一起读
+// ═════════════════════════════════════════════════════════════════════════════
+
+module RenameTable {
+
+  // ───────────── 业务填的 ─────────────
+
+  // 改名表一行。new 为 "" 表示「已删除」，这时 note 是原因；否则 note 是来源说明。
+  type Row = { old: str, new: str, since: int, removeIn: int, note: str }
+  // 使用者写下的一项：名字和所在的层（数字大的优先）。值跟着这一项走。
+  type Entry = { name: str, layer: int }
+
+  const TABLE: List[Row]
+  const CURRENT: Set[str]          // 现行清单：现在认得的名字
+  const ENTRIES: Set[Entry]        // 使用者可能写下的项；实际配置是它的任意子集
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  const START_VERSION: int
+  const MAX_VERSION: int
+  const MAX_JUMP: int              // 一次升级最多跨几版
+  const PREFLIGHT: bool            // 升级前先用目标版本的表查一遍存着的配置，会失败就不升
+
+  // 启动时怎么查表：
+  //   "full"    新名认得、旧名不重复、旧名不在现行清单里、删除版本晚于弃用版本
+  //   "newOnly" 只查卡上写明的：新名认得、旧名不重复
+  //   "lazy"    不查，用到哪一行算哪一行
+  const TABLE_CHECK: str
+  // 真：每一层各自改写，再按层合并。假：先按原名跨层合并，再改写（层的信息丢了）。
+  const REWRITE_BEFORE_MERGE: bool
+  // 两个名字落到同一个新名上："error" 报错 | "newWins" 新名赢 | "lastRead" 后读到的赢
+  const BOTH_POLICY: str
+  const TELL_IGNORED: bool         // 有一项因为撞上而不生效时，说不说
+  const UNKNOWN_POLICY: str        // 两张单子都没有的名字："error" | "ignore"
+  const REMOVED_POLICY: str        // 读到「已删除」的行："error" | "warnIgnore"
+  // 从哪一版起报错："atRemoveIn" 删除版本起 | "late" 晚一版 | "early" 早一版
+  const EXPIRY_POLICY: str
+  const KEEP_EXPIRED_ROWS: bool    // 过了删除版本，这一行还留不留在表里
+  // 旧名告警："perName" 每个名字每个进程一次 | "perRead" 每次读入都打 |
+  //           "perProcess" 整个进程只打一回 | "firstOnly" 每次只列一个 | "never"
+  const WARN_MODE: str
+  const REWRITE_KEEPS_VALUE: bool  // 改写时值原样带过去
+
+  // ───────────── 对扩展点的假设 ─────────────
+  // 一行只换名字，不换含义和单位。换了含义的不该进改名表。
+
+  // ───────────── 状态 ─────────────
+
+  type Win = { target: str, name: str, layer: int, changed: bool }
+  type Hint = { name: str, tip: str }
+
+  type State = {
+    phase: str,            // "idle" | "ready" | "failed"
+    ver: int,
+    cfg: Set[Entry],       // 配置中心里存着的配置
+    eff: Set[Win],         // 主流程拿到的值；同一个新名有两项，说明谁赢没有定
+    hints: Set[Hint],      // 报错里带的新名或原因
+    ignored: Set[str],     // 告知过「这一项没生效」的名字
+    told: Set[str],        // 本进程已经告警过的旧名
+    knows: Set[str],       // 使用者从历次告警里知道会删掉的旧名（跨进程）
+    repeated: bool,        // 同一进程里同一个旧名告警过两次
+    reloads: int,
+    surprise: bool,        // 升级后起不来，而之前从没提过这个名字
+  }
+
+  var s: State
+
+  // ───────────── 按卡面写的参照答案（规则用它，不受落地选择影响） ─────────────
+
+  pure def isRenamed(n: str): bool = TABLE.indices().exists(i => TABLE[i].old == n and TABLE[i].new != "")
+  pure def isRemoved(n: str): bool = TABLE.indices().exists(i => TABLE[i].old == n and TABLE[i].new == "")
+  pure def known(n: str): bool = CURRENT.contains(n) or isRenamed(n) or isRemoved(n)
+  pure def specTarget(n: str): str =
+    if (CURRENT.contains(n) or not(isRenamed(n))) n
+    else TABLE[TABLE.indices().filter(i => TABLE[i].old == n).fold(0, (a, i) => if (i > a) i else a)].new
+  pure def specExpired(n: str, v: int): bool =
+    not(CURRENT.contains(n)) and TABLE.indices().exists(i => TABLE[i].old == n and TABLE[i].new != "" and v >= TABLE[i].removeIn)
+  pure def specDeprecated(n: str, v: int): bool =
+    not(CURRENT.contains(n)) and TABLE.indices().exists(i => TABLE[i].old == n and TABLE[i].new != "" and v >= TABLE[i].since)
+
+  // 现在认得的新名、旧名不重复、旧名没被重新启用、删除版本晚于弃用版本（G2 撞名、写了不生效）
+  pure val newNamesKnown = TABLE.indices().forall(i => TABLE[i].new == "" or CURRENT.contains(TABLE[i].new))
+  pure val oldNamesUnique = TABLE.indices().forall(i => TABLE.indices().forall(j => TABLE[i].old == TABLE[j].old implies i == j))
+  pure val oldNamesRetired = TABLE.indices().forall(i => not(CURRENT.contains(TABLE[i].old)))
+  pure val hasWindow = TABLE.indices().forall(i => TABLE[i].removeIn > TABLE[i].since)
+  pure val wellFormed = and {
+    newNamesKnown, oldNamesUnique, oldNamesRetired, hasWindow,
+    Set("full", "newOnly", "lazy").contains(TABLE_CHECK),
+    Set("error", "newWins", "lastRead").contains(BOTH_POLICY),
+    Set("error", "ignore").contains(UNKNOWN_POLICY),
+    Set("error", "warnIgnore").contains(REMOVED_POLICY),
+    Set("atRemoveIn", "late", "early").contains(EXPIRY_POLICY),
+    Set("perName", "perRead", "perProcess", "firstOnly", "never").contains(WARN_MODE),
+  }
+
+  pure val tableAccepted: bool =
+    if (TABLE_CHECK == "full") newNamesKnown and oldNamesUnique and oldNamesRetired and hasWindow
+    else if (TABLE_CHECK == "newOnly") newNamesKnown and oldNamesUnique
+    else true
+
+  // ───────────── 框架：固定的流程 ─────────────
+
+  // 框架手里的表：查一个名字，在版本 v 上看得见哪一行（下标；-1 表示没有）。
+  pure def rowOf(n: str, v: int): int =
+    TABLE.indices().filter(i => TABLE[i].old == n and (KEEP_EXPIRED_ROWS or v < TABLE[i].removeIn))
+      .fold(-1, (a, i) => if (a == -1 or i < a) i else a)
+
+  pure def expiredAt(r: Row, v: int): bool =
+    if (EXPIRY_POLICY == "atRemoveIn") v >= r.removeIn
+    else if (EXPIRY_POLICY == "late") v > r.removeIn
+    else v >= r.removeIn - 1
+
+  // 一项怎么分类："pass" 放行 | "drop" 悄悄或带告警地丢掉 | "unknown" | "removed" | "expired"
+  pure def kind(n: str, v: int): str = {
+    val i = rowOf(n, v)
+    if (i >= 0) {
+      if (TABLE[i].new == "") (if (REMOVED_POLICY == "error") "removed" else "drop")
+      else if (expiredAt(TABLE[i], v)) "expired"
+      else "pass"
+    } else if (CURRENT.contains(n)) "pass"
+    else if (UNKNOWN_POLICY == "error") "unknown"
+    else "drop"
+  }
+
+  pure def rewrite(e: Entry, v: int): Win = {
+    val i = rowOf(e.name, v)
+    val t = if (i >= 0) TABLE[i].new else e.name
+    { target: t, name: e.name, layer: e.layer, changed: t != e.name and not(REWRITE_KEEPS_VALUE) }
+  }
+
+  // 参与撞名判断和合并的项
+  pure def candidates(cfg: Set[Entry], v: int): Set[Win] = {
+    val passed = cfg.filter(e => kind(e.name, v) == "pass").map(e => rewrite(e, v))
+    if (REWRITE_BEFORE_MERGE) passed
+    else passed.filter(w => not(passed.exists(x => x.name == w.name and x.layer > w.layer)))
+  }
+
+  // 同一层（先合并后改写时不分层）里两个名字落到同一个新名
+  pure def collides(a: Win, b: Win): bool =
+    a.target == b.target and a.name != b.name and (not(REWRITE_BEFORE_MERGE) or a.layer == b.layer)
+
+  // 一组撞在一起的项里，哪些可能赢。多于一个就是谁赢没有定。
+  pure def resolve(g: Set[Win]): Set[Win] = {
+    val fresh = g.filter(w => w.name == w.target)
+    if (BOTH_POLICY == "newWins" and fresh.size() > 0) fresh else g
+  }
+
+  pure def winners(cs: Set[Win]): Set[Win] =
+    cs.map(c => c.target).map(t => {
+      val g = cs.filter(w => w.target == t)
+      val top = if (REWRITE_BEFORE_MERGE) g.filter(w => not(g.exists(x => x.layer > w.layer))) else g
+      resolve(top)
+    }).flatten()
+
+  // 告警里列哪些旧名（只列已经到了弃用版本的）
+  pure def deprecatedIn(cfg: Set[Entry], v: int): Set[str] =
+    cfg.map(e => e.name).filter(n => {
+      val i = rowOf(n, v)
+      i >= 0 and v >= TABLE[i].since
+    })
+
+  pure def notices(dep: Set[str], told: Set[str]): Set[Set[str]] =
+    if (WARN_MODE == "perName") Set(dep.exclude(told))
+    else if (WARN_MODE == "perRead") Set(dep)
+    else if (WARN_MODE == "perProcess") Set(if (told.size() == 0) dep else Set())
+    else if (WARN_MODE == "firstOnly") (if (dep.size() == 0) Set(Set()) else dep.map(n => Set(n)))
+    else Set(Set())
+
+  // 读入一份配置。表没过启动检查就什么都不读。
+  pure def load(st: State, cfg: Set[Entry], v: int, note: Set[str]): State = {
+    val cs = candidates(cfg, v)
+    val clash = cs.exists(a => cs.exists(b => collides(a, b)))
+    val bad = cfg.filter(e => Set("unknown", "removed", "expired").contains(kind(e.name, v)))
+    val failed = not(tableAccepted) or bad.size() > 0 or (clash and BOTH_POLICY == "error")
+    val hints = cfg.filter(e => Set("removed", "expired").contains(kind(e.name, v))).map(e => {
+      val i = rowOf(e.name, v)
+      { name: e.name, tip: if (TABLE[i].new == "") TABLE[i].note else TABLE[i].new }
+    })
+    val lost = cs.exclude(winners(cs)).filter(w => cs.exists(x => collides(w, x))).map(w => w.name)
+    { ...st,
+      phase: if (failed) "failed" else "ready",
+      ver: v,
+      cfg: cfg,
+      eff: if (failed) Set() else winners(cs),
+      hints: hints,
+      ignored: if (TELL_IGNORED) lost else Set(),
+      told: st.told.union(note),
+      knows: st.knows.union(note),
+      repeated: st.repeated or note.intersect(st.told).size() > 0 }
+  }
+
+  action init = s' = { phase: "idle", ver: START_VERSION, cfg: Set(), eff: Set(), hints: Set(),
+    ignored: Set(), told: Set(), knows: Set(), repeated: false, reloads: 0, surprise: false }
+
+  action startup = {
+    nondet cfg = ENTRIES.powerset().oneOf()
+    nondet note = notices(deprecatedIn(cfg, s.ver), s.told).oneOf()
+    all { s.phase == "idle", s' = load(s, cfg, s.ver, note) }
+  }
+
+  // 同一个进程里配置变了，重新读一次
+  action reload = {
+    nondet cfg = ENTRIES.powerset().oneOf()
+    nondet note = notices(deprecatedIn(cfg, s.ver), s.told).oneOf()
+    all { s.phase != "idle", s.reloads < 1, s' = { ...load(s, cfg, s.ver, note), reloads: s.reloads + 1 } }
+  }
+
+  // 升级程序：新进程，配置中心里还是原来那份
+  action upgrade = {
+    nondet j = 1.to(MAX_JUMP).oneOf()
+    val v = s.ver + j
+    nondet note = notices(deprecatedIn(s.cfg, v), Set()).oneOf()
+    val dead = s.cfg.map(e => e.name).filter(n => specExpired(n, v))
+    all {
+      s.phase != "idle",
+      v <= MAX_VERSION,
+      not(PREFLIGHT) or dead.size() == 0,
+      val fresh = { ...s, told: Set(), reloads: 0 }
+      val after = load(fresh, s.cfg, v, note)
+      s' = { ...after,
+        surprise: s.surprise or (after.phase == "failed" and not(dead.subseteq(s.knows))) },
+    }
+  }
+
+  action stay = s' = s
+
+  action step = any { startup, reload, upgrade, stay }
+
+  // ───────────── 规则 ─────────────
+
+  val written = s.cfg.map(e => e.name)
+  // 这份配置没有任何毛病：名字都认得、没有已删除和过期的、没有两个名字指同一件事
+  val clean = and {
+    written.forall(n => known(n) and not(isRemoved(n) and not(CURRENT.contains(n))) and not(specExpired(n, s.ver))),
+    written.forall(a => written.forall(b => specTarget(a) == specTarget(b) implies a == b)),
+  }
+  val sameLayerClash = s.cfg.exists(a => s.cfg.exists(b =>
+    a.layer == b.layer and a.name != b.name and specTarget(a.name) == specTarget(b.name)))
+
+  /// 硬规则 11：主流程只见到现行清单里的名字。
+  val mainSeesOnlyCurrent = s.eff.forall(w => CURRENT.contains(w.target))
+
+  /// 第 2 节「读入时先查表改写」、硬规则 9「到期前仍可解码」、验收 (f) 前两例：
+  /// 配置没毛病就能读进来，每一项都落到它该落的名字上。
+  val namesLandCorrectly = (s.phase != "idle" and clean and tableAccepted) implies and {
+    s.phase == "ready",
+    s.cfg.forall(e => s.eff.exists(w => w.target == specTarget(e.name))),
+  }
+
+  /// G2-5「覆盖顺序写进定义」：生效的那一项在最高的层上，改名不改变层的先后。
+  val higherLayerWins = s.eff.forall(w =>
+    not(s.cfg.exists(e => specTarget(e.name) == w.target and e.layer > w.layer)))
+
+  /// 第 2 节「新旧两个名字同时给了」：结果不随读入顺序变。
+  val orderIndependent = s.eff.forall(a => s.eff.forall(b => a.target == b.target implies a == b))
+
+  /// 同上、G2「写了不生效」、验收 (f) 第三例：同一层撞上了，要么报错，要么新名赢并说出哪项没生效。
+  val conflictNotSilent = (s.phase == "ready" and sameLayerClash) implies s.cfg.forall(a => s.cfg.forall(b =>
+    (a.layer == b.layer and a.name != b.name and specTarget(a.name) == specTarget(b.name)) implies
+      ((a.name == specTarget(a.name) or s.ignored.contains(a.name)) and
+       (CURRENT.contains(a.name) or CURRENT.contains(b.name)))))
+
+  /// G2-3、验收 (f) 第四例：两张单子都没有的名字报错。
+  val unknownRejected = written.exists(n => not(known(n))) implies s.phase != "ready"
+
+  /// 第 2 节「已经不起作用的旧名读到就报错并写出原因，不等删除版本」。
+  val removedRejected = (s.phase != "idle" and tableAccepted) implies
+    written.forall(n => (isRemoved(n) and not(CURRENT.contains(n))) implies (
+      s.phase == "failed" and
+      TABLE.indices().exists(i => TABLE[i].old == n and s.hints.contains({ name: n, tip: TABLE[i].note }))))
+
+  /// 第 2 节「过了删除期限，旧名变成报错并给出新名」。
+  val expiredNamesNewName = (s.phase != "idle" and tableAccepted) implies
+    written.forall(n => specExpired(n, s.ver) implies
+      (s.phase == "failed" and s.hints.contains({ name: n, tip: specTarget(n) })))
+
+  /// 第 2 节「要不要告诉使用者」「一次列全」：用着旧名并且起来了，每个旧名都提过。
+  val userTold = s.phase == "ready" implies
+    written.forall(n => specDeprecated(n, s.ver) implies s.told.contains(n))
+
+  /// 第 2 节「建议告警一次」。
+  val notRepeated = not(s.repeated)
+
+  /// 第 6 节「一行只把旧名换成新名，不改变行为」。
+  val valueUnchanged = s.eff.forall(w => not(w.changed))
+
+  /// 落地新增：升级后因为旧名过期起不来的，之前一定提过这个名字。
+  val noUpgradeSurprise = not(s.surprise)
+
+  /// 第 2 节「启动时查整张表」：表有毛病，启动就过不去。
+  val badTableStopsStartup = not(newNamesKnown and oldNamesUnique and oldNamesRetired and hasWindow) implies s.phase != "ready"
+
+  val allRules = and {
+    mainSeesOnlyCurrent, namesLandCorrectly, higherLayerWins, orderIndependent, conflictNotSilent,
+    unknownRejected, removedRejected, expiredNamesNewName, userTold, notRepeated, valueUnchanged,
+    noUpgradeSurprise, badTableStopsStartup,
+  }
+
+  // ───────────── 探针（不在 allRules 里） ─────────────
+
+  /// 写配置的人想这样假设：低层还留着旧名时，在高层用新名盖掉它（或反过来），系统能起来。
+  val crossLayerOverrideStarts =
+    (s.phase != "idle" and tableAccepted and not(sameLayerClash) and
+     written.forall(n => known(n) and not(isRemoved(n)) and not(specExpired(n, s.ver))))
+      implies s.phase == "ready"
+}
+
+// ───────────── 几个实例滚动发布时的改名 ─────────────
+
+module RenameRollout {
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  // 配置什么时候从旧名改成新名：
+  //   "anytime"     随时
+  //   "allUpgraded" 所有实例升级完
+  //   "noRollback"  所有实例升级完，并且宣布不再回滚
+  //   "writeBoth"   发布期间两个名字都写上
+  const SWITCH_WHEN: str
+  const OLD_PROGRAM_UNKNOWN: str   // 老程序遇到新名："ignore" | "error"
+  const NEW_PROGRAM_BOTH: str      // 新程序两个都读到："error" | "newWins"
+
+  type State = { upgraded: int, committed: bool, names: Set[str] }
+
+  var s: State
+
+  pure val INSTANCES = 2
+  pure val wellFormed = and {
+    Set("anytime", "allUpgraded", "noRollback", "writeBoth").contains(SWITCH_WHEN),
+    Set("ignore", "error").contains(OLD_PROGRAM_UNKNOWN),
+    Set("error", "newWins").contains(NEW_PROGRAM_BOTH),
+  }
+
+  // 一个实例读这份配置的结果："value" 拿到使用者给的值 | "default" 悄悄用了缺省 | "fail" 起不来
+  pure def oldReads(names: Set[str]): str =
+    if (names.contains("new") and OLD_PROGRAM_UNKNOWN == "error") "fail"
+    else if (names.contains("old")) "value"
+    else "default"
+
+  pure def newReads(names: Set[str]): str =
+    if (names.size() > 1 and NEW_PROGRAM_BOTH == "error") "fail" else "value"
+
+  action init = s' = { upgraded: 0, committed: false, names: Set("old") }
+
+  action upgradeOne = all { s.upgraded < INSTANCES, s' = { ...s, upgraded: s.upgraded + 1 } }
+  action rollbackOne = all { s.upgraded > 0, not(s.committed), s' = { ...s, upgraded: s.upgraded - 1 } }
+  action commit = all { s.upgraded == INSTANCES, s' = { ...s, committed: true } }
+
+  action switchName = all {
+    s.names == Set("old"),
+    SWITCH_WHEN == "anytime" or
+      (SWITCH_WHEN == "allUpgraded" and s.upgraded == INSTANCES) or
+      (SWITCH_WHEN == "noRollback" and s.committed),
+    s' = { ...s, names: Set("new") },
+  }
+  action addSecondName = all {
+    SWITCH_WHEN == "writeBoth", s.names == Set("old"), s' = { ...s, names: Set("old", "new") } }
+
+  action stay = s' = s
+
+  action step = any { upgradeOne, rollbackOne, commit, switchName, addSecondName, stay }
+
+  val results: Set[str] =
+    (if (s.upgraded < INSTANCES) Set(oldReads(s.names)) else Set())
+      .union(if (s.upgraded > 0) Set(newReads(s.names)) else Set())
+
+  /// 硬规则 9「到期前仍可解码」放到多个实例上：没有实例因为配置里的名字起不来。
+  val noInstanceFails = not(results.contains("fail"))
+
+  /// G2「写了不生效」：没有实例悄悄用了缺省值。
+  val noSilentDefault = not(results.contains("default"))
+
+  val allRules = and { noInstanceFails, noSilentDefault }
+}
+
+// ───────────── 改名表的具体数据 ─────────────
+
+module RenameData {
+  pure val current = Set("readTimeoutMs", "retryMax")
+  pure def row(o, n, note) = { old: o, new: n, since: 2, removeIn: 3, note: note }
+  pure val table = [
+    row("timeout", "readTimeoutMs", "第 2 版：名字里带上单位"),
+    row("retries", "retryMax", "第 2 版：和其他上限项对齐"),
+    row("enableX", "", "功能已下线"),
+  ]
+  // 两个旧名并到一个新名上
+  pure val twoOld = [
+    row("timeout", "readTimeoutMs", "第 2 版"),
+    row("socketTimeout", "readTimeoutMs", "第 2 版"),
+  ]
+  // 新名写错
+  pure val typo = [ row("timeout", "readTimeoutMS", "第 2 版"), row("retries", "retryMax", "第 2 版") ]
+  // 链式改名只接了一步：httpTimeout -> timeout，timeout 后来又改了名
+  pure val chain = [ row("httpTimeout", "timeout", "第 1 版"), row("timeout", "readTimeoutMs", "第 2 版") ]
+  // 旧名 retryMax 后来又被新功能启用
+  pure val reused = [ row("retryMax", "readTimeoutMs", "第 2 版") ]
+  // 弃用和删除在同一版
+  pure val noWindow = [ { old: "timeout", new: "readTimeoutMs", since: 3, removeIn: 3, note: "第 3 版" } ]
+
+  pure val entries = Set(
+    { name: "timeout", layer: 1 }, { name: "timeout", layer: 2 },
+    { name: "readTimeoutMs", layer: 1 }, { name: "readTimeoutMs", layer: 2 },
+    { name: "retries", layer: 1 }, { name: "enableX", layer: 1 }, { name: "zzz", layer: 1 })
+  pure val twoOldEntries = Set(
+    { name: "timeout", layer: 1 }, { name: "socketTimeout", layer: 1 }, { name: "readTimeoutMs", layer: 1 })
+  pure val chainEntries = Set({ name: "httpTimeout", layer: 1 }, { name: "timeout", layer: 1 })
+  pure val reusedEntries = Set({ name: "retryMax", layer: 1 }, { name: "readTimeoutMs", layer: 1 })
+}
+
+// 好的：启动查整张表，每层先改写再合并，同层撞名报错，每个旧名告警一次，删除版本起报错并给新名。
+module S29r_ok {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 好的：同层撞名时指定新名赢，并说出旧名没生效。
+module S29r_ok_new_wins {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "newWins",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 好的：允许跨版本升级，但升级前先拿目标版本的表查存着的配置。
+module S29r_ok_preflight {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 2,
+    PREFLIGHT = true,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：先按原名跨层合并，再改写；指定新名赢。高层的旧名被低层（比如随包缺省）的新名盖掉。
+module S29r_bad_merge_first {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = false,
+    BOTH_POLICY = "newWins",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 先合并后改写、撞名报错：不会取错值，但跨层覆盖的写法起不来（探针）。
+module S29r_merge_first_error {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = false,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：两个名字都给时后读到的赢。
+module S29r_bad_last_read {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "lastRead",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：新名赢，但不说旧名没生效。
+module S29r_bad_silent_new_wins {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "newWins",
+    TELL_IGNORED = false,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：只定了「新名赢」，两个旧名并到一个新名上、又没写新名时，谁赢没定。
+module S29r_bad_two_old {
+  import RenameData.*
+  import RenameTable(
+    TABLE = twoOld,
+    CURRENT = current,
+    ENTRIES = twoOldEntries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "newWins",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 两个旧名同时给了按撞名报错。
+module S29r_two_old_error {
+  import RenameData.*
+  import RenameTable(
+    TABLE = twoOld,
+    CURRENT = current,
+    ENTRIES = twoOldEntries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：两张单子都没有的名字悄悄忽略。
+module S29r_bad_unknown_ignored {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "ignore",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：「已删除」的行只告警，收下不起作用。
+module S29r_bad_removed_ignored {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "warnIgnore",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：删除版本当版还照收。
+module S29r_bad_expiry_late {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "late",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：没到删除版本就报错。
+module S29r_bad_expiry_early {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "early",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：到了删除版本把表里那一行也删了，报错给不出新名。
+module S29r_bad_row_dropped {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = false,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：改写了但从不告诉使用者。
+module S29r_bad_warn_never {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "never",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：每次读入都告警。
+module S29r_bad_warn_every_read {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perRead",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：「告警一次」做成整个进程一个开关，重新读入新冒出来的旧名没人提。
+module S29r_bad_warn_per_process {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perProcess",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：每次只列碰到的第一个旧名。
+module S29r_bad_warn_first_only {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "firstOnly",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：改写时顺手换了值（比如换单位）。
+module S29r_bad_value_changed {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = false).*
+}
+// 坏的：允许从弃用之前直接跳到删除版本，升级前不查。
+module S29r_bad_skip_version {
+  import RenameData.*
+  import RenameTable(
+    TABLE = table,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 2,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：启动不查表，新名写错了要到有人用那一行才出事。
+module S29r_bad_lazy_typo {
+  import RenameData.*
+  import RenameTable(
+    TABLE = typo,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "lazy",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 同一张写错的表，启动时查整张表：起不来。
+module S29r_typo_checked {
+  import RenameData.*
+  import RenameTable(
+    TABLE = typo,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：链式改名只翻一步，翻出来的还是旧名。
+module S29r_bad_chain_lazy {
+  import RenameData.*
+  import RenameTable(
+    TABLE = chain,
+    CURRENT = current,
+    ENTRIES = chainEntries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "lazy",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 同一张链式表，「新名必须现在认得」在启动时拦下。
+module S29r_chain_checked {
+  import RenameData.*
+  import RenameTable(
+    TABLE = chain,
+    CURRENT = current,
+    ENTRIES = chainEntries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "newOnly",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：旧名又当新功能的名字启用，只查新名认得拦不住。
+module S29r_bad_reused {
+  import RenameData.*
+  import RenameTable(
+    TABLE = reused,
+    CURRENT = current,
+    ENTRIES = reusedEntries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "newOnly",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 同一张表，启动时还查旧名不在现行清单里：起不来。
+module S29r_reused_checked {
+  import RenameData.*
+  import RenameTable(
+    TABLE = reused,
+    CURRENT = current,
+    ENTRIES = reusedEntries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "full",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 坏的：弃用和删除写在同一版，只查新名认得拦不住。
+module S29r_bad_no_window {
+  import RenameData.*
+  import RenameTable(
+    TABLE = noWindow,
+    CURRENT = current,
+    ENTRIES = entries,
+    START_VERSION = 1,
+    MAX_VERSION = 3,
+    MAX_JUMP = 1,
+    PREFLIGHT = false,
+    TABLE_CHECK = "newOnly",
+    REWRITE_BEFORE_MERGE = true,
+    BOTH_POLICY = "error",
+    TELL_IGNORED = true,
+    UNKNOWN_POLICY = "error",
+    REMOVED_POLICY = "error",
+    EXPIRY_POLICY = "atRemoveIn",
+    KEEP_EXPIRED_ROWS = true,
+    WARN_MODE = "perName",
+    REWRITE_KEEPS_VALUE = true).*
+}
+// 好的：配置一直留旧名，全部升级完并且不再回滚后才改成新名。
+module S29r_roll_ok {
+  import RenameRollout(SWITCH_WHEN = "noRollback", OLD_PROGRAM_UNKNOWN = "error",
+    NEW_PROGRAM_BOTH = "error").*
+}
+// 坏的：发布中途就把配置改成新名，老程序不认识的名字直接忽略。
+module S29r_bad_roll_anytime {
+  import RenameRollout(SWITCH_WHEN = "anytime", OLD_PROGRAM_UNKNOWN = "ignore",
+    NEW_PROGRAM_BOTH = "error").*
+}
+// 坏的：同上，老程序遇到不认识的名字报错。
+module S29r_bad_roll_anytime_strict {
+  import RenameRollout(SWITCH_WHEN = "anytime", OLD_PROGRAM_UNKNOWN = "error",
+    NEW_PROGRAM_BOTH = "error").*
+}
+// 坏的：全部升级完就改名，之后又回滚了一台。
+module S29r_bad_roll_rollback {
+  import RenameRollout(SWITCH_WHEN = "allUpgraded", OLD_PROGRAM_UNKNOWN = "ignore",
+    NEW_PROGRAM_BOTH = "error").*
+}
+// 坏的：为了两边都认，发布期间两个名字都写上，新程序按撞名报错。
+module S29r_bad_roll_write_both {
+  import RenameRollout(SWITCH_WHEN = "writeBoth", OLD_PROGRAM_UNKNOWN = "ignore",
+    NEW_PROGRAM_BOTH = "error").*
+}
+
 // ───────────── 检查清单：check.py 读这些行，逐条跑并和预期比对 ─────────────
 // S07 中立中间表示
 // @check G_ok allRules ok
@@ -678,3 +1714,68 @@ module S29_bad_schema {
 // @check S29_enum_unhandled allRules violation
 // @check S29_enum_unhandled enumHandledExplicitly violation
 // @check S29_bad_schema wellFormed violation static
+// S29 改名表
+// @check S29r_ok allRules ok
+// @check S29r_ok wellFormed ok static
+// @check S29r_ok_new_wins allRules ok
+// @check S29r_ok_preflight allRules ok
+// @check S29r_bad_merge_first allRules violation
+// @check S29r_bad_merge_first higherLayerWins violation
+// @check S29r_merge_first_error higherLayerWins ok
+// @check S29r_merge_first_error crossLayerOverrideStarts violation
+// @check S29r_ok crossLayerOverrideStarts ok
+// @check S29r_bad_last_read allRules violation
+// @check S29r_bad_last_read orderIndependent violation
+// @check S29r_bad_silent_new_wins allRules violation
+// @check S29r_bad_silent_new_wins conflictNotSilent violation
+// @check S29r_bad_two_old allRules violation
+// @check S29r_bad_two_old orderIndependent violation
+// @check S29r_bad_two_old conflictNotSilent violation
+// @check S29r_two_old_error allRules ok
+// @check S29r_bad_unknown_ignored allRules violation
+// @check S29r_bad_unknown_ignored unknownRejected violation
+// @check S29r_bad_removed_ignored allRules violation
+// @check S29r_bad_removed_ignored removedRejected violation
+// @check S29r_bad_expiry_late allRules violation
+// @check S29r_bad_expiry_late expiredNamesNewName violation
+// @check S29r_bad_expiry_early allRules violation
+// @check S29r_bad_expiry_early namesLandCorrectly violation
+// @check S29r_bad_row_dropped allRules violation
+// @check S29r_bad_row_dropped expiredNamesNewName violation
+// @check S29r_bad_warn_never allRules violation
+// @check S29r_bad_warn_never userTold violation
+// @check S29r_bad_warn_every_read allRules violation
+// @check S29r_bad_warn_every_read notRepeated violation
+// @check S29r_bad_warn_per_process allRules violation
+// @check S29r_bad_warn_per_process userTold violation
+// @check S29r_bad_warn_first_only allRules violation
+// @check S29r_bad_warn_first_only userTold violation
+// @check S29r_bad_value_changed allRules violation
+// @check S29r_bad_value_changed valueUnchanged violation
+// @check S29r_bad_skip_version allRules violation
+// @check S29r_bad_skip_version noUpgradeSurprise violation
+// @check S29r_bad_lazy_typo allRules violation
+// @check S29r_bad_lazy_typo badTableStopsStartup violation
+// @check S29r_bad_lazy_typo mainSeesOnlyCurrent violation
+// @check S29r_bad_lazy_typo wellFormed violation static
+// @check S29r_typo_checked allRules ok
+// @check S29r_bad_chain_lazy allRules violation
+// @check S29r_bad_chain_lazy mainSeesOnlyCurrent violation
+// @check S29r_bad_chain_lazy badTableStopsStartup violation
+// @check S29r_chain_checked allRules ok
+// @check S29r_bad_reused allRules violation
+// @check S29r_bad_reused namesLandCorrectly violation
+// @check S29r_bad_reused badTableStopsStartup violation
+// @check S29r_reused_checked allRules ok
+// @check S29r_bad_no_window allRules violation
+// @check S29r_bad_no_window badTableStopsStartup violation
+// @check S29r_roll_ok allRules ok
+// @check S29r_roll_ok wellFormed ok static
+// @check S29r_bad_roll_anytime allRules violation
+// @check S29r_bad_roll_anytime noSilentDefault violation
+// @check S29r_bad_roll_anytime_strict allRules violation
+// @check S29r_bad_roll_anytime_strict noInstanceFails violation
+// @check S29r_bad_roll_rollback allRules violation
+// @check S29r_bad_roll_rollback noSilentDefault violation
+// @check S29r_bad_roll_write_both allRules violation
+// @check S29r_bad_roll_write_both noInstanceFails violation

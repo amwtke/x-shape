@@ -211,6 +211,8 @@ switch (r.kind()) {
 - 调低额度测试：对「调低到用量之下」的每种策略各有一条用例。
 - 重复归还测试：同一个 `Charge` 关闭两次，用量只减一次，并有告警。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - 笔记 05.6 称 `page_counter` 使用者「未全量计数」；本次只确认了 memcg（memory、memsw、swap、tcp）、hugetlb、设备内存三类直接使用者（`memsw`、`memory` 的 `page_counter_try_charge` 在 `mm/memcontrol.c:2379-2380`，`swap` 的在 `mm/memcontrol.c:5231`，`tcpmem` 的在 `mm/memcontrol-v1.c:2202`；hugetlb 的 `page_counter_try_charge` 在 `mm/hugetlb_cgroup.c:272`；设备内存的 `page_counter_try_charge` 在 `kernel/cgroup/dmem.c:676`），没有逐个统计调用点数。

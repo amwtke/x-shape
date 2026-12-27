@@ -199,6 +199,8 @@ interface ConditionKind<C> { void init(Params p); void validate(ValidateCtx v); 
 - 往返用例：`dump` 后重新装载，求值结果对全部测试输入不变。
 - 并发替换用例：求值线程与发布线程并行，断言每次求值只看到完整的旧表或新表。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 - **以源码为准纠正的点**：（1）`validate` 在 nf_tables 里是**可选**扩展点（`net/netfilter/nf_tables_api.c:4118` 为空则跳过），「必须实现」只是约定；（2）装载期并非通用的环检测，而是深度上界加「非顶层不得跳向基链」（`nft_chain_validate` 里的 `-EMLINK` 与 `-ELOOP`，`:4098-4104`），环通过这两条间接被挡住；（3）链的缺省裁决只有基链才有（`policy`，默认 ACCEPT），普通链走完是返回上层，笔记写成「链必须有缺省裁决」不精确；（4）「计数器归引擎」只部分成立：链级计数归引擎，规则级计数是一个表达式种类（`nft_counter.c`）；（5）笔记里 `nft_chain_validate` 的行号（4082-4135、4096-4097）偏移，本卡用复核后的 4091、4098-4104。
 - seccomp 的「只增不减」（链表头插入在 `kernel/seccomp.c:961` 已确认）未回源；tc 的控制动作码校验已核对，函数是 `tcf_action_check_ctrlact`（`net/sched/act_api.c:70-87`）。

@@ -22,8 +22,9 @@
 |  | S23 规则表（Rule Table） | 1 | 3 | [access-rule-table](x3/S23-access-rule-table.md)、[per-record-grant](x3/S23-per-record-grant.md) |
 |  | S05 例外表（Quirk Table） | — | 2 | [type-allowlist](x3/S05-type-allowlist.md) |
 |  | S50 分层取值（Layered Settings） | — | — |  |
+|  | S52 对接方参数表（Peer Parameter Table） | 3 | 1 | [counterparty-table](x3/S52-counterparty-table.md) |
 |  | S30 单一事实源（Single Source of Truth） | — | 1 |  |
-|  | 规格卡以外的新写法 | 4 | 1 | [counterparty-table](x3/NEW-counterparty-table.md)、[required-checklist](x3/NEW-required-checklist.md)、[role-hierarchy](x3/NEW-role-hierarchy.md) |
+|  | 规格卡以外的新写法 | 2 | — | [required-checklist](x3/NEW-required-checklist.md)、[role-hierarchy](x3/NEW-role-hierarchy.md) |
 | [X04 对接](x4/README.md) | S07 中立中间表示（Neutral Intermediate Representation） | 6 | 3 | [credential-to-one-form](x4/S07-credential-to-one-form.md) |
 |  | S06 能力协商与回退（Capability Negotiation + Fallback） | — | 1 |  |
 |  | S29 可扩展接口契约（Extensible Interface Contract） | — | 2 | [open-settings-map](x4/S29-open-settings-map.md) |
@@ -67,9 +68,9 @@
 | [X17 缓存与失效](x17/README.md) | S38 未命中填充（Fill on Miss） | 3 | 9 | [request-lazy](x17/S38-request-lazy.md) |
 |  | S39 改时通知失效（Invalidate on Change） | — | 3 | [permission-change-evict](x17/S39-permission-change-evict.md) |
 |  | S40 用时校验（Validate on Use） | — | 7 | [key-rotation-refetch](x17/S40-key-rotation-refetch.md) |
-| **合计** | | **86** | **189** | |
+| **合计** | | **87** | **189** | |
 
-另有 [24 处对不上任何构形](out.md)。
+另有 [23 处对不上任何构形](out.md)。
 
 <!-- /gen -->
 
@@ -88,6 +89,8 @@
 **框架里没有「一段时间内最多几次」。** 发短信、试口令都要限频，两批源码里都没找到，补了一页[自己写的](../own/x13/S47-rate-limit.md)。后来在 Spring Cloud Gateway 里找到了实例，2026-12-25 规格卡加了 [S47 按键限速](../../shapes/S47-rate-limit.md)，这一页归在它名下。
 
 **2026-12-25 规格卡又加了 8 个变体（S44 到 S51），这一批受影响的只有 2 条。** 「同一账号最多几个会话同时在线」的两条（命令式和响应式各一）改归 [S48 并发名额](../../shapes/S48-concurrency-permits.md)，都是部分：框架里查数和登记是两步，规格卡要求一步。改归前每条都回源码按新卡重新对过，再由另一人独立核对。
+
+**2026-12-27 规格卡在 X03 下加了 [S52 对接方参数表](../../shapes/S52-peer-parameter-table.md)，这一批有 4 条归它。** 3 条原来记在 X03 的新写法里：第三方登录的客户端登记、SAML 依赖方登记、常用提供方的预置行加逐项覆盖。1 条是从「对不上」认领回来的：授权服务器的客户端登记（一个客户端应用一行，成行前整行校验，按 client_id 取行，取不到就拒绝）。3 条贴合、1 条部分：第三方登录那一条的整行必填校验只覆盖两种授权类型。[例子页](x3/S52-counterparty-table.md) 跟着改了名，页尾改成对照规格卡。同一天 [S22](../../shapes/S22-hook-verdict-stack.md) 补了「全都没意见时按什么算」，[S03](../../shapes/S03-switchable-policy.md) 把「启动时挑定」单列成一档：这一批归 S22 的 18 条、归 S03 的 26 条没有重判，只把这两个变体下 3 页例子页的页尾对着改后的卡重写了。
 
 ## 细分成了哪些写法
 
@@ -124,7 +127,7 @@
 | [X03 表驱动](x3/README.md) | S23 | 按地址或操作查权限表，从上往下首条生效 | 3 | [S23-access-rule-table](x3/S23-access-rule-table.md) |
 |  | S23 | 单条数据单独授权，没写就跟上级 | 1 | [S23-per-record-grant](x3/S23-per-record-grant.md) |
 |  | S23 | S23 决策表：条件加动作，可整表校验替换 | — | 没有，照规格卡 |
-|  | **新写法** | 一个对接方一行连接参数 | 3 | [NEW-counterparty-table](x3/NEW-counterparty-table.md) |
+|  | S52 | 一个对接方一行连接参数 | 4 | [S52-counterparty-table](x3/S52-counterparty-table.md) |
 |  | **新写法** | 角色上下级：上级自动带下级权限 | 1 | [NEW-role-hierarchy](x3/NEW-role-hierarchy.md) |
 |  | **新写法** | 要求清单：条件全部满足，缺项一次列全 | 1 | [NEW-required-checklist](x3/NEW-required-checklist.md) |
 |  | S05 | 点名的账号追加要求 | 1 | [NEW-required-checklist](x3/NEW-required-checklist.md) |
@@ -245,15 +248,15 @@
 
 ## 可以改规格卡的地方
 
-第一行 2026-12-25 已经改了，其余还没有改 `shapes/`，等确认后再动。
+五条都已经改进 `shapes/`：前两条在 2026-12-25，后三条在 2026-12-27。
 
-| 哪里 | 建议 |
-|---|---|
-| X08 | **已加**：[S42 一次性凭据](../../shapes/S42-one-time-credential.md)。证据 8 条（3 条贴合、5 条部分），环节定在 [rings.json](../rings.json) |
-| X13 | 「同时存在几个」这类名额闸，两批都有（Spring 的并发限流、这里的并发会话），S25、S26、S27 都管不到 |
-| X03 | 「对接方参数表」：一个对接方一行，流程一样只是参数不同。3 条实例，和现有的规则表、字段表都不一样 |
-| S22 钩子点 | 补一句：全都没意见时按什么算，要写明。安全场景一律按拒绝 |
-| 总则 | 「缺省从严，放宽要显式写」在对不上的机制里出现了 5 次，它更像一条每张卡都该守的规矩，不像一个新构形 |
+| 哪里 | 当时的建议 | 做了什么 |
+|---|---|---|
+| X08 | 「凭据只认一次」8 条，现有变体里没有合适的 | 2026-12-25 加了 [S42 一次性凭据](../../shapes/S42-one-time-credential.md)。证据 8 条（3 条贴合、5 条部分），环节定在 [rings.json](../rings.json) |
+| X13 | 「同时存在几个」这类名额闸，两批都有（Spring 的并发限流、这里的并发会话），S25、S26、S27 都管不到 | 2026-12-25 加了 [S48 并发名额](../../shapes/S48-concurrency-permits.md)，这一批 2 条归它 |
+| X03 | 「对接方参数表」：一个对接方一行，流程一样只是参数不同。3 条实例，和现有的规则表、字段表都不一样 | 2026-12-27 加了 [S52 对接方参数表](../../shapes/S52-peer-parameter-table.md)，内核证据 8 处。这一批 4 条归它（3 条贴合、1 条部分），其中 1 条从「对不上」认领回来 |
+| S22 钩子点 | 补一句：全都没意见时按什么算，要写明。安全场景一律按拒绝 | 2026-12-27 S22 卡加了规则 R11 和硬规则 10：全都没意见时的结论事先定好并单独声明，和一个都没挂时的缺省分开写；决定放不放行的钩子两者都写拒绝，放宽要显式写。这一批归 S22 的 18 条没有重判 |
+| 总则 | 「缺省从严，放宽要显式写」在对不上的机制里出现了 5 次，它更像一条每张卡都该守的规矩，不像一个新构形 | 2026-12-27 写成了一页 [通用规矩](../../shapes/common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。52 张规格卡的第 7 节都指到它 |
 
 ## 没找到的
 
@@ -296,7 +299,7 @@
 | 例子页和选型行 | 作者写，另一人核对说明文字和骨架 | 见下 |
 | 试写 | 只凭文档写 8 道业务题，两轮 | 见下 |
 
-最后是 **299 条：贴合 86，部分 189，对不上 24**（2026-12-25 改归 2 条之后三个数不变）。
+最后是 **299 条：贴合 86，部分 189，对不上 24**（2026-12-25 改归 2 条之后三个数不变；2026-12-27 加 S52 之后是贴合 87，部分 189，对不上 23）。
 
 读的时候请记住这些限度：
 

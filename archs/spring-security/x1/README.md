@@ -89,7 +89,7 @@
 - [客户端认证过滤器（OAuth2ClientAuthenticationFilter）](../x5/cases/Z18-03.md) `Z18-03` → X05/P01
 - [取已授权客户端的固定流程（AuthorizedClientServiceOAuth2AuthorizedClientManager 及响应式版）](../x17/cases/Z19-01.md) `Z19-01` → X17/S40
 - [令牌端点请求模板（AbstractRestClient / AbstractWebClientReactive OAuth2AccessTokenResponseClient 与默认参数、请求头转换器）](../x5/cases/Z19-06.md) `Z19-06` → X05/P01
-- [客户端登记表（ClientRegistration + ClientRegistrationRepository）](../x3/cases/Z20-01.md) `Z20-01` → X03/NEW
+- [客户端登记表（ClientRegistration + ClientRegistrationRepository）](../x3/cases/Z20-01.md) `Z20-01` → X03/S52
 - [授权请求组装与安全缺省（OAuth2AuthorizationRequestResolver + Customizer）](../x5/cases/Z20-06.md) `Z20-06` → X05/P01
 - [出站请求挂访问令牌（OAuth2ClientHttpRequestInterceptor / ExchangeFilterFunction）](../x12/cases/Z20-12.md) `Z20-12` → X12/S41
 - [JWT 解码固定流程（NimbusJwtDecoder / NimbusReactiveJwtDecoder）](../x5/cases/Z22-01.md) `Z22-01` → X05/P01

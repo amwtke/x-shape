@@ -40,6 +40,7 @@
 |  | S23 规则表（Rule Table） | 1 | — |  |
 |  | S05 例外表（Quirk Table） | 2 | 6 | [header-denylist](x3/S05-header-denylist.md) |
 |  | S50 分层取值（Layered Settings） | — | 9 | [layered-override](x3/S50-layered-override.md)、[merge-sources](x3/S50-merge-sources.md)、[source-list](x3/S50-source-list.md) |
+|  | S52 对接方参数表（Peer Parameter Table） | — | — |  |
 |  | S30 单一事实源（Single Source of Truth） | — | 1 |  |
 | [X04 对接](x4/README.md) | S07 中立中间表示（Neutral Intermediate Representation） | 2 | 4 | [registry-instance](x4/S07-registry-instance.md)、[request-view](x4/S07-request-view.md) |
 |  | S06 能力协商与回退（Capability Negotiation + Fallback） | — | 1 |  |
@@ -163,7 +164,7 @@
 |  | S17 | 按租户开通，各模块建数据、注销时倒着拆 | — | 没有，照规格卡 |
 | [X03 表驱动](x3/README.md) | S05 | 一批同类组件默认全开，按名字单独关 | 1 | 写法一样，用 [spring-boot 的例子页](../spring-boot/x3/S50-default-plus-override.md) |
 |  | S50 | 几层设置叠起来：逐项盖，说得清谁定的 | 4 | [S50-layered-override](x3/S50-layered-override.md) |
-|  | S05 | 旧名到新名的对照表：代为改写或明确拒绝 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x4/S29-renamed-config-keys.md) |
+|  | S05 | 不许再用的配置键清单：命中就拒绝启动 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x4/S29-renamed-config-keys.md) |
 |  | S05 | 点名的对象查表，走一点特殊处理 | 3 | 写法一样，用 [spring-boot 的例子页](../spring-boot/x3/S05-special-cases.md) |
 |  | S05 | 特殊记号挂在对象自己身上 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x3/S05-special-cases.md) |
 |  | S05 | 不许带过去的字段名单：转发、回显、打日志前剔掉 | 3 | [S05-header-denylist](x3/S05-header-denylist.md) |
@@ -182,7 +183,7 @@
 |  | S50 | 一个全局值，个别点名换掉 | 1 | 写法一样，用 [spring-boot 的例子页](../spring-boot/x3/S50-default-plus-override.md) |
 |  | S50 | 每组一份设置，没写的项逐层取公共缺省 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x3/S50-named-groups.md) |
 |  | **新写法** | 一组一行：公共缺省加每组覆盖，组名对账 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x3/S50-named-groups.md) |
-|  | **新写法** | 一个对接方一行接入参数 | — | 没有，借 [spring-security 的例子页](../spring-security/x3/NEW-counterparty-table.md) |
+|  | S52 | 一个对接方一行接入参数 | — | 没有，借 [spring-security 的例子页](../spring-security/x3/S52-counterparty-table.md) |
 |  | **新写法** | 内置一张缺省表，使用者追加或改几行 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x3/S50-default-plus-override.md) |
 | [X04 对接](x4/README.md) | S06 | 两边各有一串版本，取最新，功能逐个放行 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x4/S06-version-range.md) |
 |  | S06 | 两边各报清单，求交挑一个 | — | 没有，借 [spring 的例子页](../spring/x4/S06-media-type-negotiation.md) |

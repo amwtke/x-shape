@@ -170,6 +170,8 @@ ctx.settle().record(Debt.PAID_NOTICE, new PaidNotice(orderId));
 - 测试 5：处理函数抛异常，断言记录仍在（`KEEP_RECORD`）。
 - 测试 6：并发登记同一合并种类，断言合并结果等于逐条之和。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 - **与主 agent 归纳要点的出入（以源码为准）**：（1）要点说 memcg「欠的回收工作在返回用户态的安全点偿还」，源码里还有同步兜底：欠账超过 `MEMCG_CHARGE_BATCH` 且允许阻塞时当场偿还一部分（`mm/memcontrol.c:2543-2546`），所以「只记账不偿还」不精确，已写成规则 S19-R7；非任务上下文（中断里）不走标志而是 `schedule_work`（`:2514`），即边界选择随上下文变。（2）要点说 NAPI「预算用完就保持调度状态」基本成立，但精确地说是由引擎（`net_rx_action`）把剩余实例并回待处理链表并重新触发软中断（`net/core/dev.c:7945-7949`，`net_rx_action` 末尾的 `list_splice` 与 `__raise_softirq_irqoff`），驱动在满预算时不得自己改状态（`net/core/dev.c:7723-7726`，`__napi_poll` 里「Drivers must not modify the NAPI state」的注释，`napi_disable_pending` 判断之前）。（3）「nf_tables 的通知在提交之后才发」：通知在 `nf_tables_commit` 遍历事务条目时入列（`nf_tables_table_notify`，`net/netfilter/nf_tables_api.c:10902`、`net/netfilter/nf_tables_api.c:10908`），在提交末尾 `nft_commit_notify` 统一发送（`net/netfilter/nf_tables_api.c:11082`），说法需精确为「入列在先，发送在提交边界」。
 - **证据偏弱**：RCU 回调（z06 06.4）只回源了 `rcu_do_batch` 的预算部分，没有读 `call_rcu` 入队和宽限期推进，未作为核心实例；xfs 的 `xfs_defer_op_type` 各扩展点与「幂等或可续做」的注释未逐项复核；nf_tables 失败路径是否确实不发通知没有逐行读 abort 路径（R11 的内核证据是间接的）；每 CPU 增量加阈值折叠（z05 05.9）本卡只用来说明「合并与阈值」旋钮，没有作为实例展开，它与 S19 的边界不同（阈值触发而非固定边界），算相邻模式。

@@ -15,7 +15,7 @@
 //   S20：通知在主流程提交之前发还是之后发；要不要用落盘的「待发表」扛住进程重启；
 //        订阅者在回调里再发事件（嵌套）怎么处理。
 //   S22：检查者抛异常算放行还是拒绝；没人登记检查者时算放行还是拒绝；
-//        有人拒绝之后，后面的检查者还跑不跑。
+//        挂着的检查者全都说「没意见」时按什么算；有人拒绝之后，后面的检查者还跑不跑。
 //   S41：这个构形是「同一次调用、同一个线程里」层层转发，没有落盘、没有进程重启、
 //        没有多个参与者同时来，所以这三项「落地要定的事」在这里不适用，模块里会说明。
 //   S43：同一层两方改同一项怎么办；回调出错时改了一半的对象怎么办；
@@ -238,12 +238,14 @@ module HookVerdictStack {
   // ───────────── 业务填的：检查者表（扩展点） ─────────────
 
   // 每个检查者：名字、会不会给出拒绝、会不会抛异常、执行时会不会留下收不回的副作用
-  // （正确的检查者不该有副作用，这里故意留一个开关，用来证明"不许有副作用"这条有意义）。
+  // （正确的检查者不该有副作用，这里故意留一个开关，用来证明"不许有副作用"这条有意义）、
+  // 会不会答「没意见」（这一次不归它管）。
   type CheckerDecl = {
     name: str,
     mayReject: bool,
     mayThrow: bool,
     hasSideEffect: bool,
+    mayAbstain: bool,
   }
 
   const CHECKERS: List[CheckerDecl]
@@ -259,6 +261,14 @@ module HookVerdictStack {
   // 一个检查者都没登记时，钩子点自己定的缺省结果。
   const EMPTY_DEFAULT: str  // "pass" | "reject"
 
+  // 清单行里声明的「全员没意见时的结论」，和空栈缺省是两个字段（S22-R11）。
+  // "undeclared" 是没写：引擎手上没有结论可用，这里建模成借用空栈缺省（两种情况同一个值）。
+  const NO_OPINION: str  // "reject" | "pass" | "undeclared"
+
+  // 清单行里显式写了「放行」的情形，可以含 "empty"（没人挂）、"abstain"（全员没意见）。
+  // 放行值没出现在这里，说明它是顺带得来的，没有人明确写过（S22-R11、硬规则 10）。
+  const ALLOW_WRITTEN: Set[str]
+
   // ───────────── 框架有没有做该做的事（用来看少做一步会怎样） ─────────────
 
   // 引擎有没有把"任一拒绝就拒绝"这条合并规则做对；为真表示做错了——
@@ -268,12 +278,19 @@ module HookVerdictStack {
   // 引擎有没有尊重钩子点自己定的空栈缺省；为假表示做错了（硬编码成放行）。
   const ENGINE_RESPECTS_EMPTY_DEFAULT: bool
 
+  // 引擎怎么处理一个「没意见」。正确的做法是 "skip"：不参与合并。
+  // "as-pass"：当成一张「通过」票（有拒绝时仍然拒绝）；"overwrite"：当成「通过」并盖掉已有结论。
+  const ABSTAIN_MERGE: str  // "skip" | "as-pass" | "overwrite"
+
+  // 引擎在全员没意见时有没有去读那个单独的字段；为假表示做错了（和空栈缺省共用一个值）。
+  const ENGINE_READS_NO_OPINION: bool
+
   // ───────────── 对扩展点的假设 ─────────────
-  // 检查者只返回放行或拒绝，不越权直接操作业务对象；检查者之间互相看不到对方的裁决。
+  // 检查者只返回放行、拒绝或没意见，不越权直接操作业务对象；检查者之间互相看不到对方的裁决。
 
   // ───────────── 状态 ─────────────
 
-  type Entry = { step: int, verdict: str }   // verdict: "pass" | "reject" | "throw"
+  type Entry = { step: int, verdict: str }   // verdict: "pass" | "reject" | "throw" | "abstain"
 
   type State = {
     mode: str,          // "running" | "done"
@@ -287,10 +304,19 @@ module HookVerdictStack {
 
   pure val N = CHECKERS.length()
 
-  // 启动时就能查：检查者名字不能重复（对应 S22-R6「名字在同一钩子点内唯一」）。
-  pure val wellFormed =
+  pure val someMayAbstain = CHECKERS.indices().exists(i => CHECKERS[i].mayAbstain)
+
+  // 启动时就能查：检查者名字不能重复（硬规则 5「同钩子点内不得重复」）；
+  // 有检查者会答「没意见」，清单行就必须声明全员没意见时的结论（硬规则 10、S22-R11）。
+  pure val wellFormed = and {
     CHECKERS.indices().forall(i => CHECKERS.indices().forall(j =>
-      i != j implies CHECKERS[i].name != CHECKERS[j].name))
+      i != j implies CHECKERS[i].name != CHECKERS[j].name)),
+    someMayAbstain implies NO_OPINION != "undeclared",
+  }
+
+  // 引擎在全员没意见时实际拿来用的值。空栈缺省当参数传入，好问「换掉它，这里变不变」。
+  pure def noOpinionResult(emptyDefault: str): str =
+    if (ENGINE_READS_NO_OPINION and NO_OPINION != "undeclared") NO_OPINION else emptyDefault
 
   action init = s' = { mode: "running", idx: 0, log: [], ran: Set(), finalVerdict: "" }
 
@@ -298,6 +324,7 @@ module HookVerdictStack {
     Set("pass")
       .union(if (c.mayReject) Set("reject") else Set())
       .union(if (c.mayThrow) Set("throw") else Set())
+      .union(if (c.mayAbstain) Set("abstain") else Set())
 
   // nondet 的求值不受动作守卫保护，所以这里要自己挡住越界（包括 N == 0 的情形）。
   pure def behavioursAt(st: State): Set[str] =
@@ -309,9 +336,19 @@ module HookVerdictStack {
     pure val eff = effectiveVerdict(raw)
     pure val newLog = st.log.append({ step: st.idx, verdict: raw })
     pure val newRan = st.ran.union(Set(st.idx))
-    pure val newFinal = if (BAD_MERGE) eff else if (st.finalVerdict == "reject") "reject" else eff
+    pure val merged =
+      if (eff == "abstain") {
+        if (ABSTAIN_MERGE == "overwrite") "pass"
+        else if (ABSTAIN_MERGE == "as-pass" and st.finalVerdict != "reject") "pass"
+        else st.finalVerdict
+      } else if (BAD_MERGE) eff
+      else if (st.finalVerdict == "reject") "reject"
+      else eff
     pure val stop = not(BAD_MERGE) and SHORT_CIRCUIT and eff == "reject"
-    { mode: if (stop or st.idx + 1 == N) "done" else "running",
+    pure val done = stop or st.idx + 1 == N
+    // 遍历完还没有任何结论，就是全员没意见。
+    pure val newFinal = if (done and merged == "") noOpinionResult(EMPTY_DEFAULT) else merged
+    { mode: if (done) "done" else "running",
       idx: st.idx + 1, log: newLog, ran: newRan, finalVerdict: newFinal }
   }
 
@@ -340,10 +377,14 @@ module HookVerdictStack {
   pure def existsEffectiveReject(log: List[Entry]): bool =
     log.indices().exists(k => effectiveVerdict(log[k].verdict) == "reject")
 
-  /// 规则一：最终裁决是拒绝，当且仅当确实有检查者给出了（算上异常换算之后的）拒绝。
+  pure def allAbstained(log: List[Entry]): bool =
+    N > 0 and log.length() == N and log.indices().forall(k => log[k].verdict == "abstain")
+
+  /// 规则一：只要有人表了态，最终裁决是拒绝当且仅当确实有检查者给出了（算上异常换算之后的）拒绝。
   /// 这条管住了"短路还是全跑，结论必须一致"：不管 SHORT_CIRCUIT 是真是假，
   /// 只要合并规则本身写对了，这条就一直成立；合并规则写错了（BAD_MERGE）才会被推翻。
-  val consistentMerge = (s.mode == "done" and N > 0) implies
+  /// 全员没意见时结论来自声明，归规则五管。
+  val consistentMerge = (s.mode == "done" and N > 0 and not(allAbstained(s.log))) implies
     ((s.finalVerdict == "reject") == existsEffectiveReject(s.log))
 
   /// 规则二：只要有检查者真的抛过异常，最终裁决必须是拒绝——不管 ON_EXCEPTION 这个
@@ -359,7 +400,37 @@ module HookVerdictStack {
   val sideEffectSafety = (s.mode == "done" and s.finalVerdict == "reject") implies
     not(s.ran.exists(i => CHECKERS[i].hasSideEffect))
 
-  val allRules = and { consistentMerge, exceptionIsReject, emptyDefaultRespected, sideEffectSafety }
+  /// 规则五（S22-R11「全员没意见的结论要事先定好、写在声明里」）：
+  /// 挂着检查者、全都没意见时，结果等于声明的那个结论。没声明的归 wellFormed 和规则六管。
+  val abstainConclusionRespected =
+    (s.mode == "done" and allAbstained(s.log) and NO_OPINION != "undeclared") implies
+      s.finalVerdict == NO_OPINION
+
+  /// 规则六（S22-R11「这个结论和空栈缺省分开写」）：把空栈缺省换成另一个值，
+  /// 全员没意见时的结果不跟着变。只看清单行和引擎读哪个字段，启动时就能查。
+  /// 反过来的方向（没人挂时用的是空栈缺省本身）由规则三管。
+  pure val separateDeclarations =
+    someMayAbstain implies noOpinionResult("pass") == noOpinionResult("reject")
+
+  /// 规则七（S22-R11「两者都写拒绝，要放宽得在清单行里显式写」、硬规则 10）：
+  /// 决定放不放行的钩子点，没人挂或全员没意见时放行了，清单行里必须显式写过这一种放行。
+  val noSilentAllow = (s.mode == "done" and s.finalVerdict == "pass") implies and {
+    N == 0 implies ALLOW_WRITTEN.contains("empty"),
+    allAbstained(s.log) implies ALLOW_WRITTEN.contains("abstain"),
+  }
+
+  /// 规则八（S22-R11：「没意见」不是一张票；合并仍按硬规则 1 声明的规则）：
+  /// 有人明确拒绝时，别人没意见冲不掉它。
+  val abstainNeverWashes =
+    (s.mode == "done" and existsEffectiveReject(s.log)
+      and s.log.indices().exists(k => s.log[k].verdict == "abstain")) implies
+      s.finalVerdict == "reject"
+
+  /// 探针：「走不到全员没意见」。好的实例里应该被推翻，说明上面几条不是因为走不到才成立。
+  val probeNeverAllAbstain = not(s.mode == "done" and allAbstained(s.log))
+
+  val allRules = and { consistentMerge, exceptionIsReject, emptyDefaultRespected, sideEffectSafety,
+    abstainConclusionRespected, separateDeclarations, noSilentAllow, abstainNeverWashes }
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -897,22 +968,27 @@ module S20_bad_table {
 
 module WithdrawalCheckers {
   pure val normal = [
-    { name: "黑名单", mayReject: true, mayThrow: false, hasSideEffect: false },
-    { name: "风控",   mayReject: true, mayThrow: false, hasSideEffect: false },
+    { name: "黑名单", mayReject: true, mayThrow: false, hasSideEffect: false, mayAbstain: false },
+    { name: "风控",   mayReject: true, mayThrow: false, hasSideEffect: false, mayAbstain: false },
   ]
   // 黑名单检查者会抛异常，用来看"异常算不算拒绝"这个落地决定选错了会怎样
   pure val withThrowingChecker = [
-    { name: "黑名单", mayReject: false, mayThrow: true, hasSideEffect: false },
-    { name: "风控",   mayReject: false, mayThrow: false, hasSideEffect: false },
+    { name: "黑名单", mayReject: false, mayThrow: true, hasSideEffect: false, mayAbstain: false },
+    { name: "风控",   mayReject: false, mayThrow: false, hasSideEffect: false, mayAbstain: false },
   ]
   // 第一个检查者有副作用（写流水），第二个可能拒绝
   pure val withSideEffect = [
-    { name: "写流水", mayReject: false, mayThrow: false, hasSideEffect: true },
-    { name: "风控",   mayReject: true,  mayThrow: false, hasSideEffect: false },
+    { name: "写流水", mayReject: false, mayThrow: false, hasSideEffect: true, mayAbstain: false },
+    { name: "风控",   mayReject: true,  mayThrow: false, hasSideEffect: false, mayAbstain: false },
+  ]
+  // 两个检查者都可能答「没意见」（这一单不归它管），也都可能明确拒绝
+  pure val withAbstaining = [
+    { name: "黑名单", mayReject: true, mayThrow: false, hasSideEffect: false, mayAbstain: true },
+    { name: "风控",   mayReject: true, mayThrow: false, hasSideEffect: false, mayAbstain: true },
   ]
   pure val duplicateNames = [
-    { name: "黑名单", mayReject: true, mayThrow: false, hasSideEffect: false },
-    { name: "黑名单", mayReject: true, mayThrow: false, hasSideEffect: false },
+    { name: "黑名单", mayReject: true, mayThrow: false, hasSideEffect: false, mayAbstain: false },
+    { name: "黑名单", mayReject: true, mayThrow: false, hasSideEffect: false, mayAbstain: false },
   ]
 }
 
@@ -922,42 +998,110 @@ module WithdrawalCheckers {
 module S22_ok {
   import WithdrawalCheckers.*
   import HookVerdictStack(CHECKERS = normal, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
-    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true).*
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
 }
 // 好的：同一张表，但全部跑完不短路——结论必须和短路时一致。
 module S22_ok_run_all {
   import WithdrawalCheckers.*
   import HookVerdictStack(CHECKERS = normal, SHORT_CIRCUIT = false, ON_EXCEPTION = "reject",
-    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true).*
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
 }
 // 坏的：引擎的合并规则写错了，变成"取最后一个检查者的裁决"。
 module S22_bad_merge {
   import WithdrawalCheckers.*
   import HookVerdictStack(CHECKERS = normal, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
-    EMPTY_DEFAULT = "reject", BAD_MERGE = true, ENGINE_RESPECTS_EMPTY_DEFAULT = true).*
+    EMPTY_DEFAULT = "reject", BAD_MERGE = true, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
 }
 // 坏的：检查者抛异常被当成放行处理了（应该是拒绝）。
 module S22_exception_as_pass {
   import WithdrawalCheckers.*
   import HookVerdictStack(CHECKERS = withThrowingChecker, SHORT_CIRCUIT = true, ON_EXCEPTION = "pass",
-    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true).*
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
 }
 // 坏的：一个检查者都没登记，钩子点定义里写的是"拒绝"，引擎却硬编码成放行。
 module S22_empty_default_broken {
   import HookVerdictStack(CHECKERS = [], SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
-    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = false).*
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = false,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
 }
 // 坏的：第一个检查者写流水（副作用），第二个检查者后来拒绝了，流水收不回来。
 module S22_side_effect {
   import WithdrawalCheckers.*
   import HookVerdictStack(CHECKERS = withSideEffect, SHORT_CIRCUIT = false, ON_EXCEPTION = "reject",
-    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true).*
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
 }
 // 坏的：检查者表里两个名字重复。
 module S22_bad_table {
   import WithdrawalCheckers.*
   import HookVerdictStack(CHECKERS = duplicateNames, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
-    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true).*
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
+}
+// 好的：检查者会答「没意见」，没人挂和全员没意见两项都写拒绝，没意见不参与合并。
+module S22_abstain_ok {
+  import WithdrawalCheckers.*
+  import HookVerdictStack(CHECKERS = withAbstaining, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "reject", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
+}
+// 好的：全员没意见这一项放宽成放行，并且在清单行里显式写了。
+module S22_abstain_allow_written {
+  import WithdrawalCheckers.*
+  import HookVerdictStack(CHECKERS = withAbstaining, SHORT_CIRCUIT = false, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "pass", ALLOW_WRITTEN = Set("abstain"), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
+}
+// 好的：只改空栈缺省（显式写成放行），全员没意见仍然拒绝。
+module S22_abstain_empty_allow_written {
+  import WithdrawalCheckers.*
+  import HookVerdictStack(CHECKERS = withAbstaining, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "pass", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "reject", ALLOW_WRITTEN = Set("empty"), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
+}
+// 好的：全员没意见写了放行，但一个检查者都没挂时仍按空栈缺省拒绝。
+module S22_abstain_no_checkers {
+  import HookVerdictStack(CHECKERS = [], SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "pass", ALLOW_WRITTEN = Set("abstain"), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
+}
+// 坏的：引擎把「没意见」当成一张通过票，全员没意见就放行了。
+module S22_abstain_as_pass {
+  import WithdrawalCheckers.*
+  import HookVerdictStack(CHECKERS = withAbstaining, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "reject", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "as-pass", ENGINE_READS_NO_OPINION = true).*
+}
+// 坏的：后面一个「没意见」把前面的拒绝盖掉了。
+module S22_abstain_overwrite {
+  import WithdrawalCheckers.*
+  import HookVerdictStack(CHECKERS = withAbstaining, SHORT_CIRCUIT = false, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "reject", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "reject", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "overwrite", ENGINE_READS_NO_OPINION = true).*
+}
+// 坏的：清单行没写全员没意见的结论，引擎借用空栈缺省，而空栈缺省是放行。
+module S22_abstain_undeclared {
+  import WithdrawalCheckers.*
+  import HookVerdictStack(CHECKERS = withAbstaining, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "pass", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "undeclared", ALLOW_WRITTEN = Set("empty"), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
+}
+// 坏的：清单行写对了，引擎却没读那个字段，两种情况共用空栈缺省。
+module S22_abstain_shared_field {
+  import WithdrawalCheckers.*
+  import HookVerdictStack(CHECKERS = withAbstaining, SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "pass", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "reject", ALLOW_WRITTEN = Set("empty"), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = false).*
+}
+// 坏的：空栈缺省是放行，但清单行里没人显式写过这个放宽。
+module S22_empty_allow_unwritten {
+  import HookVerdictStack(CHECKERS = [], SHORT_CIRCUIT = true, ON_EXCEPTION = "reject",
+    EMPTY_DEFAULT = "pass", BAD_MERGE = false, ENGINE_RESPECTS_EMPTY_DEFAULT = true,
+    NO_OPINION = "reject", ALLOW_WRITTEN = Set(), ABSTAIN_MERGE = "skip", ENGINE_READS_NO_OPINION = true).*
 }
 
 // ───────────── 几张具体的表：支付渠道客户端套的层 ─────────────
@@ -1308,6 +1452,23 @@ module S43_no_defaults {
 // @check S22_empty_default_broken emptyDefaultRespected violation
 // @check S22_side_effect sideEffectSafety violation
 // @check S22_bad_table wellFormed violation static
+// @check S22_abstain_ok allRules ok
+// @check S22_abstain_ok wellFormed ok static
+// @check S22_abstain_ok probeNeverAllAbstain violation
+// @check S22_abstain_allow_written allRules ok
+// @check S22_abstain_allow_written probeNeverAllAbstain violation
+// @check S22_abstain_empty_allow_written allRules ok
+// @check S22_abstain_no_checkers allRules ok
+// @check S22_abstain_as_pass abstainConclusionRespected violation
+// @check S22_abstain_as_pass noSilentAllow violation
+// @check S22_abstain_overwrite abstainNeverWashes violation
+// @check S22_abstain_undeclared wellFormed violation static
+// @check S22_abstain_undeclared separateDeclarations violation static
+// @check S22_abstain_undeclared noSilentAllow violation
+// @check S22_abstain_shared_field separateDeclarations violation static
+// @check S22_abstain_shared_field abstainConclusionRespected violation
+// @check S22_empty_allow_unwritten noSilentAllow violation
+// @check S22_empty_allow_unwritten emptyDefaultRespected ok
 // S41 同接口套层
 // @check S41_ok allRules ok
 // @check S41_ok wellFormed ok static

@@ -165,7 +165,7 @@
 ### 框架管什么
 - 钩子点的清单：名字、在哪个位置触发、回调的返回值算不算数（只是通知，还是可以否决）。
 - 把登记的回调按次序挨个调用；需要否决的点上，遇到第一个拒绝就停止，不再调用后面的回调。
-- 没有人登记时的默认结果：放行还是拒绝，由钩子点定义写死，不靠业务代码临时判断。
+- 没有人登记时的默认结果：放行还是拒绝，由钩子点定义写死，不靠业务代码临时判断。检查者能答「没意见」的，全都没意见时的结论也要写明。
 - 调用方（下单流程、订单状态机）不认识任何一个回调的实现类，加一个回调不改调用方的代码。
 - （S22）把各个检查者的裁决合并成一个结论；合并规则（第一个拒绝就停、还是都问一遍取最严）由钩子点定义一次，不是回调自己商量出来的。
 - （S20）事前事件如果带了否决，拒绝发生之后要把已经同意的回调再叫一遍、通知它们撤回准备。
@@ -264,16 +264,17 @@ S41 的另外几家（块设备、中断域、i2c 复用器、clk）见 [S41 规
 下面是示意，没有编译过，类名和方法名都不是定稿。
 
 ```java
-enum Verdict { PASS, REJECT }                    // S22：封闭的裁决枚举
+enum Verdict { ABSTAIN, PASS, REJECT }           // S22：封闭的裁决枚举；ABSTAIN 是没意见
 
 // 下单前的检查点：能改变结果，任一拒绝就拒单
 HookPoint<OrderCtx, Verdict> beforePlace =
     HookPoint.<OrderCtx, Verdict>builder("order.before-place")
         .verdicts(Verdict.class)
-        .onEmpty(Verdict.PASS)                   // 没有检查者时的默认结果，必填
-        .merge(Merge.FIRST_NON_DEFAULT)          // 任一拒绝立即停止，不再问后面的
+        .onEmpty(Verdict.REJECT)                 // 没有检查者时的默认结果，必填
+        .onAllAbstain(Verdict.REJECT)            // 检查者全都没意见时的结论，必填
+        .merge(Merge.FIRST_VETO)                 // 任一拒绝立即停止，不再问后面的
         .checker("blacklist", 10, ctx -> ctx.blacklist().hit(ctx.buyerId())
-                                          ? Verdict.REJECT : Verdict.PASS)
+                                          ? Verdict.REJECT : Verdict.ABSTAIN)
         .checker("risk",      20, ctx -> ctx.risk().score(ctx) > 80
                                           ? Verdict.REJECT : Verdict.PASS)
         .checker("limit",     30, ctx -> ctx.limit().exceeded(ctx)
@@ -305,6 +306,6 @@ afterPlace.fire(OrderEvent.ORDER_CREATED, ctx);        // 积分、短信的返�
 - **业务自由填的**：三个检查者和两个订阅者的具体判断逻辑，各自的登记顺序号和订阅的事件名。
 - **build() 会拒绝的**：两个检查者用了相同的顺序号；某个检查者返回了裁决枚举之外的值；通知点上的订阅者声明了否决返回类型（通知点不允许否决）。
 
-- **和 S41 的分界**：上面的检查者互相看不到，只返回放行或拒绝，往不往下走由框架定。要是某一层得自己决定「调不调下一层、调几次」（缓存命中就不往里传，重试要传好几次），或者要改入参和结果，就不是检查点，要改用 S41 套层：每层手里只有下一层，层的顺序在一个 `build()` 里定。
+- **和 S41 的分界**：上面的检查者互相看不到，只返回放行、拒绝或没意见，往不往下走由框架定。要是某一层得自己决定「调不调下一层、调几次」（缓存命中就不往里传，重试要传好几次），或者要改入参和结果，就不是检查点，要改用 S41 套层：每层手里只有下一层，层的顺序在一个 `build()` 里定。
 
 参考了 `shapes/S22-hook-verdict-stack.md` 第 5 节「落地草图」（钩子点部分）和 `shapes/S20-notifier-chain.md` 第 5 节「落地草图」（事件链部分），场景换成了下单前检查和下单后通知。

@@ -201,6 +201,8 @@ try (Handle<Sku> h = catalog.tryAcquire(skuId).orElseThrow(NotFound::new)) {
 - 仿内核的放大手段：测试环境里让 release 随机延迟 1 到 4 秒（对应 `DEBUG_KOBJECT_RELEASE`，`kobject_release` 里 `CONFIG_DEBUG_KOBJECT_RELEASE` 分支算延迟 `HZ + HZ * get_random_u32_below(4)`，`lib/kobject.c:709-720`；选项定义 `lib/Kconfig.debug:1777`），把「放引用后立刻假设已释放」的错误逼出来；另可让每次发布后立刻撤销再重来（对应 `DEBUG_TEST_DRIVER_REMOVE`，`drivers/base/Kconfig:152-161` 附近，笔记引用，未复核）。
 - 状态流转检查器：对象类型注册一份描述，非法转移（如对已销毁对象再 init）打印并触发修复回调，对应 `debugobjects`（`struct debug_obj_descr` 的回调表在 `include/linux/debugobjects.h:59-67`；状态枚举 `:9-15`）。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - 「add 失败后直接 kfree」没有找到机器检查（笔记 z01 01.4 同样记作未找到），R2 只能写「仅约定」。

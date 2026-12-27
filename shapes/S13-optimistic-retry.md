@@ -180,6 +180,8 @@ Outcome out = deduct.run(new StockCtx(sku, qty));
 - 注入非冲突错误，断言不重试。
 - 对循环体重复调用两次，断言结果一致。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - **笔记与源码不符，已按源码写**：（1）线索说 nfnetlink 在「代际变化时返回 `-EAGAIN` 整批重做」。源码里代际不符走 `valid_genid`，返回 `-ERESTART` 给用户态应答，不在内核里重放（`net/netfilter/nfnetlink.c:423-427`）；整批重放由回调返回 `-EAGAIN` 触发，来源是模块自动加载尚未完成（`net/netfilter/nf_tables_api.c:1107-1119`）以及提交时校验失败（`net/netfilter/nf_tables_api.c:10829`、`:11174`）。所以 nfnetlink 的凭据是「错误码」，不是代际。（2）笔记 11.3 的行号有偏差：`WARN_ON(!contended)` 实为 `drivers/gpu/drm/drm_modeset_lock.c:355`（笔记写 366），`drm_modeset_drop_locks` 在 `:358`（笔记写 359-363）。（3）笔记 11.3 的计数 38 个文件、133 处，本次重跑为 40 个文件、137 处（范围为 `drivers/gpu/drm` 与 `include`），差异可能来自统计范围，已按复核值写。

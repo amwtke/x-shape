@@ -182,7 +182,7 @@
 |---|---|---|---|---|
 | <img src="figures/S01-ops-table.svg" alt="S01 接口表" width="120"> | **S01 接口表** | 先定接口本身：哪些方法必须实现、哪些可以不实现。这是另外三种的基础。 | 框架规定一组方法：哪些必须实现、哪些可以不实现、不实现时默认怎么办。每个实现者交一张填好的表，框架只通过这张表调用它。 | [规格卡](S01-ops-table.md) · [源码走读](examples/S01-ops-table.md) |
 | <img src="figures/S02-registry-match-table.svg" alt="S02 注册与匹配表" width="120"> | **S02 注册与匹配表** | 请求里带着钥匙（渠道编码、文件类型、消息类型），一查就知道归谁。 | 每个实现者登记「我能处理哪些钥匙」，框架拿到请求后按钥匙查表，查到谁就交给谁。 | [规格卡](S02-registry-match-table.md) · [源码走读](examples/S02-registry-match-table.md) |
-| <img src="figures/S03-switchable-policy.svg" alt="S03 可切换策略" width="120"> | **S03 可切换策略** | 用哪一家和单个请求无关，由运营或配置决定，全局同一时刻只有一家生效。 | 同一个决策有多套算法，都登记在册；同一时刻只有一套生效，由配置指定，运行中可以换。 | [规格卡](S03-switchable-policy.md) · [源码走读](examples/S03-switchable-policy.md) |
+| <img src="figures/S03-switchable-policy.svg" alt="S03 可切换策略" width="120"> | **S03 可切换策略** | 用哪一家和单个请求无关，由运营或配置决定，全局同一时刻只有一家生效；运行中切换和启动时挑定一次都算。 | 同一个决策有多套算法；同一时刻只有一套生效，由配置指定：可以运行中换，也可以启动时挑定一次。 | [规格卡](S03-switchable-policy.md) · [源码走读](examples/S03-switchable-policy.md) |
 | <img src="figures/S04-claim-chain.svg" alt="S04 认领链" width="120"> | **S04 认领链** | 请求里没有钥匙，事先不知道归谁，只能让各家自己看了再说。 | 事先不知道请求归谁，就按固定顺序挨个问「这是你的吗」；第一个认领的负责到底，都不认领就报统一的错误。 | [规格卡](S04-claim-chain.md) · [源码走读](examples/S04-claim-chain.md) |
 <!-- gen:variants:end -->
 

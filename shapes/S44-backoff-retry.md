@@ -215,6 +215,8 @@ Result<ShipNo> result = ship.run(new ShipRequest(orderNo));
 
 **验收办法**：用可控的假下游和注入的时钟。让它分别返回繁忙、参数错、超时、连接拒绝，数它收到几次请求、间隔多少；让它超时但其实做成了，看有没有做两遍；让进程在调用中途退出再启动。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - 抖动在内核里只零星见到，这两处都没有列进第 4 节：IPv6 路由器请求（`net/ipv6/addrconf.c:4047` 的 `rfc3315_s14_backoff_update`）翻倍、带上限、带抖动，和 TCP 同在 `net/` 下，不增加家数；WireGuard 每次重发的是新生成的握手消息（`drivers/net/wireguard/send.c:34` 的 `wg_noise_handshake_create_initiation`），不是原样重发。另外启动时自动配置地址的 `net/ipv4/ipconfig.c:1248` 把起步 `timeout` 随机化，之后按比例加长。没有做过穷尽搜索。

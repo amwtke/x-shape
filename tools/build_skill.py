@@ -4,11 +4,11 @@
 skill 是一个能单独拷走的目录。里面的 SKILL.md 是手写的入口（什么时候用、按什么步骤走、交付什么），
 其余都从仓库里现成的内容生成，不要手改:
 
-  1. skills/x-shape/SKILL.md 里的 gen:index 块   17 个构形、54 个变体的速查，取自 shapes/catalog.json。
+  1. skills/x-shape/SKILL.md 里的 gen:index 块   每个构形、每个变体的速查，取自 shapes/catalog.json。
   2. skills/x-shape/references/select.md          选型三步法，照搬 shapes/README.md 的「选型」一节；
                                                    后面接每个构形的「别用错」（取自 catalog.json）。
   3. skills/x-shape/references/examples.md        每个变体在 archs/ 下有哪些「照着写」的例子页（只是索引，指向仓库）。
-  4. skills/x-shape/references/shapes/            规格卡（S01–S51）、构形页（X01–X17）、P01–P03 走读页的拷贝。
+  4. skills/x-shape/references/shapes/            规格卡、构形页（X01–X17）、P01–P03 走读页、通用规矩页的拷贝。
 
 拷贝时只做三件事，正文一个字不改:
   - 去掉图（skill 里不带 SVG）：规格卡的 figure 块、构形页里的 <img> 和「图」那一列；
@@ -19,7 +19,7 @@ skill 是一个能单独拷走的目录。里面的 SKILL.md 是手写的入口�
   python3 -I -B tools/build_skill.py            全部重做
   python3 -I -B tools/build_skill.py --check    只比对，不写文件；有出入或有问题时返回 1
 
-改了 shapes/catalog.json、任何规格卡、构形页、P 类走读页、shapes/README.md 的「选型」一节，
+改了 shapes/catalog.json、任何规格卡、构形页、P 类走读页、通用规矩页、shapes/README.md 的「选型」一节，
 或 archs/ 下例子页的增删改名之后，都要重跑一遍。顺序上排在 build_shapes.py、draw_figures.py、
 arch_build.py 之后。
 """
@@ -34,6 +34,7 @@ SHAPES = 'shapes'
 SKILL = 'skills/x-shape'
 REF = SKILL + '/references'
 BUNDLE = REF + '/shapes'
+COMMON = SHAPES + '/common-rules.md'
 REPO_URL = 'https://github.com/amwtke/x-shape'
 BRANCH = 'master'
 RAW_URL = 'https://raw.githubusercontent.com/amwtke/x-shape/%s/' % BRANCH
@@ -78,6 +79,7 @@ class Catalog:
             self.file[os.path.basename(p)[:3]] = SHAPES + '/' + os.path.basename(p)
         for p in sorted(glob.glob(os.path.join(ROOT, SHAPES, 'examples', 'P[0-9][0-9]-*.md'))):
             self.file[os.path.basename(p)[:3]] = SHAPES + '/examples/' + os.path.basename(p)
+        self.file['common'] = COMMON          # 每张卡第 7 节末尾都引用它
         # 包里的位置：全部平铺在 references/shapes/ 下
         self.bundle = {src: BUNDLE + '/' + os.path.basename(src) for src in self.file.values()}
 
@@ -275,6 +277,15 @@ def check_skill_md(text, cat, problems):
     desc = front.get('description', '')
     if not desc or len(desc) > 1024:
         problems.append('SKILL.md: description 为空或超过 1024 个字符（现在 %d）' % len(desc))
+    # 手写部分里的数字要和目录一致（速查块是生成的，不在这里查）
+    hand = re.sub(r'<!-- gen:index:begin -->.*?<!-- gen:index:end -->', '', text, flags=re.S)
+    cards = sum(1 for k in cat.file if k[0] == 'S')
+    for pat, real, what in ((r'(\d+) 个构形', len(cat.shapes), '个构形'),
+                            (r'(\d+) 个变体', len(cat.variants), '个变体'),
+                            (r'(\d+) 张规格卡', cards, '张规格卡')):
+        for n in sorted(set(re.findall(pat, hand))):
+            if int(n) != real:
+                problems.append('SKILL.md 手写部分写的是「%s %s」，目录里是 %d' % (n, what, real))
     lines = text.count('\n')
     if lines > 500:
         problems.append('SKILL.md: %d 行，超过 500 行' % lines)

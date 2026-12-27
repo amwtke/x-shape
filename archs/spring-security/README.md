@@ -73,7 +73,7 @@
 | 只能看自己的单子、只能看本部门的 | 不要只靠地址或方法上的规则，查询条件里也要带上，见 [权限注解](x14/S31-permission-annotation.md) 的边界情况 |
 | 这份文件只给张三看，文件夹授权了里面的也能看 | [单条数据单独授权](x3/S23-per-record-grant.md) |
 | 改了权限要马上生效、把人踢下线 | [改权限后作废](x17/S39-permission-change-evict.md) |
-| 对接很多家第三方登录 | [对接方参数表](x3/NEW-counterparty-table.md) |
+| 对接很多家第三方登录 | [对接方参数表](x3/S52-counterparty-table.md) |
 | 验令牌、验签名 | 流程：[令牌验到底](x5/P01-token-verify-flow.md)。要查哪几项：[一串校验](x12/S22-token-validators.md)。对方换了密钥：[换密钥后重取](x17/S40-key-rotation-refetch.md) |
 | 密码怎么存、以后怎么换算法 | [口令编码器](x1/S01-password-encoder.md)；库里新旧算法并存：[按标记查算法](x1/S02-prefix-lookup.md) |
 | 登录后回到原来要去的页面 | [回到原请求](x11/S19-return-to-original-request.md) |

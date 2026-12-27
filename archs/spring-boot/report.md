@@ -22,13 +22,14 @@
 | [X03 表驱动](x3/README.md) | S24 操作定义表（Operation Definition Table） | 1 | 2 | [operation-table](x3/S24-operation-table.md) |
 |  | S28 声明式字段表（Declarative Field Table） | 1 | 5 | [typed-config-object](x3/S28-typed-config-object.md) |
 |  | S23 规则表（Rule Table） | 1 | 2 |  |
-|  | S05 例外表（Quirk Table） | 3 | 11 | [special-cases](x3/S05-special-cases.md) |
+|  | S05 例外表（Quirk Table） | 2 | 10 | [special-cases](x3/S05-special-cases.md) |
 |  | S50 分层取值（Layered Settings） | — | 4 | [default-plus-override](x3/S50-default-plus-override.md)、[named-groups](x3/S50-named-groups.md) |
+|  | S52 对接方参数表（Peer Parameter Table） | — | 3 |  |
 |  | S30 单一事实源（Single Source of Truth） | 3 | 6 | [enum-full-coverage](x3/S30-enum-full-coverage.md)、[one-declaration-many-outputs](x3/S30-one-declaration-many-outputs.md) |
-|  | 规格卡以外的新写法 | — | 6 |  |
+|  | 规格卡以外的新写法 | — | 3 |  |
 | [X04 对接](x4/README.md) | S07 中立中间表示（Neutral Intermediate Representation） | 10 | 21 | [connection-info](x4/S07-connection-info.md)、[required-vs-best-effort](x4/S07-required-vs-best-effort.md) |
 |  | S06 能力协商与回退（Capability Negotiation + Fallback） | 3 | 1 | [version-range](x4/S06-version-range.md) |
-|  | S29 可扩展接口契约（Extensible Interface Contract） | — | 1 | [renamed-config-keys](x4/S29-renamed-config-keys.md) |
+|  | S29 可扩展接口契约（Extensible Interface Contract） | — | 3 | [renamed-config-keys](x4/S29-renamed-config-keys.md) |
 | [X05 步骤链与撤销](x5/README.md) | P01 MyLuncher 顺序步骤链 | — | 35 | [immutable-builder](x5/P01-immutable-builder.md)、[stage-chain-with-cleanup](x5/P01-stage-chain-with-cleanup.md) |
 |  | S08 可逆步骤梯（Reversible Step Ladder） | — | — |  |
 |  | S09 作用域资源（Scope-bound Resource） | — | 10 | [process-shutdown-hook](x5/S09-process-shutdown-hook.md) |
@@ -70,7 +71,7 @@
 | [X17 缓存与失效](x17/README.md) | S38 未命中填充（Fill on Miss） | 2 | 15 |  |
 |  | S39 改时通知失效（Invalidate on Change） | — | 4 | [push-new-value](x17/S39-push-new-value.md) |
 |  | S40 用时校验（Validate on Use） | — | 6 | [same-source-check](x17/S40-same-source-check.md)、[short-ttl-result](x17/S40-short-ttl-result.md) |
-| **合计** | | **107** | **314** | |
+| **合计** | | **106** | **315** | |
 
 另有 [46 处对不上任何构形](out.md)。
 
@@ -85,6 +86,8 @@
 **X08、X09、X15 一条实例都没有。** 去重、数据流图、宕机恢复，这个框架都不管。重试只有 4 条，都很小：三处写死的小循环，一处是把配置装成重试策略。这几类选型页里借了别处的页。
 
 **2026-12-25 规格卡又加了 8 个变体（S44 到 S51），这一批有 9 条改归，都是部分。** 重试 3 条归 [S44 退避重试](../../shapes/S44-backoff-retry.md)；「很重的操作同一时刻只许一个」1 条归 [S48 并发名额](../../shapes/S48-concurrency-permits.md)；写 JSON 的嵌套层数上限 1 条归 [S49 硬上限](../../shapes/S49-hard-cap.md)；「同一项能在单项、前缀、总缺省几层给，逐项取」的 4 条归 [S50 分层取值](../../shapes/S50-layered-settings.md)（端点和指标的开关、观测的开关、HTTP 客户端分组的设置）。改归前每条都回源码按新卡重新对过，再由另一人独立核对。X07 下还留着 1 条新写法（起不来就等有人改好再试，不按时间重试）；X13 下还留着「内存里只留 N 条」「不同取值个数上限」「转磁盘」；X03 下「一个对接方一行」「一组一行」「内置缺省表加几行」仍是新写法。
+
+**2026-12-27 规格卡又改了一轮，这一批有 5 条改归。** X03 下加了 [S52 对接方参数表](../../shapes/S52-peer-parameter-table.md)，「一个对接方一行」的 3 条（OAuth2 客户端、SAML 依赖方、授权服务器客户端的配置项）归它，都是部分：这个仓库只做装表这一半，按编号取行和走流程在 Spring Security 里。[S29](../../shapes/S29-extensible-contract.md) 写明改名表归它，旧名翻新名的 2 条（配置项改名、自动配置类改名）从 X03 的 S05 改归 X04 的 S29，都是部分；另 1 条（不许再用的配置键清单，命中就拒绝启动）多数行不是改名，留在 S05。改归前每条都回源码重新对过，再由另一人独立核对。同一天 [S03](../../shapes/S03-switchable-policy.md) 把「启动时挑定」单列成一档，[S22](../../shapes/S22-hook-verdict-stack.md) 补了「全都没意见时按什么算」：这一批归 S03 的 51 条、归 S22 的 17 条没有重判，只把这两个变体下 4 页例子页和改名那一页的页尾对着改后的卡重写了。X03 下「一组一行」「内置缺省表加几行」仍是新写法。
 
 **停机这一段写得细，但只管对外的请求。** 停收新请求、等在途做完、到点强停，都有现成的实例。从消息队列取消息的程序怎么停，主代码里没有完整的一份，补了一页[自己写的](../own/x10/S16-consumer-shutdown.md)。
 
@@ -134,14 +137,14 @@
 |  | S17 | 按租户开通，各模块建数据、注销时倒着拆 | — | 没有，照规格卡 |
 | [X03 表驱动](x3/README.md) | S50 | 一个总缺省，逐项覆盖（可按前缀整组配） | 3 | [S50-default-plus-override](x3/S50-default-plus-override.md) |
 |  | S05 | 少数几项点名改结果：例外对照表、进出名单 | 2 | [S50-default-plus-override](x3/S50-default-plus-override.md) |
-|  | S05 | 旧名到新名的对照表：代为改写或明确拒绝 | 3 | 写法一样，用 [spring-boot 的例子页](../spring-boot/x4/S29-renamed-config-keys.md) |
+|  | S05 | 不许再用的配置键清单：命中就拒绝启动 | 1 | 写法一样，用 [spring-boot 的例子页](../spring-boot/x4/S29-renamed-config-keys.md) |
 |  | S05 | 点名的对象查表，走一点特殊处理 | 4 | [S05-special-cases](x3/S05-special-cases.md) |
 |  | S05 | 特殊记号挂在对象自己身上 | 5 | [S05-special-cases](x3/S05-special-cases.md) |
 |  | S28 | 整份配置绑成一个有类型的对象 | 3 | [S28-typed-config-object](x3/S28-typed-config-object.md) |
 |  | S28 | 每个操作的入参逐个声明 | 3 | 写法一样，用 [spring 的例子页](../spring/x3/S28-named-value.md) |
 |  | S50 | 每组一份设置，没写的项逐层取公共缺省 | 1 | [S50-named-groups](x3/S50-named-groups.md) |
 |  | **新写法** | 一组一行：公共缺省加每组覆盖，组名对账 | 2 | [S50-named-groups](x3/S50-named-groups.md) |
-|  | **新写法** | 一个对接方一行接入参数 | 3 | 写法一样，用 [spring-security 的例子页](../spring-security/x3/NEW-counterparty-table.md) |
+|  | S52 | 一个对接方一行接入参数 | 3 | 写法一样，用 [spring-security 的例子页](../spring-security/x3/S52-counterparty-table.md) |
 |  | **新写法** | 内置一张缺省表，使用者追加或改几行 | 1 | [S50-default-plus-override](x3/S50-default-plus-override.md) |
 |  | S24 | 一个操作一行，统一入口查级别再调 | 2 | [S24-operation-table](x3/S24-operation-table.md) |
 |  | S24 | 往外部工具或服务发的命令清单 | 1 | 没有，照规格卡 |
@@ -158,7 +161,7 @@
 |  | S07 | 同一个值几处来源，按顺序取 | 6 | 写法一样，用 [spring 的例子页](../spring/x4/S07-property-source.md) |
 |  | S07 | 每家包一层适配器，翻成一种对象 | 15 | 写法一样，用 [spring 的例子页](../spring/x4/S07-provider-adapter.md) |
 |  | S07 | 各家的报错翻成自家一套 | 2 | 写法一样，用 [spring 的例子页](../spring/x4/S07-exception-translator.md) |
-|  | S29 | 改名或弃用，旧写法还能用一阵 | 1 | [S29-renamed-config-keys](x4/S29-renamed-config-keys.md) |
+|  | S29 | 改名或弃用，旧写法还能用一阵 | 3 | [S29-renamed-config-keys](x4/S29-renamed-config-keys.md) |
 |  | S29 | 开放的名值设置，缺项补从严值 | — | 没有，借 [spring-security 的例子页](../spring-security/x4/S29-open-settings-map.md) |
 |  | S29 | S29 接口只增不改，带版本和长度 | — | 没有，照规格卡 |
 | [X05 步骤链与撤销](x5/README.md) | 不搭框架 | 不用搭：一个方法顺序调用 | 8 | [P01-plain-sequence](../spring/x5/P01-plain-sequence.md) |
@@ -289,16 +292,16 @@
 
 ## 可以改规格卡的地方
 
-第一行 2026-12-25 已经改了，其余还没有改 `shapes/`，等确认后再动。
+六条都已经改进 `shapes/`：前两条和 S15 那条在 2026-12-25，其余三条在 2026-12-27。
 
-| 哪里 | 建议 |
-|---|---|
-| X12 | **已加**：[S43 先缺省后定制](../../shapes/S43-defaults-then-customize.md)。这一批原来的 19 条 X12 新写法里 15 条归了它；前两批按同一标准重新对过源码，归了 18 条（Spring 20 条里的 14 条、Spring Security 5 条里的 4 条）。两个使用者改同一项时怎么算，写在卡的 R8 |
-| X13 | 「同时只许几个」「满了就挤掉最旧的或直接停记」这类上限，三批都有，S25、S26、S27 都管不到。这一批有 7 条 |
-| S29 / S05 | 「改名表」该归哪张卡要写明。旧名翻新名的 4 条，3 条记在 S05 例外表，1 条记在 S29 翻译层；例子页放在 X04 |
-| S15 两段式生命周期 | 13 条里 12 条是「部分」，多数只有一半：有的只管下线，有的只管「最后才开入口」。可以在卡片里写明两半能单独用 |
-| S03 可切换策略 | 51 条都是「部分」，差的都是同一处：启动时挑定一次，运行中不再换。可以把「启动时挑定」单列一种 |
-| 总则 | 「缺省从严，放宽要显式写」在对不上的机制里又出现了 5 次，和 Spring Security 那批一样，更像每张卡都该守的规矩 |
+| 哪里 | 当时的建议 | 做了什么 |
+|---|---|---|
+| X12 | 「平台先设好，使用者后改」有一套固定写法，规格卡里没有 | 2026-12-25 加了 [S43 先缺省后定制](../../shapes/S43-defaults-then-customize.md)。这一批原来的 19 条 X12 新写法里 15 条归了它；前两批按同一标准重新对过源码，归了 18 条（Spring 20 条里的 14 条、Spring Security 5 条里的 4 条）。两个使用者改同一项时怎么算，写在卡的 R8 |
+| X13 | 「同时只许几个」「满了就挤掉最旧的或直接停记」这类上限，三批都有，S25、S26、S27 都管不到。这一批有 7 条 | 2026-12-25 加了 [S48 并发名额](../../shapes/S48-concurrency-permits.md)、[S49 硬上限](../../shapes/S49-hard-cap.md)。这一批各 1 条归它们；「内存里只留 N 条」「不同取值个数上限」「转磁盘」仍是新写法 |
+| S29 / S05 | 「改名表」该归哪张卡要写明。旧名翻新名的 4 条，3 条记在 S05 例外表，1 条记在 S29 翻译层；例子页放在 X04 | 2026-12-27 两张卡都写明了：改名表归 S29（规则 R11 的落地办法，硬规则 11），表本身的写法借 S05 的三条规则。记在 S05 的 3 条里 2 条改归 S29，1 条留在 S05（它多数行不是改名） |
+| S15 两段式生命周期 | 13 条里 12 条是「部分」，多数只有一半：有的只管下线，有的只管「最后才开入口」。可以在卡片里写明两半能单独用 | 2026-12-25 S15 卡写明了两半可以单独用，各自要守哪几条 |
+| S03 可切换策略 | 51 条都是「部分」，差的都是同一处：启动时挑定一次，运行中不再换。可以把「启动时挑定」单列一种 | 2026-12-27 S03 卡把「启动时挑定」单列成一档（规则 R14、硬规则 9 和 10），写明这一档守哪几条、哪几条不用。51 条没有重判，仍记部分：差的登记表、运行中切换写在各条的「差在哪」里 |
+| 总则 | 「缺省从严，放宽要显式写」在对不上的机制里又出现了 5 次，和 Spring Security 那批一样，更像每张卡都该守的规矩 | 2026-12-27 写成了一页 [通用规矩](../../shapes/common-rules.md)，52 张规格卡的第 7 节都指到它 |
 
 ## 没找到的
 
@@ -339,7 +342,7 @@
 | 例子页和选型行 | 作者写，另一人核对说明文字和骨架 | 见下 |
 | 试写 | 只凭文档写 8 道业务题，两轮 | 见下 |
 
-最后是 **467 条：贴合 110，部分 311，对不上 46**（2026-12-25 规格卡两次加变体、改归之后是贴合 107，部分 314，对不上 46）。
+最后是 **467 条：贴合 110，部分 311，对不上 46**（2026-12-25 规格卡两次加变体、改归之后是贴合 107，部分 314，对不上 46；2026-12-27 再改归 5 条之后是贴合 106，部分 315，对不上 46）。
 
 读的时候请记住这些限度：
 

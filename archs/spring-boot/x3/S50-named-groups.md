@@ -1,12 +1,12 @@
 # 公共缺省加每组覆盖，组名要对账（HttpServiceClientProperties）
 
-[← 返回](README.md) · [规格卡](../../../shapes/S50-layered-settings.md) · 实例 [`Z22-08`](cases/Z22-08.md)，部分；[`Z16-07`](cases/Z16-07.md)、[`Z04-06`](cases/Z04-06.md)，部分（这两条只是一组一行，没有逐层取值，仍记在 X03 的新写法里） · [直接看「照着写」](#照着写)
+[← 返回](README.md) · [规格卡](../../../shapes/S50-layered-settings.md) · 实例 [`Z22-08`](cases/Z22-08.md)，部分；[`Z16-07`](cases/Z16-07.md)、[`Z04-06`](cases/Z04-06.md)，部分（这两条主要是一组一行，仍记在 X03 的新写法里） · [直接看「照着写」](#照着写)
 
 ## 什么时候照它写
 
 一组一行：组里有一批成员，整组一起设参数，没写的沿用公共缺省。
 业务例子：调外部系统的接口分成「支付」「物流」几组，每组有自己的地址和超时。
-什么时候别用：一个对接方一行、按编号查、带密钥和回调，用 [对接方参数表](../../spring-security/x3/NEW-counterparty-table.md)；只是单项开关，用 [总缺省加覆盖](S50-default-plus-override.md)。
+什么时候别用：一个对接方一行、按编号查、带密钥和回调，用 [对接方参数表](../../spring-security/x3/S52-counterparty-table.md)；只是单项开关，用 [总缺省加覆盖](S50-default-plus-override.md)。
 
 ## 框架固定的流程
 

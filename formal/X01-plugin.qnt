@@ -1,8 +1,9 @@
 // -*- mode: Bluespec; -*-
-// 构形 X01「插件」的形式化描述。四个变体各一个模块：
+// 构形 X01「插件」的形式化描述。四个变体，五个模块（S03 分「运行中切换」和「启动时挑定」两档）：
 //   OpsTable          S01 接口表：一个接口，各家各填一张表，哪些方法必须实现、哪些可以不实现
 //   Registry          S02 注册与匹配表：按钥匙查到实现，重复钥匙、查不到、渠道下线时正在处理的请求
 //   SwitchablePolicy  S03 可切换策略：全局同一时刻只有一家生效，切换不能有空档，一个请求首尾用同一家
+//   BootPick          S03 启动时挑定：结果与登记先后无关，定了不换，一家都没有时有明确的处理
 //   ClaimChain        S04 认领链：按声明的顺序挨个问「是不是你的」，第一个认领的负责到底
 //
 // 这份文件和任何编程语言、框架、存储都无关。它只说三件事：
@@ -679,6 +680,218 @@ module S03_bad_default {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
+// 变体 S03 的另一档：启动时挑定一次
+//
+// 候选有几家，用哪一家在启动时定下来，运行中不换（卡第 1 节末尾、R14、硬规则 9 和 10）。
+// 这里建模三件事：挑出来的结果与登记的先后无关；定了以后不再变；一家都没有时有
+// 明确的处理。登记的先后由检查器任意排：同一组候选独立启动两次（a 和 b），两次各排
+// 各的次序，规则要求两次结果相同。
+// ═════════════════════════════════════════════════════════════════════════════
+
+module BootPick {
+
+  // ───────────── 业务填的：候选（扩展点） ─────────────
+
+  // 每个候选带名字和声明的优先级，数大的优先。
+  type Candidate = { name: str, priority: int }
+  const CANDIDATES: List[Candidate]
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  // 两家都想当时怎么定："priority" 按声明的优先级取；"reject" 报错、启动失败；
+  // "first" 谁先登记用谁（后来的被拒，启动照常）。
+  const ON_CONFLICT: str
+
+  // 一家都没有时怎么办："builtin" 用内置缺省；"fail" 启动失败；"disabled" 明确声明
+  // 这个功能不启用；"empty" 位置空着，照常对外服务。
+  const ON_NONE: str
+
+  // 启动完成以后，是不是还留着改生效者的入口。
+  const ALLOW_SWAP_AFTER_BOOT: bool
+
+  // ───────────── 对扩展点的假设 ─────────────
+  // 这次部署里哪几家想当（装了、配了）在启动前就定了，两次启动看到的是同一组；
+  // 候选在登记时只交名字和优先级，不会因为自己排第几而改主意。
+
+  // ───────────── 状态 ─────────────
+
+  // 一次启动。slot 是登记过程中暂时占着位置的候选下标，-1 是没有。
+  // status："booting" | "serving" | "failed" | "disabled"。
+  // picked 是启动完成那一刻定下的名字，active 是此刻实际在用的名字。
+  type Boot = { registered: Set[int], slot: int, status: str, picked: str, active: str }
+
+  type State = {
+    present: Set[int],     // 这次部署里想当的那几家（下标）
+    a: Boot,
+    b: Boot,
+    swapsLeft: int,
+  }
+
+  var s: State
+
+  // ───────────── 小工具 ─────────────
+
+  pure val BUILTIN = "builtin"      // 内置缺省的名字，候选不许占用
+
+  pure val indexSet: Set[int] = CANDIDATES.indices()
+  pure val names: Set[str] = indexSet.map(i => CANDIDATES[i].name)
+
+  pure val freshBoot: Boot = { registered: Set(), slot: -1, status: "booting", picked: "", active: "" }
+
+  // 登记一家。位置空着就占上；已经有人，按 ON_CONFLICT 处理。
+  pure def registerOne(bt: Boot, i: int): Boot = {
+    val after = { ...bt, registered: bt.registered.union(Set(i)) }
+    if (bt.slot == -1) { ...after, slot: i }
+    else if (ON_CONFLICT == "reject") { ...after, status: "failed" }
+    else if (ON_CONFLICT == "priority" and CANDIDATES[i].priority > CANDIDATES[bt.slot].priority) { ...after, slot: i }
+    else after
+  }
+
+  pure def settle(bt: Boot, status: str, name: str): Boot = { ...bt, status: status, picked: name, active: name }
+
+  // 想当的都登记完了，启动收尾。
+  pure def finish(bt: Boot): Boot =
+    if (bt.slot != -1) settle(bt, "serving", CANDIDATES[bt.slot].name)
+    else if (ON_NONE == "builtin") settle(bt, "serving", BUILTIN)
+    else if (ON_NONE == "fail") settle(bt, "failed", "")
+    else if (ON_NONE == "disabled") settle(bt, "disabled", "")
+    else settle(bt, "serving", "")
+
+  // 启动时就能查的那一类规则：名字不重复、不占用内置缺省的名字；
+  // 按优先级定时，优先级不许并列。
+  pure val wellFormed = and {
+    indexSet.forall(i => indexSet.forall(j => i != j implies CANDIDATES[i].name != CANDIDATES[j].name)),
+    not(names.contains(BUILTIN)),
+    Set("priority", "reject", "first").contains(ON_CONFLICT),
+    Set("builtin", "fail", "disabled", "empty").contains(ON_NONE),
+    ON_CONFLICT == "priority" implies
+      indexSet.forall(i => indexSet.forall(j => i != j implies CANDIDATES[i].priority != CANDIDATES[j].priority)),
+  }
+
+  // ───────────── 框架：固定的流程 ─────────────
+
+  action init = {
+    nondet present = indexSet.powerset().oneOf()
+    s' = { present: present, a: freshBoot, b: freshBoot, swapsLeft: 1 }
+  }
+
+  // 次序任意：还没登记的里面随便挑一家。
+  action registerA = {
+    nondet i = s.present.exclude(s.a.registered).oneOf()
+    all { s.a.status == "booting", s' = { ...s, a: registerOne(s.a, i) } }
+  }
+
+  action registerB = {
+    nondet i = s.present.exclude(s.b.registered).oneOf()
+    all { s.b.status == "booting", s' = { ...s, b: registerOne(s.b, i) } }
+  }
+
+  action finishA = all { s.a.status == "booting", s.a.registered == s.present, s' = { ...s, a: finish(s.a) } }
+  action finishB = all { s.b.status == "booting", s.b.registered == s.present, s' = { ...s, b: finish(s.b) } }
+
+  // 启动完成后有人改生效者（改配置即时生效、管理接口、后来的登记顶替）。
+  action swapAfterBoot = {
+    nondet n = names.oneOf()
+    all {
+      ALLOW_SWAP_AFTER_BOOT, s.swapsLeft > 0, s.a.status == "serving", n != s.a.active,
+      s' = { ...s, a: { ...s.a, active: n }, swapsLeft: s.swapsLeft - 1 },
+    }
+  }
+
+  action step = any {
+    registerA,
+    registerB,
+    finishA,
+    finishB,
+    swapAfterBoot,
+    all { true, s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// 规则一（R14「撞了的结果是定好的……不静默覆盖」，硬规则 9「构建时得出唯一结果」）：
+  /// 同一组候选，不管按什么次序登记，结果相同：挑中同一家，或者都启动失败。
+  val sameResultAnyOrder =
+    (s.a.status != "booting" and s.b.status != "booting") implies
+      (s.a.status == s.b.status and s.a.picked == s.b.picked)
+
+  /// 规则二（R14「定了以后只读」，硬规则 10「选定结果只读，不提供换的入口」）：
+  /// 启动完成后，在用的始终是启动时定下的那一家。
+  val bootPickNeverChanges = s.a.active == s.a.picked and s.b.active == s.b.picked
+
+  /// 规则三（硬规则 9「一家都没有按声明处理（内置默认、启动失败、功能不启用）」）：
+  /// 启动完成后，要么有一家生效，要么启动明确失败，要么明确声明功能不启用；
+  /// 不许位置空着照常对外服务。
+  pure def settledExplicitly(bt: Boot): bool =
+    bt.status == "serving" implies bt.active != ""
+
+  val noBlankWhileServing = settledExplicitly(s.a) and settledExplicitly(s.b)
+
+  val allRules = and { sameResultAnyOrder, bootPickNeverChanges, noBlankWhileServing }
+}
+
+// ───────────── 一组具体的候选：短信通道 ─────────────
+
+module SmsGateways {
+  pure val gateways = [
+    { name: "vendor_a", priority: 10 },
+    { name: "vendor_b", priority: 20 },
+    { name: "vendor_c", priority: 30 },
+  ]
+  pure val tiedGateways = [{ name: "vendor_a", priority: 10 }, { name: "vendor_b", priority: 10 }]
+  pure val dupNameGateways = [{ name: "vendor_a", priority: 10 }, { name: "vendor_a", priority: 20 }]
+}
+
+// 好的：撞了按声明的优先级，一家都没有用内置缺省，启动后只读。
+module S03_boot_ok {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = gateways, ON_CONFLICT = "priority", ON_NONE = "builtin",
+    ALLOW_SWAP_AFTER_BOOT = false).*
+}
+// 好的：另一种定法——撞了就启动失败，一家都没有也启动失败。
+module S03_boot_reject_ok {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = gateways, ON_CONFLICT = "reject", ON_NONE = "fail",
+    ALLOW_SWAP_AFTER_BOOT = false).*
+}
+// 好的：一家都没有时明确声明这个功能不启用。
+module S03_boot_disabled_ok {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = gateways, ON_CONFLICT = "priority", ON_NONE = "disabled",
+    ALLOW_SWAP_AFTER_BOOT = false).*
+}
+// 坏的：谁先登记用谁。后来的虽然被拒了，结果仍由登记先后决定。
+module S03_boot_first_wins {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = gateways, ON_CONFLICT = "first", ON_NONE = "builtin",
+    ALLOW_SWAP_AFTER_BOOT = false).*
+}
+// 坏的：启动完成后还留着改生效者的入口。
+module S03_boot_swappable {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = gateways, ON_CONFLICT = "priority", ON_NONE = "builtin",
+    ALLOW_SWAP_AFTER_BOOT = true).*
+}
+// 坏的：一家都没有时位置空着，照常对外服务。
+module S03_boot_left_empty {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = gateways, ON_CONFLICT = "priority", ON_NONE = "empty",
+    ALLOW_SWAP_AFTER_BOOT = false).*
+}
+// 坏的：按优先级定，但两家优先级并列。
+module S03_boot_tied_priority {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = tiedGateways, ON_CONFLICT = "priority", ON_NONE = "builtin",
+    ALLOW_SWAP_AFTER_BOOT = false).*
+}
+// 坏的：两个候选同名。
+module S03_boot_dup_name {
+  import SmsGateways.*
+  import BootPick(CANDIDATES = dupNameGateways, ON_CONFLICT = "priority", ON_NONE = "builtin",
+    ALLOW_SWAP_AFTER_BOOT = false).*
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
 // 变体 S04：认领链
 //
 // 请求里没有钥匙，框架按声明的顺序挨个问候选「这是不是你的」，第一个认领的负责
@@ -893,6 +1106,25 @@ module S04_malformed_chain {
 // @check S03_rebind_mid_request requestConsistent violation
 // @check S03_no_revert_on_fail failedSwitchesRevert violation
 // @check S03_bad_default wellFormed violation static
+// S03 启动时挑定
+// @check S03_boot_ok wellFormed ok static
+// @check S03_boot_ok sameResultAnyOrder ok
+// @check S03_boot_ok bootPickNeverChanges ok
+// @check S03_boot_ok noBlankWhileServing ok
+// @check S03_boot_reject_ok wellFormed ok static
+// @check S03_boot_reject_ok sameResultAnyOrder ok
+// @check S03_boot_reject_ok bootPickNeverChanges ok
+// @check S03_boot_reject_ok noBlankWhileServing ok
+// @check S03_boot_disabled_ok wellFormed ok static
+// @check S03_boot_disabled_ok sameResultAnyOrder ok
+// @check S03_boot_disabled_ok bootPickNeverChanges ok
+// @check S03_boot_disabled_ok noBlankWhileServing ok
+// @check S03_boot_first_wins sameResultAnyOrder violation
+// @check S03_boot_swappable bootPickNeverChanges violation
+// @check S03_boot_left_empty noBlankWhileServing violation
+// @check S03_boot_tied_priority wellFormed violation static
+// @check S03_boot_tied_priority sameResultAnyOrder violation
+// @check S03_boot_dup_name wellFormed violation static
 // S04 认领链
 // @check S04_ok wellFormed ok static
 // @check S04_ok ambiguousResolvedByDeclaredOrder ok

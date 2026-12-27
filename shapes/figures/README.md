@@ -52,7 +52,11 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="S50-layered-settings.svg" alt="S50 分层取值"><br><a href="../S50-layered-settings.md"><b>S50 分层取值</b></a><br>三条横线是三层设置，越靠上越优先；三列是三项设置。实心点表示这一层给了这一项，空心环表示没表态。每一项单独从上往下找，第一个实心点说了算，顺着曲线落进下面框里的最终结果：左边一项由最上层定，中间一项上层没给、由中间层定（橙色），右边一项只有最下层给了。</td>
+<td width="50%" valign="top"><img src="S52-peer-parameter-table.svg" alt="S52 对接方参数表"><br><a href="../S52-peer-parameter-table.md"><b>S52 对接方参数表</b></a><br>框里是一张表，一行一个对接方：竖线左边的点是键，右边三个点是这一家的参数，大小不同表示值不同。左边的来访者按键找到自己那一行，带着它的参数走进右边同一条流程（粗箭头）；新接一家只加一行（橙色）；最下面那个在表里没有行，被叉号挡在外面。</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><img src="S30-single-source.svg" alt="S30 单一事实源"><br><a href="../S30-single-source.md"><b>S30 单一事实源</b></a><br>左边橙色的三个点是只写一遍的清单。右边三组东西都是从它展开出来的，所以形状各异，但个数和内容永远对得上（每组都是三个点）。要加一项只改左边，右边不许手写。</td>
+<td width="50%"></td>
 </tr>
 </table>
 

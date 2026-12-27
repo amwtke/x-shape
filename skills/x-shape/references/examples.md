@@ -2,7 +2,7 @@
 
 # 框架里的例子页
 
-规格卡讲规则，例子页讲「在一个真实框架里照着怎么写」。共 230 页，覆盖 48 个变体，来自 Spring Framework、Spring Security、Spring Boot、Spring Cloud 的源码对照，外加几页框架里没有实例、照规格卡自己写的。
+规格卡讲规则，例子页讲「在一个真实框架里照着怎么写」。共 231 页，覆盖 49 个变体，来自 Spring Framework、Spring Security、Spring Boot、Spring Cloud 的源码对照，外加几页框架里没有实例、照规格卡自己写的。
 
 每页的结构相同：什么时候照它写、框架固定的流程、实现者写什么、写错了谁来拦、照着写（规则、Java 骨架、边界情况）、和规格卡不一样的地方。骨架编译过，没有运行过。
 
@@ -122,6 +122,10 @@
 - Spring Cloud：几层设置叠起来，最后谁定的说得清（BindingServiceProperties）（`archs/spring-cloud/x3/S50-layered-override.md`）
 - Spring Cloud：几个来源各交一批，按优先级拼成一份（CompositeEnvironmentRepository）（`archs/spring-cloud/x3/S50-merge-sources.md`）
 - Spring Cloud：一行一个数据来源，按声明顺序叠起来（CommonPropertySourceLocator）（`archs/spring-cloud/x3/S50-source-list.md`）
+
+**S52 对接方参数表**
+
+- Spring Security：对接很多家，一家一行参数（ClientRegistration）（`archs/spring-security/x3/S52-counterparty-table.md`）
 
 **S30 单一事实源**
 

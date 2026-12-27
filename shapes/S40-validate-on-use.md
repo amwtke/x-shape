@@ -188,6 +188,8 @@ Price p = prices.get(new PriceCtx(catalog), sku);            // 唯一入口：�
 - 让版本来源失败，断言按定义里写的回退处理走。
 - 构造一个没有 `load` 或没有 `version` 的定义，断言 `build()` 抛异常。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - **原来的共同流程第 6 步（先记版本号、再读数据）只在三家成立，已改写**：NFS 在 `lookup` 之前取 `dir_verifier`（`fs/nfs/dir.c:1738-1739`），AFS 的 `data_version` 在声明处读（`fs/afs/dir.c:781`），FUSE 的 `attr_version` 在请求之前取（`fs/fuse/dir.c:422`）。其余三家不是这样：IPv4 路由先拿到查表结果 `res` 再在 `__mkroute_output` 里分配并盖 `rt_genid`（`__mkroute_output` 在 `net/ipv4/route.c:2562`，`rt_dst_alloc` 调用在 `:2655`，`rt_genid` 赋值在 `:1655`）；exfat 在查找之后才取 `inode_query_iversion`（`fs/exfat/namei.c:787`），靠 `s_lock` 保证目录这时不会变；SUNRPC 的 `last_refresh` 在回填时才取（`net/sunrpc/cache.c:164-172`）。所以第 2 步写成「记的号不能比数据新」，先记后读和同锁两种办法都算。路由和 SUNRPC 那种读完才盖章的做法，本次没有找到它们如何排除这一窗口的说明，不能写成安全做法。

@@ -175,6 +175,8 @@ try (Request risk = board.open(acct, "RISK_ENGINE", "风控策略 R-17")) {   //
 - 冲突与变化通知测试：造成下限大于上限时按冲突策略处理并保留旧生效值；加入一个不改变生效值的请求（例如比现有上限更宽的上限），不得触发变化响应。
 - 层级测试：把子级设置得比父级更宽，生效值仍不超过父级；父级收紧后子级生效值随之变小。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 **与笔记/要点不符之处（以源码为准）**
 - 「只在聚合结果变化时作用到资源」只对 PM QoS 成立（`prev_value == curr_value`，`kernel/power/qos.c:139-146`）。interconnect 每次 `icc_set_bw` 都重新聚合并下发（`icc_set_bw` 内的 `apply_constraints`，`drivers/interconnect/core.c:713-726`），是否变化留给提供方。

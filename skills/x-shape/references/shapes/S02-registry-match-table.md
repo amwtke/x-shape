@@ -187,6 +187,8 @@ Outcome out = registry.dispatch(DocType.PURCHASE, orderCtx);    // 匹配与调�
 - 对每个处理方注入失败，断言注册表和业务状态与调用前一致（对应内核的「入口、出口、再入口」自检，可在测试环境对每个处理方自动做一遍「处理、撤销、再处理」）。
 - 新增一个处理方的提交，只触及它自己的文件，加上枚举（键是字符串时是登记处和应支持的清单）。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 - **重名返回码并不统一**：`-EBUSY`（`drivers/base/driver.c:246`、`drivers/cpufreq/cpufreq.c:2532`）、`-EEXIST`（`net/sched/sch_api.c:136-141`、`net/core/rtnetlink.c:623`、`virt/kvm/kvm_main.c:4799`）、`-EINVAL`（`net/netfilter/ipvs/ip_vs_sched.c:204`）都有。z04 04.17 说「约 7 个子系统同一写法、重名返回 `-EEXIST`」只对网络一族成立。落地时统一一种。
 - **md 的注册键是数字 ID 而不是名字**：`drivers/md/md.c:8986-8989` 用 `xa_insert` 按 `md_submodule_head.id` 注册，重复由 xarray 返回错误；z08 08.4 把它归为「按名字选」不准，按数字 ID 选的部分更接近 S02。

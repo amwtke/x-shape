@@ -183,6 +183,8 @@ chain.fire(OrderEvent.PAID, ctx);                           // 通常放在提�
 - 测试 5：对已存在的对象登记新订阅者，断言得到回放。
 - 静态检查：生产者包不得依赖订阅者包（包依赖检查）。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 - **与主 agent 归纳要点的出入（以源码为准）**：（1）「事前事件可否决并有配对回滚事件、事后事件不能拒绝」在源码里不是严格成立：`NETDEV_CHANGEMTU` 是「事后」事件，但其返回值被检查并导致 MTU 回退（`net/core/dev.c:9918-9927`）；`NETDEV_REGISTER` 与 `NETDEV_POST_INIT` 的返回值也被检查（`:11436-11438`，`:11479-11487`）。（2）「凡收到事前事件的，必然收到对应的事后或回滚事件」只在 robust 调用与 mmu_notifier 里成立；`NETDEV_PRE_UP`、`NETDEV_PRECHANGEMTU` 用普通调用，否决后没有回滚事件，事前订阅者因此只被允许做校验，已写成 S20-R4。（3）robust 回滚只发给「成功的前缀、不含否决者」，且只提供 blocking 与 raw 两种链，不是四种链都有。（4）笔记 7.4 把 netdevice 链记为 blocking，源码是 raw 链加 RTNL（`net/core/dev.c:1978,2053,2246`）。（5）笔记称 robust 使用者为 6 个文件，直接调用者确是 6 个（`cpu_pm.c`、`cgroup.c`、`module/main.c`、`power/main.c`、`dev.c`、`pmdomain/core.c`），另有 `hibernate.c`、`suspend.c`、`user.c` 经 `pm_notifier_call_chain_robust` 间接使用。
 - **证据偏弱**：（a）CPU 热插拔「从通知链改成阶梯」的历史演变只来自笔记 z07 7.3，源码里只看到旧常量仍在、阶梯枚举存在，找不到明确表述；（b）通知链 vs 直接调用的取舍论述，笔记称未找到，本卡也没有补查到；（c）SRCU 链的适用场景（订阅者频繁增删）来自笔记，未回源；（d）tracepoint 的七阶段单源展开与等待队列/epoll 只做了入口级核对；（e）`register_netdevice_notifier` 的回放只确认了注释（`net/core/dev.c:1962-1965`），没有读 `call_netdevice_register_net_notifiers`；（f）业务层的「订阅者启动期集中登记、登记后链不可变」「构建期检查」是迁移新增，内核无对应物；（g）fsnotify 的 `fsnotify_ops` 实现数口径与笔记不同（10 对 7）。

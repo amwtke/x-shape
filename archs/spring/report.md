@@ -22,6 +22,7 @@
 |  | S23 规则表（Rule Table） | — | 3 | [url-handler-filter](x3/S23-url-handler-filter.md) |
 |  | S05 例外表（Quirk Table） | 2 | 4 | [rollback-rules](x3/S05-rollback-rules.md) |
 |  | S50 分层取值（Layered Settings） | — | 1 |  |
+|  | S52 对接方参数表（Peer Parameter Table） | — | — |  |
 |  | S30 单一事实源（Single Source of Truth） | — | 2 | [instrumented-method](x3/S30-instrumented-method.md) |
 | [X04 对接](x4/README.md) | S07 中立中间表示（Neutral Intermediate Representation） | 20 | 12 | [exception-translator](x4/S07-exception-translator.md)、[property-source](x4/S07-property-source.md)、[provider-adapter](x4/S07-provider-adapter.md) |
 |  | S06 能力协商与回退（Capability Negotiation + Fallback） | 6 | 3 | [media-type-negotiation](x4/S06-media-type-negotiation.md)、[optional-capability-interface](x4/S06-optional-capability-interface.md) |
@@ -129,6 +130,7 @@
 |  | S05 | 点名的版本、客户、型号挂特殊处理 | 1 | 没有，照规格卡 |
 |  | S05 | 个别提示文案按固定键名覆盖 | 1 | 没有，照规格卡 |
 |  | S50 | 同一句文案从具体到通用逐级找，先找到的算数 | 1 | 写法一样，用 [spring-cloud 的例子页](../spring-cloud/x3/S50-layered-override.md) |
+|  | S52 | 一个对接方一行接入参数 | — | 没有，借 [spring-security 的例子页](../spring-security/x3/S52-counterparty-table.md) |
 |  | S30 | S30 清单只写一次，名单和分发都从它展开 | 1 | [S30-instrumented-method](x3/S30-instrumented-method.md) |
 |  | S30 | 从已有声明反推另一份东西 | 1 | 没有，照规格卡 |
 | [X04 对接](x4/README.md) | S07 | 各家的报错翻成自家一套 | 6 | [S07-exception-translator](x4/S07-exception-translator.md) |

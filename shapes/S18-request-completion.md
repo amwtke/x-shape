@@ -184,6 +184,8 @@ PayResult r = engine.await(h, Duration.ofSeconds(5));          // 同步外观�
 - 拆单场景：N 个子请求乱序完成，断言父回调恰好一次，并带第一个错误。
 - 静态检查：业务包里禁止出现对异步接口的 `Thread.sleep`、`CountDownLatch.await` 等自写等待。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 - **与笔记不符之处（以源码为准）**：
   - 笔记 z08 概览表 08.9 把 bio 完成描述为「克隆/拆分 bio 共享 `__bi_remaining`，父的 end_io 延后」。源码里 `bio_chain` 要求子 bio 不得设置 `bi_end_io`，子 bio 的完成函数 `bio_chain_endio` 被写成调用即 `BUG()` 的标志函数，`bio_endio` 用 `goto again` 迭代而不是递归，错误只在父 bio 尚无错误时才被记录（`block/bio.c:351-389,1749-1780`）。即「第一个错误获胜」，不是「最后一个」。

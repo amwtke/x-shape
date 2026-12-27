@@ -193,6 +193,8 @@ gate.closeAndDrain(ORDER_MAINTENANCE, ctx, () -> rateTable.swap(newRates));
 - 并发测试：大量使用者与反复的关闸、开闸交替，断言「改动」执行时在途计数为零。
 - 死锁检查：在已进入的上下文里调用关闸，应当立即抛异常，而不是挂住（对应 R3 的 lockdep）。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - 笔记 z08 08.3 把 `blk_queue_enter` 的位置标在 `blk-mq.c`，源码在 `block/blk-core.c:304`；`blk_try_enter_queue` 的函数体本次未读，只引用了调用方。

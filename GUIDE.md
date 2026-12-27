@@ -50,7 +50,7 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 
 ## 17 个构形
 
-目录里一共 54 种具体做法：有规格卡的 51 种（S01 到 S51），加上作者已有的 3 种（P01 到 P03）。其中很多回答的是同一个问题，只是做法略有不同，所以按「回答什么问题」收成 17 个构形（X01 到 X17），54 种具体做法作为各个构形下面的变体保留，编号不变。
+目录里一共 55 种具体做法：有规格卡的 52 种（S01 到 S52），加上作者已有的 3 种（P01 到 P03）。其中很多回答的是同一个问题，只是做法略有不同，所以按「回答什么问题」收成 17 个构形（X01 到 X17），55 种具体做法作为各个构形下面的变体保留，编号不变。
 
 其中 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效这三个构形，以及 S33 到 S41 九个变体，是 2026-12-16 补的：先拿 PostgreSQL 和 Kubernetes 的源码检验原来的 14 个构形（见下面「证据与核对」里的覆盖分析），找出接不住的几类，再回内核核对证据，够条件的才补进来。S42 一次性凭据（X08 下）和 S43 先缺省后定制（X12 下）是 2026-12-25 补的：对照 Spring Security、Spring Boot 的源码时反复出现、原有变体接不住，回内核核对证据后补进来，经过见 [shapes/README.md](shapes/README.md) 的「2026-12-25 增补了什么」。同一天 Spring Cloud 也对照完，又补了 8 个：X07 下的 S44 退避重试、S45 熔断与回退、S46 死信转存，X13 下的 S47 按键限速、S48 并发名额、S49 硬上限、S51 按权重分配，X03 下的 S50 分层取值；经过见同一页的「2026-12-25 第二次增补了什么」。
 
@@ -63,7 +63,7 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 |---|---|---|---|
 | [**X01 插件**](shapes/X01-plugin.md)<br>一个接口，多家实现，按规则选一家 | 同一件事有多种做法或多个提供方，怎样接进来，每次用哪一个？ | 内核：VFS 的 `file_operations`、驱动的匹配表加 `probe`、TCP 拥塞控制算法<br>业界：Spring `WebMvcConfigurer`、MySQL 存储引擎接口、Spark 数据源 `format("…")`、Redis `maxmemory-policy` | [S01 接口表](shapes/S01-ops-table.md)<br>[S02 注册与匹配表](shapes/S02-registry-match-table.md)<br>[S03 可切换策略](shapes/S03-switchable-policy.md)<br>[S04 认领链](shapes/S04-claim-chain.md) |
 | [**X02 自注册与装配**](shapes/X02-self-registration.md)<br>就地声明，集中收集，按序拉起 | 系统由许多部件组成：加一个部件要改几处？启动时谁先谁后？每个租户要不要各起一份？ | 内核：`module_init` 与各级 `*_initcall`、`-EPROBE_DEFER`、`pernet_operations`<br>业界：Spring `@Component` 扫描、Spring Boot 自动配置、Flask `@app.route()`、Celery `@app.task`、pytest 收集测试 | [S32 自注册](shapes/S32-self-registration.md)<br>[S14 依赖就绪与聚合装配](shapes/S14-deferred-readiness.md)<br>[S17 每租户实例](shapes/S17-per-tenant-instance.md) |
-| [**X03 表驱动**](shapes/X03-table-driven.md)<br>一行一个业务元素，加需求就是加一行 | 有一批同类的业务元素（操作、字段、规则、特例、设置项），彼此只是参数不同，怎样做到加一个只加一行？ | 内核：DRM 的 ioctl 表、`fs_parameter_spec`、nf_tables 规则、USB 的 quirk 表<br>业界：Spring MVC 请求映射、Bean Validation 注解、Redis 命令表、Kafka `ConfigDef` | [S24 操作定义表](shapes/S24-operation-table.md)<br>[S28 声明式字段表](shapes/S28-declarative-field-table.md)<br>[S23 规则表](shapes/S23-rule-table.md)<br>[S05 例外表](shapes/S05-quirk-table.md)<br>[S50 分层取值](shapes/S50-layered-settings.md)<br>[S30 单一事实源](shapes/S30-single-source.md) |
+| [**X03 表驱动**](shapes/X03-table-driven.md)<br>一行一个业务元素，加需求就是加一行 | 有一批同类的业务元素（操作、字段、规则、特例、设置项、对接方），彼此只是参数不同，怎样做到加一个只加一行？ | 内核：DRM 的 ioctl 表、`fs_parameter_spec`、nf_tables 规则、USB 的 quirk 表、面板和芯片的型号参数表<br>业界：Spring MVC 请求映射、Bean Validation 注解、Redis 命令表、Kafka `ConfigDef` | [S24 操作定义表](shapes/S24-operation-table.md)<br>[S28 声明式字段表](shapes/S28-declarative-field-table.md)<br>[S23 规则表](shapes/S23-rule-table.md)<br>[S05 例外表](shapes/S05-quirk-table.md)<br>[S50 分层取值](shapes/S50-layered-settings.md)<br>[S52 对接方参数表](shapes/S52-peer-parameter-table.md)<br>[S30 单一事实源](shapes/S30-single-source.md) |
 | [**X04 对接**](shapes/X04-integration.md)<br>各家不一样，先抹平再处理 | 外面有许多家（渠道、设备、客户端版本），格式、能力、版本各不相同，核心逻辑怎样只写一遍？ | 内核：`flow_rule`、网卡特性位 `NETIF_F_*`、`copy_struct_from_user`<br>业界：Spring 数据访问异常翻译、Kafka `ApiVersionsRequest`、Redis `HELLO 3`、Kafka Connect `Converter` | [S07 中立中间表示](shapes/S07-neutral-ir.md)<br>[S06 能力协商与回退](shapes/S06-capability-negotiation.md)<br>[S29 可扩展接口契约](shapes/S29-extensible-contract.md) |
 
 **流程：一件事分几步、往哪儿走**
@@ -162,15 +162,16 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 |---|---|
 | `shapes/README.md` | 构形目录：17 个构形的总表、三个词的解释、从业务文档选型的三步法、旧编号的去向、规格卡模板、核对状态 |
 | `shapes/Xnn-*.md` | 17 个构形各一页：是什么、生活和业务里的例子、业界软件里的对应物、怎么选变体、内核实例、对应的设计模式、最小示意 |
-| `shapes/Snn-*.md` | 51 张变体规格卡：固定的流程、扩展点、唯一写法规则（每条写明谁来检查）、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
-| `shapes/examples/` | 每个变体一页源码走读。51 页的代码逐字摘自 Linux 7.0，3 页摘自三个已有仓库自带的例子 |
+| `shapes/Snn-*.md` | 52 张变体规格卡：固定的流程、扩展点、唯一写法规则（每条写明谁来检查）、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
+| `shapes/common-rules.md` | 每张规格卡都要守的两条通用规矩：缺省从严，放宽要显式写；撞名、缺项、写了不生效，都当场报错。每条有内核出处、硬规则和验收办法，卡的第 7 节末尾指到它 |
+| `shapes/examples/` | 每个变体一页源码走读。52 页的代码逐字摘自 Linux 7.0，3 页摘自三个已有仓库自带的例子 |
 | `shapes/compare/` | 和九类业界软件、23 个设计模式的对照，以及「这些做法是不是出自 Linux」 |
 | `GUIDE.md` | 本页：构形是什么、怎么用、和业界的对照、落地顺序、证据与核对 |
 | `trial/` | 四份实战记录。[试做复盘](trial/README.md)：用聚合支付平台的需求从选型做到改需求，看这 17 个构形在实际项目里管不管用。[对照实验](trial/controlled-experiment.md)：同一个模型同一份需求跑九次，分成「不给方法论／给构形／给 microservices.io」三组，五项指标逐一对比，结论是「更完整但看不出更好，且和另一套方法论分不出高下」。[第二次对照实验](trial/mrp-experiment.md)：换成制造业物料需求计划，接口契约写死在需求里、计划表每一格都有唯一答案，三组各跑一次，结论是三组全部满分分不出高下。[第三次实验](trial/third-experiment.md)：把「照没照构形做」和「照做了是不是更好改」分开量，结论是给了构形确实更多地照着做，但是不是更好改还分不清。代码在仓库之外，这里只有结论 |
-| `formal/` | 17 个构形各一份不依赖编程语言、机器能检查的描述（用 Quint 写），加一页说明：和规格卡每条规则的对照、落地时要定的事、检查器查出了什么。共 877 条检查，`formal/check.py` 一条命令全部重跑 |
+| `formal/` | 17 个构形各一份不依赖编程语言、机器能检查的描述（用 Quint 写），加一页说明：和规格卡每条规则的对照、落地时要定的事、检查器查出了什么。共 1013 条检查，`formal/check.py` 一条命令全部重跑 |
 | `shapes/figures/` | 首页的横幅、17 个构形的封面、每个变体一张点线图（SVG）和总览页；`src/` 下是画图用的规格文件 |
-| `skills/x-shape/` | 给 coding agent 用的 skill 入口，能单独拷走。`SKILL.md` 是手写的：什么时候用、六个步骤、交付什么；里面的变体速查、`references/select.md`（选型三步法）、`references/examples.md`（框架例子页的索引）、`references/shapes/`（51 张规格卡、17 页构形页、3 页 P 类走读的拷贝，去掉了图，链接改成包内路径或仓库地址）都由脚本生成。`evals/` 下是四道试题 |
-| `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、54 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
+| `skills/x-shape/` | 给 coding agent 用的 skill 入口，能单独拷走。`SKILL.md` 是手写的：什么时候用、六个步骤、交付什么；里面的变体速查、`references/select.md`（选型三步法）、`references/examples.md`（框架例子页的索引）、`references/shapes/`（52 张规格卡、17 页构形页、3 页 P 类走读和通用规矩页的拷贝，去掉了图，链接改成包内路径或仓库地址）都由脚本生成。`evals/` 下是四道试题 |
+| `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、55 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
 | `shapes/existing-shapes-in-kernel.md` | 责任链、状态机、数据流图在内核里的对应物，以及可以借鉴的做法 |
 | `shapes/enforcement.md` | 内核靠哪七层检查让几千人把构形写成同一个样子，以及它怎样映射成 harness 的分层（第 8 章是本项目的提议） |
 | `shapes/candidates.md` | 26 个二级候选：有苗头，但证据或可迁移性还不够 |
@@ -186,7 +187,7 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 
 ## 证据与核对
 
-- **内核一侧**。规格卡、构形的页面、走读页、对照页里的每个 `路径:行号` 都由 `tools/cite_check.py` 对到 Linux 7.0 源码上（文件存在、行号在范围内、所引行不是空行、行上能看到点名的标识符）；走读页的 384 个代码块由 `tools/excerpt_check.py` 逐行核对是原文摘录。脚本核对的是位置和摘录，解释性的文字没有逐句复核。详见 [shapes/README.md](shapes/README.md) 的「核对状态」。
+- **内核一侧**。规格卡、构形的页面、走读页、对照页里的每个 `路径:行号` 都由 `tools/cite_check.py` 对到 Linux 7.0 源码上（文件存在、行号在范围内、所引行不是空行、行上能看到点名的标识符）；走读页的 603 个代码块由 `tools/excerpt_check.py` 逐行核对是原文摘录。脚本核对的是位置和摘录，解释性的文字没有逐句复核。详见 [shapes/README.md](shapes/README.md) 的「核对状态」。
 - **业界一侧**。对照表里的每一行都由一个 agent 对照官方文档或官方源码核对并附链接，没有再做第二遍独立复核；一部分链接指向主干分支，以后可能变化。
 - **换一个系统还成不成立**。[覆盖分析](shapes/coverage/README.md)拿 PostgreSQL 和 Kubernetes 试过当时的 14 个构形：八成的机制能归进其中之一，两位归类者都认为贴合的不到三成。X15、X16、X17 就是照它指出的缺口补的。补完以后按 17 个构形重新归了一遍（2026-12-25）：新增的三个构形接住 114 条，但那一轮的归类者把更多条目判成了「不计入」，两轮的百分比不能直接比，两位都认为贴合的也没有变多。清点、归类、裁决、抽查都由模型完成，没有人工逐条复核；两位归类者的一致程度、抽查结果和局限都写在那一页。
 - **没有核实的**。Java 示意代码没有编译过。标「迁移新增」的规则是本项目的提议，内核里没有对应物。标「笔记计数」的数字没有重跑。各卡第 8 节列着各自的遗留问题。

@@ -1,11 +1,12 @@
 // -*- mode: Bluespec; -*-
-// 构形 X03「表驱动」的形式化描述。六个变体，前五个各一个模块，S50 分四个：
+// 构形 X03「表驱动」的形式化描述。七个变体，前五个各一个模块，S50 分四个，S52 分两个：
 //   OperationTable   S24 操作定义表（一行是一个对外的操作）
 //   FieldTable       S28 声明式字段表（一行是一个字段）
 //   RuleTable        S23 规则表（一行是一条「条件→动作」的规则）
 //   QuirkTable       S05 例外表（一行是一个例外）
 //   SingleSource     S30 单一事实源（一份表生成多处）
 //   LayeredMerge、LayerLoad、SnapshotSwap、ConcurrentReload   S50 分层取值
+//   PeerBind、PeerRefresh   S52 对接方参数表（一行是一个对接方的整套参数）
 //
 // 这份文件和任何编程语言、框架、存储都无关。它只说三件事：
 //   1. 业务要填什么（一张表，不同变体表的形状不同）；
@@ -2186,6 +2187,921 @@ module S50_reload_serial_drop {
     GUARD = "serial-drop").*
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// S52 对接方参数表之一：装表和接入
+// ═════════════════════════════════════════════════════════════════════════════
+
+module PeerBind {
+
+  // 一行是一个对接方的整套参数。列只留几种有代表性的：
+  //   gateway 必填列；sign 验签方式、keys 挂几把密钥（两列有搭配：rsa 最多 2 把）；
+  //   fee 有缺省的列（不填取 3，范围 0..10）；secret 是引用名还是明文；extra 认不出的列。
+  // 有一个预置行（公开参数），行可以在它上面只盖自己给了的项。
+
+  type Entry = { id: int, key: str, usesPreset: bool, gateway: str, sign: str, keys: int, fee: int,
+                 secret: str, extra: bool }
+  type Column = { name: str, required: bool, hasDefault: bool }
+  type Preset = { sign: str, keys: int }
+
+  // ───────────── 业务填的：列定义、表、运行中要加的行（扩展点） ─────────────
+
+  const COLUMNS: Set[Column]
+  const TABLE: List[Entry]          // id 从 1 起按位置编号
+  const ADDS: Set[Entry]            // 运行中加进来的行，id 用 9
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  // 查不到行："reject" 拒绝 | "default-row" 套一个缺省行 | "first-row" 套别家的行
+  const ON_MISS: str
+  // 行在哪儿查："load" 装表时整表查完再启用 | "first-use" 第一次用到才查 | "never" 不查
+  const VALIDATE_AT: str
+  const DUP_CHECK: bool             // 装表时查重键
+  const COMBO_CHECK: bool           // 查几列之间的搭配
+  const CHECK_AFTER_OVERRIDE: bool  // 查的是盖完覆盖的整行；false 只查预置底稿
+  const SECRET_CHECK: bool          // 密钥列里出现明文算错
+  const REPORT_ALL: bool            // 错误一次列全
+  const COPY_ON_OVERRIDE: bool      // 在预置行的副本上盖；false 直接改预置行
+  const OWN_FIRST: bool             // 行里自己给的值优先于预置
+  const RUNTIME_CHECK: bool         // 运行中加行走同一套检查
+  const BRANCH_ON_KEY: bool         // 流程代码里有按对接方名字走的分支
+
+  pure val PRESET: Preset = { sign: "rsa", keys: 1 }
+  pure val NOPRESET: Preset = { sign: "", keys: -1 }
+  pure val DEFAULT_FEE = 3
+  pure val ASKED = Set("a", "b", "ghost")      // ghost 是没登记过的来源
+
+  pure val NOROW: Entry = { id: 0, key: "", usesPreset: false, gateway: "", sign: "", keys: -1, fee: -1,
+                            secret: "ref", extra: false }
+  pure val FALLBACK: Entry = { ...NOROW, gateway: "gw-default", sign: "hmac", keys: 1, fee: 0 }
+
+  // ───────────── 合成一行：预置打底，行里给了的项盖上去 ─────────────
+
+  pure def pickS(own: str, base: str, ownFirst: bool): str =
+    if (ownFirst) (if (own != "") own else base) else (if (base != "") base else own)
+  pure def pickI(own: int, base: int, ownFirst: bool): int =
+    if (ownFirst) (if (own != -1) own else base) else (if (base != -1) base else own)
+
+  pure def compose(e: Entry, base: Preset, ownFirst: bool): Entry =
+    { ...e, sign: pickS(e.sign, base.sign, ownFirst), keys: pickI(e.keys, base.keys, ownFirst),
+      fee: if (e.fee == -1) DEFAULT_FEE else e.fee }
+
+  // 一行本身有哪些毛病（把全部检查都做上时）
+  pure def faults(r: Entry): Set[str] =
+    Set("missing", "range", "combo", "unknown", "secret").filter(w => or {
+      w == "missing" and r.gateway == "",
+      w == "range" and (r.fee > 10 or r.keys < 1 or r.keys > 3 or not(Set("rsa", "hmac").contains(r.sign))),
+      w == "combo" and r.sign == "rsa" and r.keys > 2,
+      w == "unknown" and r.extra,
+      w == "secret" and r.secret == "plain",
+    })
+
+  // 这套落地实际查出来的毛病
+  pure def found(r: Entry): Set[str] =
+    faults(r).filter(w => (w != "combo" or COMBO_CHECK) and (w != "secret" or SECRET_CHECK))
+
+  // 装表：按表里的次序一行一行合成。不抄副本时，前一行的覆盖会留在预置行上。
+  type Built = { preset: Preset, rows: List[Entry], views: List[Entry] }
+
+  pure val built: Built = TABLE.foldl({ preset: PRESET, rows: List(), views: List() }, (acc, e) => {
+    val base = if (e.usesPreset) acc.preset else NOPRESET
+    val row = compose(e, base, OWN_FIRST)
+    // 查的是哪一份：盖完的整行，还是只有预置底稿
+    val view = if (CHECK_AFTER_OVERRIDE or not(e.usesPreset)) row
+               else { ...row, sign: PRESET.sign, keys: PRESET.keys }
+    val kept = if (COPY_ON_OVERRIDE or not(e.usesPreset)) acc.preset
+               else { sign: row.sign, keys: row.keys }
+    { preset: kept, rows: acc.rows.append(row), views: acc.views.append(view) }
+  })
+
+  pure val ROWS: Set[Entry] = built.rows.indices().map(i => built.rows[i])
+
+  pure def dupIn(rows: Set[Entry], r: Entry): bool =
+    rows.exists(o => o.id != r.id and o.key == r.key)
+
+  // 装表时报得出的坏行
+  pure val detected: Set[int] =
+    built.views.indices()
+      .filter(i => found(built.views[i]) != Set() or (DUP_CHECK and dupIn(ROWS, built.views[i])))
+      .map(i => built.views[i].id)
+
+  pure val reported: Set[int] =
+    if (REPORT_ALL) detected
+    else detected.filter(i => detected.forall(j => i <= j))
+
+  // 真正的坏行（和落地选择无关）
+  pure val badIds: Set[int] = ROWS.filter(r => faults(r) != Set() or dupIn(ROWS, r)).map(r => r.id)
+
+  // ───────────── 状态 ─────────────
+
+  type Out = { sign: str, fee: int }
+  type State = {
+    phase: str,               // "new" | "up" | "failed"
+    live: Set[Entry],
+    presetNow: Preset,
+    errors: Set[int],
+    added: bool,
+    req: str,                 // "idle" | "served" | "rejected"
+    asked: str, row: Entry, out: Out,
+  }
+
+  var s: State
+
+  action init = s' = {
+    phase: "new", live: Set(), presetNow: PRESET, errors: Set(), added: false,
+    req: "idle", asked: "", row: NOROW, out: { sign: "", fee: 0 },
+  }
+
+  action load = all {
+    s.phase == "new",
+    s' = if (VALIDATE_AT == "load" and detected != Set())
+           { ...s, phase: "failed", errors: reported, presetNow: built.preset }
+         else { ...s, phase: "up", live: ROWS, presetNow: built.preset },
+  }
+
+  action addRow = {
+    nondet e = ADDS.oneOf()
+    val row = compose(e, if (e.usesPreset) PRESET else NOPRESET, true)
+    val pass = found(row) == Set() and not(dupIn(s.live, row))
+    all {
+      s.phase == "up", not(s.added),
+      s' = if (not(RUNTIME_CHECK) or pass) { ...s, added: true, live: s.live.union(Set(row)) }
+           else { ...s, added: true },
+    }
+  }
+
+  // 流程：正常只读行里的参数
+  pure def flow(k: str, r: Entry): Out =
+    if (BRANCH_ON_KEY and k == "a") { sign: "hmac", fee: r.fee } else { sign: r.sign, fee: r.fee }
+
+  pure def onMiss(live: Set[Entry]): Set[Entry] =
+    if (ON_MISS == "default-row") Set(FALLBACK)
+    else if (ON_MISS == "first-row" and live != Set()) live.filter(r => live.forall(o => r.id <= o.id))
+    else Set(NOROW)
+
+  action request = {
+    nondet k = ASKED.oneOf()
+    val hit = s.live.filter(r => r.key == k)
+    nondet r = (if (hit != Set()) hit else onMiss(s.live)).oneOf()
+    val refused = r == NOROW or (VALIDATE_AT == "first-use" and found(r) != Set())
+    all {
+      s.phase == "up", s.req == "idle",
+      s' = if (refused) { ...s, req: "rejected", asked: k }
+           else { ...s, req: "served", asked: k, row: r, out: flow(k, r) },
+    }
+  }
+
+  action step = any { load, addRow, request, s' = s }
+
+  // ───────────── 规则 ─────────────
+
+  /// R1、R3、R5、R11，启动时查：必填列不带缺省、列名和键不重复、每一行合成后都过。
+  val wellFormed = and {
+    COLUMNS.forall(c => c.required implies not(c.hasDefault)),
+    COLUMNS.forall(c => COLUMNS.forall(d => c.name == d.name implies c == d)),
+    TABLE.indices().forall(i => TABLE[i].id == i + 1),
+    TABLE.indices().forall(i => TABLE.indices().forall(j => i != j implies TABLE[i].key != TABLE[j].key)),
+    TABLE.indices().forall(i =>
+      faults(compose(TABLE[i], if (TABLE[i].usesPreset) PRESET else NOPRESET, true)) == Set()),
+  }
+
+  /// R3：启用着的表里，一个键只有一行。
+  val liveKeysUnique = s.live.forall(r => not(dupIn(s.live, r)))
+
+  /// R4：办了业务的请求，用的是它自己那个键的行。没有行就接不进来。
+  val onlyOwnRowServes = s.req == "served" implies (s.row.key == s.asked and s.live.contains(s.row))
+
+  /// R5：进了流程的行是整行校验过的。
+  val servedRowsChecked = s.req == "served" implies faults(s.row) == Set()
+
+  /// R5、R12：通过了才启用，启用着的表里没有坏行。
+  val enabledTableChecked = s.live.filter(r => r.id != 9).forall(r => faults(r) == Set())
+
+  /// R12：装表失败时，坏行一次列全。
+  val peerProblemsReported = s.phase == "failed" implies s.errors == badIds
+
+  /// R11：启用着的行里没有密钥明文（打印整行时就看不到）。
+  val noPlaintextSecret = s.live.forall(r => r.secret != "plain")
+
+  /// R6：同样的行内容，换一个键名，流程的结果不变。
+  val keyNameIrrelevant = s.req == "served" implies ASKED.forall(k => flow(k, s.row) == s.out)
+
+  /// R7：预置行没有被哪一家的覆盖改掉。
+  val presetUntouched = s.presetNow == PRESET
+
+  /// R8：行里自己给了的项用自己的，没给的用预置的。
+  val ownValuesWin = s.live.filter(r => r.id != 9).forall(r => {
+    val e = TABLE[r.id - 1]
+    r == compose(e, if (e.usesPreset) PRESET else NOPRESET, true)
+  })
+
+  /// R10：运行中加进来的行，和装表时过同样的检查。
+  val runtimeRowsChecked =
+    s.live.filter(r => r.id == 9).forall(r => faults(r) == Set() and not(dupIn(s.live, r)))
+
+  val allRules = and {
+    liveKeysUnique, onlyOwnRowServes, servedRowsChecked, enabledTableChecked, peerProblemsReported,
+    noPlaintextSecret, keyNameIrrelevant, presetUntouched, ownValuesWin, runtimeRowsChecked,
+  }
+}
+
+// 业务填的表：好的一份和几份填错的。
+module PeerData {
+  pure val COLS = Set(
+    { name: "gateway", required: true, hasDefault: false },
+    { name: "sign", required: true, hasDefault: false },
+    { name: "fee", required: false, hasDefault: true })
+  pure val COLS_REQUIRED_WITH_DEFAULT = Set({ name: "gateway", required: true, hasDefault: true })
+
+  // 甲：用预置，什么都不盖。乙：在预置上盖成 hmac、2 把。
+  pure val A = { id: 1, key: "a", usesPreset: true, gateway: "gw-a", sign: "", keys: -1, fee: -1,
+                 secret: "ref", extra: false }
+  pure val B = { id: 2, key: "b", usesPreset: true, gateway: "gw-b", sign: "hmac", keys: 2, fee: 5,
+                 secret: "ref", extra: false }
+  pure val GOOD = List(A, B)
+  // 覆盖方在前：不抄副本时，后面那行会拿到它盖过的预置
+  pure val GOOD_B_FIRST = List({ ...B, id: 1 }, { ...A, id: 2 })
+  // 两行都坏：缺必填列；覆盖出一个违反搭配的值（rsa 挂 3 把）
+  pure val TWO_BAD = List({ ...A, gateway: "" }, { ...B, sign: "", keys: 3 })
+  // 只有一行坏，坏在搭配上：单列都在范围内
+  pure val COMBO_BAD = List(A, { ...B, sign: "", keys: 3 })
+  pure val DUP = List(A, { ...B, key: "a" })
+  pure val PLAIN = List(A, { ...B, secret: "plain" })
+
+  pure val NEW_GOOD = { id: 9, key: "c", usesPreset: true, gateway: "gw-c", sign: "", keys: -1, fee: -1,
+                        secret: "ref", extra: false }
+  pure val NEW_BAD = { ...NEW_GOOD, keys: 3 }
+  pure val ADD_GOOD = Set(NEW_GOOD)
+  pure val ADD_ANY = Set(NEW_GOOD, NEW_BAD, { ...NEW_GOOD, key: "a" })
+}
+
+// 全做对，业务填的表也对。
+module S52_ok {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = GOOD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 全做对，业务交上来的表有两行坏：整张不启用，两行一次报出。
+module S52_ok_bad_input {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = TWO_BAD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 查不到行时套一个缺省行。
+module S52_default_row {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = GOOD,
+    ADDS = ADD_ANY,
+    ON_MISS = "default-row",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 查不到行时套别家的行。
+module S52_first_row {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = GOOD,
+    ADDS = ADD_ANY,
+    ON_MISS = "first-row",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 第一次用到某一行时才查它。
+module S52_first_use {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = TWO_BAD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "first-use",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 装表不查，用时也不查。
+module S52_no_validate {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = TWO_BAD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "never",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 只查单列，不查搭配。
+module S52_no_combo {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = COMBO_BAD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = false,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 覆盖之前查预置底稿，覆盖后的值没查。
+module S52_check_preset_only {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = COMBO_BAD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = false,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 碰到第一行坏的就停。
+module S52_report_first {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = TWO_BAD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = false,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 装表不查重键。
+module S52_no_dup_check {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = DUP,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = false,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 业务把密钥明文填进了行，框架不查。
+module S52_plain_secret {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = PLAIN,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = false,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 流程代码里写了「如果是甲家」。
+module S52_branch_on_key {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = GOOD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = true).*
+}
+// 覆盖直接改在预置行上。
+module S52_patch_preset {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = GOOD_B_FIRST,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = false,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 预置值盖过了使用者自己填的值。
+module S52_preset_wins {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = GOOD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = false,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 运行中加行不走装表那套检查。
+module S52_add_unchecked {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = GOOD,
+    ADDS = ADD_ANY,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = false,
+    BRANCH_ON_KEY = false).*
+}
+// 业务给必填列配了缺省。
+module S52_bad_required {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS_REQUIRED_WITH_DEFAULT,
+    TABLE = GOOD,
+    ADDS = ADD_GOOD,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+// 业务填了两行同一个键。
+module S52_bad_dup {
+  import PeerData.*
+  import PeerBind(
+    COLUMNS = COLS,
+    TABLE = DUP,
+    ADDS = ADD_GOOD,
+    ON_MISS = "reject",
+    VALIDATE_AT = "load",
+    DUP_CHECK = true,
+    COMBO_CHECK = true,
+    CHECK_AFTER_OVERRIDE = true,
+    SECRET_CHECK = true,
+    REPORT_ALL = true,
+    COPY_ON_OVERRIDE = true,
+    OWN_FIRST = true,
+    RUNTIME_CHECK = true,
+    BRANCH_ON_KEY = false).*
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// S52 对接方参数表之二：运行中刷新、在途请求、多实例、重启
+// ═════════════════════════════════════════════════════════════════════════════
+
+module PeerRefresh {
+
+  // 两家对接方 a、b。表的来源依次出三版（一行的内容用数字代表，0 是没有这一行，9 是坏行）：
+  //   第 1 版  a=1 b=1
+  //   第 2 版  a=2 b=9   一行改了、一行填错了，整张应当不启用
+  //   第 3 版  a=3 b=0   b 下线
+  // 两台实例。一笔业务分两步：发出去（取行），回调回来（再用行）。
+
+  // ───────────── 落地时要定的事 ─────────────
+
+  const WHOLE_SWAP: bool       // 新表查过了整张换上；false 是查一行换一行
+  const CLEAR_ON_FAIL: bool    // 刷新失败时清空旧表；false 是留着
+  // 在途请求跨了换表或删行："keep-ref" 用进来时取到的那份引用 | "version" 单据记版本号、旧版本留着
+  //   "reject" 行变了或没了就明确拒绝 | "refetch" 回调时重新取行
+  const INFLIGHT: str
+  const CROSS_NODE: bool       // 回调会不会落到另一台实例
+  const SHARED: bool           // 各实例读同一份表；false 是各装各的
+  // 启动时来源取不到或新表不过："refuse" 不启动 | "last-good" 用上次落盘的 | "builtin" 用随程序带的第 1 版
+  const BOOT_FALLBACK: str
+  const PERSIST_FIRST: bool    // 上次成功的版本先落盘后启用
+  const CRASHES: int           // 进程最多死几次
+
+  pure val NODES = Set(1, 2)
+
+  type Table = { a: int, b: int }
+  pure val EMPTY: Table = { a: 0, b: 0 }
+  pure def version(v: int): Table =
+    if (v == 1) { a: 1, b: 1 } else if (v == 2) { a: 2, b: 9 } else if (v == 3) { a: 3, b: 0 } else EMPTY
+  pure def valid(v: int): bool = version(v).b != 9
+  pure def cell(t: Table, k: str): int = if (k == "a") t.a else t.b
+
+  type Node = {
+    table: Table, ver: int,     // 启用着的表；ver 是完整启用过的版本
+    up: bool,
+    disk: int,                  // 落盘的版本
+    pend: int,                  // 换表的两步之间
+    half: int,                  // 一行一行换到一半时的目标版本
+    removed: bool,              // 事实：这台（或这份共享表）启用过「b 已下线」
+  }
+  type Req = { phase: str, key: str, node: int, row: int, ver: int, memLost: bool, used: int }
+  type State = { src: int, srcUp: bool, node: int -> Node, req: Req, crashes: int }
+
+  var s: State
+
+  // 谁持有表：共享时只有一份，记在 1 号上
+  pure def holder(n: int): int = if (SHARED) 1 else n
+  pure val HOLDERS = NODES.map(n => holder(n))
+
+  action init = s' = {
+    src: 1, srcUp: true,
+    node: NODES.mapBy(n => { table: version(1), ver: 1, up: true, disk: 1, pend: 0, half: 0, removed: false }),
+    req: { phase: "idle", key: "", node: 0, row: 0, ver: 0, memLost: false, used: 0 },
+    crashes: CRASHES,
+  }
+
+  action publish = all { s.src < 3, s' = { ...s, src: s.src + 1 } }
+  action sourceFlaps = s' = { ...s, srcUp: not(s.srcUp) }
+
+  pure def enable(x: Node, v: int): Node =
+    { ...x, table: version(v), ver: v, up: true, removed: x.removed or version(v).b == 0 }
+
+  // 换表第一步。先落盘：写盘；后落盘：启用。
+  pure def begin(x: Node, v: int): Node =
+    if (PERSIST_FIRST) { ...x, disk: v, pend: v } else { ...enable(x, v), pend: v }
+  // 第二步
+  pure def finish(x: Node): Node =
+    if (PERSIST_FIRST) { ...enable(x, x.pend), pend: 0 } else { ...x, disk: x.pend, pend: 0 }
+
+  pure def withNode(st: State, h: int, x: Node): State = { ...st, node: st.node.set(h, x) }
+
+  action refresh = {
+    nondet h = HOLDERS.oneOf()
+    val x = s.node.get(h)
+    val ok = s.srcUp and valid(s.src)
+    all {
+      x.up, x.pend == 0, x.half == 0,
+      not(s.srcUp) or s.src > x.ver,
+      s' = if (not(WHOLE_SWAP) and s.srcUp)
+             withNode(s, h, { ...x, table: { ...x.table, a: version(s.src).a }, half: s.src })
+           else if (ok) withNode(s, h, begin(x, s.src))
+           else if (CLEAR_ON_FAIL) withNode(s, h, { ...x, table: EMPTY, ver: 0 })
+           else s,
+    }
+  }
+
+  // 一行一行换：换第二行时才发现它是坏的
+  action refreshNextRow = {
+    nondet h = HOLDERS.oneOf()
+    val x = s.node.get(h)
+    val t = version(x.half)
+    all {
+      x.half != 0,
+      s' = if (valid(x.half))
+             withNode(s, h, begin({ ...x, half: 0 }, x.half))
+           else if (CLEAR_ON_FAIL) withNode(s, h, { ...x, table: EMPTY, ver: 0, half: 0 })
+           else withNode(s, h, { ...x, half: 0 }),
+    }
+  }
+
+  action persistStep = {
+    nondet h = HOLDERS.oneOf()
+    all { s.node.get(h).pend != 0, s' = withNode(s, h, finish(s.node.get(h))) }
+  }
+
+  // 进程死掉：内存里的表和在途请求手上的引用都没了。共享表在进程外面，不受影响。
+  action crash = {
+    nondet n = NODES.oneOf()
+    val x = s.node.get(n)
+    val down = { ...x, table: EMPTY, ver: 0, up: false, pend: 0, half: 0 }
+    val lost = s.req.phase == "sent" and s.req.node == n
+    all {
+      s.crashes > 0,
+      s' = { ...s, crashes: s.crashes - 1, req: { ...s.req, memLost: s.req.memLost or lost },
+             node: if (SHARED) s.node else s.node.set(n, down) },
+    }
+  }
+
+  action boot = {
+    nondet n = NODES.oneOf()
+    val x = s.node.get(n)
+    val from =
+      if (s.srcUp and valid(s.src)) s.src
+      else if (BOOT_FALLBACK == "last-good") x.disk
+      else if (BOOT_FALLBACK == "builtin") 1
+      else 0
+    all {
+      not(x.up), from != 0,
+      s' = withNode(s, n, if (from == s.src and s.srcUp) begin({ ...x, up: true }, from) else enable(x, from)),
+    }
+  }
+
+  def tableOf(n: int): Table = s.node.get(holder(n)).table
+
+  action send = {
+    nondet n = NODES.oneOf()
+    nondet k = Set("a", "b").oneOf()
+    val x = s.node.get(holder(n))
+    val r = cell(x.table, k)
+    all {
+      s.req.phase == "idle", x.up, x.half == 0, x.pend == 0, r != 0, r != 9,
+      s' = { ...s, req: { ...s.req, phase: "sent", key: k, node: n, row: r, ver: x.ver } },
+    }
+  }
+
+  action callback = {
+    nondet m = NODES.oneOf()
+    val q = s.req
+    val x = s.node.get(holder(m))
+    val cur = cell(x.table, q.key)
+    val hasRef = m == q.node and not(q.memLost)
+    val used =
+      if (INFLIGHT == "keep-ref" and hasRef) q.row
+      else if (INFLIGHT == "version") cell(version(q.ver), q.key)
+      else cur
+    val refused = INFLIGHT == "reject" and cur != q.row
+    all {
+      q.phase == "sent", CROSS_NODE or m == q.node, x.up, x.half == 0, x.pend == 0,
+      s' = { ...s, req: { ...q, used: used,
+                          phase: if (refused) "rejected" else if (used == 0) "lost" else "done" } },
+    }
+  }
+
+  action step = any {
+    publish, sourceFlaps, refresh, refreshNextRow, persistStep, crash, boot, send, callback, s' = s,
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// R12：任何时候启用着的都是某一版查过的整张表（或者空的），没有新旧掺半。
+  val wholeCheckedTable =
+    NODES.forall(n => Set(EMPTY, version(1), version(3)).contains(tableOf(n)))
+
+  /// R12：刷新不过，旧表照常可用。a 在每一版里都在，所以在跑的实例总认得它。
+  val oldTableSurvives = NODES.forall(n => s.node.get(holder(n)).up implies tableOf(n).a != 0)
+
+  /// R13：删行之后挡得住，重启也不会把下线的一家放回来。
+  val deletedStaysDeleted =
+    NODES.forall(n => s.node.get(holder(n)).removed implies tableOf(n).b == 0)
+
+  /// 落地时要定的事（多实例）：在跑的实例看到同一张表。
+  val sameTableEverywhere =
+    (s.node.get(holder(1)).up and s.node.get(holder(2)).up) implies tableOf(1) == tableOf(2)
+
+  /// R7、R13：办完的请求，从头到尾用的是同一行。
+  val oneRowPerRequest = s.req.phase == "done" implies s.req.used == s.req.row
+
+  /// R13：在途请求要么办完、要么明确拒绝，不会走到一半发现没有行可用。
+  val inflightSettled = s.req.phase != "lost"
+
+  val allRules = and {
+    wholeCheckedTable, oldTableSurvives, deletedStaysDeleted, sameTableEverywhere,
+    oneRowPerRequest, inflightSettled,
+  }
+}
+
+// 全做对：整张换、失败留旧表、各实例读同一份、单据记版本号。
+module S52_refresh_ok {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "version",
+    CROSS_NODE = true,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 全做对的另一种：行变了或没了就明确拒绝。
+module S52_reject_inflight {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "reject",
+    CROSS_NODE = true,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 进来时取引用用到底，回调在本进程、进程不死。
+module S52_keep_ref_local {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "keep-ref",
+    CROSS_NODE = false,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 0).*
+}
+// 同样取引用，但进程重启过。
+module S52_keep_ref_restart {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "keep-ref",
+    CROSS_NODE = false,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 同样取引用，但回调落在另一台实例。
+module S52_keep_ref_cross {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "keep-ref",
+    CROSS_NODE = true,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 0).*
+}
+// 回调时按键重新取行。
+module S52_refetch {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "refetch",
+    CROSS_NODE = true,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 新表查一行换一行。
+module S52_row_by_row {
+  import PeerRefresh(
+    WHOLE_SWAP = false,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "version",
+    CROSS_NODE = true,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 刷新失败时把旧表清掉。
+module S52_clear_on_fail {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = true,
+    INFLIGHT = "version",
+    CROSS_NODE = true,
+    SHARED = true,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 各实例各装各的表。
+module S52_own_tables {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "version",
+    CROSS_NODE = true,
+    SHARED = false,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 各装各的；启动时装不出表就不启动。
+module S52_own_refuse {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "version",
+    CROSS_NODE = true,
+    SHARED = false,
+    BOOT_FALLBACK = "refuse",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 各装各的；启动时装不出表就用随程序带的旧表。
+module S52_own_builtin {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "version",
+    CROSS_NODE = true,
+    SHARED = false,
+    BOOT_FALLBACK = "builtin",
+    PERSIST_FIRST = true,
+    CRASHES = 1).*
+}
+// 各装各的；上次成功的版本先启用、后落盘。
+module S52_persist_after_use {
+  import PeerRefresh(
+    WHOLE_SWAP = true,
+    CLEAR_ON_FAIL = false,
+    INFLIGHT = "version",
+    CROSS_NODE = true,
+    SHARED = false,
+    BOOT_FALLBACK = "last-good",
+    PERSIST_FIRST = false,
+    CRASHES = 1).*
+}
+
 // ───────────── 检查清单：check.py 读这些行，逐条跑并和预期比对 ─────────────
 // S24 操作定义表
 // @check A_ok wellFormed ok static
@@ -2288,3 +3204,43 @@ module S50_reload_serial_drop {
 // @check S50_reload_unguarded latestEventuallyApplied violation
 // @check S50_reload_start_order neverGoesBack violation
 // @check S50_reload_serial_drop latestEventuallyApplied violation
+
+// S52 对接方参数表：装表和接入
+// @check S52_ok wellFormed ok static
+// @check S52_ok allRules ok
+// @check S52_ok_bad_input allRules ok
+// @check S52_default_row onlyOwnRowServes violation
+// @check S52_first_row onlyOwnRowServes violation
+// @check S52_first_use enabledTableChecked violation
+// @check S52_first_use servedRowsChecked ok
+// @check S52_no_validate servedRowsChecked violation
+// @check S52_no_combo enabledTableChecked violation
+// @check S52_no_combo servedRowsChecked violation
+// @check S52_check_preset_only enabledTableChecked violation
+// @check S52_report_first peerProblemsReported violation
+// @check S52_no_dup_check liveKeysUnique violation
+// @check S52_plain_secret noPlaintextSecret violation
+// @check S52_branch_on_key keyNameIrrelevant violation
+// @check S52_patch_preset presetUntouched violation
+// @check S52_patch_preset ownValuesWin violation
+// @check S52_preset_wins ownValuesWin violation
+// @check S52_add_unchecked runtimeRowsChecked violation
+// @check S52_bad_required wellFormed violation static
+// @check S52_bad_dup wellFormed violation static
+// S52 对接方参数表：刷新、在途请求、多实例、重启
+// @check S52_refresh_ok allRules ok
+// @check S52_reject_inflight allRules ok
+// @check S52_keep_ref_local oneRowPerRequest ok
+// @check S52_keep_ref_restart oneRowPerRequest violation
+// @check S52_keep_ref_cross oneRowPerRequest violation
+// @check S52_refetch oneRowPerRequest violation
+// @check S52_refetch inflightSettled violation
+// @check S52_row_by_row wholeCheckedTable violation
+// @check S52_clear_on_fail oldTableSurvives violation
+// @check S52_own_tables sameTableEverywhere violation
+// @check S52_own_tables deletedStaysDeleted ok
+// @check S52_own_tables wholeCheckedTable ok
+// @check S52_own_refuse deletedStaysDeleted ok
+// @check S52_own_refuse wholeCheckedTable ok
+// @check S52_own_builtin deletedStaysDeleted violation
+// @check S52_persist_after_use deletedStaysDeleted violation

@@ -209,6 +209,8 @@ log.run(Op.DEBIT, new DebitArgs(...), ctx);
 - 往日志里放一条未登记类型的记录，断言启动失败并报出类型名。
 - 用空日志启动，断言直接对外服务。
 
+**通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
+
 ## 8. 遗留问题
 
 - **「每种类型一个处理函数」只有 XFS 一家**：XFS 的 `xlog_recover_item_ops[]`（`fs/xfs/xfs_log_recover.c:1803`）和 `struct xfs_defer_op_type` 是真正的按类型分派表。ext4 快速提交与 ntfs3 用 switch，dm-vdo 按操作码，BTT 只有一种记录。笔记里还有 gfs2 也有类型表（`gfs2_log_ops`），但那是「改后的块」一类（第（乙）类），本卡只写第（甲）类，没有把它算进第 4 节。

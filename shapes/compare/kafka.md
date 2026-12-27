@@ -15,6 +15,7 @@
 | X03 | S23 | ACL：`AclBinding`、`StandardAuthorizerData` | 授权规则是数据，用 kafka-acls 增删；只要有 DENY 匹配就拒绝，不看有多少 ALLOW。 | [源码](https://github.com/apache/kafka/blob/trunk/metadata/src/main/java/org/apache/kafka/metadata/authorizer/StandardAuthorizerData.java)、[文档](https://kafka.apache.org/44/security/authorization-and-acls/) |
 | X03 | S50 | 动态 broker 配置的优先级次序 | per-broker 动态值、集群缺省动态值、server.properties、内置缺省依次取；合并后校验，删掉覆盖即退回下层，查配置能看到来源层。 | [文档](https://kafka.apache.org/44/configuration/broker-configs/)、[源码](https://github.com/apache/kafka/blob/4.4.0/core/src/main/scala/kafka/server/DynamicBrokerConfig.scala)、[源码](https://github.com/apache/kafka/blob/4.4.0/clients/src/main/java/org/apache/kafka/clients/admin/ConfigEntry.java) |
 | X03 | S50 | 主题级配置覆盖 broker 缺省 | 每个主题项都有 broker 级缺省，主题没给就用它，给了以主题为准；建主题时或运行中可改、可删。 | [文档](https://kafka.apache.org/44/configuration/topic-configs/)、[源码](https://github.com/apache/kafka/blob/4.4.0/storage/src/main/java/org/apache/kafka/storage/internals/log/LogConfig.java)、[源码](https://github.com/apache/kafka/blob/4.4.0/clients/src/main/java/org/apache/kafka/clients/admin/ConfigEntry.java) |
+| X03 | S52 | MirrorMaker 2 的 `clusters = A, B` 与 `A.bootstrap.servers` 这类带集群别名前缀的参数 | 一个别名一个集群、一组连接与安全参数，别名不许重复；复制流只在名单里的别名之间生成，走同一套连接器代码。部分对应：没见装载时整组校验。 | [文档](https://kafka.apache.org/44/operations/geo-replication-cross-cluster-data-mirroring/)、[源码](https://github.com/apache/kafka/blob/4.4.0/connect/mirror/src/main/java/org/apache/kafka/connect/mirror/MirrorMakerConfig.java)、[源码](https://github.com/apache/kafka/blob/4.4.0/connect/mirror/src/main/java/org/apache/kafka/connect/mirror/MirrorMaker.java) |
 | X04 | S06 | `ApiVersionsRequest` | 客户端连上后先问 broker 支持的各 API 版本，选双方都支持的最高版本，没有就报错。 | [文档](https://kafka.apache.org/44/design/protocol/) |
 | X04 | S29 | 灵活版本 `flexibleVersions` 与 tagged fields（KIP-482） | 可以给请求加 tagged 字段而不升版本，不认识的接收方会忽略它。 | [文档](https://kafka.apache.org/44/design/protocol/)、[源码](https://github.com/apache/kafka/blob/trunk/clients/src/main/resources/common/message/ApiVersionsRequest.json) |
 | X04 | S07 | Connect 的 `Converter`、`Schema`、`SourceRecord` | 外部系统的数据先变成 Connect 的中立记录，Converter 再负责与字节互转。 | [源码](https://github.com/apache/kafka/blob/trunk/connect/api/src/main/java/org/apache/kafka/connect/storage/Converter.java) |
@@ -86,3 +87,5 @@
 2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 4 行，由另一位核对者逐行打开出处核对后保留 2 行（其中改写 1 行），删除 2 行。核对所看版本：源码为 4.4.0 标签，文档为 kafka.apache.org/44。
 
 2026-12-25 稍后增补 S44 到 S51 八个变体：候选 18 行（其中改挂 3 行、新增 15 行），由另一位核对者逐行打开出处核对后保留 17 行（其中改写 10 行），删除 1 行。核对所看版本：源码为 4.4.0 标签，文档为 kafka.apache.org/44。
+
+2026-12-27 增补 S52 对接方参数表：候选 1 行（其中改挂 0 行、新增 1 行），由另一位核对者逐行打开出处核对后保留 1 行（其中改写 0 行），删除 0 行。核对所看版本：源码为 4.4.0 标签（读的是同一标签的原始文件），文档为 kafka.apache.org/44。

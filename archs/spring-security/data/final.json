@@ -12128,9 +12128,9 @@
     ]
    ],
    "shape": "X03",
-   "variant": "NEW",
-   "fit": "部分",
-   "gap": "现有变体没有‘预置缺省行+使用者逐层覆盖’；预置表是封闭枚举，扩展只能靠另一层 XML 表。",
+   "variant": "S52",
+   "fit": "贴合",
+   "gap": "",
    "also": [],
    "refine": "",
    "why": "ClientRegistrationsBeanDefinitionParser.java:203-219 先取预置枚举的 Builder、再叠 <provider> 同名项，既无预置又无 <provider> 则返回 null 报错。使用者可用 <provider> 定义新提供方，只是加不进预置表本身。",
@@ -12155,6 +12155,11 @@
    "also_why": {
     "X03/S50": "客户端认证方式这类项，登记行没写时取提供方元数据里的值：同一项两层都能给，按固定次序取。"
    },
+   "moved_from": "X03/NEW/部分",
+   "moved_when": "2026-12-27 规格卡加了这个变体，",
+   "notes": [
+    "2026-12-27 规格卡在 X03 下加了 S52 对接方参数表，这条改归它。对应卡里的预置行加使用者覆盖：CommonOAuth2Provider.getBuilder 每次给一份新底稿，ClientRegistrationsBeanDefinitionParser 在上面盖 provider 和登记元素的值，build() 校验后进仓库；两条路都拿不到底稿就报解析错误（:117-122）。"
+   ],
    "merged_at": [],
    "flow": {
     "steps": [
@@ -12215,8 +12220,7 @@
     ],
     "missing": [],
     "outside": "issuer-uri 的发现请求由 ClientRegistrations 发出，属于运行时网络访问。"
-   },
-   "notes": []
+   }
   },
   {
    "id": "Z07-14",
@@ -25640,7 +25644,7 @@
    "what": "授权服务器要按内部 id 或 client_id 查出已登记的客户端，登记来源可换。",
    "fixed": "接口固定 save / findById / findByClientId；两个自带实现新增时都要求 client_id、非空的 client_secret 不与别人重复。",
    "slot": "实现接口并以 bean 换入；自带 InMemoryRegisteredClientRepository、JdbcRegisteredClientRepository。",
-   "check": "编译器：方法没实现编译不过。启动时：内存实现构造器查重（列表为空也拦）。运行时：JDBC 只在插入分支查重（SELECT COUNT 后再 INSERT，非原子）；按已有 id 更新时两个实现都不查重。",
+   "check": "编译器：方法没实现编译不过。启动时：内存实现构造器查重（列表为空也拦）。运行时：新增一行时两个实现都查 client_id 和密钥有没有重复（内存实现还查内部 id），重复就抛 IllegalArgumentException。",
    "anchors": [
     [
      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClientRepository.java",
@@ -25667,7 +25671,9 @@
    "variant": "S01",
    "fit": "贴合",
    "gap": "",
-   "also": [],
+   "also": [
+    "X03/S52"
+   ],
    "refine": "",
    "why": "RegisteredClientRepository 三个操作，多个客户端认证提供者固定调 findByClientId（如 ClientSecretAuthenticationProvider.java:107）；两实现新增时查重（InMemory :90 起、Jdbc :170、176-190）。",
    "audit": "RegisteredClientRepository.java:40-56 三个方法；InMemory :80-84 只在新 id 时查重，Jdbc :147-156 只在插入分支查重（:176-191 先 COUNT 再插）。",
@@ -25687,6 +25693,9 @@
      176,
      191
     ]
+   },
+   "also_why": {
+    "X03/S52": "按 client_id 或内部 id 取行、新增时查重在这里；一行怎么造、怎么整行校验、流程怎么只读这一行，见 Z16-09。"
    },
    "merged_at": [],
    "flow": {
@@ -25729,7 +25738,7 @@
      },
      {
       "ring": "主流程在哪一步调用它",
-      "say": "保存时按内部 id 分支：已有就更新（不查重），没有才插入并查重。",
+      "say": "保存时按内部 id 分支：已有就更新，没有才插入，插入前查重。",
       "cite": [
        "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/JdbcRegisteredClientRepository.java",
        147,
@@ -25758,8 +25767,7 @@
     "missing": [],
     "outside": ""
    },
-   "notes": [],
-   "also_why": {}
+   "notes": []
   },
   {
    "id": "Z16-06",
@@ -26114,7 +26122,7 @@
    "what": "客户端配置来自代码、数据库或动态注册，任何来源造出的对象都要过同一套校验和安全缺省。",
    "fixed": "build() 依次：client_id、授权类型非空；授权码模式要有回调地址；缺认证方式补 client_secret_basic；缺设置时公开客户端强制 PKCE 和用户同意；校验 scope 字符集、回调地址和登出回调地址可解析且无 fragment。动态注册的转换器另外固定开启 PKCE 和同意。",
    "slot": "使用者只能经 withId / from 建造器给值；没有可插入的校验器。",
-   "check": "运行时（静态登记的 bean 在装配期）：build() 里 Assert 抛 IllegalArgumentException。使用者自己传了 ClientSettings 时，公开客户端的强制缺省不再套用。",
+   "check": "运行时（静态登记的 bean 在装配期）：RegisteredClient.Builder.build() 用 Assert 拦下缺 client_id、缺授权类型、授权码模式缺回调地址、scope 含非法字符、回调或登出回调地址解析不了或带 fragment 的行，抛 IllegalArgumentException。",
    "anchors": [
     [
      "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java",
@@ -26137,16 +26145,101 @@
      "requireProofKey"
     ]
    ],
-   "shape": "OUT",
-   "variant": "",
-   "fit": "",
+   "shape": "X03",
+   "variant": "S52",
+   "fit": "贴合",
    "gap": "",
    "also": [],
    "refine": "",
    "why": "RegisteredClient.java:529-558 build() 里写死依次校验并补缺省（公开客户端强制 PKCE 与同意），547 行起只在未给 ClientSettings 时套用。单对象构造关口，没有可插入的校验器和通用字段解析器。",
    "audit": "RegisteredClient.java:529-558 依次校验并补缺省，:541-550 只在 clientSettings 为空时强制公开客户端（:561-565 指授权码且只用 none）；两个动态注册转换器固定开启 PKCE 和同意。是单个对象的构造校验，没有现有状态被原子替换，不够 X06/S11。",
+   "cite": {
+    "slot": [
+     "docs/modules/ROOT/pages/servlet/oauth2/authorization-server/getting-started.adoc",
+     215,
+     233
+    ],
+    "check": [
+     "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java",
+     610,
+     640
+    ]
+   },
+   "moved_from": "OUT",
+   "moved_when": "2026-12-27 规格卡加了这个变体，",
+   "notes": [
+    "2026-12-27 规格卡在 X03 下加了 S52 对接方参数表，这条改归它。一个客户端一条 RegisteredClient，代码、JDBC 读出（JdbcRegisteredClientRepository.java:369）都经 build() 整行校验；登记库按 client_id 取行并查重，认证提供者取不到就拒绝，流程只读行里的值。没有可插入的校验器不影响：卡里行校验是选填。"
+   ],
    "merged_at": [],
-   "notes": [],
+   "flow": {
+    "steps": [
+     {
+      "ring": "一行里写了什么",
+      "say": "一个客户端应用一行：client_id、密钥、认证方式、授权类型、回调地址、scope、客户端设置和令牌设置。",
+      "cite": [
+       "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java",
+       54,
+       78
+      ]
+     },
+     {
+      "ring": "装表和校验",
+      "say": "成行前校验整行：必填项；授权码模式必须有回调地址；缺的认证方式和设置补缺省；再查 scope 字符和回调地址格式。",
+      "cite": [
+       "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java",
+       529,
+       559
+      ]
+     },
+     {
+      "ring": "装表和校验",
+      "say": "内存登记库构造时逐行装表，空列表不收；每行装入前先查重，撞上已有的行就抛异常。",
+      "cite": [
+       "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/InMemoryRegisteredClientRepository.java",
+       63,
+       75
+      ]
+     },
+     {
+      "ring": "引擎怎么用这一行",
+      "say": "走客户端凭据流程时，从已认证的客户端身上取这一行，能不能用这种授权类型只看行里的值，再按这一行校验请求。",
+      "cite": [
+       "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/OAuth2ClientCredentialsAuthenticationProvider.java",
+       95,
+       117
+      ]
+     },
+     {
+      "ring": "引擎怎么用这一行",
+      "say": "签发引用式（不透明）访问令牌时，令牌格式和有效期都从这一行的令牌设置里读，代码不分是哪个客户端。",
+      "cite": [
+       "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/token/OAuth2AccessTokenGenerator.java",
+       64,
+       83
+      ]
+     },
+     {
+      "ring": "查不到或对不上时怎么办",
+      "say": "客户端认证时按 client_id 取行，取不到按 invalid_client 拒绝，没有缺省行。",
+      "cite": [
+       "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/ClientSecretAuthenticationProvider.java",
+       106,
+       110
+      ]
+     },
+     {
+      "ring": "查不到或对不上时怎么办",
+      "say": "取到了但和行对不上也拒绝：认证方式没登记、没带凭据、密钥不匹配、密钥已过期。",
+      "cite": [
+       "oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/authentication/ClientSecretAuthenticationProvider.java",
+       116,
+       139
+      ]
+     }
+    ],
+    "missing": [],
+    "outside": ""
+   },
    "also_why": {}
   },
   {
@@ -29068,9 +29161,9 @@
     ]
    ],
    "shape": "X03",
-   "variant": "NEW",
-   "fit": "贴合",
-   "gap": "一行是一个对接方的连接参数和协议选项；现有五个变体的行是操作、字段、规则、例外、单一事实源，没有这一种。",
+   "variant": "S52",
+   "fit": "部分",
+   "gap": "整行必填校验只覆盖授权码和客户端凭据两种授权类型；jwt-bearer、token-exchange 等类型的行，装表时不查客户端编号、令牌地址这些必填列。",
    "also": [
     "X01/S01"
    ],
@@ -29094,6 +29187,11 @@
      707
     ]
    },
+   "moved_from": "X03/NEW/贴合",
+   "moved_when": "2026-12-27 规格卡加了这个变体，",
+   "notes": [
+    "2026-12-27 规格卡在 X03 下加了 S52 对接方参数表，这条改归它。一家一条 ClientRegistration，按 findByRegistrationId 取行、查不到抛 InvalidClientRegistrationIdException，协议代码只读行里的值；列表构造器查重键。build()（ClientRegistration.java:637-648）只对 authorization_code、client_credentials 两种类型查必填项（:689-716），所以判部分。"
+   ],
    "merged_at": [],
    "flow": {
     "steps": [
@@ -29164,7 +29262,6 @@
     "missing": [],
     "outside": ""
    },
-   "notes": [],
    "also_why": {}
   },
   {
@@ -33750,9 +33847,9 @@
     ]
    ],
    "shape": "X03",
-   "variant": "NEW",
+   "variant": "S52",
    "fit": "贴合",
-   "gap": "一行是一个对接方的连接参数和协议选项；现有五个变体的行是操作、字段、规则、例外、单一事实源，没有这一种。",
+   "gap": "",
    "also": [],
    "refine": "",
    "why": "一行一个对接方的参数数据，重复编号拒绝，查到后走同一套协议代码；和 Z20-01 同判。",
@@ -33774,6 +33871,11 @@
      163
     ]
    },
+   "moved_from": "X03/NEW/贴合",
+   "moved_when": "2026-12-27 规格卡加了这个变体，",
+   "notes": [
+    "2026-12-27 规格卡在 X03 下加了 S52 对接方参数表，这条改归它。一家一条 RelyingPartyRegistration：构造函数校验必填项和证书用途、字段为 final，InMemoryRelyingPartyRegistrationRepository 拒绝重复 registrationId；按键取行，拿不到时过滤器缺省抛认证异常。"
+   ],
    "merged_at": [],
    "flow": {
     "steps": [
@@ -33844,7 +33946,6 @@
     "missing": [],
     "outside": "SAML 响应的反序列化在 OpenSAML 里。"
    },
-   "notes": [],
    "also_why": {}
   },
   {

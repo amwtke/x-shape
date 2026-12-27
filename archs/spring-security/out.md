@@ -4,7 +4,7 @@
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `7.2.1 @ b21fb6d69a13`。
 
-共 24 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
+共 23 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
 
 ## 反复出现的主题
 
@@ -39,7 +39,6 @@
 | **默认缺省转义的页面模板（HtmlTemplates）** `Z12-26` | 内置页面拼 HTML 时不能因漏转义被注入，也不能漏填占位符。 |  | `HtmlTemplates.java:64`、`HtmlTemplates.java:76`、`HtmlTemplates.java:103` |
 | **无状态签名记住我 cookie（TokenBasedRememberMeServices）** `Z13-06` | 服务端不存任何东西，也能验证 cookie 没被改、没过期，改密码后自动失效。 |  | `TokenBasedRememberMeServices.java:126`、`TokenBasedRememberMeServices.java:154`、`TokenBasedRememberMeServices.java:302` |
 | **可疑请求默认拒绝（StrictHttpFirewall）** `Z13-19` | 路径里的编码斜杠、分号等会让鉴权匹配和实际路由看到不同的地址，默认一律拒收。 |  | `StrictHttpFirewall.java:516`、`StrictHttpFirewall.java:545`、`StrictHttpFirewall.java:234` |
-| **客户端登记的唯一构造关口与安全缺省（RegisteredClient.Builder.build）** `Z16-09` | 客户端配置来自代码、数据库或动态注册，任何来源造出的对象都要过同一套校验和安全缺省。 |  | `RegisteredClient.java:529`、`RegisteredClient.java:546`、`RegisteredClient.java:556` |
 | **端点请求参数的取法规矩：同名参数只许出现一次，查询串与表单体分开取（OAuth2EndpointUtils 与各 AuthenticationConverter）** `Z18-07` | 防参数污染：重复参数、把表单参数混进查询串都可能让前后两处读到不同的值。 |  | `OAuth2EndpointUtils.java:58`、`OAuth2EndpointUtils.java:67`、`OAuth2AuthorizationCodeAuthenticationConverter.java:65` |
 | **按签发地址发现元数据：固定顺序试端点并核对 issuer（JwtDecoderProviderConfigurationUtils）** `Z22-15` | 只给 issuer 就能配出解码器，同时防止拿到别家的元数据。 |  | `JwtDecoderProviderConfigurationUtils.java:109`、`JwtDecoderProviderConfigurationUtils.java:198`、`JwtDecoderProviderConfigurationUtils.java:118` |
 | **按几种线索依次认领“这条报文属于哪个登记”** `Z23-05` | 回调地址里不一定带 registrationId，要有固定的退路。 | BaseOpenSamlAuthenticationTokenConverter.java:109-114 只是三个私有方法的固定回退，使用者能换仓库和匹配器，但加不了认领者；不满足认领链的扩展点。 | `BaseOpenSamlAuthenticationTokenConverter.java:109`、`BaseOpenSamlAuthenticationTokenConverter.java:151`、`BaseOpenSamlLogoutRequestValidatorParametersResolver.java:114` |
@@ -155,12 +154,6 @@
   - `web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java:545` `rejectedBlocklistedUrls`
   - `web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java:234` `urlBlocklistsRemoveAll`
   - `web/src/main/java/org/springframework/security/web/firewall/StrictHttpFirewall.java:835` `allowedHeaderNames`
-
-- `Z16-09` 客户端登记的唯一构造关口与安全缺省（RegisteredClient.Builder.build）
-  - `oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java:529` `build`
-  - `oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java:546` `requireProofKey`
-  - `oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/client/RegisteredClient.java:556` `validateRedirectUris`
-  - `oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/converter/OAuth2ClientRegistrationRegisteredClientConverter.java:107` `requireProofKey`
 
 - `Z18-07` 端点请求参数的取法规矩：同名参数只许出现一次，查询串与表单体分开取（OAuth2EndpointUtils 与各 AuthenticationConverter）
   - `oauth2/oauth2-authorization-server/src/main/java/org/springframework/security/oauth2/server/authorization/web/authentication/OAuth2EndpointUtils.java:58` `contains`

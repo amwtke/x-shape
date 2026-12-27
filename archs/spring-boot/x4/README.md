@@ -24,7 +24,7 @@
 | **同一个值几处来源，按顺序取**<br>属于 S07 中立中间表示（Neutral Intermediate Representation） | 几个配置文件、环境变量、别家的变量名都能写同一项；键名写法不一样；谁盖谁要固定。<br>核心只问「这个键是多少」，来源只管翻给它。 | 地址口令要整套取，用连接信息那一行。借的页逐层取值，层次合成一份时照同样的固定次序。 | 这里的写法和那边一样，照 [spring 的例子页](../../../archs/spring/x4/S07-property-source.md) 写 | [6 处](S07.md#同一个值几处来源按顺序取) |
 | **每家包一层适配器，翻成一种对象**<br>属于 S07 中立中间表示（Neutral Intermediate Representation） | 各家日志库、连接池、证书格式、接口风格不同，内部只处理一种；两种构建配置写法要变成同一个对象；各种请求和事件记成同一种记录；收发两种格式。<br>每种来源一个翻译件，核心只读中立对象。 | 只有异常不同，用下一行。借的页例子是支付渠道，取它的结构和规则。 | 这里的写法和那边一样，照 [spring 的例子页](../../../archs/spring/x4/S07-provider-adapter.md) 写 | [15 处](S07.md#每家包一层适配器翻成一种对象) |
 | **各家的报错翻成自家一套**<br>属于 S07 中立中间表示（Neutral Intermediate Representation） | 各家库或渠道抛的错不一样；业务只想知道能不能重试、是什么类型的问题。<br>要抹平的只是失败。 | 正常报文也各不相同，用上一行。 | 这里的写法和那边一样，照 [spring 的例子页](../../../archs/spring/x4/S07-exception-translator.md) 写 | [2 处](S07.md#各家的报错翻成自家一套) |
-| **改名或弃用，旧写法还能用一阵**<br>属于 S29 可扩展接口契约（Extensible Interface Contract） | 配置项、命令、字段改名了；升级后老配置要么照样生效要么告诉我哪里要改；新旧都写了听谁的；什么时候彻底删。<br>有明确的旧名到新名对应，过渡期有终点。 | 只是加新项、老数据缺它，用下一行。 | [配置项改名后旧写法怎么办（PropertiesMigrationReporter）](S29-renamed-config-keys.md) | [1 处](S29.md#改名或弃用旧写法还能用一阵) |
+| **改名或弃用，旧写法还能用一阵**<br>属于 S29 可扩展接口契约（Extensible Interface Contract） | 配置项、命令、字段改名了；升级后老配置要么照样生效要么告诉我哪里要改；新旧都写了听谁的；什么时候彻底删。<br>有明确的旧名到新名对应，过渡期有终点。 | 只是加新项、老数据缺它，用下一行。 | [配置项改名后旧写法怎么办（PropertiesMigrationReporter）](S29-renamed-config-keys.md) | [3 处](S29.md#改名或弃用旧写法还能用一阵) |
 | **开放的名值设置，缺项补从严值**<br>属于 S29 可扩展接口契约（Extensible Interface Contract） | 接入方的设置以后会加项；老记录没有新项；带了不认识的扩展项不能让请求失败。<br>设置整包存取，长期只增不改。 | 项改了名，用上一行。 | 这个框架里没有实例，照 [spring-security 的例子页](../../../archs/spring-security/x4/S29-open-settings-map.md) 写 | 没有 |
 | **S29 接口只增不改，带版本和长度** | 老客户端不能因为加了字段就坏；生产方和消费方不会同时升级；对账文件以后会加列。<br>新老程序长期并存，靠字段只追加让两边都读得懂。 | 只是挑这一次双方支持的功能，用 S06。 | 这个框架里没有可照的例子，照 [规格卡](../../../shapes/S29-extensible-contract.md) 写 | 没有 |
 
@@ -43,11 +43,11 @@
 
 ## 证据：这个框架里的全部实例
 
-共 36 处，13 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
+共 38 处，13 处贴合。「贴合」是固定流程、扩展点、检查三样都对得上；「部分」是缺一样，或者写法不同。每条实例有一张卡，带逐字源码。
 
 - [S07 中立中间表示（Neutral Intermediate Representation）](S07.md)：贴合 10，部分 21
 - [S06 能力协商与回退（Capability Negotiation + Fallback）](S06.md)：贴合 3，部分 1
-- [S29 可扩展接口契约（Extensible Interface Contract）](S29.md)：贴合 0，部分 1
+- [S29 可扩展接口契约（Extensible Interface Contract）](S29.md)：贴合 0，部分 3
 
 ## 主要归在别处，但也用到它
 
@@ -56,8 +56,6 @@
 - [配置值带出处，报错指到文件行列（Origin / OriginProvider / OriginLookup）](../x1/cases/Z02-13.md) `Z02-13` → X01/S01
 - [绑定结果的校验层与校验器清单（ValidationBindHandler）](../x12/cases/Z03-11.md) `Z03-11` → X12/S22
 - [ServletContextInitializer 收集、裸 Bean 适配与去重排序（ServletContextInitializerBeans、@ServletRegistration、@FilterRegistration）](../x2/cases/Z05-05.md) `Z05-05` → X02/S32
-- [弃用配置项迁移（PropertiesMigrationListener / PropertiesMigrationReporter）](../x3/cases/Z05-13.md) `Z05-13` → X03/S05
-- [自动配置改名替换表（AutoConfigurationReplacements，.replacements 文件）](../x3/cases/Z06-04.md) `Z06-04` → X03/S05
 - [@ServiceConnection 就地声明、收集并登记连接信息 Bean](../x2/cases/Z07-03.md) `Z07-03` → X02/S32
 - [Docker 命令对象与唯一执行器（DockerCliCommand、DockerCli）](../x3/cases/Z07-09.md) `Z07-09` → X03/S24
 - [服务标签微调个别容器的处理（org.springframework.boot.* 标签）](../x3/cases/Z07-10.md) `Z07-10` → X03/S05
@@ -73,6 +71,6 @@
 - [内嵌服务器接口表 WebServerFactory / WebServer](../x1/cases/Z19-01.md) `Z19-01` → X01/S01
 - [转发请求头处理策略挑选（服务器原生 / 框架过滤器 / 不处理）](../x1/cases/Z19-17.md) `Z19-17` → X01/S03
 - [出站地址过滤（InetAddressFilter 及各客户端库里的套层）](../x12/cases/Z22-09.md) `Z22-09` → X12/S22
-- [OAuth2 客户端登记的装配：发现、公共厂商缺省、手填三种底子再叠属性（OAuth2ClientPropertiesMapper）](../x3/cases/Z23-05.md) `Z23-05` → X03/NEW
-- [SAML2 依赖方登记的装配：元数据做底子再叠属性（Saml2RelyingPartyRegistrationConfiguration）](../x3/cases/Z23-06.md) `Z23-06` → X03/NEW
-- [授权服务器：属性里的客户端登记表逐段校验后翻成仓库和设置（OAuth2AuthorizationServerPropertiesMapper）](../x3/cases/Z23-07.md) `Z23-07` → X03/NEW
+- [OAuth2 客户端登记的装配：发现、公共厂商缺省、手填三种底子再叠属性（OAuth2ClientPropertiesMapper）](../x3/cases/Z23-05.md) `Z23-05` → X03/S52
+- [SAML2 依赖方登记的装配：元数据做底子再叠属性（Saml2RelyingPartyRegistrationConfiguration）](../x3/cases/Z23-06.md) `Z23-06` → X03/S52
+- [授权服务器：属性里的客户端登记表逐段校验后翻成仓库和设置（OAuth2AuthorizationServerPropertiesMapper）](../x3/cases/Z23-07.md) `Z23-07` → X03/S52

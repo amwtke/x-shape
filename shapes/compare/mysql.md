@@ -18,6 +18,8 @@
 | X03 | S23 | `mysql.user`、`mysql.db`、`mysql.tables_priv` | 权限规则存在这几张授权表里，CREATE USER、GRANT、REVOKE 改的是这些表。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/grant-tables.html) |
 | X03 | S50 | 选项文件、命令行、`mysqld-auto.cnf`，`performance_schema.variables_info` | 服务器变量按固定次序取值：内置缺省、各选项文件、命令行、持久化文件，运行时 `SET` 再盖；`variables_info` 的 `VARIABLE_SOURCE`、`VARIABLE_PATH` 能查出来自哪层。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/option-files.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/persisted-system-variables.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-variables-info-table.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/mysys/my_default.cc) |
 | X03 | S50 | 库、表、列的字符集与排序规则 | 部分对应：列上写了就用列的，没写用表的，表没写用库的，库没写用服务器的。建对象时就定下来，查得到结果值，查不出是哪层给的。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/charset-column.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/charset-table.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/charset-database.html) |
+| X03 | S52 | `CREATE SERVER`（`mysql.servers` 表）与 FEDERATED 表的 `CONNECTION='名字/表名'` | 一个远端服务器一行（主机、端口、库、账号），名字是主键、重名报错；建表或开表时按名取行，查不到报错，连接代码只有一份。部分对应：没见整行校验；`CONNECTION` 也可以直接写完整连接串，不经过这张表。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/create-server.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/federated-create-server.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/sql_servers.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/storage/federated/ha_federated.cc) |
+| X03 | S52 | 复制通道：`CHANGE REPLICATION SOURCE TO … FOR CHANNEL` | 一个来源一个通道、一套连接参数，通道名唯一，各通道走同一套收取和回放代码；改参数时查几列的搭配（自动定位不能和手填位点同给），对不存在的命名通道执行启停会报错。缺省的空名通道一直在。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/replication-channels.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/rpl_replica.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/scripts/mysql_system_tables.sql) |
 | X04 | S06 | `CLIENT_PROTOCOL_41`、`CLIENT_DEPRECATE_EOF` | 部分对应：握手时服务器发出自己的 capability flags，客户端回复自己要用的位，据此决定协议细节。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/include/mysql_com.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/auth/sql_authentication.cc) |
 | X04 | S06 | `handler::cond_push()`、`table_flags()` | 引擎用 table_flags 声明能力，cond_push 返回引擎处理不了的剩余条件，由 SQL 层自己过滤。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/handler.h) |
 | X04 | S29 | `Format_description_event` | binlog 开头的这个事件记录写入方版本和各事件的头长度，读的一方据此解析不同版本写的日志。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/libs/mysql/binlog/event/control_events.h) |
@@ -110,6 +112,7 @@ MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培�
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S34 待办标记与重做、X17 的 S38 未命中填充、X17 的 S39 改时通知失效、X12 的 S41 同接口套层；不硬补。
 - 2026-12-25 增补 X12 的 S43 时删掉一行候选：选项文件、命令行、`mysqld-auto.cnf` 的层层覆盖只是配置分层，没有按次序调用的回调，不算这个变体（它归后来增补的 S50 分层取值，已列在上表）。
 - 2026-12-25 稍后增补的 8 个变体（S44 到 S51）里，没有核对到可靠对应物的有：X07 的 S45 熔断与回退、S46 死信转存；不硬补。S45 删掉一行候选：MySQL Router 会把连续连不上的目的地隔离、定时试探后放回，但 Router 是服务器之外单独的程序，不在本页范围。S46 只看了复制应用重试和组复制自动重加入，次数用完是停下或走退出动作，没看到把做不成的原件带原因另存、可重投的做法。另删一行 `max_join_size`（X13 的 S49）：它只拿优化器估计的行数在执行前挡一次，不边做边数，默认等于不限。
+- 2026-12-27 增补 S52 对接方参数表时删掉一行候选：`mysql.user` 的账户行。账户是登录本服务器的用户，不是系统去接入的一家对接方；主机可以写通配，几行都匹配时取最具体的一行，不是按键取唯一的一行；这张表的权限规则已列在 S23 下。
 
 ## 核对记录
 
@@ -120,3 +123,5 @@ MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培�
 2026-12-25 增补 X08 的 S42 一次性凭据和 X12 的 S43 先缺省后定制：候选 5 行，由另一位核对者逐行打开出处核对后保留 4 行（其中改写 3 行），删除 1 行；收录时又改了 1 行的措辞，没有加事实。核对所看版本：源码为 mysql-8.4.9 标签的原始文件；参考手册仍是通过网页抓取工具读到的页面内容。WebAuthn 的服务器端插件在企业版里，验应答的代码没有看到。
 
 2026-12-25 稍后增补 S44 到 S51 八个变体：候选 13 行（其中改挂 2 行、新增 11 行），由另一位核对者逐行打开出处核对后保留 11 行（其中改写 5 行），删除 2 行。核对所看版本：源码为 mysql-8.4.9 标签的原始文件；参考手册和 Router 手册为 8.4，是直接抓取到的页面 HTML。
+
+2026-12-27 增补 S52 对接方参数表：候选 3 行（其中改挂 0 行、新增 3 行），由另一位核对者逐行打开出处核对后保留 2 行（其中改写 2 行），删除 1 行。核对所看版本：源码为 mysql-8.4.9 标签的原始文件；参考手册为 8.4，是直接抓取到的页面 HTML。
