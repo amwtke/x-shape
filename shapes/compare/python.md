@@ -49,6 +49,7 @@
 | X08 | S42 | Django OAuth Toolkit 的授权码换令牌（`invalidate_authorization_code()`） | 部分对应：先核对授权码属于这个客户端、没过期、回调地址对得上，再按条件删掉授权记录，删到 0 行就报 `invalid_grant`，所以一个码只有一个请求能拿到令牌。差在重复使用时不连带作废第一次发出的令牌。 | [源码](https://github.com/django-oauth/django-oauth-toolkit/blob/3.4.2/oauth2_provider/oauth2_validators.py) [源码](https://github.com/oauthlib/oauthlib/blob/v3.3.1/oauthlib/oauth2/rfc6749/grant_types/authorization_code.py) |
 | X08 | S42 | Django `PasswordResetTokenGenerator`、`PasswordResetConfirmView` | 部分对应：重置链接是用账号当前的密码哈希、上次登录时间等算出来的带时限签名，改完密码这些值变了，旧链接就验不过。差在没有单独的「认领」一步，只认一次靠的是改完密码后签名跟着失效。 | [文档](https://github.com/django/django/blob/6.1.4/docs/topics/auth/default.txt) [源码](https://github.com/django/django/blob/6.1.4/django/contrib/auth/tokens.py) [源码](https://github.com/django/django/blob/6.1.4/django/contrib/auth/views.py) |
 | X08 | S42 | Authlib `AuthorizationCodeGrant` 的 `delete_authorization_code()` | 部分对应：授权码的查询和删除由使用者实现，框架要求删除一步完成、已被别人删掉就抛 `InvalidGrantError`，这时或查不到码时框架调撤销钩子并拒绝。差在原子性和过期判断都靠使用者的实现，撤销钩子缺省什么都不做。 | [源码](https://github.com/authlib/authlib/blob/v1.10.0/authlib/oauth2/rfc6749/grants/authorization_code.py) |
+| X08 | S54 | Powertools for AWS Lambda（Python）的 `@idempotent` | 按请求内容算键，先记「在办」，做完存结果；同一键再来直接回存下的结果，还在办的抛 `IdempotencyAlreadyInProgressError`；函数抛出没接住的异常就删掉记录，下次重做。部分对应：记录缺省一小时过期，过期后当新请求；面向 Lambda 函数。 | [文档](https://github.com/aws-powertools/powertools-lambda-python/blob/v3.42.2/docs/utilities/idempotency.md) |
 | X09 | P03 | Apache Beam 的 `Pipeline`、`PCollection`、`PTransform` | 处理过程是由 PTransform 和 PCollection 连成的有向无环图，交给所选的 runner 去执行。 | [文档](https://beam.apache.org/documentation/programming-guide/) |
 | X09 | P03 | PyTorch `DataLoader` 的 `num_workers`、`prefetch_factor` | 加载数据的子进程数和每个 worker 预取的批数是参数，由框架管理并行与预取。 | [文档](https://docs.pytorch.org/docs/2.9/data.html) |
 | X10 | S16 | 标准库 `ThreadPoolExecutor.shutdown(wait=True)` | 关闸后再 `submit()` 抛 `RuntimeError`，`wait=True` 时等排队和在途的任务做完才返回。 | [文档](https://docs.python.org/3/library/concurrent.futures.html) |
@@ -56,12 +57,16 @@
 | X10 | S16 | gunicorn 的 `graceful_timeout` | 部分对应：TERM 触发优雅关闭，worker 在限时内处理完手上的请求，超时强杀。 | [源码](https://raw.githubusercontent.com/benoitc/gunicorn/master/docs/content/reference/settings.md) [源码](https://raw.githubusercontent.com/benoitc/gunicorn/master/docs/content/signals.md) |
 | X10 | S15 | CPython 的引用计数（`Py_DECREF`） | 部分对应：引用计数降到 0，才调用类型的释放函数，还有人持有引用就不会被释放。 | [文档](https://docs.python.org/3/c-api/refcounting.html) |
 | X10 | S15 | ASGI lifespan 协议的 `lifespan.startup.complete` | 服务器必须等到应用发出启动完成的消息，才开始处理连接。 | [文档](https://asgi.readthedocs.io/en/latest/specs/lifespan.html) |
+| X10 | S55 | 标准库 `asyncio` 的 `Task.cancel()` | `cancel()` 只是提出请求，事件循环下一轮往协程里抛 `CancelledError`，协程用 `try`/`finally` 收尾，也可以压下不理。部分对应：记号以异常的形式在 `await` 处送到，不用自己查；不会 `await` 的长循环停不下来。 | [文档](https://docs.python.org/3.15/library/asyncio-task.html) |
+| X10 | S55 | Celery 的 `AbortableTask`、`is_aborted()` | 调用方 `abort()` 只在结果后端记个状态，任务在自己选的点上调 `is_aborted()` 看到后收尾返回。部分对应：要任务自己查才有效；源码开头的说明写明只适用于数据库类结果后端。 | [源码](https://github.com/celery/celery/blob/v5.7.0/celery/contrib/abortable.py) |
 | X11 | S18 | 标准库 `concurrent.futures` 的 `submit()` 与 `add_done_callback()` | `submit()` 返回 `Future`，任务被取消或结束时，登记的回调被调用。 | [文档](https://docs.python.org/3/library/concurrent.futures.html) |
 | X11 | S18 | Celery 的 `delay()` 与 `AsyncResult` | `delay()` 把任务消息发给 worker，调用方凭返回的 `AsyncResult` 去取结果。 | [文档](https://docs.celeryq.dev/en/stable/userguide/calling.html) [文档](https://docs.celeryq.dev/en/stable/userguide/tasks.html) |
 | X11 | S19 | Django `transaction.on_commit(func)` | 事务里只登记回调，事务成功提交之后才执行。 | [文档](https://docs.djangoproject.com/en/5.2/topics/db/transactions/) |
 | X11 | S19 | 标准库 asyncio 的 `loop.call_soon()` | 现在只登记，事件循环的下一轮迭代才调用，按登记顺序，每个恰好一次。 | [文档](https://docs.python.org/3/library/asyncio-eventloop.html) |
 | X11 | S21 | CPython 的信号处理（`signal` 模块） | 官方说法：C 层信号处理函数只置标志，让虚拟机稍后执行 Python 处理函数，且总在主线程。 | [文档](https://docs.python.org/3/library/signal.html) |
 | X11 | S21 | 标准库 `logging.handlers.QueueHandler` 与 `QueueListener` | 部分对应：各线程只把日志记录放进队列，由单独的监听线程取出来交给 handler 处理。 | [文档](https://docs.python.org/3/library/logging.handlers.html) |
+| X11 | S57 | Celery beat（`beat_schedule`、`beat_cron_starting_deadline`） | 按间隔或 crontab 到点发任务，上次运行时间存在本地文件里；漏掉的 cron 缺省起来后立即补一次，设了期限就只在期限内补。部分对应：不挡重叠，要任务自己上锁；beat 只能起一个。 | [文档](https://github.com/celery/celery/blob/v5.7.0/docs/userguide/periodic-tasks.rst)、[源码](https://github.com/celery/celery/blob/v5.7.0/celery/schedules.py)、[源码](https://github.com/celery/celery/blob/v5.7.0/celery/beat.py)、[文档](https://github.com/celery/celery/blob/v5.7.0/docs/userguide/configuration.rst) |
+| X11 | S57 | APScheduler 的 `misfire_grace_time`、`coalesce`、`max_instances` | 按触发器到点执行；错过的在宽限时间内才补（缺省 1 秒），`coalesce`（缺省开）把攒下的几次并成一次；同一任务缺省只许一个在跑，撞上的这次跳过。 | [文档](https://github.com/agronholm/apscheduler/blob/3.11.4/docs/userguide.rst)、[源码](https://github.com/agronholm/apscheduler/blob/3.11.4/src/apscheduler/schedulers/base.py)、[源码](https://github.com/agronholm/apscheduler/blob/3.11.4/src/apscheduler/executors/base.py) |
 | X12 | S20 | Django 信号（`post_save`、`request_finished`、`@receiver`） | 发送方只管发信号，接收方用 `@receiver` 各自登记，发送方不知道谁在听。 | [文档](https://docs.djangoproject.com/en/5.2/topics/signals/) [文档](https://docs.djangoproject.com/en/5.2/ref/signals/) |
 | X12 | S41 | Django 中间件 | 每层拿到 `get_response`（里面的那一层），调它之前、之后都能做事，也可以不调就直接返回响应，里面的各层和视图都不会执行；官方文档把它比作洋葱。 | [文档](https://docs.djangoproject.com/en/5.2/topics/http/middleware/) |
 | X12 | S22 | DRF 的 `permission_classes` | 视图运行前逐个检查列表里的权限类，任何一个不过就抛异常，视图主体不运行。 | [文档](https://www.django-rest-framework.org/api-guide/permissions/) [源码](https://raw.githubusercontent.com/encode/django-rest-framework/master/rest_framework/views.py) |
@@ -87,6 +92,7 @@
 | X14 | S31 | asyncio 调试模式 | 部分对应：从错误的线程调用 `call_soon()` 等非线程安全 API 会抛异常，超过 100 毫秒的回调会被记录。 | [文档](https://docs.python.org/3/library/asyncio-dev.html) |
 | X15 | S34 | Celery 的 `task_acks_late` | 部分对应：消息做完才确认，没确认就等于没做完；但默认情况下工人进程突然退出也会确认，要再开 `task_reject_on_worker_lost` 才会重投。 | [文档](https://docs.celeryq.dev/en/stable/userguide/configuration.html) |
 | X15 | S35 | Django 的 `migrate` | 把数据库状态和当前的模型与迁移文件对齐；不带参数就运行所有 app 的全部迁移；`--check` 会在检测到未执行的迁移时以非零状态退出。 | [文档](https://docs.djangoproject.com/en/stable/ref/django-admin/) |
+| X15 | S53 | `torchdata` 的 `StatefulDataLoader`：`state_dict()`、`load_state_dict()` | 记下取到第几批，新建加载器装回状态，从那里接着取。部分对应：状态由使用者自己存盘；缺省靠快进跳过已出过的批次，数据顺序要可重现。 | [文档](https://github.com/meta-pytorch/data/blob/v0.11.0/torchdata/stateful_dataloader/README.md) |
 | X16 | S36 | `soft_time_limit` | 部分对应：任务超时先软后硬两级；软限制到点抛 `SoftTimeLimitExceeded`，任务可以捕获并收尾；硬限制（`time_limit`）到点执行任务的子进程被终止并换新的。 | [文档](https://docs.celeryq.dev/en/stable/userguide/workers.html) |
 | X16 | S37 | `gunicorn --timeout` | 主进程检查每个工人的心跳文件，工人静默超过这么多秒就被杀掉重启；空闲工人也会继续更新心跳。 | [源码](https://github.com/benoitc/gunicorn/blob/master/gunicorn/config.py) |
 | X16 | S37 | `broker_transport_options` | 部分对应：用 Redis 做 broker 时，任务取走后要在可见性超时内确认，否则回到队列被别的工人重新执行；靠确认而不是心跳续约。 | [文档](https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html) |
@@ -102,6 +108,7 @@
 - X09 P03 的生成器管道：官方文档没有把它当作数据流图来讲，核对时删去。
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S33 意图日志与重放；不硬补。
 - 2026-12-25 稍后增补的 8 个变体（S44 到 S51）里，没有核对到可靠对应物的有：X07 的 S46 死信转存、X13 的 S51 按权重分配；不硬补。S46：Celery 的 `Reject(requeue=False)` 要靠 RabbitMQ 配了死信交换器才有去处，存放和重投都不归它管。S49 的候选 `sys.setrecursionlimit()` 删去：它防的是解释器自己的栈溢出，数的是当前栈有多深，不是单次业务操作自己的计数器，抛异常后也不撤已经做的事。
+- 2026-12-28 增补的 5 个变体（S53 到 S57）里，没有核对到可靠对应物的有：X16 的 S56 代次隔离；不硬补。Celery 自己不按 `task_id` 去重，`acks_late` 加任务幂等是把去重留给业务，S54 不拿它当例子。
 
 ## 核对记录
 
@@ -114,3 +121,5 @@
 2026-12-25 稍后增补 S44 到 S51 八个变体：候选 14 行（其中改挂 4 行、新增 10 行），由另一位核对者逐行打开出处核对后保留 13 行（其中改写 10 行），删除 1 行。改挂的是原挂在 S13 下的 `tenacity`、urllib3、Celery 重试（改到 S44）和原挂在 S26 下的 aiohttp 连接数（改到 S48），出处一并换成发布标签。出处按发布标签取原始文件核对，Python 文档和 Django 设置页打开的是渲染页：CPython 3.15.3、Django 5.2.20（文档 5.2）、DRF 3.18.3、Celery 5.7.0、urllib3 2.8.1、tenacity 9.2.1、aiohttp 3.14.5、pybreaker 1.4.1、pip 26.3.1。
 
 2026-12-27 增补 S52 对接方参数表：候选 3 行（其中改挂 0 行、新增 3 行），由另一位核对者逐行打开出处核对后保留 3 行（其中改写 2 行），删除 0 行。核对所看版本：Django 5.2.20（文档 5.2）、Authlib v1.10.0、django-oauth-toolkit 3.4.2。源码和 Authlib 文档下载发布标签上的原文打开，Django 设置页打开的是渲染页。
+
+2026-12-28 增补 S53 到 S57 五个变体：候选 6 行（其中改挂 0 行、新增 6 行），由另一位核对者逐行打开出处核对后保留 6 行（其中改写 3 行，另有 1 行只补了出处），删除 0 行。核对所看版本：CPython 3.15（文档 3.15）、Celery 5.7.0、APScheduler 3.11.4、Powertools for AWS Lambda（Python）3.42.2、torchdata 0.11.0。

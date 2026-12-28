@@ -4,7 +4,7 @@
 
 - 代码块逐字摘自所标位置（块上面的 `<!-- src: 路径:起-止 -->`），只统一去掉了缩进；`tools/excerpt_check.py` 逐行核对，改一个字就报错。
 - 正文里的 `路径:行号` 由 `tools/cite_check.py` 核对。
-- 52 个内核变体的代码摘自 Linux 7.0，共涉及 232 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
+- 57 个内核变体的代码摘自 Linux 7.0，共涉及 249 个源文件，许可以各文件头为准（多数带 GPL-2.0 系的 SPDX 标识），这里是带出处的片段引用；3 个已有构形的代码摘自作者自己的仓库。
 
 ```bash
 python3 -I tools/excerpt_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
@@ -97,6 +97,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 |---|---|---|
 | [statemachine 审批流状态机](P02-statemachine.md) | 仓库自带的企业采购审批流程（`statemachine-sample-procurement`） | 10 |
 | [S42 一次性凭据](S42-one-time-credential.md) | IPsec 收包时的防重放：序号窗口由 xfrm 核心管，解密验真交给各协议类型 | 10 |
+| [S54 幂等受理](S54-idempotent-receipt.md) | NFS 服务端的重复应答缓存，客户端没收到应答会把同一个请求再发一次，服务端靠它避免删两次、改两次 | 10 |
 
 ## [X09 数据流图](../X09-dataflow-graph.md)
 
@@ -114,6 +115,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 |---|---|---|
 | [S15 两段式生命周期](S15-two-phase-lifecycle.md) | 文件描述符的「预留、发布」宏 `FD_PREPARE` 与 `FD_ADD` | 13 |
 | [S16 关闸排空](S16-gate-and-drain.md) | USB 请求（URB）的 `usb_kill_urb` | 10 |
+| [S55 协作式停止](S55-cooperative-stop.md) | md 阵列的重同步，一件要跑几小时的盘间同步，中途被叫停，记下做到哪，以后接着做 | 11 |
 
 ## [X11 异步与延后](../X11-async-and-deferred.md)
 
@@ -124,6 +126,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | [S18 请求对象与完成回调](S18-request-completion.md) | USB 核心的 URB 提交与同步外观 | 12 |
 | [S19 边界兑现](S19-settle-at-boundary.md) | `task_work` 与返回用户态的边界（`fput` 作为登记者） | 15 |
 | [S21 事件位与单消费者](S21-event-bits-single-consumer.md) | PCIe 热插拔控制器（pciehp） | 13 |
+| [S57 按时刻表触发](S57-schedule-trigger.md) | POSIX 周期定时器，进程给起点和周期，到点收信号，漏掉几拍随信号一起告诉它 | 12 |
 
 ## [X12 钩子](../X12-hooks.md)
 
@@ -167,6 +170,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 | [S33 意图日志与重放](S33-intent-log-replay.md) | XFS 的延迟操作与日志恢复（意图项、完成项、`xfs_defer_op_type` 的回调表） | 9 |
 | [S34 待办标记与重做](S34-dirty-mark-redo.md) | ext4 的孤儿 inode 链（登记、摘除、挂载时统一重做） | 10 |
 | [S35 期望状态对账](S35-desired-state-reconcile.md) | 网络设备的特性对账（`wanted_features` 存期望，`features` 是现状） | 10 |
+| [S53 进度位点续做](S53-progress-cursor-resume.md) | btrfs 换盘，把旧盘的数据一个块组一个块组搬到新盘，搬到哪了随事务提交落盘，重新挂载后从那里接着搬 | 12 |
 
 ## [X16 期限与心跳](../X16-deadlines-and-heartbeats.md)
 
@@ -176,6 +180,7 @@ python3 -I tools/cite_check.py --summary ../linux-7.0 shapes/examples/[SP]*.md
 |---|---|---|
 | [S36 请求期限与超时处置](S36-request-deadline.md) | 块层 blk-mq 的请求超时（期限登记、到期扫描、`mq_ops->timeout` 回调），nvme 驱动是写回调的实现者 | 11 |
 | [S37 心跳与租约](S37-heartbeat-lease.md) | nfsd 的 NFSv4 客户端租约（续约、`nfs4_laundromat` 周期检查、过期收回） | 18 |
+| [S56 代次隔离](S56-generation-fencing.md) | NFS 服务端 nfsd 给客户端发带号的凭据，客户端拿来读写时比号，对不上就拒 | 12 |
 
 ## [X17 缓存与失效](../X17-cache-and-invalidation.md)
 

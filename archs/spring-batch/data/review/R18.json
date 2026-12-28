@@ -1,0 +1,94 @@
+{
+ "shape": "OUT",
+ "verdicts": [
+  {
+   "id": "Z01-07",
+   "verdict": "keep",
+   "why": "ExitStatus.and（ExitStatus.java:151-166）只换码、拼描述，严重度由 severity 按码前缀分 7 档（189-209），自定义码恒胜；调用处是 CompositeStepExecutionListener.java:55、StepExecution.java:321，一次性合并两个值。有后来代码得照守的规矩，够得上机制，但 17 个构形都不回答。",
+   "variant": "",
+   "fit": "",
+   "gap": "问题是「几方各给一个结论，合成哪一个」。X13/S25 合的是长期挂着的资源上限，提的人撤了要重算，这里两两合并完就结束；X12/S22 是固定几种裁决、由主流程据此放行或拒绝，这里是开放的字符串码，按前缀排档，不放行也不拒绝（监听链本身归监听器那条）；X03/S23 是条件到动作的规则行，这里的档位写死在 if 里、不是数据；X08 管状态怎么走，这里不限制走法。X01、X02、X04 至 X07、X09 至 X11、X14 至 X17 的问题与合并结论无关。"
+  },
+  {
+   "id": "Z03-07",
+   "verdict": "move",
+   "why": "DefaultJobKeyGenerator.java:37-46 只取 identifying 参数、按名排序、MD5；键被 JdbcJobInstanceDao.java:156、176 存取，认出后的处置在 TaskExecutorJobLauncher.java:112-160（在跑则拒、UNKNOWN 拒、COMPLETED/ABANDONED 拒、否则续跑）。属于「按业务键认同一件事」；与 X08/S42 的差别是第二次按上次结局处置，不是一律拒绝，所以记 NEW。它与 Z05-02 是同一段流程的两半，建议主持人合并到 Z05-02 或 Z04-01。",
+   "to": "X08/NEW"
+  },
+  {
+   "id": "Z03-11",
+   "verdict": "move",
+   "why": "对照 S18 第 2 节第 8 步：SplitState.java:112-160 把每个子流程包成 FutureTask 交给执行器，父状态取齐全部 get() 后才往下走，子异常收集后抛第一个，再由 MaxValueFlowExecutionAggregator.java:35-39 合成一个结论，对得上「拆单、全部完成、记第一个错误」。fit 应为部分：第一个错误按提交顺序而非发生顺序取；没有完成回调（父线程同步等），没有超时和取消，子个数和并发无上限要求；汇总器是私有 final 字段（SplitState.java:46），只能靠覆盖 doAggregation 换。",
+   "to": "X11/S18"
+  },
+  {
+   "id": "Z03-12",
+   "verdict": "move",
+   "why": "请求记在 JobExecution 状态里，固定检查点读它：SimpleStepHandler.java:81、AbstractJob.java:275、JobFlowExecutor.java:65；步骤停下后抛 JobInterruptedException，AbstractJob.java 的 catch 记成 STOPPED，下次按 SimpleStepExecutionSplitter/shouldStart 一类规则续跑。属于「协作式停止」，X10 现有 S15、S16 都是拦新进来的、等在途走完，不叫在途的停，记 NEW。与 Z04-02、Z05-04、Z06-07 是同一条停止链路的不同段，其中 Z04-02 现记 X11/NEW，请主持人统一归属并考虑合并。",
+   "to": "X10/NEW"
+  },
+  {
+   "id": "Z08-01",
+   "verdict": "move",
+   "why": "PartitionStep.java:111-136 写死切分分发、拿回全部执行、补进以前成功的份、汇总、不成功就抛；DefaultStepExecutionAggregator.java:40-55 状态取最大、计数相加。对照 S18 第 8 步（父持有子、全部完成才收场、错误记到父）对得上。fit 应为部分：靠 PartitionHandler.handle 同步返回全部结果，没有剩余数和完成回调；本步骤没有父超时和取消；超出 S18 的是切法由 Partitioner 给（Partitioner.java:33）、合法可换、子执行落库后重启只补没成功的份（续做半边见 Z08-02）。",
+   "to": "X11/S18"
+  },
+  {
+   "id": "Z09-06",
+   "verdict": "keep",
+   "why": "ExecutionContextUserSupport.java:52-55 断言名字非空后拼「名.后缀」；ItemStreamSupport.java 默认名可被 bean 名替换；CompositeItemStream 重名只记 warn（86 行起），不拦。它是进度位点续做里的一条键命名规矩，自己不构成任何构形的流程。",
+   "variant": "",
+   "fit": "",
+   "gap": "问题是「几个部件共用一份持久化状态，键怎样不撞」。X02 管部件怎么收集和按序拉起、S17 是每租户一份实例，这里不分实例只分键名；X01/S02 查重的是分发钥匙，这里的名字不用来选谁；X14 查调用场合；X15/S53 管停了以后从记下的位置接着做，键前缀只是它读写位点的前提（见 Z07-02），单独拿出来没有恢复流程。其余构形的问题不涉及键的命名空间。"
+  },
+  {
+   "id": "Z13-06",
+   "verdict": "move",
+   "why": "RepeatTemplate.isMarkedComplete 沿父链查 completeOnly，循环内固定位置看它（监听器 before 之后、每轮末尾）；RepeatContextSupport.java:45-58 置位单向、terminate 含 complete；RepeatSynchronizationManager.java:81-86 可对全部祖先置位。属于「协作式停止」。fit 应为部分：只在内存、不留可续做状态，completeOnly 也用作「正常提前结束」。",
+   "to": "X10/NEW"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "全部 14 个分区账本 data/zones/*.tsv 里记成 none: 的文件 85 个（GLUE 35、VALUE 17、EXC 13、UTIL 12、BASE 4、MARK 4，ALG 0）",
+  "用 arch_view.py 打开正文 18 个：Entity、StandaloneStepParser、AbstractDateTimeConverter、JvmSystemExiter、SystemExiter、AbstractJdbcBatchMetadataDao、AbstractMongoBatchMetadataDao、StepExecutionConverter、JobExecutionConverter、JobParameterConverter、JobExecutionRowMapper、StepExecutionRowMapper、BatchMetrics、MicrometerMetrics、PropertiesConverter、ReflectionUtils、JobLaunchRequestHandler、JobLaunchingMessageHandler。结论：是值对象、行映射、前缀设置、工具方法或一层转发；Entity 的 version/incrementVersion 由乐观锁用，已有 Z05-03；terminateOnly 的转换归停止那几条。没有漏掉的机制",
+  "在这 85 个文件里 grep synchronized|ThreadLocal|Atomic|Lock|register(|retry|stop(|interrupt|Listener|computeIfAbsent|afterCommit，只命中 JobExecution、JobInstance 的线程安全集合与同步方法、MicrometerMetrics 的 register、DatabaseType 的静态查找表，均不是机制"
+ ],
+ "refinements": [],
+ "refinements_resolved": {
+  "说明": "2026-12-28 规格卡加了 S54 幂等受理、S55 协作式停止，S18 补了切分和合并；这三个主题下的条目都已改归，不再列在「对不上」的清单里。",
+  "原来的": [
+   {
+    "variant": "NEW",
+    "name": "按业务键认同一件事",
+    "rule": "同一任务再次提交时，是否靠业务键认出上次那个，再按它的结局决定拒绝、续跑还是新建？",
+    "ids": [
+     "Z03-07",
+     "Z05-02",
+     "Z04-01"
+    ]
+   },
+   {
+    "variant": "NEW",
+    "name": "协作式停止",
+    "rule": "是否有人请求停止、请求记在看得见的地方、在跑的活在固定检查点自己看到后收手？",
+    "ids": [
+     "Z03-12",
+     "Z13-06",
+     "Z04-02",
+     "Z05-04",
+     "Z06-07"
+    ]
+   },
+   {
+    "variant": "S18",
+    "name": "分头做再汇总",
+    "rule": "一份活是否切成几份分头做，全部回来后才合成一个结论？（本单元两条判 S18「部分」，未另立 NEW）",
+    "ids": [
+     "Z03-11",
+     "Z08-01"
+    ]
+   }
+  ]
+ }
+}

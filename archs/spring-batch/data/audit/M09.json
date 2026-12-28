@@ -1,0 +1,138 @@
+{
+ "unit": "M09",
+ "searches": [
+  {
+   "re": "BlockingQueue|LinkedBlocking|ArrayBlocking|SynchronousQueue|\\.offer\\(|\\.poll\\(|\\.take\\(",
+   "uncovered": 9,
+   "looked": 8,
+   "note": "节点间有界队列。队列出现在限流结果队列、应答通道、分片回收里，都已记在别的构形；两个队列读写器只是读写接口的实现（见 near）。没打开的是 AOT 提示登记。"
+  },
+  {
+   "re": "CompletableFuture|Future<|FutureTask|CompletionService|submit\\(",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "分阶段异步与收齐。都是扇出收齐、轮询等结果、发送后逐个确认，没有多节点连线。"
+  },
+  {
+   "re": "[Ee]xecutor\\(?\\)?\\.execute\\(",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "把一段活交给线程池。分叉、分片、异步启动、异步处理器，没有按节点排队的。"
+  },
+  {
+   "re": "Semaphore|throttle|Throttle|maxWaitTimeouts|expecting|inFlight",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "下游慢了上游等。只有远程分块的在途块数上限跨两个处理阶段（见 also_add）；步骤里的单名额信号量是提交互斥。没打开的是装配构建器。"
+  },
+  {
+   "re": "Composite\\w*(Processor|Writer|Reader)|delegates",
+   "uncovered": 9,
+   "looked": 5,
+   "note": "多个部件串接或分发。逐条接力、逐个写、按序读、按类路由，部件之间没有缓冲。没打开的是构建器。"
+  },
+  {
+   "re": "Classifier<|classify\\(",
+   "uncovered": 14,
+   "looked": 11,
+   "note": "图里的分支路由。多数是按异常分类；两个按条分类的读写部件已记在 X01/S02。没打开的是构建器。"
+  },
+  {
+   "re": "Peekable|peek\\(|AggregateItemReader|readAhead|groupBy|ItemCountBoundary",
+   "uncovered": 8,
+   "looked": 7,
+   "note": "跨记录分组、按键成批。只有预读和 XML/JSON 游标的 peek，没有按键切批的节点。"
+  },
+  {
+   "re": "MessageChannel|MessagingTemplate|IntegrationFlow|\\.send\\(|receive\\(",
+   "uncovered": 19,
+   "looked": 18,
+   "note": "消息通道连成的处理链。远程分块、远程分片已记在 X11；通道读写器和拉取拦截器只是接入点。没打开的是 AOT 提示登记。"
+  },
+  {
+   "re": "subscribe|Publisher|Flux|Mono|\\.stream\\(\\).*map\\(",
+   "uncovered": 14,
+   "looked": 12,
+   "note": "响应式或流式算子。没有 Reactor 流水线，命中都是集合上的 stream。"
+  },
+  {
+   "re": "synchronized|ReentrantLock|\\.lock\\(\\)",
+   "uncovered": 33,
+   "looked": 32,
+   "note": "节点并行的痕迹。都是给单个读写器、作用域对象、事务缓冲加锁，没有节点级并发配置。"
+  },
+  {
+   "re": "(private|protected) .*\\bItem(Reader|Writer|Processor)<[^(]*;",
+   "uncovered": 22,
+   "looked": 13,
+   "note": "持有别的读写处理部件的类（替代太宽的 ItemReader<|ItemWriter< 式子，那一个命中 63 个候选）。都是包装、组合或装配，没有第四种节点。没打开的多是构建器和装配类。"
+  },
+  {
+   "re": "ExecutionContextPromotionListener|promot|[Uu]pstream|[Dd]ownstream|[Pp]ipeline",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "上下游之间传数据。只有步骤上下文提升监听器和映射写出器，都已记。"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z14-01",
+   "shape": "X09",
+   "variant": "P03",
+   "why": "从数据流图看，远程分块把读和处理写拆到两头、中间经消息通道传块，ChunkMessageChannelItemWriter.java:110-111 在途块数超过 throttleLimit 就先收应答再发，是下游慢时让上游等的那一环。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/queue/BlockingQueueItemReader.java",
+    52,
+    "poll"
+   ],
+   "why_not": "和 BlockingQueueItemWriter（:36 的 put）配对，可让两个步骤经一个 BlockingQueue 交接数据，队列的界限由使用者传入的队列决定；两个类各只有一次队列调用，连线、并行和收尾由使用者自己安排，已作为读写接口的实现记在 Z09-01。是本框架里最接近「节点间有界队列」的一处。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemProcessor.java",
+    55,
+    "delegates"
+   ],
+   "why_not": "处理器逐条接力成线性链，节点之间没有成批数据和队列；已记在 Z09-07（X05/P01）。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ClassifierCompositeItemWriter.java",
+    50,
+    "classify"
+   ],
+   "why_not": "一块按类别分成几组交给不同写出器，是一次分支路由，没有后续连线；已记在 Z09-09（X01/S02）。"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+    96,
+    "flows"
+   ],
+   "why_not": "节点连成的是步骤之间的控制流，分叉后等全部结束，沿连线传的是状态而不是数据批；已记在 Z03-11、Z03-10。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemWriter.java",
+    88,
+    "completableFutures"
+   ],
+   "why_not": "一块内逐条发出、flush 时逐个取结果，只是一个写出节点内部的做法，没有别人接的节点。"
+  },
+  {
+   "at": [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/RemoteChunkingWorkerBuilder.java",
+    107,
+    "IntegrationFlow"
+   ],
+   "why_not": "输入通道、处理、输出通道写死成一段直线，使用者只给处理器和写出器；同一段已记在 Z14-05。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

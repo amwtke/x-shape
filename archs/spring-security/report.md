@@ -40,12 +40,15 @@
 |  | S46 死信转存（Dead Letter） | — | — |  |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | 2 |  |
 |  | S42 一次性凭据（One-Time Credential） | 3 | 5 | [claim-and-replay-revoke](x8/S42-claim-and-replay-revoke.md)、[one-time-token](x8/S42-one-time-token.md)、[rotate-and-detect-theft](x8/S42-rotate-and-detect-theft.md)、[seen-once-registry](x8/S42-seen-once-registry.md) |
+|  | S54 幂等受理（Idempotent Receipt） | — | — |  |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | — |  |
 | [X10 发布与下线](x10/README.md) | S15 两段式生命周期（Two-phase Lifecycle） | — | — |  |
 |  | S16 关闸排空（Gate and Drain） | — | — |  |
+|  | S55 协作式停止（Cooperative Stop） | — | — |  |
 | [X11 异步与延后](x11/README.md) | S18 请求对象与完成回调（Request Object + Completion） | — | — |  |
 |  | S19 边界兑现（Settle at the Boundary） | 1 | 2 | [return-to-original-request](x11/S19-return-to-original-request.md) |
 |  | S21 事件位与单消费者（Event Bits + Single Consumer） | — | — |  |
+|  | S57 按时刻表触发（Schedule Trigger） | — | — |  |
 | [X12 钩子](x12/README.md) | S20 事件通知链（Notifier Chain） | 8 | 4 | [audit-security-events](x12/S20-audit-security-events.md) |
 |  | S22 钩子点与裁决栈（Hook Points and Verdict Stack） | 10 | 8 | [allow-deny-vote](x12/S22-allow-deny-vote.md)、[token-validators](x12/S22-token-validators.md) |
 |  | S41 同接口套层（Same-Interface Wrapper Stack） | 7 | 13 | [security-filter-chain](x12/S41-security-filter-chain.md)、[task-identity](x12/S41-task-identity.md) |
@@ -63,8 +66,10 @@
 | [X15 恢复与对账](x15/README.md) | S33 意图日志与重放（Intent Log and Replay） | — | — |  |
 |  | S34 待办标记与重做（Dirty Mark and Redo） | — | — |  |
 |  | S35 期望状态对账（Desired-State Reconcile） | — | — |  |
+|  | S53 进度位点续做（Progress Cursor Resume） | — | — |  |
 | [X16 期限与心跳](x16/README.md) | S36 请求期限与超时处置（Request Deadline and Timeout Handler） | — | 1 |  |
 |  | S37 心跳与租约（Heartbeat and Lease） | — | — |  |
+|  | S56 代次隔离（Generation Fencing） | — | — |  |
 | [X17 缓存与失效](x17/README.md) | S38 未命中填充（Fill on Miss） | 3 | 9 | [request-lazy](x17/S38-request-lazy.md) |
 |  | S39 改时通知失效（Invalidate on Change） | — | 3 | [permission-change-evict](x17/S39-permission-change-evict.md) |
 |  | S40 用时校验（Validate on Use） | — | 7 | [key-rotation-refetch](x17/S40-key-rotation-refetch.md) |
@@ -167,7 +172,7 @@
 |  | S42 | 认领后办事，重复提交就追回已发的 | 1 | [S42-claim-and-replay-revoke](x8/S42-claim-and-replay-revoke.md) |
 |  | S42 | 每次用都换新值，旧值再现就整条作废 | 1 | [S42-rotate-and-detect-theft](x8/S42-rotate-and-detect-theft.md) |
 |  | S42 | 对方带来的请求编号，见过就拒 | 1 | [S42-seen-once-registry](x8/S42-seen-once-registry.md) |
-|  | **新写法** | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/NEW-callback-inbox.md) |
+|  | S54 | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/S54-callback-inbox.md) |
 |  | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
 |  | P02 | 一个状态字段，比较旧值再推进 | 2 | 写法一样，用 [spring 的例子页](../spring/x8/P02-cas-advance.md) |
 |  | P02 | 每个状态只写它允许的动作 | — | 没有，借 [spring 的例子页](../spring/x8/P02-state-methods.md) |
@@ -179,6 +184,7 @@
 |  | S16 | 暂停进新的，等在跑的做完，改完接着开 | — | 没有，借 [spring 的例子页](../spring/x10/S16-pause-and-drain.md) |
 |  | S16 | 用读写锁改运行中的查找表 | — | 没有，借 [spring 的例子页](../spring/x10/S16-pause-and-drain.md) |
 |  | **新写法** | 没人用就先停下，再用时恢复 | — | 没有，借 [spring 的例子页](../spring/x10/S16-pause-and-drain.md) |
+|  | S55 | 叫停正在做的长事，干活的自己在安全点看记号 | — | 没有，借 [spring-batch 的例子页](../spring-batch/x10/S55-cooperative-stop.md) |
 | [X11 异步与延后](x11/README.md) | S18 | 结果由别处晚点送来，多路只认第一个 | — | 没有，借 [spring 的例子页](../spring/x11/S18-deferred-result.md) |
 |  | S18 | 发出去原地限时等回音 | — | 没有，借 [spring 的例子页](../spring/x11/S18-send-and-wait.md) |
 |  | S18 | 处理方法返回「将来的值」，完成后接着处理 | — | 没有，借 [spring 的例子页](../spring/x11/S18-async-return-value.md) |
@@ -190,6 +196,7 @@
 |  | S19 | 处理方还没准备好，先存着，就绪后补做 | — | 没有，借 [spring 的例子页](../spring/x11/S19-buffer-until-ready.md) |
 |  | S21 | 同一对象的事一件件按顺序做，不合并 | — | 没有，借 [spring 的例子页](../spring/x11/S21-ordered-delivery.md) |
 |  | S21 | 重复触发合并成一次（事件位） | — | 没有，照规格卡 |
+|  | S57 | 按时刻表反复触发 | — | 没有，照规格卡 |
 | [X12 钩子](x12/README.md) | S20 | 记安全事件，记不成不影响登录和放行结果 | 8 | [S20-audit-security-events](x12/S20-audit-security-events.md) |
 |  | S20 | 登出时挨个清理，一步失败后面照做 | 3 | [S20-audit-security-events](x12/S20-audit-security-events.md) |
 |  | S20 | 发事件，订阅方失败就让发起方一起失败 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/S20-application-event.md) |
@@ -220,6 +227,7 @@
 | [X15 恢复与对账](x15/README.md) | S33 | S33 意图日志与重放 | — | 没有，借 [own 的例子页](../own/x15/S33-bank-payout.md) |
 |  | S34 | S34 待办标记与重做 | — | 没有，照规格卡 |
 |  | S35 | S35 期望状态对账 | — | 没有，借 [spring 的例子页](../spring/x15/S35-scheduler-registration.md) |
+|  | S53 | S53 进度位点续做 | — | 没有，借 [spring-batch 的例子页](../spring-batch/x15/S53-checkpoint-per-chunk.md) |
 | [X16 期限与心跳](x16/README.md) | S36 | 过期记录定时清扫（能不能用在使用时判） | 1 | 写法一样，用 [spring 的例子页](../spring/x16/S37-lazy-expiry.md) |
 |  | S36 | 到点主动出面，完成和超时只认先到的 | — | 没有，借 [spring 的例子页](../spring/x16/S36-async-timeout.md) |
 |  | S36 | 整件事一个总时限，每一步只用剩下的时间 | — | 没有，照规格卡 |
@@ -227,6 +235,7 @@
 |  | S37 | 用到时查过期，顺带清扫 | — | 没有，借 [spring 的例子页](../spring/x16/S37-lazy-expiry.md) |
 |  | S37 | 定时巡检，过期就收回 | — | 没有，借 [spring 的例子页](../spring/x16/S37-session-heartbeat.md) |
 |  | S37 | 长连接两头互发心跳 | — | 没有，照规格卡 |
+|  | S56 | 换负责人就发新号，落账处拒旧号 | — | 没有，照规格卡 |
 | [X17 缓存与失效](x17/README.md) | S38 | 读的时候没有就查，改的时候作废 | 3 | 写法一样，用 [spring 的例子页](../spring/x17/S38-load-and-evict.md) |
 |  | S38 | 同一个键只让一个请求去取，第一次用到才建 | 3 | 写法一样，用 [spring 的例子页](../spring/x17/S38-cache-get-loader.md) |
 |  | S38 | 本次请求用到才取，取一次记住 | 2 | [S38-request-lazy](x17/S38-request-lazy.md) |

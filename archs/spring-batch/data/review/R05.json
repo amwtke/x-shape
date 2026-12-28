@@ -1,0 +1,167 @@
+{
+ "shape": "X05",
+ "verdicts": [
+  {
+   "id": "Z03-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractJob.java:251 execute 是 final，273 校验参数、280 beforeJob、282 doExecute，301-317 两个 catch 统一映射状态，318-346 落库与 afterJob；子类要填的主体只有 241 的 doExecute。有名有序的步骤和统一失败处置都在，但步骤不是登记进来的。",
+   "gap": "固定模板方法加钩子：步骤写死在 execute 里，执行主体只有 doExecute 一处由子类实现；步骤不是登记进来的清单，没有撤销。"
+  },
+  {
+   "id": "Z03-02",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "贴合",
+   "why": "SimpleJob.java:119-127 按列表顺序 handleStep，状态不是 COMPLETED 就 break；86 addStep、60 setSteps 登记；步骤类型由编译器查。空清单在 AbstractJob.java:320-325 记 NOOP，与条目所写一致。步骤间经执行上下文传话而非直接入参，仍是同一套路。"
+  },
+  {
+   "id": "Z06-02",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractStep.java 的 execute 为 final：STARTED 落库、beforeStep、open、doExecute、catch Throwable 归类、finally 里两次落库夹着 afterStep、再 close 与释放上下文；落库失败改 UNKNOWN。抽象点只有 171 的 doExecute，open、close 缺省空实现。",
+   "gap": "步骤写死在一个 final 方法里，子类只覆盖 doExecute、open、close、登记与释放几处，不是登记进来的步骤清单；没有撤销。"
+  },
+  {
+   "id": "Z06-12",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractTaskletStepBuilder.java:94-138 的 build 固定依次做：认监听器、new、enhance、填缺省、createTasklet、afterPropertiesSet；ChunkOrientedStepBuilder.java:445-505 同样写死一套缺省填充；StepBuilderHelper.java:138 统一套公共项。链式设置不是回调，所以不归 X12/S43。",
+   "gap": "装配顺序写死在各 build 方法里，子类只覆盖创建部件的几步，不是登记进来的清单；失败只是包成 StepBuilderException 抛出，没有撤销。公共项先缺省后设置，但改它的不是回调。"
+  },
+  {
+   "id": "Z07-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:452、482 进事务先拍快照，550-567 在 afterCompletion 里只要不是已提交就整体还原并把回滚次数加一；1288-1297 的 record 列了字段。是做了再退回，属 X05；撤销既不是事先列的步骤表，也不是逐项登记的归还清单。TaskletStep（Z06-04）另有一份同样的实现。",
+   "gap": "没有扩展点。和 S08、S09 差在动手前整体拍一次快照、按事务结局决定整体还原与否；卡上缺「快照要盖住所有会被改的内存状态，不该还原的要写明」这条规则。漏字段无人检查。"
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "StepContext.java:124-128 登记销毁回调，close（约 150-190 行）逐个跑、单个 RuntimeException 记下后继续、最后抛第一个；46 行是 HashMap、126 行是 HashSet，没有逆序。StepScope.java:155 上下文外取用抛 IllegalStateException。",
+   "gap": "登记与离开时统一执行对得上，但回调存在 HashMap 和 HashSet 里，不按取得的逆序；资源是容器按需建的 bean，另带「每次执行一份」和取用时才建两层意思。"
+  },
+  {
+   "id": "Z08-05",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SynchronizationManagerSupport.java:72-82 压栈并计数，101-111 出栈、减到零才移除，137-146 release 先 close(context) 跑销毁回调再退栈；StepContextRepeatCallback.java:57-84、StepScopeManager.java:26-31 在 finally 里成对退出。与 Z13-08 同按 S09 的「临时切换上下文、做完恢复」判。",
+   "gap": "只绑一样东西（当前上下文），没有逐项累加的归还清单；多出按线程压栈、跨线程计数这一层，S09 没有讲；工作线程要自己成对调用，框架不代管。"
+  },
+  {
+   "id": "Z09-07",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CompositeItemProcessor.java:55-62 按列表顺序调用、返回值作下一步入参、null 即返回；76-78 只查列表非空。没有共享上下文，和 spring-cloud 的函数组合（Z10-04）同一写法，按同一尺度降为部分。",
+   "gap": "步骤不靠共享上下文传话，而是上一步返回值直接作下一步入参；相邻类型是否对得上启动时不查；没有按单跳过和统一失败处置。"
+  },
+  {
+   "id": "Z09-08",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CompositeItemWriter.java:68-71 只是按列表顺序把同一个 Chunk 交给每个写入器，抛错即中断；74-76 只查非空。「按声明顺序挨个执行」和列表扩展点对得上。",
+   "gap": "步骤之间不传话（每步拿到同样的输入），是扇出而不是接力；没有撤销和统一失败处置，写过的靠外层事务回滚。"
+  },
+  {
+   "id": "Z10-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractCursorItemReader.java:414-422 doOpen 先 initializeConnection 再调抽象的 openCursor（451）；458-475 doRead 调 readCursor 并核对游标位置；381-398 doClose 固定次序关结果集、cleanupOnClose、还原自动提交、归还连接。",
+   "gap": "步骤写死在模板方法里，子类只填 openCursor、readCursor、cleanupOnClose 等几步，不是登记进来的清单；没有撤销。"
+  },
+  {
+   "id": "Z10-02",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractPagingItemReader.java:96-137：当前页用完调 139 的 doReadPage，RuntimeException 时计数减一、页号不进；165-175 用整除取余定位。AbstractPaginatedDataItemReader 与 RepositoryItemReader.java:193-234 各写了一份同样的流程。",
+   "gap": "只有取页一步可换，步骤写死、不登记、无撤销；要紧的规则是「取页失败不推进位置」，P01 的卡没有讲可重读的位置。"
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "keep",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "RepeatTemplate.java:123-260：start、open 监听器、while 里 before、getNextResult、异常交 doHandle 先记下、判完成，收尾抛第一个、倒序 close、context.close、恢复外层；349、331、366 是可覆盖点。按「固定模板方法加钩子」的统一口径归 P01。",
+   "gap": "步骤写死在 executeInternal 里，子类只覆盖取结果、等结果几步；主体是「做到该停为止」的循环，不是按顺序走一遍，没有撤销。P01 没有循环、完成判定和「异常先记下、收尾后再抛」。"
+  },
+  {
+   "id": "Z13-07",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "RepeatContextSupport.java:78-83 按名字存进 HashSet；close 复制后逐个执行、单个失败记下继续、最后抛第一个；RepeatTemplate.java:251 在最内层 finally 调用。全树除接口和这个实现外没有 registerDestructionCallback 的调用方。",
+   "gap": "有登记和离开时统一归还，但 HashMap 加 HashSet 不按获取的逆序归还；框架自身没有登记方。"
+  },
+  {
+   "id": "Z13-08",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "RepeatTemplate.java:125-137 记下外层、finally 里 clear 再放回；452-457 start 时绑新的；TaskExecutorRepeatTemplate.java:226-245 工作线程没有时临时绑、做完清。符合 S09「切换现场、离开时恢复」。",
+   "gap": "只是进入时切换、离开时恢复这一项，没有释放链，也不让别人登记释放动作；循环外 getContext 返回 null，没有检查。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "账本 none:UTIL/GLUE/BASE/ALG 共 51 个文件，按 finally|rollback|undo|compensat|registerDestructionCallback|addShutdownHook|delegates 循环|abstract do*|reverse|Deque|Stack 搜正文：只命中 StepExecutionRowMapper、StepExecutionConverter 两个（回滚次数字段的读写），不是机制",
+  "三模块 src/main 搜 finally：41 个文件；对照已有条目后另看了 SimpleJobOperator、KafkaItemWriter、SqliteMaxValueIncrementer、StaxEventItemWriter.close 正文，都是单处收尾或连接归还，不另立",
+  "搜 compensat|undo|addShutdownHook：0 处业务撤销；registerDestructionCallback 只有 StepScope/JobScope/StepContext/JobContext/RepeatContext（已在 Z08-04、Z13-07）",
+  "搜 abstract do[A-Z]* 模板钩子：12 处（AbstractStep、AbstractJob、AbstractPartitionHandler、AbstractPagingItemReader、AbstractPaginatedDataItemReader、AbstractItemCountingItemStreamItemReader、AbstractFileItemWriter、AbstractLineTokenizer、ExtractorLineAggregator、StepContextRepeatCallback），均已在某条机制里；AbstractPartitionHandler.handle 只有切分加一个钩子（Z08-03）",
+  "搜对 delegates/streams 的顺序循环：13 个文件，为 Composite 监听器、读写器、流（已在 Z08-06、Z09-05/07/08 等）",
+  "搜 rollback\\(|setRollbackOnly|reset\\(\\)：除 ChunkOrientedStep、TaskletStep 的内存状态还原（Z07-04、Z06-04）外没有别的补偿写法"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "快照还原：内存状态跟着事务结局走",
+   "rule": "撤销是动手前整体拍一份快照、事务没提交就整体盖回吗（而不是逐步配撤销或逐项登记归还）？",
+   "ids": [
+    "Z07-04",
+    "Z06-04"
+   ]
+  },
+  {
+   "variant": "P01",
+   "name": "固定模板方法加钩子",
+   "rule": "步骤是写死在框架的一个方法里、子类只填其中几步，还是登记成清单由引擎挨个跑？",
+   "ids": [
+    "Z03-01",
+    "Z06-02",
+    "Z06-12",
+    "Z10-01",
+    "Z10-02",
+    "Z13-01"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "切换当前上下文、离开时恢复",
+   "rule": "要归还的是「当前线程上绑的现场」这一样，而不是一串登记的归还动作吗？",
+   "ids": [
+    "Z08-05",
+    "Z13-08"
+   ]
+  },
+  {
+   "variant": "S09",
+   "name": "按名字登记的销毁回调表",
+   "rule": "归还动作由别人登记进上下文、结束时统一跑（不保证顺序）吗？",
+   "ids": [
+    "Z08-04",
+    "Z13-07"
+   ]
+  }
+ ]
+}

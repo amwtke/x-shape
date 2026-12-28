@@ -1,0 +1,523 @@
+[
+ {
+  "id": "Z13-01",
+  "name": "重复执行模板（RepeatTemplate / RepeatOperations）",
+  "what": "把「一遍遍做同一件事直到该停」的循环收进框架，调用方只写做一次的代码。",
+  "fixed": "iterate 固定：建上下文并绑到线程，通知 open；循环里通知 before、记一次数、调回调、通知 after，异常交给异常处理器并先记下，再问完成策略和停止标志；出循环后等全部结果，抛出记下的第一个异常，倒序 close 监听器、关闭上下文，最后恢复外层上下文。",
+  "slot": "写 RepeatCallback.doInIteration，返回 CONTINUABLE 或 FINISHED；子类可覆盖 createInternalState、getNextResult、waitForResults；NestedRepeatCallback 把内层模板套成外层的一次。",
+  "check": "回调返回类型由编译器查；运行时回调抛出的异常进异常处理器；外层异常非运行时异常时包成 RepeatException。没有次数兜底：默认策略下回调一直返回 CONTINUABLE 就一直循环（仅约定）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    123,
+    "iterate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    197,
+    "getNextResult"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    214,
+    "waitForResults"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/RepeatCallback.java",
+    29,
+    "doInIteration"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 executeInternal 里，子类只覆盖取结果、等结果等几步，不是登记进来的步骤清单；主体是一个「做到该停为止」的循环，不是按顺序走一遍，也没有撤销。P01 没有循环、完成判定和「异常先记下、收尾后再抛」这几样。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "可从固定模板里单分出「重复到完成」的循环模板"
+ },
+ {
+  "id": "Z13-02",
+  "name": "完成策略（CompletionPolicy）",
+  "what": "什么时候停这件事单独做成可换的对象，按条数、超时、结果值或几种组合来判。",
+  "fixed": "模板在开始时调 start 要一个本次专用的上下文，每做一次前调 update，做完调 isComplete(context, result)。计数等状态放在上下文里，策略对象本身可以重复使用。",
+  "slot": "实现 CompletionPolicy（或继承 CompletionPolicySupport），用 RepeatTemplate.setCompletionPolicy 换上；自带 DefaultResult、Simple（条数）、TimeoutTermination、Counting（抽象）、Composite（任一说停就停）。",
+  "check": "启动时 Assert.notNull 拒绝空策略；两个 isComplete 重载要一起覆盖（仅约定）。超时只在两次之间检查，不打断正在做的那一次。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    454,
+    "completionPolicy.start"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    422,
+    "isComplete"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/CompletionPolicy.java",
+    49,
+    "start"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/policy/SimpleCompletionPolicy.java",
+    101,
+    "chunkSize"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/policy/TimeoutTerminationPolicy.java",
+    83,
+    "timeout"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S36",
+   "X13/S49"
+  ],
+  "refine": "可替换策略带「每次运行一份状态对象」"
+ },
+ {
+  "id": "Z13-03",
+  "name": "迭代异常处理器（ExceptionHandler）",
+  "what": "一次迭代抛了异常以后是吞掉继续、只记日志，还是中止整个循环，做成可换的对象。",
+  "fixed": "模板先解开 RepeatException 包装、倒序通知监听器 onError，再调 handleException；处理器正常返回就当处理过了，抛出则记入待抛列表，循环结束后抛第一个。",
+  "slot": "实现 ExceptionHandler，用 setExceptionHandler 换上；自带 Default（原样抛）、LogOrRethrow（按异常分级）、限额类、Composite（依次调）。",
+  "check": "接口签名由编译器查；缺省 DefaultExceptionHandler 原样抛出，不配就是出错即停。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    290,
+    "handleException"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    294,
+    "deferred"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/ExceptionHandler.java",
+    35,
+    "handleException"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/LogOrRethrowExceptionHandler.java",
+    86,
+    "classify"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-04",
+  "name": "按异常类别的容错额度（RethrowOnThresholdExceptionHandler / SimpleLimitExceptionHandler）",
+  "what": "一轮里允许每类异常出几次不算失败，超过额度才中止。",
+  "fixed": "异常先按类型归到一个带额度的键，在本次上下文（或父上下文，让嵌套的几轮合计）里给这个键加一，计数大于额度就把异常重新抛出；没配到的异常额度为 0。",
+  "slot": "setThresholds 给「异常类型到额度」的表，或给 SimpleLimitExceptionHandler 设 limit、可容错类型和致命类型；setUseParent 决定是否合计。",
+  "check": "运行时超额即抛；默认额度 0，漏配的异常直接抛。SimpleLimitExceptionHandler 按 Spring Bean 的方式装配。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/RethrowOnThresholdExceptionHandler.java",
+    81,
+    "increment"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/RethrowOnThresholdExceptionHandler.java",
+    84,
+    "threshold"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/RethrowOnThresholdExceptionHandler.java",
+    60,
+    "setThresholds"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/SimpleLimitExceptionHandler.java",
+    58,
+    "setThresholds"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "最接近 S44 退避重试，但这里不重做失败的那一件：吞掉后直接做下一件，没有间隔、没有「再做一遍可能成」的判断，数的是一轮里累计坏了几件。和 S45 熔断相比没有开闸、备用结果和试探恢复；和 S49 硬上限相比按异常类别分别记额度，且可跨嵌套的几轮合计。缺「允许坏掉几件，超过才算整批失败」这张卡。",
+  "also": [
+   "X13/S49"
+  ],
+  "refine": "按类别分额度的容错上限"
+ },
+ {
+  "id": "Z13-05",
+  "name": "重复执行监听器（RepeatListener）",
+  "what": "让别处在循环的开始、每次前后、出错和结束时知情。",
+  "fixed": "模板按固定点调用：open、before 按登记顺序，after（仅当本次返回可继续）、onError、close 倒序；回调无返回值。",
+  "slot": "实现 RepeatListener（方法都有空默认实现），用 setListeners 或 registerListener 登记；CompositeRepeatListener 把多个合成一个。",
+  "check": "编译器查签名；监听器抛错不隔离：onError 抛的进待抛列表，open、before、close 抛的直接向外传（仅约定不要抛）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    160,
+    "open"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    186,
+    "before"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    247,
+    "close"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/RepeatListener.java",
+    58,
+    "onError"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "带「开始和结束成对」的通知链"
+ },
+ {
+  "id": "Z13-06",
+  "name": "循环的停止标志（RepeatContext 的 completeOnly / terminateOnly）",
+  "what": "正在跑的回调、监听器或别处代码要求循环提前结束时，不打断线程，只置一个标志，模板在固定位置看它。",
+  "fixed": "模板在开始时、每个监听器 open 和 before 之后、每轮末尾查 isMarkedComplete，沿父链向上查，外层置位内层也停；标志只能置上不能撤。",
+  "slot": "调 setCompleteOnly / setTerminateOnly，或经 RepeatSynchronizationManager.setCompleteOnly、setAncestorsCompleteOnly 找到当前上下文。",
+  "check": "无，仅约定：回调长时间不返回就看不到标志。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    381,
+    "isMarkedComplete"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    384,
+    "isMarkedComplete"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+    57,
+    "setCompleteOnly"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatSynchronizationManager.java",
+    81,
+    "setAncestorsCompleteOnly"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「停止请求怎么送到正在跑的活、活在哪里看它」。没有现成构形回答：最接近 S21（置位由固定一方来看），但这里没有叫醒、没有取走和合并，标志单向不可撤、沿嵌套层级向下生效；S16 关闸排空是拦新进来的，不是叫在做的停下。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-07",
+  "name": "重复上下文的销毁回调（RepeatContext.registerDestructionCallback / close）",
+  "what": "一轮循环里拿到的东西登记归还动作，循环结束时统一执行。",
+  "fixed": "模板在 finally 里调 context.close；close 复制一份登记表，逐个执行，单个抛错记下继续，全部跑完后抛第一个。",
+  "slot": "调 registerDestructionCallback(name, runnable)。",
+  "check": "无，仅约定：注释要求回调不抛异常。同名多个回调存在集合里，执行顺序不保证。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    251,
+    "close"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+    78,
+    "registerDestructionCallback"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+    111,
+    "run"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "有登记和离开时统一归还，但存放用 HashMap 加 HashSet，不按获取的逆序归还；框架自身在本分区没有登记方。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-08",
+  "name": "当前重复上下文的线程绑定（RepeatSynchronizationManager）",
+  "what": "回调深处的代码不用传参就能拿到当前这一轮的上下文，嵌套时内层盖住外层。",
+  "fixed": "iterate 先记下外层，start 绑上新上下文，finally 里清掉再放回外层；并发模板的工作线程没有上下文时临时绑上、做完清掉。",
+  "slot": "别处调 getContext、setCompleteOnly 读写当前上下文；绑定和恢复由模板做。",
+  "check": "无，仅约定：getContext 在循环外返回 null，调用方自己判空；自己开的线程拿不到。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    125,
+    "getContext"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+    136,
+    "register"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatSynchronizationManager.java",
+    61,
+    "register"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/TaskExecutorRepeatTemplate.java",
+    228,
+    "register"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只是「进入时切换、离开时恢复」这一项资源，没有释放链，也不让别人登记释放动作。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-09",
+  "name": "限流并发的重复执行（TaskExecutorRepeatTemplate / ResultQueue）",
+  "what": "把每一次迭代交给线程池做，同时在做的个数不超过上限，循环结束前把结果全部收回来。",
+  "fixed": "提交前在结果队列上占一个名额，做完（含抛错）在 finally 里放回结果并释放名额；主线程有结果就取一个，出循环后等到没有在途任务，结果取与、异常收齐交给异常处理器。",
+  "slot": "setTaskExecutor 给执行器，回调同基类；AbstractTaskletStepBuilder 在配了执行器时启用。整个类已标记废弃。",
+  "check": "运行时信号量挡住超额提交；执行器非空由 Assert 查；回调的线程安全无检查（仅约定）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/TaskExecutorRepeatTemplate.java",
+    96,
+    "expect"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/TaskExecutorRepeatTemplate.java",
+    247,
+    "put"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/TaskExecutorRepeatTemplate.java",
+    140,
+    "isExpecting"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/ResultHolderResultQueue.java",
+    68,
+    "acquire"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/ThrottleLimitResultQueue.java",
+    66,
+    "acquire"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "占名额是无限期阻塞等，没有有限等待或当场拒绝；名额只属于一次 iterate。另带分头做、结果汇总成一个结论这一段，S48 没有。",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": "名额加结果回收的分发汇总"
+ },
+ {
+  "id": "Z13-10",
+  "name": "轮询等结果（Poller / DirectPoller）",
+  "what": "远端的活没有回调时，按固定间隔反复问，问到非空结果或超过期限为止，外面包成 Future。",
+  "fixed": "poll 返回 Future；get 先问一次，结果为空就睡到下一个时点再问，推算出下次时点超过期限就抛 TimeoutException，cancel 只置标志。",
+  "slot": "传一个 Callable，没好时返回 null；间隔由构造参数给。MessageChannelPartitionHandler、RemoteStep 用它等远端分区和步骤。",
+  "check": "运行时：回调抛错包成 ExecutionException，超时抛 TimeoutException；不带参数的 get 没有期限。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+    41,
+    "poll"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+    96,
+    "TimeoutException"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/Poller.java",
+    44,
+    "poll"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+    101,
+    "DirectPoller"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "期限由调用线程自己在两次询问之间推算，没有框架计时器，也没有超时处置回调，只抛异常；单次询问卡住发现不了。靠反复询问发现完成，不是等完成回调。",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": "没有回调可用时的轮询等待"
+ },
+ {
+  "id": "Z13-11",
+  "name": "事务内缓冲写文件（TransactionAwareBufferedWriter）",
+  "what": "事务里写文件先攒在内存，提交前一次写出，回滚就扔掉，关闭动作也推后。",
+  "fixed": "第一次写时把缓冲绑到事务并登记同步：beforeCommit 写出（可选强制落盘）、有待关闭就调关闭回调，afterCompletion 清掉绑定；没有事务时直接写。",
+  "slot": "构造时给 FileChannel 和关闭回调；AbstractFileItemWriter、StaxEventItemWriter 在要求事务性时用它。",
+  "check": "运行时：写出失败或没写全抛 FlushFailedException 使提交失败；只读事务不写出。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+    86,
+    "registerSynchronization"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+    93,
+    "beforeCommit"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+    119,
+    "closeCallback"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+    576,
+    "TransactionAwareBufferedWriter"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "到边界做的事固定是写缓冲和关文件，使用者只能给关闭回调，不能登记别的延后动作；兑现点在提交之前，写出后提交再失败要靠写入方按记下的位置截掉。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z13-12",
+  "name": "事务副本代理（TransactionAwareProxyFactory）",
+  "what": "让内存里的 List、Set、Map 跟着事务走：事务内改的是副本，提交了才写回原对象。",
+  "fixed": "代理拦每次调用：没事务直接放行；有事务时第一次调用建副本并登记同步，之后都作用在副本上；afterCompletion 只在已提交时把副本写回，然后解绑。",
+  "slot": "用 createTransactionalMap 等静态方法取代理；子类可覆盖 begin、commit 支持别的资源。整个类已标记废弃。",
+  "check": "运行时：不支持的类型抛 UnsupportedOperationException；并发写同一键无检查（仅约定不适合多线程）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+    221,
+    "begin"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+    201,
+    "commit"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+    116,
+    "commit"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "有副本上准备、事务回滚即丢弃，但没有提交前的校验，写回是清空再灌入、发生在数据库提交之后；追加模式不是整体替换。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-13",
+  "name": "按注解或方法名把普通对象接成回调（MethodInvokerUtils / MethodInvoker）",
+  "what": "使用者不实现接口，只在普通类上标注解或给方法名，框架找到方法包成统一的调用对象。",
+  "fixed": "按接口、注解或单参数三种方式找方法，同一注解超过一个方法就报错，核对参数个数和类型，包成 SimpleMethodInvoker；调用时穿过代理取目标对象。",
+  "slot": "在自己的类上标注解或配方法名；core 的 AbstractListenerFactoryBean 用它装监听器。MethodResolver / AnnotationMethodResolver 是同一做法的另一个入口。",
+  "check": "启动时：重复注解、签名不符、按名找不到方法由 Assert 拦下；没标注解返回 null，当作不实现。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/MethodInvokerUtils.java",
+    159,
+    "annotatedMethod"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/MethodInvokerUtils.java",
+    125,
+    "isAssignableFrom"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/SimpleMethodInvoker.java",
+    80,
+    "invoke"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/AbstractListenerFactoryBean.java",
+    103,
+    "getMethodInvokerByAnnotation"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "操作表不是接口，而是靠注解或方法名在运行时认领；漏写不由编译器拦，没标就静默当作不实现。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z13-14",
+  "name": "按通配模式查对象（PatternMatcher）",
+  "what": "按带 * 和 ? 的模式登记处理者，来一个字符串挑最贴的那一个。",
+  "fixed": "构造时把模式按字典倒序排好（让更具体的排前面），match 逐个比对取第一个命中，一个都没有就抛错。",
+  "slot": "交一张「模式到对象」的 Map；PatternMatchingCompositeLineTokenizer、PatternMatchingCompositeLineMapper 按行前缀选解析器，静态 match 另被流程转移和监听器用。",
+  "check": "运行时：没有匹配抛 IllegalStateException；模式重叠不查，靠倒序决定（仅约定）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/PatternMatcher.java",
+    34,
+    "sort"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/PatternMatcher.java",
+    194,
+    "match"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/PatternMatcher.java",
+    201,
+    "IllegalStateException"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/PatternMatchingCompositeLineTokenizer.java",
+    38,
+    "PatternMatcher"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙是通配模式，不是查表的精确键；谁优先靠字典倒序近似「更具体」，不查重叠。",
+  "also": [],
+  "refine": ""
+ }
+]

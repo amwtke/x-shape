@@ -10,7 +10,7 @@
 
 | 构形 | 变体 | 贴合 | 部分 | 例子页 |
 |---|---|---:|---:|---|
-| [X01 插件](x1/README.md) | S01 接口表（Ops Table） | 56 | 32 | [message-source](x1/S01-message-source.md)、[single-method-callback](x1/S01-single-method-callback.md)、[sql-parameter-source](x1/S01-sql-parameter-source.md) |
+| [X01 插件](x1/README.md) | S01 接口表（Ops Table） | 56 | 31 | [message-source](x1/S01-message-source.md)、[single-method-callback](x1/S01-single-method-callback.md)、[sql-parameter-source](x1/S01-sql-parameter-source.md) |
 |  | S02 注册与匹配表（Registry + Match Table） | 29 | 7 | [handler-method-mapping](x1/S02-handler-method-mapping.md)、[overridable-defaults](x1/S02-overridable-defaults.md)、[routing-data-source](x1/S02-routing-data-source.md)、[sub-protocol-handler](x1/S02-sub-protocol-handler.md) |
 |  | S03 可切换策略（Switchable Policy） | — | 37 | [classpath-detect](x1/S03-classpath-detect.md)、[default-slot](x1/S03-default-slot.md)、[key-generator](x1/S03-key-generator.md) |
 |  | S04 认领链（Claim Chain） | 32 | 7 | [argument-resolver-composite](x1/S04-argument-resolver-composite.md)、[error-translation-chain](x1/S04-error-translation-chain.md)、[protocol-resolver](x1/S04-protocol-resolver.md) |
@@ -39,13 +39,16 @@
 |  | S46 死信转存（Dead Letter） | — | — |  |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | 12 | [cas-advance](x8/P02-cas-advance.md)、[state-methods](x8/P02-state-methods.md) |
 |  | S42 一次性凭据（One-Time Credential） | — | — |  |
+|  | S54 幂等受理（Idempotent Receipt） | — | — |  |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | — |  |
 | [X10 发布与下线](x10/README.md) | S15 两段式生命周期（Two-phase Lifecycle） | 1 | 15 | [build-then-publish](x10/S15-build-then-publish.md)、[executor-lifecycle](x10/S15-executor-lifecycle.md) |
 |  | S16 关闸排空（Gate and Drain） | — | 4 | [pause-and-drain](x10/S16-pause-and-drain.md) |
+|  | S55 协作式停止（Cooperative Stop） | — | — |  |
 |  | 规格卡以外的新写法 | — | 1 |  |
 | [X11 异步与延后](x11/README.md) | S18 请求对象与完成回调（Request Object + Completion） | 3 | 8 | [async-return-value](x11/S18-async-return-value.md)、[deferred-result](x11/S18-deferred-result.md)、[send-and-wait](x11/S18-send-and-wait.md) |
 |  | S19 边界兑现（Settle at the Boundary） | 5 | 15 | [before-commit-actions](x11/S19-before-commit-actions.md)、[buffer-until-ready](x11/S19-buffer-until-ready.md)、[collect-then-process](x11/S19-collect-then-process.md)、[transactional-event-listener](x11/S19-transactional-event-listener.md) |
 |  | S21 事件位与单消费者（Event Bits + Single Consumer） | 1 | 2 | [ordered-delivery](x11/S21-ordered-delivery.md) |
+|  | S57 按时刻表触发（Schedule Trigger） | — | 1 |  |
 | [X12 钩子](x12/README.md) | S20 事件通知链（Notifier Chain） | 14 | 7 | [application-event](x12/S20-application-event.md)、[isolated-listeners](x12/S20-isolated-listeners.md) |
 |  | S22 钩子点与裁决栈（Hook Points and Verdict Stack） | 12 | 1 | [collect-all](x12/S22-collect-all.md)、[exclude-filter](x12/S22-exclude-filter.md)、[handler-interceptor](x12/S22-handler-interceptor.md) |
 |  | S41 同接口套层（Same-Interface Wrapper Stack） | 23 | 4 | [delegating-decorator](x12/S41-delegating-decorator.md)、[exchange-filter](x12/S41-exchange-filter.md)、[web-filter-chain](x12/S41-web-filter-chain.md) |
@@ -63,8 +66,10 @@
 | [X15 恢复与对账](x15/README.md) | S33 意图日志与重放（Intent Log and Replay） | — | — |  |
 |  | S34 待办标记与重做（Dirty Mark and Redo） | — | — |  |
 |  | S35 期望状态对账（Desired-State Reconcile） | — | 1 | [scheduler-registration](x15/S35-scheduler-registration.md) |
+|  | S53 进度位点续做（Progress Cursor Resume） | — | — |  |
 | [X16 期限与心跳](x16/README.md) | S36 请求期限与超时处置（Request Deadline and Timeout Handler） | 1 | 4 | [async-timeout](x16/S36-async-timeout.md) |
 |  | S37 心跳与租约（Heartbeat and Lease） | — | 6 | [lazy-expiry](x16/S37-lazy-expiry.md)、[session-heartbeat](x16/S37-session-heartbeat.md) |
+|  | S56 代次隔离（Generation Fencing） | — | — |  |
 | [X17 缓存与失效](x17/README.md) | S38 未命中填充（Fill on Miss） | 6 | 37 | [cache-get-loader](x17/S38-cache-get-loader.md)、[derived-table](x17/S38-derived-table.md)、[load-and-evict](x17/S38-load-and-evict.md)、[view-cache](x17/S38-view-cache.md) |
 |  | S39 改时通知失效（Invalidate on Change） | 2 | 9 | [advice-changed](x17/S39-advice-changed.md)、[cascade-reset](x17/S39-cascade-reset.md) |
 |  | S40 用时校验（Validate on Use） | 1 | 8 | [conditional-request](x17/S40-conditional-request.md)、[drop-on-failure](x17/S40-drop-on-failure.md)、[message-reload](x17/S40-message-reload.md)、[refreshable-script](x17/S40-refreshable-script.md) |
@@ -99,7 +104,7 @@
 | [X01 插件](x1/README.md) | S01 | 接口里必做的抽象、可选的给默认实现 | 45 | [S01-sql-parameter-source](x1/S01-sql-parameter-source.md) |
 |  | S01 | 抽象基类走完主流程，子类只填空 | 9 | [S01-message-source](x1/S01-message-source.md) |
 |  | S01 | 可选能力另开子接口，探到了才用 | 8 | [S06-optional-capability-interface](x4/S06-optional-capability-interface.md) |
-|  | S01 | 只有一步可换，传一个单方法接口 | 26 | [S01-single-method-callback](x1/S01-single-method-callback.md) |
+|  | S01 | 只有一步可换，传一个单方法接口 | 25 | [S01-single-method-callback](x1/S01-single-method-callback.md) |
 |  | S02 | 按键精确查表，重复和查不到都报错 | 7 | [S02-sub-protocol-handler](x1/S02-sub-protocol-handler.md) |
 |  | S02 | 键从上下文或配置来，再查表选目标 | 7 | [S02-routing-data-source](x1/S02-routing-data-source.md) |
 |  | S02 | 一个请求能对上多条，按固定规则挑最具体的 | 11 | [S02-handler-method-mapping](x1/S02-handler-method-mapping.md) |
@@ -161,7 +166,7 @@
 |  | P02 | 一个状态字段，比较旧值再推进 | 5 | [P02-cas-advance](x8/P02-cas-advance.md) |
 |  | P02 | 每个状态只写它允许的动作 | 7 | [P02-state-methods](x8/P02-state-methods.md) |
 |  | S42 | 发出去的凭据只认一次 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-one-time-token.md) |
-|  | **新写法** | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/NEW-callback-inbox.md) |
+|  | S54 | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/S54-callback-inbox.md) |
 | [X09 数据流图](x9/README.md) | P03 | P03 流式数据流图 | — | 没有，借 [pipeliner 的例子页](../pipeliner/x9/P03-batch-graph.md) |
 | [X10 发布与下线](x10/README.md) | S15 | 建好了才露面，建失败整体撤掉 | 5 | [S15-build-then-publish](x10/S15-build-then-publish.md) |
 |  | S15 | 停的时候先不收新的，等在途做完再释放 | 4 | [S15-executor-lifecycle](x10/S15-executor-lifecycle.md) |
@@ -171,6 +176,7 @@
 |  | S16 | 暂停进新的，等在跑的做完，改完接着开 | 3 | [S16-pause-and-drain](x10/S16-pause-and-drain.md) |
 |  | S16 | 用读写锁改运行中的查找表 | 1 | [S16-pause-and-drain](x10/S16-pause-and-drain.md) |
 |  | **新写法** | 没人用就先停下，再用时恢复 | 1 | [S16-pause-and-drain](x10/S16-pause-and-drain.md) |
+|  | S55 | 叫停正在做的长事，干活的在安全点自己看 | — | 没有，借 [spring-batch 的例子页](../spring-batch/x10/S55-cooperative-stop.md) |
 | [X11 异步与延后](x11/README.md) | S18 | 处理方法返回「将来的值」，完成后接着处理 | 3 | [S18-async-return-value](x11/S18-async-return-value.md) |
 |  | S18 | 结果由别处晚点送来，多路只认第一个 | 5 | [S18-deferred-result](x11/S18-deferred-result.md) |
 |  | S18 | 发出去原地限时等回音 | 3 | [S18-send-and-wait](x11/S18-send-and-wait.md) |
@@ -181,6 +187,7 @@
 |  | S19 | 处理方还没准备好，先存着，就绪后补做 | 4 | [S19-buffer-until-ready](x11/S19-buffer-until-ready.md) |
 |  | S21 | 同一对象的事一件件按顺序做，不合并 | 3 | [S21-ordered-delivery](x11/S21-ordered-delivery.md) |
 |  | S21 | 重复触发合并成一次（事件位） | — | 没有，照规格卡 |
+|  | S57 | 按时刻表定时触发 | 1 | 没有，照规格卡 |
 | [X12 钩子](x12/README.md) | S20 | 发事件，各家各做各的，一个出错不连累别人 | 4 | [S20-isolated-listeners](x12/S20-isolated-listeners.md) |
 |  | S20 | 发事件，订阅方失败就让发起方一起失败 | 17 | [S20-application-event](x12/S20-application-event.md) |
 |  | S22 | 任一检查说不就停，带回是谁、为什么 | 6 | [S22-exclude-filter](x12/S22-exclude-filter.md) |
@@ -209,12 +216,14 @@
 | [X15 恢复与对账](x15/README.md) | S33 | S33 意图日志与重放 | — | 没有，借 [own 的例子页](../own/x15/S33-bank-payout.md) |
 |  | S34 | S34 待办标记与重做 | — | 没有，照规格卡 |
 |  | S35 | S35 期望状态对账 | 1 | [S35-scheduler-registration](x15/S35-scheduler-registration.md) |
+|  | S53 | S53 进度位点续做 | — | 没有，借 [spring-batch 的例子页](../spring-batch/x15/S53-checkpoint-per-chunk.md) |
 | [X16 期限与心跳](x16/README.md) | S36 | 到点主动出面，完成和超时只认先到的 | 3 | [S36-async-timeout](x16/S36-async-timeout.md) |
 |  | S36 | 整件事一个总时限，每一步只用剩下的时间 | 1 | 没有，照规格卡 |
 |  | S36 | 一批事情限时做完，到点不再等 | 1 | 没有，照规格卡 |
 |  | S37 | 定时巡检，过期就收回 | 3 | [S37-session-heartbeat](x16/S37-session-heartbeat.md) |
 |  | S37 | 用到时查过期，顺带清扫 | 2 | [S37-lazy-expiry](x16/S37-lazy-expiry.md) |
 |  | S37 | 长连接两头互发心跳 | 1 | 没有，照规格卡 |
+|  | S56 | 换代发新号，落账处比号拒旧的 | — | 没有，照规格卡 |
 | [X17 缓存与失效](x17/README.md) | S38 | 读的时候没有就查，改的时候作废 | 1 | [S38-load-and-evict](x17/S38-load-and-evict.md) |
 |  | S38 | 同一个键只让一个请求去取 | 9 | [S38-cache-get-loader](x17/S38-cache-get-loader.md) |
 |  | S38 | 查不到也记着，条数有上限 | 7 | [S38-view-cache](x17/S38-view-cache.md) |

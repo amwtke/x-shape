@@ -1,0 +1,48 @@
+{
+ "shape": "X13",
+ "verdicts": [
+  {
+   "id": "Z06-06",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "TaskletStep.java:259、430、385 是一名额信号量，只为让多线程下执行记录和上下文的更新互斥到事务结束，业务代码在闸外。S48 卡第 1 节明说「进程内两个线程互斥改一份数据的普通锁不用套这张卡」；也没有「满了怎么办」。createSemaphore 只是可覆盖的工厂。"
+  },
+  {
+   "id": "Z09-11",
+   "verdict": "move",
+   "to": "X12/S41",
+   "why": "SynchronizedItemStreamReader.java:55-84、SynchronizedItemStreamWriter.java:66-75 是同接口包一层、调用前加锁后解锁，其余原样透传。按 S48 卡第 1 节普通互斥锁不算限额；结构是同接口套层。"
+  },
+  {
+   "id": "Z11-02",
+   "verdict": "keep",
+   "variant": "S49",
+   "fit": "贴合",
+   "why": "FlatFileItemReader.java:397-416 拼每个续行时查行数和长度，超了抛 FlatFileParseException 说明超哪项、怎么调大，不截断；setter 断言大于 0（195-214）。注意长度按字符数算、只在拼续行时查，单行超长不拦。"
+  },
+  {
+   "id": "Z13-09",
+   "verdict": "keep",
+   "variant": "S48",
+   "fit": "部分",
+   "why": "TaskExecutorRepeatTemplate.java:96-101 提交前 expect 占名额，222-250 在 finally 里 put 归还，134-169 出循环后收齐在途结果。名额数固定为缺省 4（50-52 行），本类没有 setter。",
+   "gap": "占名额是阻塞等，没有限时等或当场拒；名额数缺省 4，这个类没有公开的设置方法；提交线程池那一步，照 S48 第 6 条自己写时要在提交失败时当场归还；闸只属于一次 iterate。附带的结果汇总 S48 没有。"
+  },
+  {
+   "id": "Z14-01",
+   "verdict": "keep",
+   "variant": "S48",
+   "fit": "部分",
+   "why": "ChunkMessageChannelItemWriter.java:110-121 在途数（已发减已收）大于 throttleLimit 就先收应答再发；RemoteChunkingManagerBuilder.java:165-168 断言大于 0。没超过就发，实际最多在途 limit+1。",
+   "gap": "名额是已发和已收两个计数之差，以应答到达归还；写阶段等应答的循环没有总次数或总时限，照 S48 第 3 条自己写时要给这个等待加总时限；比较用的是大于，在途最多到 throttleLimit 加一。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "grep Semaphore|RateLimit|maxConcurrent|concurrencyLimit|throttle（*/src/main 非注释行）：TaskletStep、SimpleStepFactoryBean、TaskletParser、两个 ResultQueue、TaskExecutorRepeatTemplate、ChunkMessageChannelItemWriter 及两个远程分块构建器，另有分页 SQL 生成器（与限流无关）。均已有条目。",
+  "grep synchronized|lock()|ReentrantLock：约 35 个文件；除 Synchronized* 包装器和两个 ResultQueue 外是读写器、作用域、上下文内部的互斥，按 S48 卡不算。",
+  "grep (max|MAX)*(Length|Lines|Bytes|Size|Count|Items|Depth|Rows|PerRecord)|LimitExceeded|BlockingQueue|queueCapacity：打开看过 AbstractItemCountingItemStreamItemReader 的 maxItemCount（到数就正常结束，是截断不是硬上限）、FormatterLineAggregator 的 maximumLength（单条定长字段约束，属 Z11-09/10）、FaultTolerantChunkProvider 的 maxSkipsOnRead（属 Z07-07）、JdbcStepExecutionDao 的 MAX_IN_CLAUSE_SIZE（分段查询）、退出信息截断、BlockingQueueItemReader/Writer（队列由使用者给）。漏项 0。",
+  "配额记账、水位、按键限速、权重、约束聚合（S26、S27、S47、S51、S25）：rateLimit、highWater、lowWater、capacity 无相应命中。同一实例只许一个在跑由 Z04-01（X08）管。"
+ ],
+ "refinements": []
+}

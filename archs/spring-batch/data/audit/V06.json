@@ -1,0 +1,374 @@
+{
+ "unit": "V06",
+ "results": [
+  {
+   "id": "Z04-03",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S34",
+   "fit": "部分",
+   "why": "SimpleJobOperator.java:423-459 只改状态、结束时间和记号并落库，不重跑；TaskExecutorJobLauncher.java:126、154 见运行中状态即拒绝再提交。运行态是动手前落库的记号，重做要人另行发起。",
+   "fix": {
+    "gap": "有「动手前落库的运行态」这个标记，缺启动时自动扫描和统一重做：要人先 recover 再 restart。不看心跳也不设最短年龄，所以调用前要由调用的人确认原进程已经停了。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+     441,
+     460
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/CommandLineJobOperator.java",
+     240,
+     256
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+     430,
+     439
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z03-08",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "SimpleStepHandler.java:94-125 按步骤名取上次执行、先建记录再执行，:185-199 对 UNKNOWN 抛错、对做完和放弃的跳过。记的是每步结局而不是游标，留在 S53 标部分；步骤各不相同这一点也靠近 S33。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+     108,
+     129
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+     204,
+     211
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+     185,
+     199
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z07-02",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:393 打开流，:447-472 每块事务里 saveState，:511-516 写流状态并落库步骤记录；:375-383 只自动登记直接传入的读、处理、写组件。归类对，gap 开头的合并清单不是差距，改掉。",
+   "fix": {
+    "gap": "和卡差在：位置与业务写怎么绑不用显式选（R2）；文件等非事务资源不在同一事务里，靠各写端自己的位点兜底；续做前不校验位置对眼前的数据源是否还合法（R9），任务内容换了不查（R17）；坏件额度只在一次运行内累计（R12）。漏写 update 或漏登记的流不会存位置，也不报错。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     451,
+     472
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+     174,
+     185
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z07-03",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:592-601 扫描中只把读取器状态写进临时上下文，改记 CHUNK_SCAN_OFFSET；:410-433 打开后按偏移空读，不可跳过的异常抛 ItemStreamException。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     592,
+     602
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+     174,
+     185
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     420,
+     433
+    ]
+   }
+  },
+  {
+   "id": "Z07-08",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:1100-1116 进扫描，:1173-1223 一次只重放一条，可跳过则回滚这条，:478-488 另开事务落计数。它发生在进程内，但 S53 卡第 2 节明列这种切法，also 里已挂 S46。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     1193,
+     1224
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/LimitCheckingExceptionHierarchySkipPolicy.java",
+     40,
+     53
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     1218,
+     1225
+    ]
+   }
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "SimpleStepExecutionSplitter.java:123-137 按「步骤名:分区键」查上次执行，:154-178 份数落库后沿用，:189-222 判状态；:214-218 的运行态里还包括 STARTING，原说明漏了。",
+   "fix": {
+    "fixed": "首次把份数写进管理步骤的上下文并落库，之后沿用；份名为「步骤名:分区键」，按作业实例查这个名字的最后一次执行：没有就新建；FAILED、STOPPED 沿用上次上下文重建；COMPLETED 默认跳过（本次作业执行内的除外）；UNKNOWN、STARTING、STARTED、STOPPING、ABANDONED 直接抛异常要人处理。PartitionStep 另把以前成功的份找回来一起汇总。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+     120,
+     143
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimplePartitioner.java",
+     27,
+     34
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+     189,
+     218
+    ]
+   }
+  },
+  {
+   "id": "Z09-03",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "AbstractItemCountingItemStreamItemReader.java:76-85 计数后调 doRead，:137-171 打开后取条数再 jumpToItem，:175-183 update 写条数。doRead 等是抽象方法。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+     137,
+     172
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/json/JsonItemReader.java",
+     101,
+     125
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+     161,
+     168
+    ]
+   }
+  },
+  {
+   "id": "Z09-04",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "AbstractFileItemWriter.java:332 存字节位置，:556-559 重启时先 checkFileSize 再 truncate，:615-616 文件变短抛错；StaxEventItemWriter.java:911 同样截断。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+     534,
+     562
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemWriter.java",
+     85,
+     92
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+     609,
+     618
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z10-03",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "JdbcPagingItemReader.java:243-256 按是否读满一页存本页或上一页末键，:264-273 打开时读回，:199-231 首页和续页两条 SQL；AbstractSqlPagingQueryProvider.java:203 在 init 断言排序键非空。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+     243,
+     274
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/PostgresPagingQueryProvider.java",
+     26,
+     39
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/AbstractSqlPagingQueryProvider.java",
+     199,
+     206
+    ]
+   }
+  },
+  {
+   "id": "Z11-11",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "MultiResourceItemReader.java:119-131 读完换下一个资源，:183-194 按保存的下标指回文件再打开委托，:208-209 存下标并让委托存位置；MultiResourceItemWriter.java:157-189 是同样的两级恢复。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+     183,
+     199
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/json/JsonItemReader.java",
+     96,
+     104
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+     171,
+     182
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z12-09",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "KafkaItemReader.java:221 记每分区偏移，:234-246 先写上下文再 commitSync，:200-208 打开时用保存值覆盖起点后 seek；:121-138 构造器断言必填项。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+     231,
+     247
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+     194,
+     209
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+     121,
+     138
+    ]
+   }
+  },
+  {
+   "id": "Z14-03",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "ChunkMessageChannelItemWriter.java:185-197 open 读回两个计数并等积压、等不齐抛异常，update 写回。记的是在途数量，gap 已写明。",
+   "cite": {
+    "fixed": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+     184,
+     198
+    ],
+    "slot": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+     246,
+     261
+    ],
+    "check": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+     185,
+     192
+    ]
+   }
+  },
+  {
+   "id": "Z06-09",
+   "verdict": "fix",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "SystemCommandTasklet.java:125-161 按间隔轮询，依次判完成、超时、terminateOnly、停止标志；:149 超时只对 FutureTask 调 cancel；:215 断言 timeout 大于 0。",
+   "fix": {
+    "gap": "期限由等待线程自己比时间，不是框架统一计时；没有处置回调和可回答的结果。到点只对等待任务（FutureTask）调 cancel，所以要结束外部进程，得在命令本身或 CommandRunner 里自己安排。"
+   },
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+     125,
+     162
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+     116,
+     124
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+     210,
+     217
+    ]
+   }
+  },
+  {
+   "id": "Z13-10",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "DirectPoller.java:81-115 先问一次、空则睡到下个时点再问，:94-96 推算超期抛 TimeoutException；RemoteStep.java:100-118 和 MessageChannelPartitionHandler.java:309-316 只填回调。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+     92,
+     113
+    ],
+    "slot": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+     100,
+     111
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+     94,
+     101
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z11-07",
+   "verdict": "drop",
+   "why": "BeanWrapperFieldSetMapper.java:227-265 是这一个类里对自己匹配算法结果的备忘，填充逻辑 findPropertyName（:268）是私有方法，没有留给别人填的位置，也没有后来代码要守的规矩，按「单个算法不算」删。"
+  }
+ ]
+}

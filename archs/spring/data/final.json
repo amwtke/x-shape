@@ -17605,7 +17605,8 @@
    "fit": "贴合",
    "gap": "",
    "also": [
-    "X04/S07"
+    "X04/S07",
+    "X11/S57"
    ],
    "refine": "",
    "why": "TaskScheduler.java:67 起多种排期方法，ThreadPool/SimpleAsync/NoOp 各实现一份（ThreadPoolTaskScheduler.java:342）。",
@@ -17716,11 +17717,13 @@
      "nextExecution"
     ]
    ],
-   "shape": "X01",
-   "variant": "S01",
+   "shape": "X11",
+   "variant": "S57",
    "fit": "部分",
-   "gap": "只有一个必须实现的方法，没有可选方法和缺省行为，谈不上一张表；自我重排的循环是固定的",
-   "also": [],
+   "gap": "下一次时刻只在内存，进程停了就没了，也没有认领，多个实例各触发各的；错过和重叠没有可声明的办法：下一次总在本次跑完后才排，cron 从完成时刻往后取下一个匹配点、中间漏掉的不补不计数，PeriodicTrigger 设成固定频率时落后了会连着补、没有次数上限。时区不填取时钟的。",
+   "also": [
+    "X01/S01"
+   ],
    "refine": "只有一个方法、每个任务自带一份实现、框架反复回调直到返回空的「下一步生成器」。",
    "why": "ReschedulingRunnable.java:65-67 固定“问下次时刻、为 null 即结束”，run 之后再排；Trigger.java:47 是唯一有效方法（34 行旧方法是废弃桥接）。",
    "audit": "ReschedulingRunnable.java:63-72 问 nextExecution 并排期、null 结束，:81-90 执行后 update 再重排；Trigger 只有一个方法，CronTrigger.java:67 构造时解析表达式。",
@@ -17741,59 +17744,63 @@
      189
     ]
    },
+   "moved_from": "X01/S01/部分",
+   "moved_when": "2026-12-28 规格卡加了这个变体，",
+   "notes": [
+    "2026-12-28 规格卡在 X11 下加了 S57 按时刻表触发，这条改归它。对上的步：按时刻表算下一次（ReschedulingRunnable.java:65、CronTrigger.java:105-110、PeriodicTrigger.java:215-231），到点执行（ReschedulingRunnable.java:69-70、80-83），跑完推进到下一次（ReschedulingRunnable.java:85-89）；没有持久化、认领和接手。"
+   ],
    "merged_at": [],
    "flow": {
     "steps": [
      {
-      "ring": "定下接口里哪些必填、哪些有默认",
-      "say": "唯一必填的是 nextExecution。旧的 Date 版方法是默认实现，转调它。",
-      "cite": [
-       "spring-context/src/main/java/org/springframework/scheduling/Trigger.java",
-       33,
-       37
-      ]
-     },
-     {
-      "ring": "装上实现（登记或传入）",
-      "say": "触发器随任务传给调度器，线程池实现把两者包成一个会自我重排的任务并启动第一次排期。",
-      "cite": [
-       "spring-context/src/main/java/org/springframework/scheduling/concurrent/ThreadPoolTaskScheduler.java",
-       343,
-       353
-      ]
-     },
-     {
-      "ring": "主流程在哪一步调用它",
-      "say": "问触发器下次时刻。返回 null 就不排了；否则算出延迟排一次性任务，时刻已过则延迟为负，马上执行。",
+      "ring": "下一次时刻存在哪、怎么算",
+      "say": "问触发器要下次时刻，只记在内存字段里；返回 null 就不再排，循环结束。没有落盘。",
       "cite": [
        "spring-context/src/main/java/org/springframework/scheduling/concurrent/ReschedulingRunnable.java",
-       63,
-       73
+       65,
+       68
       ]
      },
      {
-      "ring": "主流程在哪一步调用它",
-      "say": "每次跑完，记下计划、实际、完成三个时刻，没取消就再问一次。下一次总在本次结束后才排，不会重叠。",
+      "ring": "谁来认领、怎么发现到点",
+      "say": "算出距现在的延迟，交给本进程的调度线程池排一次性任务。时刻已过则延迟为负、马上执行；没有认领这一步。",
       "cite": [
        "spring-context/src/main/java/org/springframework/scheduling/concurrent/ReschedulingRunnable.java",
-       80,
-       92
+       69,
+       71
       ]
      },
      {
-      "ring": "返回值或没填时怎么往下走",
-      "say": "自带的 cron 实现：以上次完成时间等为起点算下一个匹配点，算不出就返回 null，循环结束。",
+      "ring": "错过了和上一次没跑完各怎么处置",
+      "say": "cron 以上次完成时刻为起点往后找下一个匹配点，漏掉的点不补不计数。下一次在本次结束后才排，不会重叠。",
       "cite": [
        "spring-context/src/main/java/org/springframework/scheduling/support/CronTrigger.java",
-       104,
-       111
+       113,
+       128
+      ]
+     },
+     {
+      "ring": "错过了和上一次没跑完各怎么处置",
+      "say": "固定频率的 PeriodicTrigger 从上次计划时刻加周期，落后时算出的时刻在过去，会一次接一次补跑，没有上限。",
+      "cite": [
+       "spring-context/src/main/java/org/springframework/scheduling/support/PeriodicTrigger.java",
+       228,
+       231
+      ]
+     },
+     {
+      "ring": "触发后怎么推进下一次",
+      "say": "任务跑完，记下计划、实际、完成三个时刻，没被取消就回去再算再排。推进在执行之后。",
+      "cite": [
+       "spring-context/src/main/java/org/springframework/scheduling/concurrent/ReschedulingRunnable.java",
+       81,
+       91
       ]
      }
     ],
     "missing": [],
     "outside": "延迟计时和线程执行由 JDK 的 ScheduledExecutorService 完成。"
    },
-   "notes": [],
    "also_why": {}
   },
   {
@@ -17941,7 +17948,8 @@
    "gap": "",
    "also": [
     "X03/S28",
-    "X05/S09"
+    "X05/S09",
+    "X11/S57"
    ],
    "refine": "自注册之外还按宿主对象记账，宿主销毁时自动撤销登记。",
    "why": "ScheduledAnnotationBeanPostProcessor:269-283 每个 bean 初始化后找 @Scheduled 方法建任务，395 行起校验属性组合，575-578 销毁时取消。任务彼此独立，不需要级别。",
@@ -77982,7 +77990,7 @@
    "shape": "X10",
    "variant": "NEW",
    "fit": "部分",
-   "gap": "现有两个变体是生死和「关闸改完再开」，这里是按使用登记挂起与恢复。持有引用的人没有进不来的检查；参与者靠 Z04-12 的生命周期接口；只用于测试缓存。",
+   "gap": "X10 现有的写法是生死、「关闸改完再开」和叫停在做的长事，这里是按使用登记挂起与恢复。持有引用的人没有进不来的检查；参与者靠 Z04-12 的生命周期接口；只用于测试缓存。",
    "also": [],
    "refine": "引用清零就挂起、再次使用时恢复。",
    "why": "DefaultContextCache.java:239-268 按测试类登记/注销使用者，没人用时按 PauseMode 暂停，取用时 restartContextIfNecessary 先父后子 restart。对象不销毁也不改。",

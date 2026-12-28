@@ -1,0 +1,218 @@
+[
+ {
+  "id": "Z04-01",
+  "name": "按业务身份认出上次执行，决定拒绝、续跑还是新建（TaskExecutorJobLauncher / JobOperator）",
+  "what": "同一个任务再次提交时，用作业名加标识性参数找到上次的作业实例，按它最后一次执行的结局决定拒绝、带着上次的执行上下文续跑，还是新建实例。也管人工放弃（abandon）：放弃以后这个实例不许再跑。",
+  "fixed": "getJobInstance 按名字和参数查实例；没有就校验参数后新建。有则取最后一次执行：仍在跑→已在运行异常；UNKNOWN→拒绝重启；COMPLETED 或 ABANDONED→已完成异常；作业声明不可重启→拒绝；任一步骤仍在跑或 UNKNOWN→拒绝；都过了再校验参数，把上次的执行上下文交给新的一次执行。然后交给 TaskExecutor 执行，被拒收就记 FAILED。abandon 只接受状态不低于 STOPPING 的执行，改成 ABANDONED。",
+  "slot": "使用者决定哪些参数参与认身份（identifying），实现 Job.isRestartable 和 getJobParametersValidator，换 TaskExecutor 决定同步还是异步。",
+  "check": "运行时：上面每一种不许的情况各抛一种受检异常（已在运行、实例已完成、不可重启、参数非法）。判定和建记录是先查后建两步，代码里没有看到两者之间的原子认领。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+    105,
+    "getJobInstance"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+    136,
+    "BatchStatus.COMPLETED"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+    145,
+    "isRestartable"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+    177,
+    "createJobExecution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    406,
+    "isLessThan"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+    251,
+    "setTaskExecutor"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "和 S42 比：第二次来不是一律拒绝，上次失败或停下的要带着进度接着做，做完和放弃的才拒绝；认领也不是“没用过才标成已用”一步做完，而是先查后建。和 P02 比：走法不是声明成一张图，是一串写死的 if 加作业自己的 isRestartable。和 X15 各变体比：续跑靠人再次提交，框架不自动找没做完的。",
+  "also": [
+   "X15"
+  ],
+  "refine": "业务键加上次结局决定去留：拒绝、续做、新做三选一"
+ },
+ {
+  "id": "Z04-02",
+  "name": "协作式停止：停止请求落库，干活的在固定位置查看（JobOperator.stop / StoppableStep / StoppableTasklet）",
+  "what": "请求停止一个正在跑的作业：不杀线程，把状态记到执行记录上，再通知正在跑的步骤，由干活的代码在固定位置发现后自己退出，留下可重启的记录。",
+  "fixed": "stop 只接受 STARTING 或 STARTED；置 STOPPING、写结束时间并落库（因为有结束时间，仓库当场升成 STOPPED）；对正在跑的步骤调 StoppableTasklet.stop 和 StoppableStep.stop（缺省置 terminateOnly 和 STOPPED）并落库。跑的那一方在固定位置看：进下一个步骤前看 isStopping，事务分块前后由 StepInterruptionPolicy 看线程中断和 terminateOnly，每次写步骤记录时从库里同步状态，发现在停就置 terminateOnly（别的进程发的停止靠这条送到）。最后抛 JobInterruptedException，记为停止。JobExecutionShutdownHook 把进程关闭信号接到 stop 上。",
+  "slot": "长任务实现 StoppableTasklet.stop 或覆盖 StoppableStep.stop 去打断自己手里的活；JobExecutionShutdownHook 由使用者自己注册给 JVM。",
+  "check": "运行时：作业不在运行抛 JobExecutionNotRunningException。自定义长任务不实现停止钩子、又不回到检查点的，没人拦，仅靠约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    341,
+    "STOPPING"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    375,
+    "stoppableStep.stop"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StoppableStep.java",
+    29,
+    "setTerminateOnly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    179,
+    "setTerminateOnly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    81,
+    "isStopping"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    271,
+    "checkInterrupted"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/StoppableTasklet.java",
+    42,
+    "stop"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/JobExecutionShutdownHook.java",
+    44,
+    "stop"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "和 S19 比：记下这笔事的是别人（另一线程或进程），不是同一条流程自己；要做的是让自己提前收场。和 S21 比：没有专门的工人、没有叫醒，是干活的线程自己轮询标志，标志还要经数据库跨进程送到。发出请求的一方拿不到“已经停下了”的回音。",
+  "also": [],
+  "refine": "取消请求：送达（内存标志、持久状态）、查看点、停下后留下的状态"
+ },
+ {
+  "id": "Z04-03",
+  "name": "人工收尾进程死掉留下的执行记录（JobOperator.recover，BATCH_RECOVERED 标记）",
+  "what": "进程被杀后执行记录停在运行中状态，再提交会被当成仍在跑而拒绝；recover 把它改成 FAILED，之后才能按正常规则重启。",
+  "fixed": "已带 BATCH_RECOVERED 记号就原样返回；COMPLETED、ABANDONED、UNKNOWN 不处理；其余把还在跑的步骤和作业置 FAILED、写结束时间和记号并落库。不自己重跑。",
+  "slot": "没有回调。由运维或启动脚本调 JobOperator.recover 或命令行 recover，再调 restart。",
+  "check": "运行时：按状态跳过并打警告；不检查原进程是否真的死了，仅靠调用者判断。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    421,
+    "recover"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    447,
+    "isRunning"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    455,
+    "BatchStatus.FAILED"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/CommandLineJobOperator.java",
+    248,
+    "recover"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S34",
+  "fit": "部分",
+  "gap": "记号就是执行状态本身，但框架不在启动时扫描、不自动重做，只把一条记录改成可重启；重做要另调 restart。也没有心跳或租约判断原进程是否还活着。",
+  "also": [
+   "X08"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-04",
+  "name": "下一个实例的参数由上一次推出（startNextInstance / JobParametersIncrementer）",
+  "what": "定期重复跑的作业每次要一组新的身份参数：框架取上一次执行的参数交给递增器算出下一组，再走正常启动。",
+  "fixed": "取最后一个实例及其最后一次执行的参数（没有实例就给空参数）→ incrementer.getNext → run。作业定义了递增器时，start 传进来的参数整个忽略，只打警告，改走这条路。",
+  "slot": "实现 JobParametersIncrementer（另一半在 core/job/parameters，自带 RunIdIncrementer、DataFieldMaxValueJobParametersIncrementer），由作业声明用哪一个。",
+  "check": "运行时：startNextInstance 对没有递增器的作业断言失败；有实例却查不到执行记录抛 IllegalStateException。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    269,
+    "getLastJobInstance"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    282,
+    "getNext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    186,
+    "getJobParametersIncrementer"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/RunIdIncrementer.java",
+    19,
+    "JobParametersIncrementer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z04-05",
+  "name": "退出状态到进程退出码的映射（ExitCodeMapper）",
+  "what": "命令行启动时，把作业的字符串退出码换成操作系统能读的整数，调度器据此判断成败。",
+  "fixed": "命令行入口执行完操作后取 ExitStatus.getExitCode 调 intValue 作为进程退出码；过程中抛异常一律返回 1。缺省实现查一张可追加的表，查不到返回 1。",
+  "slot": "实现 ExitCodeMapper 并放进应用上下文（命令行入口按类型取），或给 SimpleJvmExitCodeMapper.setMapping 加行。",
+  "check": "无：查不到的退出码静默落到 1；上下文里没有自定义实现就用缺省的。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/CommandLineJobOperator.java",
+    112,
+    "exitCodeMapper.intValue"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/ExitCodeMapper.java",
+    36,
+    "intValue"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/CommandLineJobOperator.java",
+    343,
+    "ExitCodeMapper.class"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJvmExitCodeMapper.java",
+    74,
+    "JVM_EXITCODE_GENERIC_ERROR"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04"
+  ],
+  "refine": ""
+ }
+]

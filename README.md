@@ -79,5 +79,5 @@ python3 -I formal/check.py --audit     # 查每条规则是否被推翻过、每
   <a href="GUIDE.md">说明与用法</a> ·
   <a href="shapes/README.md">选型：从业务文档到构形</a> ·
   <a href="shapes/compare/README.md">和业界软件、设计模式的对照</a> ·
-  <a href="shapes/figures/README.md">55 个变体的图</a>
+  <a href="shapes/figures/README.md">60 个变体的图</a>
 </p>

@@ -57,12 +57,15 @@
 | 部件的 bind / unbind | 部件被主件接纳或移出 | 聚合时必填 | 无缺省 | 到齐后、离开时；持引擎的锁 |
 | 主件的 bind / unbind | 部件到齐后创建整体、离开时拆掉整体 | 聚合时必填 | 无缺省 | 同上 |
 | 可选依赖 | 缺了也能工作的依赖 | 否 | 按「必需」处理 | 获取时由获取方式声明 |
+| 超时与超时去向 | 这次等待总共最多多久，到点怎么办 | 是 | 无缺省，`build()` 抛出 | 定义构建期；从实例或单元登记那一刻起算 |
+| 部件最长到达时间 | 每个必需部件最晚多久送到，没有上限要显式写「无上限」 | 聚合时必填 | 无缺省，`build()` 抛出 | 定义构建期 |
+| 迟到部件处理 | 超时判失败后部件才到，怎么办 | 聚合时必填 | 无缺省，`build()` 抛出 | 超时后部件到达时 |
 
 ### 设计旋钮
 
 - **依赖怎样声明**：代码里获取时发现（驱动在启动函数里取时钟、电源，取不到就返回稍后再试）；事先声明成图（device link 的 supplier 到 consumer 边，`drivers/base/core.c:727`，固件描述可自动生成边，未就绪则 core 自己返回稍后再试，`drivers/base/core.c:1066`）；主件持匹配清单（component、v4l2-async）。越靠后越声明式，也越容易在定义期检查。
 - **重新驱动的触发时机**：任何一次成功绑定后整单重试（`drivers/base/dd.c:479`）；部件到达时只评估相关主件（`drivers/base/component.c:227-260`，`component->adev != adev` 则跳过，`drivers/base/component.c:239`）；子设备到达时匹配后再尝试完成（`drivers/media/v4l2-core/v4l2-async.c:840-852`）。
-- **超时**：`deferred_probe_timeout` 默认 10 秒（仅在 `CONFIG_MODULES` 下，`drivers/base/dd.c:260-264`），超时后转为失败。聚合装配没有自己的超时，只受主件所属单元的超时约束。
+- **超时**：`deferred_probe_timeout` 默认 10 秒（仅在 `CONFIG_MODULES` 下，`drivers/base/dd.c:260-264`），超时后转为失败；到期前每注册一个驱动就重新起算（`deferred_probe_extend_timeout`，`drivers/base/dd.c:324`）。聚合装配没有自己的超时，只受主件所属单元的超时约束。
 - **可选依赖**：获取方式带「可选」后缀，缺失得到空对象，后续接口都当作无操作（`include/linux/clk.h:626-631`，文档写缺失时返回 NULL 作为 `dummy clk`，函数是 `devm_clk_get_optional`；`clk_enable` 对空对象直接返回成功，`drivers/clk/clk.c:1394-1397`）。
 - **部件离开时整体怎么办**：component 整体解绑，等重新到齐再装配（`drivers/base/component.c:820-840`）；v4l2-async 对该子设备单独解绑（`drivers/media/v4l2-core/v4l2-async.c:394`）；USB gadget 绑定失败整体回滚。
 - **「已就绪」标记的位置**：放在最后一步。ASoC 声卡在注册声卡之后才置 `instantiated`（`sound/soc/soc-core.c:2305`）。
@@ -75,6 +78,15 @@
 | 单元依赖的「到达进度」要不要落盘，决定重启后是否记得 | 落地时要定 |
 | 单元停止要按和启动相反的顺序，且停止不能和启动交错 | 落地时要定 |
 
+**几个数之间要算得拢**。超时、它从哪一刻算、所等的部件最长要多久，单看都合规，配在一起照样出事。
+
+- **起点固定，中途不重置**：超时从实例或单元向引擎登记那一刻起算，建单时就登记，不等第一个部件。装配成之前，部件到达、撤回都不重新计时；装配过又拆掉的，从拆掉那一刻另起一段。超时 30 分钟，写成「第一个部件到了才计时」，三个部件都没来的单子永远不超时；写成「有变化就重置」，支付一直没来、风控每 20 分钟撤回重发一次，也永远走不满。到达进度要落盘的，起点一起落。
+- **超时要盖得住最慢的部件**：`超时 > 每个必需部件的最长到达时间`，从同一个起点量，含上游自己的重试，再留一点定时器误差。写了「无上限」的部件不比，靠下面的迟到处理兜。支付上游自己给 2 小时，聚合超时 30 分钟，第 40 分钟支付成功时单子已判失败：钱收了，货不发。
+- **嵌套等待按层加**：部件本身也在等别人时，它的最长到达时间是 `内层超时 + 内层到齐后自己要跑的时间`（内层比外层晚起算的，再加晚的这段）。A 等 B、B 等 C，两层超时都是 30 秒，C 启动 25 秒、B 再启动 10 秒：B 第 35 秒就绪，它自己没超时，A 已经失败了。A 的超时要大于 40 秒。
+- **迟到的部件要有去处**：上游会超出自己的承诺，人工审核这类本来就没有上限。超时后部件才到，要么拒收并通知上游撤销，要么显式重开一段等待；不能静默丢掉，也不能照常装配。
+
+内核的超时方向相反，是续期：到期前每注册一个驱动就从头再算（`drivers/base/driver.c:258` 调 `deferred_probe_extend_timeout`）。开机时注册驱动总会停，所以等得到头；业务里撤回重发可以没完没了，照抄续期就得另配一个不重置的总时限。上面四条都是迁移新增。
+
 ## 3. 唯一写法规则
 
 | 编号 | 规则 | 内核证据 | 内核里谁来检查 |
@@ -84,7 +96,7 @@
 | R3 | 未就绪的原因要记录且可查询 | `dev_err_probe` 对 defer 不打错误而记下原因（`drivers/base/core.c:5063`、注释 `:5025-5060` 一带），原因经 debugfs `devices_deferred` 查看（`drivers/base/dd.c:347`），超时时逐个告警（`drivers/base/dd.c:316-317` 的 `deferred_probe_pending_list`、`deferred_probe_reason`） | 统一入口函数；调用点是否使用「仅约定」，树里仍有大量直接返回（笔记 `dev_err_probe(` 7989 行，本次文件数 2309） |
 | R4 | 部件到达的顺序不影响结果 | 聚合绑定顺序取清单顺序，不取到达顺序（`drivers/base/component.c:708`）；input 的新设备找已有 handler、新 handler 找已有设备（`drivers/input/input.c:2377-2378`、`:2466-2467`） | 引擎结构保证；不是检查 |
 | R5 | 依赖必需还是可选，由获取方式声明，不由返回值猜 | 可选型缺失得到空对象，`clk_enable(NULL)` 返回 0（`drivers/clk/clk.c:1394-1397`）；必需型缺失则传播错误 | 命名约定；regulator 与 gpio 的获取函数带 `__must_check`（`include/linux/regulator/consumer.h:155`、`include/linux/gpio/consumer.h:65`），clk 的 `devm_clk_get` 没有（`include/linux/clk.h:575`）；例外：regulator 的必需型在缺失时可能给哑对象并告警（`drivers/regulator/core.c:2437-2440`），见第 8 节 |
-| R6 | 超时后转为失败，不无限等 | `driver_deferred_probe_check_state` 超时返回 `-ETIMEDOUT`（`drivers/base/dd.c:296-299`）；超时工作触发最后一轮重试（`drivers/base/dd.c:305-313`） | 引擎内建；聚合装配本身没有超时 |
+| R6 | 超时后转为失败，不无限等；超时从登记起算，装配成之前不重置，要大于部件最长到达时间（写明「无上限」的除外）（迁移新增，见第 2 节） | `driver_deferred_probe_check_state` 超时返回 `-ETIMEDOUT`（`drivers/base/dd.c:296-299`）；超时工作触发最后一轮重试（`drivers/base/dd.c:305-313`）；起算点内核会后移，到期前重新排超时工作（`drivers/base/dd.c:324` 的 `deferred_probe_extend_timeout`） | 引擎内建；聚合装配本身没有超时；固定起点和两个时长的比较是**迁移新增**，`build()` 时比大小，超时测试查起点 |
 | R7 | 重新驱动整个名单，不尝试「只唤醒该唤醒的」 | `driver_deferred_probe_trigger` 把全部挂起项并入活动名单（`drivers/base/dd.c:176-200`） | 引擎内建 |
 | R8 | 部件离开时先拆整体，再摘部件；绑定中途失败逆序解绑 | `component_del`（`drivers/base/component.c:820-840`）；`component_bind_all` 失败回滚（`drivers/base/component.c:712-722`，逆序 `component_unbind`） | 引擎内建；`WARN_ON(!mutex_is_locked)`（`drivers/base/component.c:702`） |
 | R9 | 「已就绪」标记最后才置，在这之前外界看不到半成品 | `snd_soc_bind_card` 在 `snd_card_register` 之后才置 `instantiated`（`sound/soc/soc-core.c:2299-2305`） | 仅约定 |
@@ -154,14 +166,18 @@
 enum Part { PAYMENT, STOCK, RISK }
 
 AggregateDef<ShipCtx> ship = AggregateDef.<ShipCtx>builder("发货")
-    .require(Part.PAYMENT).require(Part.STOCK).require(Part.RISK)     // 部件清单
+    .require(Part.PAYMENT, Duration.ofMinutes(20))                    // 部件清单，带最长到达时间
+    .require(Part.STOCK, Duration.ofMinutes(1))
+    .require(Part.RISK, Duration.ofMinutes(10))
     .optional(Part.GIFT_WRAP)                                         // 可选，缺失给空实现
     .onAssembled(ctx -> ctx.dispatch())                               // 到齐才调；就绪标记最后置
     .onPartLeft((ctx, part) -> ctx.cancelDispatch())                  // 任一部件撤回，整体收回
-    .timeout(Duration.ofMinutes(30), ctx -> ctx.fail("等待超时: " + ctx.missing()))
-    .build();                                                         // 清单为空、无 onPartLeft 则抛异常
+    .timeout(Duration.ofMinutes(30), ctx -> ctx.fail("等待超时: " + ctx.missing()))  // 要大于上面最长的 20 分钟
+    .onLatePart((ctx, part) -> ctx.rejectAndCancelUpstream(part))     // 超时后才到：拒收并通知上游撤销
+    .build();                                                         // 清单为空、无 onPartLeft、超时不够长则抛异常
 
 engine.register(ship);
+engine.open("发货", orderId);                                     // 建单就登记，从这里计时
 engine.arrive(orderId, Part.RISK, riskResult);                        // 到达顺序随意
 // 单元级：return Ready.notYet(Reason.WAIT_STOCK);  引擎入名单，库存就绪时整单重新驱动
 ```
@@ -170,6 +186,7 @@ engine.arrive(orderId, Part.RISK, riskResult);                        // 到达�
 
 - 聚合必须声明至少一个必需部件，必须同时给出装配与部件离开的处理（R8）。
 - 必须给出超时和超时后的去向，不允许无限等待（R6）。
+- 每个必需部件要给最长到达时间或显式写「无上限」；给了的，超时必须大于它；迟到部件处理必须给出（R6）。
 - 每个部件必须是必需或可选之一，不允许由返回值推断（R5）。
 - 单元启动函数的返回类型里必须包含「未就绪」，并且必须带原因枚举，不允许空原因（R3）。
 - 装配处理里置「就绪」的动作必须是最后一步，由引擎持有这个置位，业务不能提前置（R9）。
@@ -198,7 +215,7 @@ engine.arrive(orderId, Part.RISK, riskResult);                        // 到达�
 2. 返回「未就绪」之前不得已有外部可见动作（发消息、写库、创建子对象）。检查：测试里在返回「未就绪」之后断言外部无任何写入。
 3. 「未就绪」必须带原因，且原因可查询。检查：原因为空时 build 或运行期报错。
 4. 部件到达顺序不得影响最终结果。检查：对全部到达顺序做排列测试，结果一致。
-5. 每个等待必须有超时，超时后为失败并报出缺哪些部件。
+5. 每个等待必须有超时，超时后为失败并报出缺哪些部件。超时从登记起算，装配成之前到达、撤回都不重置，且大于每个必需部件的最长到达时间（写明「无上限」的除外）；超时后迟到的部件按声明处理，不得照常装配。
 6. 就绪标记由引擎在装配的最后一步置位；业务不能直接置。
 7. 部件离开时先拆整体，再摘部件；装配中途失败，已装配的部件逆序解绑。
 
@@ -208,6 +225,8 @@ engine.arrive(orderId, Part.RISK, riskResult);                        // 到达�
 - 撤回测试：装配后撤回任一部件，断言整体解绑一次，再次到齐重新装配。
 - 无副作用与重复登记：未就绪的单元外部零写入；同一部件重复到达不产生第二次装配。
 - 超时测试：只到两个部件，断言超时后失败、原因里列出缺失的部件，名单已清空。
+- 起点测试（超时 30 分钟，用假时钟）：一个部件都不到，第 30 分钟失败；支付不到、风控每 20 分钟撤回重发，仍在第 30 分钟失败。
+- 迟到与时长测试：迟到处理声明为拒收，第 40 分钟支付才到，断言没有装配、迟到处理调了一次；支付最长到达时间改成 2 小时，`build()` 抛出。
 
 **通用规矩**：除了上面的硬规则，还要守每张卡都适用的两条，见 [通用规矩](common-rules.md)：G1 缺省从严，放宽要显式写；G2 撞名、缺项、写了不生效，都当场报错。本卡已有对应规则的以本卡为准。
 
@@ -221,3 +240,4 @@ engine.arrive(orderId, Part.RISK, riskResult);                        // 到达�
 - device link 的环检测、fw_devlink 超时与 best-effort 行为只读了入口 `device_links_check_suppliers`（`drivers/base/core.c:1050-1066`），其余沿用笔记，未复核。
 
 **独立核对（2026-12-14）**：引用共 82 条；改写为完整路径 35 条（其中第 8 节有两处裸引用原先被误解析到 regulator 的 core 文件，已改指驱动模型的 core 文件与 v4l2-async 文件）；行号修正 1 条（超时逐个告警 `dd.c` 314-316 改 316-317）；说法按源码改写 3 条（R10 的「移除路径」原引 `drivers/base/dd.c:146`、`:478` 其实一个是定义一个是绑定路径，移除路径在 `drivers/base/core.c:3881`；R5 的 `must_check` 只在 regulator、gpio 获取函数上成立，clk 的 `devm_clk_get` 没有，已写明；「`component != adev`」实为 `component->adev != adev`）；删除证据 0 条；补标识符约 14 条；计数抽查 6 个、修正 0 个（`EPROBE_DEFER` 1043 个文件；`dev_err_probe(` 2309 个 .c；`component_add(` 147；`component_master_add_with_match(` 39；`DECLARE_USB_FUNCTION_INIT` 19；v4l2-async 两个注册入口合计 130 个 .c，口径均为内核源码根下 `rg -l`）。未能核实：第 7 节硬规则编号缺 5（1、2、3、4、6、7、8），属结构问题未动；device link 环检测与 fw_devlink 超时、ASoC 与 USB gadget 的完整绑定顺序未读。
+- **2026-12-28 补了参数之间的约束**：原来只要求「给出超时」，没说从哪一刻算，也没说和所等上游的耗时什么关系。30 分钟超时写成「第一个部件到了起算」，零部件的单子永远不超时；写成「有变化就重置」，风控每 20 分钟撤回重发就永远走不满；支付上游给 2 小时而聚合给 30 分钟，第 40 分钟的成功款落在已判失败的单子上；A、B 两层都给 30 秒，B 第 35 秒就绪时 A 已失败。加了起点固定不重置、`超时 > 每个必需部件的最长到达时间`、嵌套时按 `内层超时 + 内层到齐后自己要跑的时间` 算、迟到部件必须有去处。同步改了扩展点表（新增三行）、第 2 节、R6、构建期规则、落地草图、硬规则 5、验收办法（新增两条）。这些约束都是迁移新增；有内核证据的只是反面对照：内核超时到期前随驱动注册续期（`deferred_probe_extend_timeout`，`drivers/base/dd.c:324`；调用处 `deferred_probe_extend_timeout`，`drivers/base/driver.c:258`），设计旋钮那一条一并补上。独立核对（另一位重算了式子和反例）：查出 3 处，其中 1 处是错，已改。

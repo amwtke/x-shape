@@ -1,0 +1,262 @@
+[
+ {
+  "id": "Z01-01",
+  "name": "注解开启批处理并挑定仓库实现（@EnableBatchProcessing、BatchRegistrar）",
+  "what": "一个注解把 jobRepository、jobOperator 装进容器；配哪种仓库由同时标的是哪个注解决定。",
+  "fixed": "启动时登记：先校验注解在场；同名 bean 已有就跳过；否则按 JDBC 注解、Mongo 注解、都没有则免存储实现的次序挑一个仓库；再登记操作入口。",
+  "slot": "使用者标 @EnableJdbcJobRepository 或 @EnableMongoJobRepository 并填各个 *Ref 属性；或自己定义名为 jobRepository、jobOperator 的 bean 顶替。",
+  "check": "启动时：导入类上没有 @EnableBatchProcessing 抛 IllegalStateException；多数可选的 *Ref 指向的 bean 不存在时直接跳过、不报错；两个仓库注解同时标时按次序取 JDBC、不报错。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/annotation/BatchRegistrar.java",
+    48,
+    "registerBeanDefinitions"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/annotation/BatchRegistrar.java",
+    78,
+    "EnableJdbcJobRepository"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/annotation/BatchRegistrar.java",
+    73,
+    "containsBeanDefinition"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/annotation/EnableJdbcJobRepository.java",
+    41,
+    "EnableJdbcJobRepository"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02"
+  ],
+  "refine": "启动时挑定一次：挑的依据是同一个类上还标了哪个注解，使用者的同名 bean 压过一切"
+ },
+ {
+  "id": "Z01-02",
+  "name": "可覆盖缺省值的配置基类（DefaultBatchConfiguration 及 JDBC、Mongo 子类）",
+  "what": "不用注解时继承一个配置类：框架把每个部件的缺省值写成受保护方法，使用者只覆盖想改的几个。",
+  "fixed": "@Bean 方法按固定步骤取各项值填进工厂 bean，调 afterPropertiesSet 校验后交出对象；任何异常包成 BatchConfigurationException。",
+  "slot": "子类覆盖 getDataSource、getTransactionManager、getTablePrefix、getTaskExecutor 等方法；换存储就换继承 Jdbc 或 Mongo 子类。",
+  "check": "启动时：缺 dataSource、transactionManager、mongoTemplate（含名字不对）时抛带改法的 BatchConfigurationException；其余交给工厂 bean 的 afterPropertiesSet。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/JdbcDefaultBatchConfiguration.java",
+    98,
+    "afterPropertiesSet"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/JdbcDefaultBatchConfiguration.java",
+    115,
+    "getDataSource"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultBatchConfiguration.java",
+    139,
+    "getTransactionManager"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/MongoDefaultBatchConfiguration.java",
+    86,
+    "getMongoOperations"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "定制靠子类覆盖取值方法，只有一方能改；没有多个回调按次序改同一个对象。缺省值、交出前统一校验这两样有。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-03",
+  "name": "按作业名登记与查找的注册表（JobRegistry、MapJobRegistry）",
+  "what": "操作入口只拿到作业名，靠注册表换成 Job 对象。",
+  "fixed": "启动完把容器里所有 Job bean 按 getName 登记；用 putIfAbsent 查重，重名即拒绝；取不到返回 null；可按名注销。",
+  "slot": "使用者定义 Job bean 即进表；可换 JobRegistry 实现；已弃用的几条旁路（按组名前缀登记并在销毁时注销、JobFactory 绑定解绑）往同一张表里写，子类可覆盖 getGroupName。",
+  "check": "启动时和运行时：重名由 putIfAbsent 抛 DuplicateJobException，自动登记处转成启动失败；空名由 Assert 拦；查不到返回 null，由调用方处理。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/MapJobRegistry.java",
+    71,
+    "putIfAbsent"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/MapJobRegistry.java",
+    54,
+    "afterSingletonsInstantiated"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/JobRegistry.java",
+    43,
+    "register"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/JobRegistrySmartInitializingSingleton.java",
+    161,
+    "getGroupName"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-04",
+  "name": "按模块装载、卸载、重载作业（AutomaticJobRegistrar、DefaultJobLoader）",
+  "what": "一批作业各放在自己的子容器里，随父容器启停整批装上、摘下，单个模块可重载。",
+  "fixed": "start 对每个工厂建子容器、把其中的 Job（和步骤）登记到表里，并记下每个容器登记了哪些名字；reload 先按记录注销旧名字、关旧容器，再装新的；stop 清空。",
+  "slot": "使用者给一组 ApplicationContextFactory（每个对应一份配置资源），可换 JobLoader 实现；modular 开关或自己声明 AutomaticJobRegistrar 接入。",
+  "check": "启动时：缺 JobLoader、JobRegistry 由 Assert 拦；重名作业抛 DuplicateJobException 并让启动失败；要登记步骤而作业不是 StepLocator 抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/AutomaticJobRegistrar.java",
+    150,
+    "load"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+    116,
+    "reload"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+    197,
+    "contextToJobNames"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/ApplicationContextFactory.java",
+    26,
+    "createApplicationContext"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有「建好再登记、卸下时注销再关容器」的固定流程，但没有引用计数或排空：不等正在跑的作业；重载是先拆旧再建新，新的建失败就没有可用版本；整批清空时先关容器后注销。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z01-05",
+  "name": "每个作业模块一个继承父配置的子容器（ApplicationContextFactory、AbstractApplicationContextFactory）",
+  "what": "多份作业配置里 bean 名会撞，每份放进独立子容器，公共设施从父容器继承。",
+  "fixed": "建子容器、挂父容器、装载资源；按开关把父容器的配置和后处理器拷过来，剔除排除名单里的类型，再把指定类型的父级后处理器塞进子工厂，然后刷新。",
+  "slot": "使用者给资源（XML、配置类或包名）；可设排除类型和要带下去的后处理器类型；子类覆盖 createApplicationContext、prepareContext、prepareBeanFactory。",
+  "check": "启动时：资源类型混杂抛 IllegalArgumentException；父容器的工厂类型不对由 Assert 拦。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/AbstractApplicationContextFactory.java",
+    155,
+    "createApplicationContext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/AbstractApplicationContextFactory.java",
+    230,
+    "copyConfigurationFrom"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/GenericApplicationContextFactory.java",
+    62,
+    "allObjectsOfType"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/ClasspathXmlApplicationContextsFactoryBean.java",
+    99,
+    "getObject"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "要解决的是「每个模块要不要各起一份」，最近的是 S17：S17 按租户出现和消失挨个调各模块的建、销回调；这里按模块各起一个容器，没有租户、没有登记的回调，多出「子继承父、按类型剔除」这一步。",
+  "also": [],
+  "refine": "按模块隔离的子容器：继承什么、剔除什么由名单定"
+ },
+ {
+  "id": "Z01-06",
+  "name": "执行状态只往重处走（BatchStatus.upgradeTo、upgradeStatus）",
+  "what": "一次执行的状态会被步骤、流程、别的进程多处改，后来的成功不能盖掉先前的失败。",
+  "fixed": "枚举按轻重排序；任一方超过 STARTED 就取较重者，否则有一方是 COMPLETED 就取 COMPLETED；JobExecution、StepExecution 的 upgradeStatus 都走它。",
+  "slot": "业务代码和框架各处调 upgradeStatus 报新状态；不能扩充状态。",
+  "check": "无，仅约定：走 upgradeStatus 时退回被悄悄忽略，不报错；setStatus 可以直接改，绕过这条规则。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/BatchStatus.java",
+    100,
+    "upgradeTo"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/BatchStatus.java",
+    101,
+    "isGreaterThan"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepExecution.java",
+    258,
+    "upgradeTo"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/JobExecution.java",
+    145,
+    "upgradeTo"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "最近的是 P02：这里没有声明出来的转移图、没有事件和守卫，规则只是一个全序上的合并；不合法的走法是被忽略而不是拒绝；直接赋值可绕过。",
+  "also": [],
+  "refine": "只进不退的状态：按全序合并，适合多处并发上报同一个状态"
+ },
+ {
+  "id": "Z01-07",
+  "name": "退出码按严重度合并（ExitStatus.and）",
+  "what": "监听器、分块贡献、子流程各给一个退出结论，合成一个给流程跳转用。",
+  "fixed": "按退出码前缀定严重度（EXECUTING 最轻，依次 COMPLETED、NOOP、STOPPED、FAILED、UNKNOWN，自定义最重），取较重的码，描述拼接。",
+  "slot": "使用者在 afterStep、afterJob 或 StepContribution 里返回自定义退出码；以内置名开头就沿用那一档的严重度。",
+  "check": "无，仅约定：任何不以内置名开头的码都排在 FAILED、UNKNOWN 之上。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/ExitStatus.java",
+    151,
+    "and"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/ExitStatus.java",
+    189,
+    "severity"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/CompositeStepExecutionListener.java",
+    55,
+    "and"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepExecution.java",
+    321,
+    "and"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问的是「多个结论合成哪一个」。最近的 S25 是对资源上限各提要求取最严、提的人负责撤；这里是一次性的结论合并，没有上限、没有撤销重算。S22 是任一否决即否决，这里的结果是带自定义码的多档值。",
+  "also": [],
+  "refine": ""
+ }
+]

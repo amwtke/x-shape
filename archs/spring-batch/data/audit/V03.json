@@ -1,0 +1,607 @@
+{
+ "unit": "V03",
+ "results": [
+  {
+   "id": "Z06-04",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "TaskletStep.java:394 在 doInTransaction 里登记同步，:404-405 才拷快照，快照是在事务开始后、做事前拍的；:366-369 盖回快照并只在 ROLLED_BACK 时记回滚，:374-378 处理 UNKNOWN。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+     358,
+     379
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+     500,
+     513
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+     177,
+     189
+    ]
+   },
+   "fix": {
+    "fixed": "事务开始后、动手前拷一份 StepExecution（版本号、写入数、过滤数、提交数、执行上下文）→ 做完一批 → afterCompletion 看结果：未提交且内存已更新就用快照盖回，事务状态是已回滚时记一次回滚；STATUS_UNKNOWN 时升级为 UNKNOWN 并置停止标志。UNKNOWN 的步骤不许重启。"
+   }
+  },
+  {
+   "id": "Z07-04",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:452 进事务即拍快照并登记同步，:554-565 未提交时按快照还原并把回滚次数加一，:1297-1315 删掉新增键、放回旧值；没有可替换的位置。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     550,
+     567
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     1291,
+     1316
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractJob.java:251 execute 为 final，:273-282 校验、置状态、beforeJob、doExecute，:301-317 归类异常，:318-346 落库、afterJob、再落库、释放；只有 doExecute 一处执行主体留给子类。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+     278,
+     317
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+     115,
+     139
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+     301,
+     317
+    ]
+   }
+  },
+  {
+   "id": "Z03-02",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "贴合",
+   "why": "SimpleJob.java:119-127 按列表顺序 handleStep，非 COMPLETED 即停，:132-138 把最后一步的状态和退出码交给作业；步骤由 addStep 或 SimpleJobBuilder.java:143 登记。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+     115,
+     139
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/builder/SimpleJobBuilder.java",
+     42,
+     56
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-02",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractStep.java:223-343 的顺序与说法一致；但 close 在 :335 调用，排在 :321 最后一次落库之后，:340 只把异常挂到内存里的执行对象上。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+     236,
+     263
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+     308,
+     316
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+     291,
+     303
+    ]
+   },
+   "fix": {
+    "check": "编译器要求实现 doExecute，且 execute 不能覆盖；缺 JobRepository 时 afterPropertiesSet 启动时抛错；afterStep、close 抛错只记日志、不改变结果（close 在最后一次落库之后调用，它的异常只挂到内存里的执行对象上）。"
+   }
+  },
+  {
+   "id": "Z06-12",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractTaskletStepBuilder.java:94-137 固定为 new 步骤、enhance（:100）、填专有项和缺省、createTasklet（:126）、afterPropertiesSet；StepBuilder.java:53-167 按类型换构建器。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/AbstractTaskletStepBuilder.java",
+     100,
+     137
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/factory/SimpleStepFactoryBean.java",
+     319,
+     327
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.java",
+     445,
+     452
+    ]
+   }
+  },
+  {
+   "id": "Z09-07",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CompositeItemProcessor.java:55-61 按列表顺序接力，遇 null 返回；:78 只断言列表非空，:73 是未检查的类型转换。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemProcessor.java",
+     51,
+     63
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/ValidatingItemProcessor.java",
+     67,
+     80
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemProcessor.java",
+     71,
+     79
+    ]
+   }
+  },
+  {
+   "id": "Z09-08",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "CompositeItemWriter.java:69-71 按列表顺序把同一个 chunk 交给每个写入器，没有 try，抛错即停；:76 只断言列表非空。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemWriter.java",
+     67,
+     74
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ListItemWriter.java",
+     27,
+     34
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemWriter.java",
+     70,
+     77
+    ]
+   }
+  },
+  {
+   "id": "Z10-01",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractCursorItemReader.java:414-422 打开、:458-470 移行读取并核对行号、:381-399 归还、:493-509 定位，和说法一致；子类填 openCursor、readCursor、cleanupOnClose。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+     458,
+     475
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcCursorItemReader.java",
+     112,
+     131
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+     366,
+     373
+    ]
+   }
+  },
+  {
+   "id": "Z10-02",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractPagingItemReader.java:101-120 取页失败时计数减一、page 不进；JpaPagingItemReader.java:217-223 只在 transacted 为 true 时才给每页开事务。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractPagingItemReader.java",
+     98,
+     136
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/RepositoryItemReader.java",
+     258,
+     277
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/RepositoryItemReader.java",
+     182,
+     190
+    ]
+   },
+   "fix": {
+    "fixed": "doRead 持锁：当前页用完就调取页钩子，抛异常则计数减一、页号不进；成功才页号加一；jumpToItem 用整除和取余定位；doClose 清零。JPA 版在 transacted 开着（缺省）时每页单独开事务。"
+   }
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "RepeatTemplate.java:195-203 回调抛错进 doHandle，:290-295 只有异常处理器再抛出的才记进 deferred；:197-198 与 :403 表明 after 只在返回可继续时通知。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+     178,
+     212
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContextRepeatCallback.java",
+     65,
+     84
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+     302,
+     312
+    ]
+   },
+   "fix": {
+    "fixed": "iterate 固定：建上下文并绑到线程，通知 open；循环里通知 before、记一次数、调回调、返回可继续时通知 after，回调抛出的异常交给异常处理器，处理器再抛出的才记下并停下循环，再问完成策略和停止标志；出循环后等全部结果，有记下的异常就抛出第一个，抛到外面之前倒序 close 监听器、关闭上下文，最后恢复外层上下文。"
+   }
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "StepScope.java:95-108 锁内按需创建，:132 把销毁回调记到当前上下文；StepContext.java:126 存 HashSet，:160-176 逐个跑、收集异常后抛第一个；StepScope.java:155 无上下文即抛。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/scope/StepScope.java",
+     89,
+     112
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContext.java",
+     124,
+     135
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/scope/StepScope.java",
+     152,
+     159
+    ]
+   }
+  },
+  {
+   "id": "Z08-05",
+   "verdict": "fix",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "SynchronizationManagerSupport.java:137-146 的 release 不看计数就跑销毁回调；AbstractStep.java:371,379 和 AbstractJob.java:260,345 自己成对调用，StepScopeManager 切面在主代码里没有引用处。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+     101,
+     123
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContextRepeatCallback.java",
+     65,
+     84
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "每线程一个执行栈，register 压栈并给该执行的上下文计数加一，close 弹栈减一，减到零移除；release 先跑销毁回调（不看计数）再 close。作业、步骤的 execute 里自己成对调用（另带 StepScopeManager、JobScopeManager 两个切面，框架主代码里没有装配它们）；分块回调每轮登记两个上下文、finally 退出，没做完的 ChunkContext 放回队列下轮接着用。"
+   }
+  },
+  {
+   "id": "Z13-07",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "RepeatContextSupport.java:78-82 登记进 HashMap+HashSet，:96-124 逐个执行、记下异常后抛第一个；RepeatTemplate.java:251 在 finally 里调 close。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+     86,
+     125
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+     72,
+     83
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-08",
+   "verdict": "ok",
+   "shape": "X05",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "RepeatTemplate.java:125-137 记外层、finally 清掉再放回；:455 在 start 里绑定；TaskExecutorRepeatTemplate.java:226-245 工作线程临时绑定后清掉。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+     123,
+     141
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/TaskExecutorRepeatTemplate.java",
+     223,
+     249
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-12",
+   "verdict": "fix",
+   "shape": "X06",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "TransactionAwareProxyFactory.java:62、:67 两个构造器都是 private，:81 和 :116 的 begin、commit 虽是 protected，外部没法继承覆盖；:214-231 与 :199-204 的流程和说法一致。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+     212,
+     231
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+     149,
+     159
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+     91,
+     106
+    ]
+   },
+   "fix": {
+    "slot": "用 createTransactionalMap、createTransactionalList 等静态方法取代理，能选的只有容器种类和是否追加模式；构造器是私有的，没有可覆盖的扩展点。整个类已标记废弃。"
+   }
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "fix",
+   "shape": "X07",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "JdbcJobExecutionDao.java:285-293 版本对不上即抛；SimpleJobRepository.java:157 在更新前先 synchronizeStatus，JdbcJobExecutionDao.java:345-350 版本不同时改用库里的版本号；步骤记录只在 :177-179 的停止场合做这一步。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobExecutionDao.java",
+     275,
+     293
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+     151,
+     165
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcStepExecutionDao.java",
+     252,
+     261
+    ]
+   },
+   "fix": {
+    "what": "多个线程或进程改同一条执行记录时，靠版本号发现撞车。",
+    "fixed": "关系库实现里，更新和删除语句都带 WHERE VERSION = 旧值，更新成功后内存里版本号加一；改到 0 行就抛 OptimisticLockingFailureException。经 JobRepository.update 写作业执行记录前先回库读版本和状态：版本不同就把内存版本号换成库里的、状态只往更靠后的合并，然后再写；步骤执行记录只在作业停止中或已停止时做这一步。"
+   }
+  },
+  {
+   "id": "Z03-09",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "SimpleStepHandler.java:191-199 已完成或放弃的步骤提前返回，:202-211 数历史次数、达到上限抛 StartLimitExceededException；缺省值见 StepBuilderHelper.java:165。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+     201,
+     212
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/StepBuilderHelper.java",
+     85,
+     93
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+     203,
+     211
+    ]
+   }
+  },
+  {
+   "id": "Z06-14",
+   "verdict": "fix",
+   "shape": "X07",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "FaultTolerantStepBuilder.java:472-479 固定名单，:638-674 代理包住策略；:588-590 那条断言只在 retryPolicy 为 null 时走到。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+     472,
+     480
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+     558,
+     575
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+     586,
+     597
+    ]
+   },
+   "fix": {
+    "check": "装配时：没给 retryPolicy、给了 retryLimit 却没给可重试异常时 Assert 抛错；名单内的异常即使配成可重试或可跳过，运行时也按名单处理。"
+   }
+  },
+  {
+   "id": "Z07-06",
+   "verdict": "move",
+   "shape": "X07",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:447 开事务后，:926、:1027、:1154 在事务里跑重试；ChunkOrientedStepBuilder.java:467 只设次数和异常类型，RetryPolicy.java（spring-framework）:147-158 缺省固定 1 秒、无抖动。对照 S44 硬规则 2、5、6 做不到。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     913,
+     931
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.java",
+     460,
+     473
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "和 S44 硬规则比：重试和等待都在分块事务里做；不区分结果不明、不先查结果；缺省一次不重试，只写 retryLimit 时间隔固定、没有抖动和总时限，递增和封顶要自己给 RetryPolicy。",
+    "fixed": "容错开启时每次读、每条处理、整块写各包进一个 Retryable 由 RetryTemplate 执行；试完抛 RetryException，转给跳过策略决定跳过还是整步失败（整块写失败且可跳过时，下一个事务逐条重写找出坏条）；写在重试后事务已是 rollback-only 时不算成功。",
+    "check": "无，仅约定：重试和跳过的设置要和 faultTolerant() 写在一起；被重做的读、处理、写须可重复执行。"
+   }
+  },
+  {
+   "id": "Z07-09",
+   "verdict": "move",
+   "shape": "X07",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "FaultTolerantChunkProcessor.java:287-288 按条目钥匙开状态，:411-412 缓冲时整块输入当钥匙，:384-385 不缓冲才用一组钥匙；ChunkOrientedTasklet.java:69 缓存在 ChunkContext；间隔要靠 FaultTolerantStepBuilder.java:602 的可选 backOffPolicy。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+     268,
+     291
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+     481,
+     498
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "和 S44 硬规则比：间隔要自己给 backOffPolicy，没有缺省的递增和抖动；在事务型步骤里重做，不区分结果不明；次数记在重试上下文缓存里，不随执行记录落库。",
+    "fixed": "缓冲时输入块缓存在分块上下文里；处理按条目钥匙、整块写按输入块（不缓冲时按一组条目钥匙）开 RetryState，异常需回滚就抛出去，下次执行按钥匙取回次数；一组钥匙里任一个不能再试就整批不试；试尽走 recovery（跳过或扫描）。"
+   }
+  },
+  {
+   "id": "Z07-07",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S46",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:935-940 带累计跳过数问策略，:1101 用 -1 只探测类别；LimitCheckingExceptionHierarchySkipPolicy.java:43-51 超额抛异常，:35 断言上限大于 0；没有转存和重投。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     933,
+     942
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/LimitCheckingExceptionHierarchySkipPolicy.java",
+     40,
+     53
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/LimitCheckingExceptionHierarchySkipPolicy.java",
+     32,
+     39
+    ]
+   }
+  },
+  {
+   "id": "Z12-04",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S46",
+   "fit": "部分",
+   "why": "SimpleMailMessageItemWriter.java:86-90 和 MimeMessageItemWriter.java:93-97 对每个失败项调一次 handle；DefaultMailErrorHandler.java:44 直接抛；框架不计数。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/mail/SimpleMailMessageItemWriter.java",
+     82,
+     92
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/mail/DefaultMailErrorHandler.java",
+     41,
+     48
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-04",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S46",
+   "fit": "部分",
+   "why": "RethrowOnThresholdExceptionHandler.java:78-85 按类型取带额度的键、上下文计数、超额再抛，:34 未配到的额度为 0；SimpleLimitExceptionHandler.java:46-58 在 afterPropertiesSet 里落额度。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/RethrowOnThresholdExceptionHandler.java",
+     76,
+     94
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/SimpleLimitExceptionHandler.java",
+     46,
+     59
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/RethrowOnThresholdExceptionHandler.java",
+     79,
+     88
+    ]
+   }
+  }
+ ]
+}

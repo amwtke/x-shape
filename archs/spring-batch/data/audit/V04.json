@@ -1,0 +1,591 @@
+{
+ "unit": "V04",
+ "results": [
+  {
+   "id": "Z01-06",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "BatchStatus.java:100-109 按轻重取状态；StepExecution.java:257-259、JobExecution.java:145 的 upgradeStatus 走它，SimpleJob.java:136、各 DAO 的 synchronizeStatus 是调用处；setStatus 另有多处直接赋值。没有转移图和守卫。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/BatchStatus.java",
+     100,
+     109
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+     132,
+     139
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "贴合",
+   "why": "SimpleFlow.java:149-174 是状态循环，:209-232 匹配转移，:269-318 校验缺起点、缺终态、目标缺失；扩展点是 State 与 JobExecutionDecider。AbstractFlowParser.java:202、:338 另有 XML 路径的两项检查，原 check 没写。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+     149,
+     174
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/DecisionState.java",
+     32,
+     40
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+     280,
+     292
+    ]
+   },
+   "fix": {
+    "check": "启动时：无起点、无终态、指向不存在的状态、终态带下一步都抛错；XML 声明另查不可达元素和同一元素上重复的匹配模式；运行时：退出码匹配不到任何转移抛 FlowExecutionException。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z04-01",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "S54",
+   "fit": "部分",
+   "why": "TaskExecutorJobLauncher.java:105-177 是认出与处置。原 check 漏了两样：建表脚本有 JOB_INST_UN unique (JOB_NAME, JOB_KEY)，AbstractJobRepositoryFactoryBean.java:62、:219 让 create* 走可序列化隔离的新事务；续跑这条路上 SimpleJobRepository.java:96-107 建执行时不带状态条件。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+     126,
+     147
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/DefaultJobKeyGenerator.java",
+     32,
+     46
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+     130,
+     143
+    ]
+   },
+   "fix": {
+    "check": "运行时：上面每一种不许的情况各抛一种受检异常（已在运行、实例已完成、不可重启、参数非法）。新实例靠建表脚本里 (JOB_NAME, JOB_KEY) 的唯一约束收口，建记录的方法缺省在可序列化隔离的新事务里跑；对已有实例续跑时，查上次结局和建新执行是先后两步。",
+    "gap": "处置是写死的一串判断，不是声明的一张表。唯一约束只管实例的新建；续跑时查上次状态（TaskExecutorJobLauncher.java:105-164）和新建执行（177）是先后两步，新建执行不带状态条件，卡上要求查和登记一步做完，照搬时要自己用条件写入认领。做完的再来是拒绝，没有「回上次结果」这种处置。键由业务参数算出，记录不过期。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z06-11",
+   "verdict": "move",
+   "shape": "X15",
+   "variant": "S33",
+   "fit": "部分",
+   "why": "JobStep.java:110-118：执行上下文里有参数就用，没有就算出放进去，再启动子作业。这是发起方在固定重跑时用的键，S54 卡写明发起方归 S33；认重与处置在 Z04-01。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/JobStep.java",
+     109,
+     128
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/DefaultJobParametersExtractor.java",
+     54,
+     75
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/JobStep.java",
+     56,
+     65
+    ]
+   },
+   "fix": {
+    "gap": "只做到「重跑沿用同一份参数」。参数在启动子作业前只放进内存里的执行上下文（JobStep.java:115），随步骤收尾落库（AbstractStep.java:293），卡上要求先落盘再动手，要做到这点业务得自己先存；没有完成记录，也没有启动时扫描重放，重跑由父作业重启带起。认出上次并处置在接收方（Z04-01）。"
+   }
+  },
+  {
+   "id": "Z07-01",
+   "verdict": "ok",
+   "shape": "X09",
+   "variant": "P03",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:445-470 按块开事务循环，:831-842 查停止；DefaultChunkProcessor.java:71-85 是读进来的块过处理器再写出；:374 断言块大小。节点固定三个，没有连线和队列。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     443,
+     470
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/DefaultChunkProcessor.java",
+     71,
+     85
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     371,
+     378
+    ]
+   }
+  },
+  {
+   "id": "Z01-04",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "DefaultJobLoader.java:116-131 先注销旧名字、关旧容器再装新的，:146-197 记下每个容器登记的名字。:247 实际要求的是 ListableStepLocator，原 check 写成 StepLocator。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+     116,
+     137
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/GenericApplicationContextFactory.java",
+     58,
+     71
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+     243,
+     253
+    ]
+   },
+   "fix": {
+    "check": "启动时：缺 JobLoader、JobRegistry 由 Assert 拦；重名作业抛 DuplicateJobException 并让启动失败；配了步骤登记表而作业不是 ListableStepLocator 抛 UnsupportedOperationException。"
+   }
+  },
+  {
+   "id": "Z04-02",
+   "verdict": "fix",
+   "shape": "X10",
+   "variant": "S55",
+   "fit": "部分",
+   "why": "SimpleJobOperator.java:341-345 置 STOPPING 加结束时间落库，SimpleJobRepository.java:158-162 当场升为 STOPPED，StoppableStep.java:28-32 缺省也直接写 STOPPED；执行方在 SimpleStepHandler.java:81、TaskletStep.java 事务前后查看。原 gap 没写「已停」由停止方写。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+     333,
+     346
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/StoppableStep.java",
+     28,
+     35
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+     333,
+     340
+    ]
+   },
+   "fix": {
+    "gap": "卡上要求停止接口只记「请停」、「已停」由执行方退出时写；这里 stop 返回时记录已是 STOPPED（SimpleJobRepository.java:158-162、StoppableStep.java:28-32），此时执行方可能还在做当前这一块，业务要确认真停了得另外判断执行方已退出。没有「到时限还没停再升级」这一步，也没有停止原因和请求人的字段。检查点之间的间隔由块大小和单条处理时长决定，没有上限声明。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z13-06",
+   "verdict": "ok",
+   "shape": "X10",
+   "variant": "S55",
+   "fit": "部分",
+   "why": "RepeatTemplate.java:157-163、:189、:203 之后查 isMarkedComplete，沿父链向上；RepeatContextSupport.java:55-58 只置位不撤销；RepeatSynchronizationManager.java:81-87 给业务置位。只在进程内。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+     153,
+     164
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+     50,
+     58
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-11",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "SplitState.java:96-118 每个子流程一个 FutureTask 交执行器，:125-145 全部取回、抛第一个异常、按最大值合并；切分清单由装配写定。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+     125,
+     149
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/builder/FlowBuilder.java",
+     625,
+     640
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+     109,
+     117
+    ]
+   }
+  },
+  {
+   "id": "Z07-12",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:651-673 逐条读并提交任务，:677-687 按提交顺序 get 后整块写，中断分支才取消任务；:616 断言执行器非空。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     650,
+     687
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     961,
+     977
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     614,
+     621
+    ]
+   }
+  },
+  {
+   "id": "Z07-13",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "AsyncItemProcessor.java:83-99 包成 FutureTask 交执行器，AsyncItemWriter.java:72-94 逐个 get 后交委托写出；:54 执行器缺省是 SyncTaskExecutor，原 slot 没说。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemWriter.java",
+     70,
+     95
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemProcessor.java",
+     81,
+     100
+    ],
+    "check": null
+   },
+   "fix": {
+    "slot": "各包一个委托 ItemProcessor、ItemWriter；要并发得给处理器包装换 TaskExecutor，缺省是同步执行器。"
+   }
+  },
+  {
+   "id": "Z07-14",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ChunkTaskExecutorItemWriter.java:84-99 每块一个 FutureTask 提交即返回，:130-155 afterStep 全部取回后累加并裁定；没有完成回调和超时。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+     130,
+     156
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/DefaultChunkProcessor.java",
+     71,
+     85
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z08-01",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "PartitionStep.java:118 切分分发，:128 补上历次已成功分片后汇总，:132-134 不成功抛错；SimpleStepExecutionSplitter.java:158-178 重跑时向分区器重新取份名，份名清单没有单独落库。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+     111,
+     135
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimplePartitioner.java",
+     27,
+     34
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+     128,
+     135
+    ]
+   }
+  },
+  {
+   "id": "Z14-02",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ChunkMessageChannelItemWriter.java:217-238 按在途数循环收应答并记下最后一个错误，:170-174 超时置 FAILED，:186-197 两个计数随上下文存取。",
+   "cite": {
+    "fixed": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+     217,
+     238
+    ],
+    "slot": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+     200,
+     211
+    ],
+    "check": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+     168,
+     176
+    ]
+   }
+  },
+  {
+   "id": "Z14-04",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "分块侧 ChunkMessageChannelItemWriter.java:390-416 按通道缓存路由器、按作业实例号分队列，键没有队列时现建；分片侧 MessageChannelPartitionHandler.java:124 每个实例订阅、:129-138 对不上才告警。原 fixed、check 把两侧写成一样。",
+   "cite": {
+    "fixed": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+     394,
+     416
+    ],
+    "slot": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+     109,
+     126
+    ],
+    "check": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+     129,
+     138
+    ]
+   },
+   "fix": {
+    "fixed": "分块侧：每个应答通道只订阅一次（按通道缓存路由器），应答按作业实例号放进该键的阻塞队列（没有就现建），等的人只从自己键的队列取，步骤关闭时摘掉。分片侧：每个处理器实例初始化时订阅应答通道，按「作业执行号:步骤名」这个关联号放进发请求前建好的队列，对不上的记警告丢弃，结束时摘掉。",
+    "check": "运行时：分块应答没带作业实例号、分片应答的关联号没人等，只记警告。工作端没带回键没有别的检查。"
+   }
+  },
+  {
+   "id": "Z14-05",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ChunkProcessorChunkRequestHandler.java:72-82 按处理结果回成功或失败应答，:99-110 终局异常、以及非容错处理器的任何异常都回失败，容错处理器的其它异常原样抛出。原 fixed 漏了非容错那一支。",
+   "cite": {
+    "fixed": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkProcessorChunkRequestHandler.java",
+     64,
+     83
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/DefaultChunkProcessor.java",
+     71,
+     85
+    ],
+    "check": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/RemoteChunkingWorkerBuilder.java",
+     97,
+     105
+    ]
+   },
+   "fix": {
+    "fixed": "取请求里的 StepContribution，交给 ChunkProcessor；成功回成功应答；跳过超限等终局异常、以及非容错处理器抛的任何异常回失败应答；容错处理器抛的其它异常原样抛出，交给消息中间件重投。"
+   }
+  },
+  {
+   "id": "Z14-06",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "MessageChannelPartitionHandler.java:235-262 逐分片发请求后按两种方式收结果、finally 摘队列；:312-316 轮询方式的超时走 Future.get，缺省不限时，原 check 只写了应答通道那一种。",
+   "cite": {
+    "fixed": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+     235,
+     262
+    ],
+    "slot": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+     109,
+     126
+    ],
+    "check": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/RemotePartitioningManagerStepBuilder.java",
+     277,
+     284
+    ]
+   },
+   "fix": {
+    "check": "启动时：缺步骤名或发送模板断言失败；builder 不许再设 partitionHandler（抛异常）。运行时：走应答通道时收不到抛 MessageTimeoutException；走轮询仓库时只有设了 timeout 才超时，缺省一直等。"
+   }
+  },
+  {
+   "id": "Z14-08",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "RemoteStep.java:85-97 建工作步骤记录、只发步骤名和执行号、轮询到不在跑后抄回上下文与状态；:50 超时缺省 -1。",
+   "cite": {
+    "fixed": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+     82,
+     98
+    ],
+    "slot": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+     60,
+     67
+    ],
+    "check": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+     51,
+     61
+    ]
+   }
+  },
+  {
+   "id": "Z14-09",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "StepExecutionRequestHandler.java:51-77 取记录、经 StepLocator 取步骤执行，异常记成状态后照常返回；找不到时 :54、:60 直接抛。",
+   "cite": {
+    "fixed": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+     51,
+     76
+    ],
+    "slot": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/BeanFactoryStepLocator.java",
+     25,
+     37
+    ],
+    "check": [
+     "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+     52,
+     61
+    ]
+   }
+  },
+  {
+   "id": "Z06-05",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "TaskletStep.java:398 建增量、:445 在 finally 里 apply；StepExecution.java:314-322 写死累加项。延后的只有计数和退出状态。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepExecution.java",
+     314,
+     322
+    ],
+    "slot": [
+     "spring-batch-samples/src/main/java/org/springframework/batch/samples/chunking/local/LocalChunkingJobConfiguration.java",
+     88,
+     100
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z07-11",
+   "verdict": "move",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "FaultTolerantChunkProcessor.java:428-455 写完后统一回调再清空；ChunkOrientedTasklet.java:73-74 显示处理和 postProcess 都在步骤事务里、提交之前。兑现点不在提交后，和卡的验收「回滚则处理函数不被调用」不同。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+     432,
+     455
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/listener/CompositeSkipListener.java",
+     55,
+     62
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+     443,
+     451
+    ]
+   },
+   "fix": {
+    "gap": "回调在写完之后、事务提交之前发出（ChunkOrientedTasklet.java:73-74），提交不成时回调已经发生过，监听器里做不受事务管的动作要自己判重。监听器抛错直接让步骤失败，没有卡上的延后重试和死信。"
+   }
+  },
+  {
+   "id": "Z10-09",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "MongoItemWriter.java:203-206 有事务只进缓冲，:298-320 首次绑定时登记同步，beforeCommit 写、afterCompletion 解绑。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+     297,
+     320
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+     214,
+     223
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z13-11",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "TransactionAwareBufferedWriter.java:82-102 首次写时绑缓冲并登记同步，:104-121 提交前写出、没写全抛错，有待关闭则调回调。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+     86,
+     102
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+     575,
+     582
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+     108,
+     117
+    ]
+   }
+  }
+ ]
+}

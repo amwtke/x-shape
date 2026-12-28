@@ -1,0 +1,439 @@
+{
+ "unit": "V01",
+ "results": [
+  {
+   "id": "Z03-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "AbstractJob.java:273 在 doExecute 之前调 validate，TaskExecutorJobLauncher.java:111、168 另有两处；缺省值在 AbstractJob.java:69。框架里叶子实现只有 DefaultJobParametersValidator，Composite 在 :47-50 断言清单非空。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+     271,
+     285
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/DefaultJobParametersValidator.java",
+     99,
+     109
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/CompositeJobParametersValidator.java",
+     43,
+     51
+    ]
+   }
+  },
+  {
+   "id": "Z04-05",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "CommandLineJobOperator.java:163-164 的 stop 直接返回 0 或 1，不调 exitCodeMapper；:194、224、249 等处才调 intValue。SimpleJvmExitCodeMapper.java:34-37 预置四行，:74 查不到返回 1。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/CommandLineJobOperator.java",
+     187,
+     200
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJvmExitCodeMapper.java",
+     32,
+     42
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "命令行入口的 start、startNextInstance、restart、abandon、recover 执行完后取 ExitStatus.getExitCode，调 intValue 换成进程退出码；stop 不经过映射器，按停止信号是否发出返回 0 或 1；这些操作里抛异常返回 1。缺省实现查一张可追加的表（预置 COMPLETED 为 0，FAILED 为 1，作业未给出、找不到作业为 2），表里没有的返回 1。"
+   }
+  },
+  {
+   "id": "Z05-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "SimpleJobRepository.java:99-101、140-144 先写记录再写上下文，:212-227 逐层删；AbstractJobRepositoryFactoryBean.java:71-89 是四个抽象工厂方法，关系库与 Mongo 两套实现；:173 启动断言，DAO 可选方法 default 抛 UnsupportedOperationException（如 StepExecutionDao.java:28-29）。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+     211,
+     228
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/MongoJobRepositoryFactoryBean.java",
+     101,
+     114
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+     171,
+     181
+    ]
+   }
+  },
+  {
+   "id": "Z06-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "Step.java:37-67：execute 必填，另三个是 default；SimpleStepHandler.java:127 只经接口调用，:191-210 用 isAllowStartIfComplete 决定跳过、用 getStartLimit 超限抛异常。原文里「归别的分区」是清点用语，读者看不懂。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+     112,
+     128
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/FlowStep.java",
+     83,
+     100
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+     201,
+     212
+    ]
+   },
+   "fix": {
+    "fixed": "作业经 SimpleStepHandler 只通过 Step 调用：同一任务再次提交时，上次已完成且 isAllowStartIfComplete 为 false 的步骤跳过；执行次数达到 getStartLimit 时抛异常；其余情况调 execute(stepExecution) 做事。"
+   }
+  },
+  {
+   "id": "Z09-01",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java:116 处理器字段缺省是原样返回的 lambda，所以处理器可以不配，原文写成三个都要实现；:878-880 读到 null 结束，:976-977 处理返回 null 记过滤。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+     875,
+     889
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ListItemReader.java",
+     43,
+     50
+    ],
+    "check": null
+   },
+   "fix": {
+    "slot": "实现 ItemReader.read 和 ItemWriter.write；ItemProcessor.process 按需给，步骤没配处理器时条目原样传给写入器。现成的有列表、迭代器、队列、函数式接口适配、脚本等实现。",
+    "gap": "三个接口各只有一个必填方法，接口里没有可选操作和缺省行为（只有步骤给处理器配了原样返回的缺省）；null 的含义只靠接口注释约定。"
+   }
+  },
+  {
+   "id": "Z09-12",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "AbstractMethodInvokingDelegator.java:150-153 没配 arguments 时只要名字相同就通过，参数类型到调用时才对；HippyMethodInvoker.java:46-69 按类型装配实参、装不满抛异常。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/adapter/AbstractMethodInvokingDelegator.java",
+     98,
+     120
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/adapter/PropertyExtractingDelegatingItemWriter.java",
+     39,
+     55
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/adapter/AbstractMethodInvokingDelegator.java",
+     122,
+     129
+    ]
+   },
+   "fix": {
+    "fixed": "启动时核对目标类有同名方法（配了 arguments 时连个数和类型一起核对）；调用时反射找最贴近的方法（实参顺序可打乱、可多给），业务异常原样抛出。写入适配器逐条调用。",
+    "check": "启动时 afterPropertiesSet 查方法存在；没配 arguments 时只查名字，参数对不上要到调用时才抛 IllegalArgumentException。"
+   }
+  },
+  {
+   "id": "Z09-13",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "ValidatingItemProcessor.java:68-79 按 filter 决定返回 null 还是抛；SpringValidator.java:35-38 对不支持的类型也抛 ValidationException，因此 filter=true 时同样走过滤分支，原文只写了抛错。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/ValidatingItemProcessor.java",
+     66,
+     80
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/BeanValidatingItemProcessor.java",
+     46,
+     54
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/SpringValidator.java",
+     33,
+     47
+    ]
+   },
+   "fix": {
+    "check": "启动时查 validator 非空；SpringValidator 遇到不支持的类型运行时抛 ValidationException，filter=true 时它和校验不过一样变成过滤掉，所以装配时要确认校验器支持条目类型。"
+   }
+  },
+  {
+   "id": "Z12-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "贴合",
+   "why": "JsonObjectReader.java:28-59 只有 read 必填，其余三个 default；JsonItemReader.java:103、124、129、134 原样转调；Jackson 与 Gson 两个实现在 open 里断言数组开头。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/json/JsonItemReader.java",
+     106,
+     125
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/json/JacksonJsonObjectReader.java",
+     85,
+     96
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/json/JacksonJsonObjectReader.java",
+     75,
+     82
+    ]
+   }
+  },
+  {
+   "id": "Z12-05",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "MappingLdifReader.java:135-142 打开后取掉 recordsToSkip 条并交回调，:156 调 mapRecord；两个接口在框架里没有实现，MappingLdifReaderBuilder.java:166 断言 RecordMapper 非空。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ldif/MappingLdifReader.java",
+     135,
+     143
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ldif/RecordMapper.java",
+     20,
+     29
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ldif/builder/MappingLdifReaderBuilder.java",
+     164,
+     172
+    ]
+   }
+  },
+  {
+   "id": "Z13-13",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S01",
+   "fit": "部分",
+   "why": "MethodInvokerUtils.java 有按名（:45）、按接口（:87）、按注解（:107）、单参数（:175）四种，原文漏了按名；:117 无参方法不核对参数；SimpleMethodInvoker.java:82-84 把调用异常包成 IllegalArgumentException。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/MethodInvokerUtils.java",
+     155,
+     167
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/listener/AbstractListenerFactoryBean.java",
+     89,
+     109
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/MethodInvokerUtils.java",
+     113,
+     131
+    ]
+   },
+   "fix": {
+    "fixed": "按接口、方法名、注解或单参数几种方式找方法，同一注解超过一个方法就报错；带参数的注解方法核对个数和类型，无参的放行；包成 SimpleMethodInvoker，调用时穿过代理取目标对象。方法里抛出的异常会包成 IllegalArgumentException，按异常类型分类的地方要看 cause。"
+   }
+  },
+  {
+   "id": "Z01-03",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "MapJobRegistry.java:53-63 启动后登记全部 Job bean，:71-73 重名抛 DuplicateJobException，:85 取不到返回 null，:78 可注销；JobFactoryRegistrationListener.java:50、64 是弃用的绑定解绑旁路。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/MapJobRegistry.java",
+     53,
+     64
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/JobRegistrySmartInitializingSingleton.java",
+     133,
+     151
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/MapJobRegistry.java",
+     66,
+     75
+    ]
+   }
+  },
+  {
+   "id": "Z09-09",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "部分",
+   "why": "ClassifierCompositeItemWriter.java:47-59 用 LinkedHashMap 分组后各写一次，Processor :42 逐条选；缺省分类器 ClassifierSupport(null)（:30）返回 null，没有无人认领的处理。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ClassifierCompositeItemWriter.java",
+     44,
+     61
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ClassifierCompositeItemProcessor.java",
+     40,
+     54
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z11-08",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S02",
+   "fit": "贴合",
+   "why": "PatternMatcher.java:33-34 键倒序排，:193-202 第一个匹配生效、无匹配抛 IllegalStateException；PatternMatchingCompositeLineMapper.java:50-51 启动断言两表非空。并入的 PatternMatcher 就是这段查找本身，框架里只有这两处使用。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/PatternMatcher.java",
+     188,
+     205
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/PatternMatchingCompositeLineMapper.java",
+     56,
+     68
+    ],
+    "check": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/PatternMatchingCompositeLineMapper.java",
+     48,
+     55
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z01-01",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "BatchRegistrar.java:64-68 校验注解在场，:73-87 按已有同名 bean、JDBC、Mongo、免存储的次序定一次；:99-103 的两个引用无条件添加，其余引用先查 bean 存在，与原文「多数可选」一致。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/annotation/BatchRegistrar.java",
+     72,
+     89
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/annotation/BatchRegistrar.java",
+     106,
+     119
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/annotation/BatchRegistrar.java",
+     63,
+     70
+    ]
+   }
+  },
+  {
+   "id": "Z02-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "CoreNamespaceUtils.java:62-67 固定五项逐个「缺了才注册」，:106、:116 比较器只按 bean 名判断；各顶层解析器入口调用它（如 JobParser.java:73）。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespaceUtils.java",
+     62,
+     77
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespaceUtils.java",
+     104,
+     117
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z04-04",
+   "verdict": "ok",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "SimpleJobOperator.java:186-192 有递增器时忽略传入参数改走 startNextInstance，:265 断言、:271-283 取上次参数调 getNext、:279 抛 IllegalStateException。并入的 Z03-06 就是这里调用的接口及两个实现。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+     269,
+     290
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/RunIdIncrementer.java",
+     40,
+     57
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+     263,
+     270
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z05-07",
+   "verdict": "fix",
+   "shape": "X01",
+   "variant": "S03",
+   "fit": "部分",
+   "why": "setSerializer 只在关系库一侧（JdbcExecutionContextDao.java:119）；MongoExecutionContextDao.java:40-48 直接读映射后的键值表，不经过序列化器，原文没有限定范围。",
+   "cite": {
+    "fixed": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcExecutionContextDao.java",
+     213,
+     222
+    ],
+    "slot": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/DefaultExecutionContextSerializer.java",
+     103,
+     116
+    ],
+    "check": [
+     "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/DefaultExecutionContextSerializer.java",
+     70,
+     81
+    ]
+   },
+   "fix": {
+    "fixed": "关系库的上下文 DAO 写时调 serialize、读时调 deserialize，当前只有配置的那一个生效；Mongo 的上下文 DAO 直接存键值表，不经过它。"
+   }
+  }
+ ]
+}

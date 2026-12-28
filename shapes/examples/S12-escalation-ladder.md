@@ -70,7 +70,7 @@ list_for_each_entry_safe(scmd, next, work_q, eh_entry) {
 - 以主机复位一级为例，它的最后一行 `return scsi_eh_test_devices(...)`，由 `drivers/scsi/scsi_error.c:1517` 的 `list_empty` 给出结果，返回「`work_q` 是否已空」：以目标检查为准，不以复位回调自报的 `SUCCESS` 为准（固定流程第 5 步，R4）。
 - `rtn == SUCCESS` 只是把命令挪到 `check_list` 等检查；`FAST_IO_FAIL` 直接 `scsi_eh_finish_cmd`，不再往上走，是「放弃」（固定流程第 4 步，R3）；其余都是「未解决」，什么也不做，由上面的嵌套 `if` 升级。
 - 最后一个分支 `scsi_eh_offline_sdevs(work_q, done_q)` 不再返回是否恢复，它把还留在 `work_q` 的命令对应的设备置为 `SDEV_OFFLINE`，是终局（固定流程第 7 步，R5）。
-- 全局预算由 `eh_deadline` 持有：`scsi_eh_test_devices` 在 `try_stu` 为 0 时先看 `scsi_host_eh_past_deadline`，超过就把命令推回 `work_q` 并跳出（`drivers/scsi/scsi_error.c:1491-1493`，固定流程第 8 步，R6）。
+- 全局预算由 `eh_deadline` 持有：`scsi_eh_test_devices` 在 `try_stu` 为 0 时先看 `scsi_host_eh_past_deadline`，超过就把命令推回 `work_q` 并跳出（`drivers/scsi/scsi_error.c:1491-1493`，固定流程第 8 步，R6）。它只在命令之间看，在途的那条命令按自己的时限跑完；卡上要求正在跑的那一次也按总时限掐断，这一点内核没做到。
 
 ## 2. 业务这边：一个实现者写了什么
 <!-- src: drivers/scsi/qlogicfas.c:188-201 -->

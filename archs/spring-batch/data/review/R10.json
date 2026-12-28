@@ -1,0 +1,21 @@
+{
+ "shape": "X10",
+ "verdicts": [
+  {
+   "id": "Z01-04",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "AutomaticJobRegistrar.java:143-160 start 逐个 load、129-134 stop 调 clear；DefaultJobLoader.java:116-135 reload 先注销旧名字再关旧容器后装新的，105-111 clear 先关容器后注销。上线和摘除流程、扩展点（ApplicationContextFactory、JobLoader）、启动时检查都在，缺的是排空。",
+   "gap": "没有引用计数或排空，不等正在跑的作业；重载先拆旧再建新，新的建失败就没有可用版本；clear 先关容器后注销，中间能查到已关容器里的作业；建子容器期间可能已被自动登记（150 行的 autoRegistrationDetected），不保证建完才可见。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "grep SmartLifecycle|DisposableBean|@PreDestroy|unregister(|destroy()|drain|awaitTermination|refCount|release()|subscribe|forget|addShutdownHook 于各模块 src/main：看了 AutomaticJobRegistrar、DefaultJobLoader 正文；JobRegistrySmartInitializingSingleton、JobFactoryRegistrationListener、MapJobRegistry 的登记/注销已记 Z01-03；各 release() 是作用域上下文或信号量；ReplyRouter 只订阅、按键摘队列（Z14-04）；samples 里的 destroy 是示例自己的清理。没有新的发布下线机制。",
+  "协作式停止（尺度同 R11 移来的 Z04-02）：grep STOPPING|isStopping|terminateOnly|Stoppable|JobInterruptedException|checkInterrupted|interrupt()|InterruptedException|.stop(|volatile stop 全部命中逐行看过：请求方（SimpleJobOperator、CommandLineJobRunner -stop、CommandLineJobOperator、JobExecutionShutdownHook）和检查点（TaskletStep、ChunkOrientedStep、AbstractStep、SimpleStepHandler、JobFlowExecutor、SystemCommandTasklet）都是同一段流程，已在 Z04-02、Z06-07、Z03-12、Z06-09 账上；ChunkTaskExecutorItemWriter、两个 RequestHandler 只是转结果。没有另一套独立机制，不补。",
+  "账上另有两条停止类记在 OUT，不在本单元：Z03-12（作业和流程层的传递，应和 Z04-02 合并）、Z13-06（RepeatContext 的 terminateOnly，是进程内让循环提前结束，建议同归协作式停止或并入）。",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的 51 个文件去注释和 import 后按上述痕迹加 register(|close()|refresh( 搜：2 个命中（MicrometerMetrics 注册指标、StepExecutionConverter 复制 terminateOnly 字段），都不是。"
+ ],
+ "refinements": []
+}

@@ -1,0 +1,421 @@
+[
+ {
+  "id": "Z11-01",
+  "name": "记录分界策略 RecordSeparatorPolicy",
+  "what": "一条记录可能跨多个物理行（引号没闭合、续行符、结束后缀、JSON 大括号），由策略判断记录到哪里结束。",
+  "fixed": "FlatFileItemReader 读到一行后循环问 isEndOfRecord，没结束就 preProcess、接下一行，结束后 postProcess；文件读完记录还不完整且有内容就抛 FlatFileParseException。",
+  "slot": "实现 RecordSeparatorPolicy 的三个方法，setRecordSeparatorPolicy 或构造器链 recordSeparatorPolicy 设入；自带 Simple、Default、Suffix、Json 四种。",
+  "check": "编译器要求实现三个方法；判断写错在运行时表现为记录残缺异常或超过上限异常。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    379,
+    "isEndOfRecord"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/separator/RecordSeparatorPolicy.java",
+    28,
+    "isEndOfRecord"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    422,
+    "postProcess"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/separator/DefaultRecordSeparatorPolicy.java",
+    19,
+    "DefaultRecordSeparatorPolicy"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-02",
+  "name": "单条记录拼接上限 maxLinesPerRecord / maxBytesPerRecord",
+  "what": "没闭合的引号或括号会让读取器一直往后拼，给单条记录的拼接设行数和长度上限。",
+  "fixed": "每接一个续行就累加行数、预估拼接后长度，超过任一上限立即抛 FlatFileParseException，说明超了哪一项、用哪个方法调大，不截断。",
+  "slot": "setMaxLinesPerRecord、setMaxBytesPerRecord 或构造器链同名方法改数值；默认 1000 行、1048576。",
+  "check": "启动时：两个 setter 断言为正数；运行时：超限抛异常。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    397,
+    "maxLinesPerRecord"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    408,
+    "maxBytesPerRecord"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    195,
+    "setMaxLinesPerRecord"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S49",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-03",
+  "name": "读取器打开方式 BufferedReaderFactory",
+  "what": "文本与带自定义行结束符的文件，底层怎样切出「一行」不一样。",
+  "fixed": "FlatFileItemReader.doOpen 在资源存在且可读后调 create(resource, encoding)，之后只按 BufferedReader 读行。",
+  "slot": "实现 create，setBufferedReaderFactory 设入；自带 Default 和 SimpleBinary（自定义行结束符）。",
+  "check": "编译器要求实现 create；其余无，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    351,
+    "bufferedReaderFactory"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/BufferedReaderFactory.java",
+    32,
+    "create"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/SimpleBinaryBufferedReaderFactory.java",
+    29,
+    "BufferedReaderFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-04",
+  "name": "行映射接口 LineMapper",
+  "what": "一行文本怎样变成业务对象，由可换的映射器决定。",
+  "fixed": "FlatFileItemReader.doRead 取一条记录，调 mapLine(line, lineNumber)；抛出的任何异常统一包成带行号和原文的 FlatFileParseException。",
+  "slot": "实现 mapLine，构造读取器时传入；自带 Default、Json、PassThrough、按模式组合四种。",
+  "check": "启动时：构造器断言 LineMapper 非空；运行时：映射异常被包装抛出。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    265,
+    "mapLine"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/LineMapper.java",
+    34,
+    "mapLine"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+    268,
+    "FlatFileParseException"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/JsonLineMapper.java",
+    49,
+    "LineMapper"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-05",
+  "name": "分词器把各种行格式切成 FieldSet（LineTokenizer / AbstractLineTokenizer）",
+  "what": "分隔符、定宽、正则三类行格式，切完都变成同一种 FieldSet，后面的映射只认 FieldSet。",
+  "fixed": "AbstractLineTokenizer.tokenize 固定：空行当空串、调 doTokenize、非严格模式按字段名个数补齐或截掉、个数不符抛 IncorrectTokenCountException、经 FieldSetFactory 造 FieldSet。",
+  "slot": "继承 AbstractLineTokenizer 实现 doTokenize，或直接实现 LineTokenizer；自带 Delimited、FixedLength、Regex。",
+  "check": "编译器要求实现 doTokenize；启动时：分隔符、列范围和字段名有断言；运行时：字段个数或行长不符抛异常（strict）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/AbstractLineTokenizer.java",
+    103,
+    "doTokenize"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/AbstractLineTokenizer.java",
+    121,
+    "doTokenize"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/AbstractLineTokenizer.java",
+    116,
+    "IncorrectTokenCountException"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/LineTokenizer.java",
+    23,
+    "tokenize"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/DelimitedLineTokenizer.java",
+    127,
+    "doTokenize"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-06",
+  "name": "字段集到对象的映射 FieldSetMapper（DefaultLineMapper 两段组装）",
+  "what": "切好的字段怎样装进数组、记录类或 JavaBean。",
+  "fixed": "DefaultLineMapper 固定两步：tokenizer.tokenize 后交给 fieldSetMapper.mapFieldSet；构造器链按目标类型是不是 record 选 Record 或 BeanWrapper 映射器。",
+  "slot": "实现 mapFieldSet；自带 Array、PassThrough、Record、BeanWrapper。",
+  "check": "启动时：DefaultLineMapper.afterPropertiesSet 断言两个组件都设了，构造器链缺任一或同时给 targetType 和映射器就报错；运行时：绑定错误抛 BindException。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/DefaultLineMapper.java",
+    33,
+    "mapFieldSet"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/FieldSetMapper.java",
+    26,
+    "mapFieldSet"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/DefaultLineMapper.java",
+    46,
+    "Assert"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/builder/FlatFileItemReaderBuilder.java",
+    547,
+    "RecordFieldSetMapper"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-07",
+  "name": "列名到属性名的模糊匹配缓存（BeanWrapperFieldSetMapper）",
+  "what": "列名和属性名写法略有差异时按编辑距离找属性，算过的对应关系按（类, 距离上限）留下，下一行直接用。",
+  "fixed": "先查缓存里的对应关系，没有的键才逐级放大距离去匹配，唯一候选才采纳，两个键指向同一属性就报错，算完整张写回缓存。",
+  "slot": "无填充扩展点；只能用 setDistanceLimit（0 表示关掉匹配）和 setStrict 调行为。",
+  "check": "运行时：重复匹配抛 NotWritablePropertyException；严格模式下绑不上的字段报错。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/BeanWrapperFieldSetMapper.java",
+    237,
+    "propertiesMatched"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/BeanWrapperFieldSetMapper.java",
+    264,
+    "replace"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/BeanWrapperFieldSetMapper.java",
+    305,
+    "PropertyMatches"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "固定流程对得上；填充函数写死在类里不是扩展点；同一个键不保证只算一次（并发时各算各的再整张覆盖，结果相同所以无害）；键是类元数据，不需要失效。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-08",
+  "name": "按行内容模式分派分词器和映射器（PatternMatchingComposite*）",
+  "what": "一个文件里混着多种记录类型，按行内容匹配通配模式选对应的分词器和字段映射器。",
+  "fixed": "PatternMatcher 把登记的模式按字符串倒序排好，逐个匹配整行，第一个匹配上的生效，都不匹配抛 IllegalStateException。",
+  "slot": "传两张「模式→实现」的 Map：tokenizers 和 fieldSetMappers。",
+  "check": "启动时：两张表非空断言；运行时：匹配不到抛异常。两张表的模式是否对得上没有检查。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/mapping/PatternMatchingCompositeLineMapper.java",
+    58,
+    "match"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/PatternMatchingCompositeLineTokenizer.java",
+    43,
+    "match"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/PatternMatcher.java",
+    193,
+    "sorted"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/PatternMatcher.java",
+    201,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-09",
+  "name": "对象到一行文本 LineAggregator",
+  "what": "写文件时一个对象怎样拼成一行。",
+  "fixed": "FlatFileItemWriter.doWrite 对每个条目调 aggregate，后接行分隔符，拼成一整块交给父类写出。",
+  "slot": "实现 aggregate，构造写出器时传入；自带 PassThrough、Json、Delimited、Formatter、递归集合。",
+  "check": "启动时：构造器断言非空，构造器链要求给聚合器或二选一的子构造器；运行时：Formatter 超出长度限制抛异常。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemWriter.java",
+    89,
+    "aggregate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/LineAggregator.java",
+    20,
+    "aggregate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/JsonLineAggregator.java",
+    27,
+    "LineAggregator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-10",
+  "name": "先取字段再拼行 ExtractorLineAggregator + FieldExtractor",
+  "what": "把「从对象里取哪些值」和「这些值怎样排版」分开，各自可换。",
+  "fixed": "aggregate 固定：fieldExtractor.extract 取值、null 换成空串、交给子类 doAggregate 排版。",
+  "slot": "实现 FieldExtractor（自带 PassThrough、BeanWrapper、Record），或继承 ExtractorLineAggregator 实现 doAggregate。",
+  "check": "编译器要求实现抽象方法；启动时：RecordFieldExtractor 检查目标是 record 且字段名存在。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/ExtractorLineAggregator.java",
+    40,
+    "extract"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/FieldExtractor.java",
+    20,
+    "extract"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/ExtractorLineAggregator.java",
+    63,
+    "doAggregate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/transform/RecordFieldExtractor.java",
+    24,
+    "FieldExtractor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-11",
+  "name": "多个文件串成一个读取流并两级续写 MultiResourceItemReader",
+  "what": "一批文件按顺序当一份数据读，中途停了从上次那个文件的那个位置接着读。",
+  "fixed": "资源排序后逐个 setResource、open 委托读取器，读到 null 就关掉换下一个；检查点时记当前文件下标并让委托记自己的位置，重开时按下标恢复再用同一份 ExecutionContext 打开委托。",
+  "slot": "传一个 ResourceAwareItemReaderItemStream 委托；可换排序 Comparator、strict、saveState。",
+  "check": "编译器限定委托类型；启动时：资源数组非空指针断言，strict 时空数组报错；两次运行之间文件清单是否一致没有检查。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+    129,
+    "delegate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+    186,
+    "getInt"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+    208,
+    "putInt"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/ResourceAwareItemReaderItemStream.java",
+    21,
+    "setResource"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S33 记每件事的意图，S34 记「可能没做完」的记号后整个重做，S35 只存期望状态；这里是随每个提交点保存一个进度游标（第几个文件、文件内第几条），重启跳到游标接着做，做过的不重做。",
+  "also": [],
+  "refine": "进度游标续作：游标怎样和业务数据同一次提交"
+ },
+ {
+  "id": "Z11-12",
+  "name": "按条数滚动输出多个文件并续写 MultiResourceItemWriter",
+  "what": "输出按每个文件的条数上限切成多个带序号后缀的文件，重启后接着写当前那个。",
+  "fixed": "写一批时按剩余名额切分子块交给委托，写满就关闭、序号加一、下一次写时才建新文件；检查点记序号和当前文件条数，并让打开着的委托记自己的位置，重开时按序号指回文件再续开委托。",
+  "slot": "传一个 ResourceAwareItemWriterItemStream 委托、基础资源、每文件条数；ResourceSuffixCreator 定后缀（默认 .序号）。",
+  "check": "编译器限定委托类型；启动时：上限断言为正、构造器链要求资源和委托；运行时：文件不可写报错。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemWriter.java",
+    89,
+    "itemCountLimitPerResource"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemWriter.java",
+    172,
+    "delegate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemWriter.java",
+    188,
+    "putInt"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/ResourceSuffixCreator.java",
+    17,
+    "getSuffix"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和多文件读取同样是进度游标续作，现有 S33、S34、S35 都没有「随提交点保存游标、重启接着写」这一种。",
+  "also": [],
+  "refine": ""
+ }
+]

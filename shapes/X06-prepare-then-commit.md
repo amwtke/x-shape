@@ -82,7 +82,7 @@ S11 在 7 个互不相干的子系统里各有一份实现（DRM atomic、块设
 | [Spark](compare/spark.md) | `FileCommitProtocol`：`setupTask`、`commitTask`、`abortTask`、`commitJob`、`abortJob` | 各任务先写临时位置并各自提交，作业级再统一提交，失败则整体放弃。 | S10 |
 
 <details>
-<summary>全部 23 处对照：Spring 2、Redis 3、Kafka 2、MySQL 4、Node.js 3、Python 4、Spark 3、Elasticsearch 2（点开看）</summary>
+<summary>全部 22 处对照：Spring 2、Redis 3、Kafka 2、MySQL 4、Node.js 3、Python 4、Spark 2、Elasticsearch 2（点开看）</summary>
 
 写着「部分对应」的行，是只对上一部分，差在哪里写在同一格里。出处链接在各软件的对照页。
 
@@ -108,7 +108,6 @@ S11 在 7 个互不相干的子系统里各有一份实现（DRM atomic、块设
 | [Python 生态](compare/python.md) | 标准库 `os.replace()` | 新内容先写好临时文件，再用 `os.replace()` 一次换掉旧文件，成功时重命名是原子操作。 | S11 |
 | [Spark](compare/spark.md) | `FileCommitProtocol`：`setupTask`、`commitTask`、`abortTask`、`commitJob`、`abortJob` | 各任务先写临时位置并各自提交，作业级再统一提交，失败则整体放弃。 | S10 |
 | [Spark](compare/spark.md) | `DataWriter.commit()`、`BatchWrite.commit(messages)` | 每个分区的写入先各自提交并交回一条消息，driver 收齐后统一提交，也可统一 abort。 | S10 |
-| [Spark](compare/spark.md) | Structured Streaming 的 `offsetLog` 与 `commitLog` | 每批先把要处理的 offset 写进 offsetLog，处理完再写 commitLog，重启时按两者之差接着做。 | S11 |
 | [Elasticsearch](compare/elasticsearch.md) | 集群状态发布：publish 再 commit（`PublicationTransportHandler`） | master 先发新状态，节点只应答不应用，多数应答后才算 committed，再广播让各节点应用。 | S10 |
 | [Elasticsearch](compare/elasticsearch.md) | `POST _aliases` | 一次请求里的多个 add、remove 一起生效，还能同时删索引，用来原子切换别名。 | S11 |
 

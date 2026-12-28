@@ -1,0 +1,122 @@
+{
+ "pages": [
+  {
+   "page": "x15/S53-checkpoint-per-chunk.md",
+   "claims": 34,
+   "wrong": [
+    {
+     "was": "批里有坏记录、开了跳过时整批回滚逐条重做",
+     "now": "只有写这一批抛可跳过异常时才回滚重做",
+     "proof": "ChunkOrientedStep.java:925-940,1030-1040,1098-1116"
+    },
+    {
+     "was": "长时间运行：停止请求在两批之间生效（指骨架）",
+     "now": "框架如此；骨架没有处理停止",
+     "proof": "页面骨架；ChunkOrientedStep.java:828-840"
+    },
+    {
+     "was": "和「正在起草的卡」对照",
+     "now": "对照 S53，补跳过额度跨重启清零一条",
+     "proof": "shapes/S53 R12"
+    }
+   ],
+   "skel": [
+    "去重键改用流水号（S53 硬规则 4、R17）",
+    "出错后查版本和改状态放进同一事务（原来是事务外先查后改）",
+    "超时预算加提交耗时",
+    "续做前校验位置",
+    "压到 120 行；逐点模拟中断、抛错、结果不明、接手、并发跑过"
+   ],
+   "unsure": [
+    "UNKNOWN 只能改元数据：推断，保留字样；abandon/recover 不改状态已按源码核实（SimpleJobOperator.java:404-439, BatchStatus.upgradeTo）"
+   ]
+  },
+  {
+   "page": "x15/S53-skip-finished-steps.md",
+   "claims": 27,
+   "wrong": [
+    {
+     "was": "新增分行框架和骨架都会新建",
+     "now": "框架只在实例没做完时；做完后整个拒绝",
+     "proof": "TaskExecutorJobLauncher.java:136-143"
+    },
+    {
+     "was": "两步重名只说 FlowJob",
+     "now": "SimpleJob 启动时不查",
+     "proof": "SimpleJob.java"
+    }
+   ],
+   "skel": [
+    "删掉失败的那一步、其余做完时原来会放行，现在拒绝（跑出来的）",
+    "Repo 改并发容器，不同账期并行",
+    "逐点模拟中断跑过"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x15/S53-resume-by-sort-key.md",
+   "claims": 24,
+   "wrong": [
+    {
+     "was": "直接按状态筛见 S34",
+     "now": "见 S35",
+     "proof": "shapes/S53 第 1 节"
+    },
+    {
+     "was": "两者多线程读时按文档要关 saveState",
+     "now": "Jdbc 的类注释如此；Kafka 读器本身不是线程安全",
+     "proof": "KafkaItemReader.java:36-38; JdbcPagingItemReader.java:56-59"
+    },
+    {
+     "was": "漏写页内跳过对结果变化敏感、键不唯一的后果",
+     "now": "补上",
+     "proof": "AbstractPagingItemReader.java:165-175; SqlPagingQueryUtils.java:211-256"
+    }
+   ],
+   "skel": [
+    "补占任务、UNKNOWN、recover（S53 硬规则 8、R13、R14）",
+    "空表不再记成做完（R16）",
+    "逐点模拟中断、插删行、接手跑过"
+   ],
+   "unsure": [
+    "auto.offset.reset 在偏移被清掉时的行为：Kafka 客户端，页面标推断"
+   ]
+  },
+  {
+   "page": "x15/S53-truncate-output-on-restart.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "和卡口径一致（没有内容指纹）",
+     "now": "卡要求内容指纹，骨架和规则 4 补上",
+     "proof": "shapes/S53 第 2 节续读表"
+    }
+   ],
+   "skel": [
+    "第二个执行者在第一个改名后会新建空 .part 并覆盖正式文件（跑出 0 字节）；改为独立锁文件包住生成和改名",
+    "加已提交部分指纹（换成更长的文件原来查不出）",
+    "压到 120 行；逐点中断、截短、追加、改内容跑过"
+   ],
+   "unsure": [
+    "多机共享存储上文件锁是否可靠，页面保留提醒",
+    "同进程多线程与 FileLock：依 JDK 文档，标推断"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "50 万行对账逐批入账 → 第一行，对",
+   "月结三步第二步失败 → 第二行，对",
+   "订单分批导出数仓可续 → 第三行，对",
+   "导出文件续写不能半截重复 → 第四行，对",
+   "批量打款宕机不能漏不能重 → S33（原 not 栏把它推回第一行，已改）",
+   "按处理标记列挑没做的订单 → 原来选第三行，改后到 S35"
+  ],
+  "moved": [],
+  "reworded": [
+   "读的一方…not",
+   "S33 when/not",
+   "S35 signal/when"
+  ]
+ }
+}

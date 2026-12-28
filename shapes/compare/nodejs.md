@@ -42,16 +42,21 @@
 | X08 | S42 | node-oidc-provider 的授权码换令牌、适配器的 `consume()` | 部分对应：核对客户端、过期时间、PKCE 和回调地址后才把授权码标成已用，用过的码再来就拒绝，并撤销同一次授权发出的令牌。差在「只成功一次」交给适配器的 `consume()` 保证：库自己是先看 `consumed` 再调它，自己写适配器时要把这一步做成原子的。 | [文档](https://github.com/panva/node-oidc-provider/blob/v9.16.3/docs/README.md)、[源码](https://github.com/panva/node-oidc-provider/blob/v9.16.3/lib/actions/grants/authorization_code.js)、[源码](https://github.com/panva/node-oidc-provider/blob/v9.16.3/lib/helpers/grant_source.js) |
 | X08 | S42 | `@node-saml/node-saml` 的 `rejectReplayedAssertions`、`cacheProvider.saveIfAbsentAsync()` | 部分对应：打开这个选项后，断言验过签名就用一步「不存在才写入」记下它的编号，再来一次报重放错误。差在缺省是关的，而且记下之后才做有效时间等其余检查。 | [文档](https://github.com/node-saml/node-saml/blob/v5.2.0/README.md)、[源码](https://github.com/node-saml/node-saml/blob/v5.2.0/src/saml.ts)、[源码](https://github.com/node-saml/node-saml/blob/v5.2.0/src/in-memory-cache-provider.ts) |
 | X08 | S42 | Auth.js（`@auth/core`）邮件登录的 `useVerificationToken()` | 部分对应：适配器按账号标识和令牌摘要把记录取出并删掉，取到了还要没过期、标识对得上才登录。差在接口只要求取出并删掉，自己写适配器时要把这两件事做成一步。 | [源码](https://github.com/nextauthjs/next-auth/blob/@auth/core@0.41.3/packages/core/src/adapters.ts)、[源码](https://github.com/nextauthjs/next-auth/blob/@auth/core@0.41.3/packages/core/src/lib/actions/callback/index.ts)、[源码](https://github.com/nextauthjs/next-auth/blob/@auth/core@0.41.3/packages/adapter-prisma/src/index.ts) |
+| X08 | S54 | BullMQ 的 `jobId` 选项 | 同一个队列里编号唯一，用已有的编号再 `add` 会被忽略，不会多做一遍。部分对应：只是忽略，不回第一次的结果；任务一旦被删掉（含 `removeOnComplete`），同一编号又能加进来。 | [文档](https://github.com/taskforcesh/bullmq/blob/v6.9.1/docs/gitbook/guide/jobs/job-ids.md) |
 | X09 | P03 | Node 核心 `readable.pipe()`、`stream.pipeline()` | 数据一块块流过串起来的各段，段与段之间有缓冲和背压。 | [文档](https://nodejs.org/api/stream.html) |
 | X10 | S16 | Node 核心 `server.close()` | 不再接受新连接并关掉空闲连接（v19.0.0 起），其余等请求结束后关闭。 | [文档](https://nodejs.org/api/http.html) |
 | X10 | S16 | `server.closeIdleConnections()`、`server.closeAllConnections()`（v18.2.0 起） | 等不及时的加码手段：前者只关空闲连接，后者连正在处理的也一并关掉。 | [文档](https://nodejs.org/api/http.html) |
 | X10 | S15 | libuv `uv_ref()`、`uv_unref()`；Node `server.unref()` | 部分对应：事件循环里还有活跃且被引用的句柄，进程就不退出。 | [文档](https://docs.libuv.org/en/v1.x/handle.html)、[文档](https://nodejs.org/api/net.html) |
 | X10 | S15 | PM2 `wait_ready` 加 `process.send('ready')` | 进程自己报告就绪后，PM2 才把它算作上线。 | [文档](https://pm2.keymetrics.io/docs/usage/signals-clean-restart/) |
+| X10 | S55 | Node 核心 `AbortController`、`AbortSignal`（`signal.aborted`、`abort` 事件、`throwIfAborted()`） | 停的一方调 `abort()` 留记号，干活的自己读 `aborted`、听事件或在安全点 `throwIfAborted()`。部分对应：只给记号，收尾和「停没停下来」要自己管。 | [文档](https://nodejs.org/docs/v26.15.1/api/globals.html) |
+| X10 | S55 | BullMQ 的 `worker.cancelJob()` | 处理函数的第三个参数是 `AbortSignal`，取消时置上它，处理函数自己检查或监听后收尾。部分对应：不看信号的处理函数照常跑完；取消后若还有 `attempts`，普通错误会让它重试。 | [文档](https://github.com/taskforcesh/bullmq/blob/v6.9.1/docs/gitbook/guide/workers/cancelling-jobs.md) |
 | X11 | S18 | Node 核心 `fs.readFile(path, callback)`；libuv `uv_queue_work()` | 把活交给线程池，做完在事件循环线程里回调一次。 | [文档](https://nodejs.org/api/fs.html)、[文档](https://docs.libuv.org/en/v1.x/threadpool.html) |
 | X11 | S19 | Node 核心 `process.nextTick()` | 回调进 next tick 队列，当前 JavaScript 栈跑完后、事件循环继续前清空。 | [文档](https://nodejs.org/api/process.html) |
 | X11 | S21 | libuv 事件循环 | 部分对应：回调都在循环所在的单个线程里依次触发。 | [文档](https://docs.libuv.org/en/v1.x/design.html) |
 | X11 | S21 | DataLoader `new DataLoader(batchFn)` | 同一个执行帧内的多次 `load(key)` 合并成一次批量加载。 | [文档](https://github.com/graphql/dataloader) |
 | X11 | S21 | React 18 的自动批处理 | 把多次状态更新合并成一次重新渲染，Promise 和定时器里的更新也合并。 | [文档](https://react.dev/blog/2022/03/29/react-v18) |
+| X11 | S57 | BullMQ 的 Job Scheduler：`queue.upsertJobScheduler()` | 按间隔或 cron 表达式不断产出任务，同一编号再登记只是更新；上一个开始处理才排下一个，忙不过来时次数变少。部分对应：文档没说停机漏掉的补不补，也没说怎么挡两次同时在跑。 | [文档](https://github.com/taskforcesh/bullmq/blob/v6.9.1/docs/gitbook/guide/job-schedulers/README.md) |
+| X11 | S57 | `node-cron` 的 `noOverlap` | 按 cron 表达式到点执行；开了 `noOverlap`，上一次没跑完时这一次跳过。部分对应：缺省不开；进程忙而错过的时间点只发 `execution:missed` 事件，不补；状态不落库。 | [文档](https://github.com/node-cron/node-cron/blob/v4.6.2/README.md)、[源码](https://github.com/node-cron/node-cron/blob/v4.6.2/src/scheduler/runner.ts) |
 | X12 | S20 | Node 核心 `EventEmitter`、`diagnostics_channel` | 发布方只管触发，订阅者各自登记，触发时按登记顺序同步调用。 | [文档](https://nodejs.org/api/events.html)、[文档](https://nodejs.org/api/diagnostics_channel.html) |
 | X12 | S41 | Express 中间件的 `next()` | 部分对应：每个中间件自己决定调不调 `next()`，但一般不在它返回后再做事；不结束响应也不调 `next()`，请求就卡在那里。 | [文档](https://expressjs.com/en/guide/using-middleware.html) |
 | X12 | S22 | Fastify `fastify.addHook()` 的请求钩子 | 固定顺序是 onRequest、preParsing、preValidation、preHandler、preSerialization、onSend、onResponse。 | [文档](https://github.com/fastify/fastify/blob/main/docs/Reference/Lifecycle.md)、[文档](https://github.com/fastify/fastify/blob/main/docs/Reference/Hooks.md) |
@@ -73,6 +78,7 @@
 | X14 | S31 | worker 线程里调 `process.chdir()` | 源码里它在 worker 中被换成直接抛 `ERR_WORKER_UNSUPPORTED_OPERATION` 的函数。 | [文档](https://nodejs.org/api/worker_threads.html)、[源码](https://github.com/nodejs/node/blob/main/lib/internal/bootstrap/switches/does_not_own_process_state.js) |
 | X14 | S31 | Node-API `napi_threadsafe_function` | 文档规定附加线程不能直接用 `napi_env` 调 JavaScript，须经它来回调。 | [文档](https://nodejs.org/api/n-api.html) |
 | X15 | S35 | arborist 的 `reify`、`Diff.calculate` | 把期望的依赖树和磁盘上实际的树求差，只对增、删、改的节点动手，没变的原样保留。 | [源码](https://github.com/npm/cli/blob/latest/workspaces/arborist/lib/arborist/reify.js) |
+| X15 | S53 | `tus-js-client` 的 `findPreviousUploads()`、`resumeFromPreviousUpload()` | 按文件指纹找回上次的上传地址，发 `HEAD` 问服务端收到的 `Upload-Offset`，从那里接着发剩下的（设了 `chunkSize` 才分块）。部分对应：位置记在服务端；Node 里缺省不存上传地址，要配 `FileUrlStorage` 之类，进程重启后才接得上。 | [文档](https://github.com/tus/tus-js-client/blob/v4.3.1/docs/api.md)、[源码](https://github.com/tus/tus-js-client/blob/v4.3.1/lib/upload.js)、[源码](https://github.com/tus/tus-js-client/blob/v4.3.1/lib/node/index.js) |
 | X16 | S36 | `request.setTimeout()` | 部分对应：客户端请求的套接字空闲到点触发 `'timeout'`，回调里要自己调 `request.destroy()`，不调请求就不会被销毁；框架没有规定几种结果。 | [文档](https://nodejs.org/api/http.html) |
 | X16 | S37 | `server.keepAliveTimeout` | 部分对应：服务器给空闲的长连接计时，到点把连接关掉；每次来新请求就重新算，客户端不用显式续约。 | [文档](https://nodejs.org/api/http.html) |
 | X17 | S38 | `require.cache` | 部分对应：模块第一次 `require` 才加载，之后按解析出的文件名直接取缓存；删掉缓存里的键，下次 `require` 就重新加载。但没有「同键只填一次」的并发规定（同步加载），也没有记「没有」。 | [文档](https://nodejs.org/api/modules.html) |
@@ -84,6 +90,7 @@
 - X03 S28 中的 Zod 与 Joi 没有查到官方出处，只保留 Ajv。
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S33 意图日志与重放、X15 的 S34 待办标记与重做、X17 的 S39 改时通知失效、X17 的 S40 用时校验；不硬补。
 - 2026-12-25 稍后增补的 8 个变体（S44 到 S51）里，没有核对到可靠对应物的有：S51 按权重分配（undici 8.14.1 的 `BalancedPool` 虽是加权轮转，但权重由框架按连接成败自动升降，使用者不能给各方指定比例）；不硬补。
+- 2026-12-28 增补的 5 个变体（S53 到 S57）里，没有核对到可靠对应物的有：X16 的 S56 代次隔离；不硬补。BullMQ 的任务锁带令牌、旧持有者不能收尾，但这次没核对到令牌是只增的号，归心跳与租约那一路。
 
 ## 核对记录
 
@@ -98,3 +105,5 @@
 2026-12-25 稍后增补 S44 到 S51 八个变体：候选 13 行（其中改挂 3 行、新增 10 行），由另一位核对者逐行打开出处核对后保留 13 行（其中改写 4 行，另有 2 行只补了出处），删除 0 行。`p-retry`、`async-retry` 从 S13 改挂 S44，`http.Agent` 从 S26 改挂 S48。核对所看版本：Node.js v26.15.1、npm 11.21.3、p-retry 9.0.0、async-retry 1.3.3、undici 8.14.1、opossum 10.0.0、BullMQ 6.9.1、express-rate-limit 8.7.6、p-limit 7.3.3、Express 5.2.1、body-parser 2.4.0、raw-body 3.0.2。出处里的 GitHub 文件按发布标签取原始文件核对。
 
 2026-12-27 增补 S52 对接方参数表：候选 2 行（其中改挂 0 行、新增 2 行），由另一位核对者逐行打开出处核对后保留 2 行（其中改写 2 行），删除 0 行。核对所看版本：node-oidc-provider v9.16.3、@auth/core 0.41.3（发布标签上的源码和随仓库的文档）。
+
+2026-12-28 增补 S53 到 S57 五个变体：候选 6 行（其中改挂 0 行、新增 6 行），由另一位核对者逐行打开出处核对后保留 6 行（其中改写 3 行），删除 0 行。核对所看版本：Node.js v26.15.1、BullMQ 6.9.1、node-cron 4.6.2、tus-js-client 4.3.1。

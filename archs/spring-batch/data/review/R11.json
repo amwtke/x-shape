@@ -1,0 +1,164 @@
+{
+ "shape": "X11",
+ "verdicts": [
+  {
+   "id": "Z04-02",
+   "verdict": "move",
+   "to": "X10/NEW",
+   "why": "归「协作式停止」。SimpleJobOperator.java:341-345 置 STOPPING 并落库，372-375 通知正在跑的步骤；干活方在 TaskletStep.java:271/288、ChunkOrientedStep.java:445（831-841）、SimpleStepHandler.java:81 查看，抛 JobInterruptedException 后记为停止、可重启。固定流程、扩展点（StoppableTasklet.stop、StoppableStep.stop、StepInterruptionPolicy）和规则都在；它不是把事记下以后做，而是叫在跑的活收手。三条停止里信息最全，留这条。"
+  },
+  {
+   "id": "Z05-04",
+   "verdict": "move",
+   "to": "X10/NEW",
+   "why": "应并入 Z04-02（自查脚本不许合并到移走的条目，所以一起移，由主持人合并）。SimpleJobRepository.java:175-180 读回库里状态后置 terminateOnly，是同一段停止流程的跨进程送达这一步；Z04-02 的 fixed 已写到，锚点 179 行也相同。"
+  },
+  {
+   "id": "Z06-07",
+   "verdict": "move",
+   "to": "X10/NEW",
+   "why": "应并入 Z04-02（自查脚本不许合并到移走的条目，所以一起移，由主持人合并）。StoppableStep.java:29、TaskletStep.java:271、StoppableTasklet.java:42、SimpleJobOperator.java:363 与 Z04-02 是同一段流程，只是从步骤这一侧讲。合并时可把 ThreadStepInterruptionPolicy.java:46 的检查办法带过去。"
+  },
+  {
+   "id": "Z06-05",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "TaskletStep.java:398 建增量、445 在 finally 里 apply 并入，StepExecution.java:314 为 synchronized；ChunkOrientedStep.java:453/723/811 同样。记账和并入是同一条流，边界固定。",
+   "gap": "延后的只是一批计数的累加：业务能往增量上记数，但登记不了待办种类，并入动作写死在 apply 里，没有「到点调业务处理函数」和循环清空。"
+  },
+  {
+   "id": "Z07-11",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "FaultTolerantChunkProcessor.java:428 写完后才调 callSkipListeners，432-460 逐个回调 SkipListener 并清空；读跳过在 FaultTolerantChunkProvider.java:113 的 postProcess 回调。记一笔、固定点兑现、业务处理函数、监听器异常使步骤失败都在。该实现已标 @Deprecated(forRemoval)（49 行），新的 ChunkOrientedStep 另有写法，不宜做例子页首选。"
+  },
+  {
+   "id": "Z07-13",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "AsyncItemProcessor.java:83-98 把每条包成 FutureTask 交执行器并立即返回；AsyncItemWriter.java:74 按列表原序逐个 get、拆出原因抛出，94 行交委托写出。",
+   "gap": "没有完成回调和「恰好通知一次」，结果由后一环节阻塞拉取；对照 S18 拆单，父这一侧没有剩余计数，靠遍历整块的 Future 收齐（保原序）；第一个异常即抛出，其余任务不取消也不等；两个包装必须成对用。"
+  },
+  {
+   "id": "Z07-14",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "归「分头做再汇总」，对得上 S18 拆单：ChunkTaskExecutorItemWriter.java:83-99 每块建一个 FutureTask 记进 responses（剩余集合），130-150 在步骤末尾唯一一处收齐并合计数，任一块 FAILED 即把父步骤置 FAILED。",
+   "gap": "对照 S18 拆单：没有父完成回调和减到零触发，改为 afterStep 里阻塞逐个 get（182 行）；子任务结果只在内存，重启后不能接着收；没有子请求超时和在途上限（靠执行器）。切法由驱动步骤的分块决定，合法写死为累加写数与跳过数。"
+  },
+  {
+   "id": "Z10-09",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "MongoItemWriter.java:203 有事务时只进缓冲，301-303 首次绑定登记同步，beforeCommit 非只读才调可覆盖的 doWrite（214 行），afterCompletion 解绑即丢弃。记一笔、固定边界、兑现处理函数三样都有。"
+  },
+  {
+   "id": "Z13-11",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "TransactionAwareBufferedWriter.java:86 登记同步，93 行 beforeCommit 写出并按需调 closeCallback（119），afterCompletion 清缓冲。和 Z10-09 是同一种结构（事务内缓冲、提交前兑现、构造时或子类给一个处理动作），按同一尺度升为贴合。注意文件不受事务管，写出后提交再失败要靠 AbstractFileItemWriter 按位置截断。"
+  },
+  {
+   "id": "Z14-02",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "归「分头做再汇总」，对得上 S18 拆单：ChunkMessageChannelItemWriter.java 用 expected/actual 两个数持有剩余数，waitForResults（217-237 行）收到为零为止，失败先记下、收完再抛；afterStep 把各块 contribution 合进父步骤。",
+   "gap": "对照 S18 拆单：没有减到零自动回调父，改为步骤末尾主动阻塞收；记下的是最后一个错误而非第一个；不按序号认应答，不能保证每块只记一次。比 S18 多出：已发、已收两个数随 ExecutionContext 落库，open 时接着收。"
+  },
+  {
+   "id": "Z14-04",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ChunkMessageChannelItemWriter.java:388-411 按通道建一个路由器、按作业实例号分队列；MessageChannelPartitionHandler.java:124-137 按关联号分队列。是 S18 里把结果送回发起方的那一段。",
+   "gap": "只管应答送达：队列是等待处不是回调，不保证恰好一次，对不上的丢弃并告警；分块按作业实例分键而非按单个请求；分片处理器每个实例各自订阅通道，「每个通道只订阅一次」只对分块那份成立。"
+  },
+  {
+   "id": "Z14-05",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ChunkProcessorChunkRequestHandler.java:64-80 成败都回一条带序号和作业实例号的 ChunkResponse；95-112 把终局异常转成失败应答，容错处理器的其它异常原样抛出。是 S18 执行方「请求进来、结果必回」这一段。",
+   "gap": "容错处理器抛的其它异常当次没有应答，靠中间件重投；重投能否安全重做无人检查；异常分类写死。"
+  },
+  {
+   "id": "Z14-06",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "归「分头做再汇总」，对得上 S18 拆单：MessageChannelPartitionHandler.java:244-252 逐分片发请求，之后聚合应答或 pollReplies 查到在跑数为 0 才返回全部结果；父结论由 PartitionStep.java:128 的聚合器定。",
+   "gap": "对照 S18 拆单：剩余数不由本地递减，而是靠消息聚合器或轮询仓库的在跑计数；没有单个子请求的回调和在途并发上限；父侧的切和合分别在 StepExecutionSplitter、StepExecutionAggregator（本条没有）。子执行状态落库，重启续做见 Z08-02。"
+  },
+  {
+   "id": "Z14-08",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "RemoteStep.java:85-99 建工作步骤记录、只发编号，轮询到不再运行后把上下文、状态、退出状态抄回本地步骤。",
+   "gap": "没有完成回调，发起方自己轮询等（超时缺省不设限）；请求只是编号，内容和结果都在仓库里。"
+  },
+  {
+   "id": "Z14-09",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "StepExecutionRequestHandler.java:52-82 按编号取记录、按名取步骤执行，停止记 STOPPED、其它异常记 FAILED，两种都返回执行记录。",
+   "gap": "找不到记录或步骤时直接抛出、没有应答；不防同一请求重投后再次执行。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "S18/分头做再汇总：grep FutureTask|CompletableFuture|Future<|CountDownLatch|BlockingQueue|replyChannel|CorrelationId 于各模块 src/main（非注释行），命中约 20 个文件；看了正文：AsyncItemProcessor/Writer、ChunkTaskExecutorItemWriter、ChunkMessageChannelItemWriter、MessageChannelPartitionHandler、RemoteStep、StepExecutionRequestHandler、ChunkProcessorChunkRequestHandler、TaskExecutorPartitionHandler、PartitionStep、KafkaItemWriter。SplitState（Z03-11）和 PartitionStep（Z08-01）已在账上、现记 OUT，属同类，不重复补。KafkaItemWriter.flush 批末等齐全部发送 Future，只有这一家、没有别人可填的位置（挂在 KeyValueItemWriter 模板下），不另立。DirectPoller 已是 Z13-10，ResultQueue 已是 Z13-09，BlockingQueueItemReader/Writer 只是按超时取放队列。",
+  "S19：grep registerSynchronization|beforeCommit|afterCommit|afterCompletion，命中 TaskletStep、ChunkOrientedStep、MongoItemWriter、TransactionAwareBufferedWriter、TransactionAwareProxyFactory；前两处是状态还原和 UNKNOWN 标记（已记 Z07-04、Z07-05），代理是 Z13-12。没有新的。",
+  "S21：grep wakeup|notifyAll|getAndSet|compareAndSet|LockSupport|signal|synchronized(|offer|take，逐行看过命中处：都是作用域、队列、锁，没有「置位后唤醒唯一消费者取走全部」的结构。",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的 51 个文件去注释和 import 后搜 Future|TaskExecutor|registerSynchronization|beforeCommit|Callback|poll|BlockingQueue|flush()|pending|reply：5 个命中，都是 builder 里的 *Callback 类型名（写出器的头尾回调、LDIF 记录回调），不是延后处理。"
+ ],
+ "refinements": [
+  {
+   "variant": "S18",
+   "name": "分头做再汇总",
+   "rule": "一份活是否拆成多个子请求、由父在一个固定点等齐并合成唯一结论？",
+   "ids": [
+    "Z07-13",
+    "Z07-14",
+    "Z14-02",
+    "Z14-06"
+   ]
+  },
+  {
+   "variant": "S18",
+   "name": "执行方：收一条请求、回一条结果",
+   "rule": "这段代码是请求的执行方、负责成败都带着请求编号回话，而不是发起方？",
+   "ids": [
+    "Z14-05",
+    "Z14-09"
+   ]
+  },
+  {
+   "variant": "S19",
+   "name": "事务内缓冲、提交前写出",
+   "rule": "记下的是待写出的数据、挂在当前事务上、提交前一次写出、回滚即丢？",
+   "ids": [
+    "Z10-09",
+    "Z13-11"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "协作式停止",
+   "rule": "是否有人请求停止、请求记在看得见处、在跑的活在固定检查点看它并收手、留下可续做状态？",
+   "ids": [
+    "Z04-02",
+    "Z05-04",
+    "Z06-07"
+   ]
+  }
+ ]
+}

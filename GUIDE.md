@@ -50,7 +50,7 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 
 ## 17 个构形
 
-目录里一共 55 种具体做法：有规格卡的 52 种（S01 到 S52），加上作者已有的 3 种（P01 到 P03）。其中很多回答的是同一个问题，只是做法略有不同，所以按「回答什么问题」收成 17 个构形（X01 到 X17），55 种具体做法作为各个构形下面的变体保留，编号不变。
+目录里一共 60 种具体做法：有规格卡的 57 种（S01 到 S57），加上作者已有的 3 种（P01 到 P03）。其中很多回答的是同一个问题，只是做法略有不同，所以按「回答什么问题」收成 17 个构形（X01 到 X17），60 种具体做法作为各个构形下面的变体保留，编号不变。
 
 其中 X15 恢复与对账、X16 期限与心跳、X17 缓存与失效这三个构形，以及 S33 到 S41 九个变体，是 2026-12-16 补的：先拿 PostgreSQL 和 Kubernetes 的源码检验原来的 14 个构形（见下面「证据与核对」里的覆盖分析），找出接不住的几类，再回内核核对证据，够条件的才补进来。S42 一次性凭据（X08 下）和 S43 先缺省后定制（X12 下）是 2026-12-25 补的：对照 Spring Security、Spring Boot 的源码时反复出现、原有变体接不住，回内核核对证据后补进来，经过见 [shapes/README.md](shapes/README.md) 的「2026-12-25 增补了什么」。同一天 Spring Cloud 也对照完，又补了 8 个：X07 下的 S44 退避重试、S45 熔断与回退、S46 死信转存，X13 下的 S47 按键限速、S48 并发名额、S49 硬上限、S51 按权重分配，X03 下的 S50 分层取值；经过见同一页的「2026-12-25 第二次增补了什么」。
 
@@ -73,17 +73,17 @@ AI coding agent 写代码很快，没有架构约束时代码会很快失控。�
 | [**X05 步骤链与撤销**](shapes/X05-steps-and-undo.md)<br>按固定顺序一步步做，失败按相反顺序退回 | 一件事要分好几步完成：步骤的顺序谁定？中途失败时已经做了的怎么办？ | 内核：CPU 热插拔的状态阶梯、`devm_*` 资源托管<br>业界：Koa、Express 中间件、Django `MIDDLEWARE`、Spring 容器的 `refresh()`、Django 迁移的正向与反向 | [P01 顺序步骤链](shapes/examples/P01-myluncher.md)<br>[S08 可逆步骤梯](shapes/S08-reversible-step-ladder.md)<br>[S09 作用域资源](shapes/S09-scoped-resource.md) |
 | [**X06 先验后提交**](shapes/X06-prepare-then-commit.md)<br>先在一边准备好、全部检查通过，再一次性生效 | 一次改动涉及多处或多方，怎样保证要么全部生效，要么像没发生过？ | 内核：DRM 原子提交、`prepare_creds` 与 `commit_creds`、cgroup 的 `can_attach`<br>业界：MySQL `XA PREPARE`、`XA COMMIT`、Kafka 事务、Django `transaction.atomic()`、Redis RDB 先写临时文件再改名 | [S11 校验后原子提交](shapes/S11-validate-then-commit.md)<br>[S10 三段式协商](shapes/S10-three-phase-negotiation.md) |
 | [**X07 重试与升级**](shapes/X07-retry-and-escalate.md)<br>失败或冲突之后，由框架决定再试几次、换什么手段 | 操作可能失败，也可能和别人撞车：谁来决定再试、试几次、不行了怎么办？ | 内核：内存分配慢路径、SCSI 错误恢复、`read_seqretry`、NFS 出错后的延迟重发<br>业界：Spring Retry、JPA `@Version` 乐观锁、Redis `WATCH`、`MULTI`、`EXEC`、MySQL 死锁后重试 | [S13 乐观重试环](shapes/S13-optimistic-retry.md)<br>[S44 退避重试](shapes/S44-backoff-retry.md)<br>[S12 升级阶梯](shapes/S12-escalation-ladder.md)<br>[S45 熔断与回退](shapes/S45-circuit-breaker.md)<br>[S46 死信转存](shapes/S46-dead-letter.md) |
-| [**X08 状态机**](shapes/X08-state-machine.md)<br>对象在有限个状态之间按规定的路线流转 | 一个业务对象有明确的几个状态：什么状态下允许什么操作？谁能把它推到下一个状态？ | 内核：TCP 连接状态、USB Type-C 的 TCPM、SCSI 设备状态；只认一次的凭据见 IPsec 的防重放窗口、DRM 的认证号<br>业界：Spring Statemachine、`KafkaStreams.State`、Promise 的三种状态、XState | [P02 状态机](shapes/examples/P02-statemachine.md)<br>[S42 一次性凭据](shapes/S42-one-time-credential.md) |
+| [**X08 状态机**](shapes/X08-state-machine.md)<br>对象在有限个状态之间按规定的路线流转 | 一个业务对象有明确的几个状态：什么状态下允许什么操作？谁能把它推到下一个状态？ | 内核：TCP 连接状态、USB Type-C 的 TCPM、SCSI 设备状态；只认一次的凭据见 IPsec 的防重放窗口、DRM 的认证号<br>业界：Spring Statemachine、`KafkaStreams.State`、Promise 的三种状态、XState | [P02 状态机](shapes/examples/P02-statemachine.md)<br>[S42 一次性凭据](shapes/S42-one-time-credential.md)<br>[S54 幂等受理](shapes/S54-idempotent-receipt.md) |
 | [**X09 数据流图**](shapes/X09-dataflow-graph.md)<br>数据一批批流过由节点连成的图 | 大量数据要依次经过清洗、关联、汇总等环节，怎样把流程图直接变成代码，并让缓冲、并行、背压由框架负责？ | 内核：媒体控制器的实体与链路、音频 DAPM 路径图、`iomap_iter`<br>业界：Reactor `Flux`、Kafka Streams `Topology`、Node.js Stream 的 `pipe()`、Spark 的 DAG | [P03 数据流图](shapes/examples/P03-pipeliner.md) |
-| [**X15 恢复与对账**](shapes/X15-recovery-and-reconcile.md)<br>做到一半进程没了，回来能接着做完或撤干净 | 一件事做到一半，进程没了（宕机、重启、发布）：回来以后怎样知道做到哪儿了，怎样接着做完或撤干净？ | 内核：XFS 的延迟操作日志、ext4 的孤儿 inode 链、网卡特性的 `wanted_features`<br>业界：MySQL 的 redo log、Redis 的 AOF、Flyway 启动时只跑缺的迁移、Elasticsearch 的 translog | [S33 意图日志与重放](shapes/S33-intent-log-replay.md)<br>[S34 待办标记与重做](shapes/S34-dirty-mark-redo.md)<br>[S35 期望状态对账](shapes/S35-desired-state-reconcile.md) |
+| [**X15 恢复与对账**](shapes/X15-recovery-and-reconcile.md)<br>做到一半进程没了，回来能接着做完或撤干净 | 一件事做到一半，进程没了（宕机、重启、发布）：回来以后怎样知道做到哪儿了，怎样接着做完或撤干净？ | 内核：XFS 的延迟操作日志、ext4 的孤儿 inode 链、网卡特性的 `wanted_features`<br>业界：MySQL 的 redo log、Redis 的 AOF、Flyway 启动时只跑缺的迁移、Elasticsearch 的 translog | [S33 意图日志与重放](shapes/S33-intent-log-replay.md)<br>[S34 待办标记与重做](shapes/S34-dirty-mark-redo.md)<br>[S35 期望状态对账](shapes/S35-desired-state-reconcile.md)<br>[S53 进度位点续做](shapes/S53-progress-cursor-resume.md) |
 
 **时序：什么时候可见、什么时候做完**
 
 | 构形 | 回答的问题 | 你在哪儿见过 | 变体 |
 |---|---|---|---|
-| [**X10 发布与下线**](shapes/X10-publish-and-retire.md)<br>建好了才露面；下线先摘牌、等用完、再拆 | 一个正在被别人使用的东西（服务、配置、对象、连接），怎样安全地上线、变更、下线，不让使用者撞上半成品或者踩空？ | 内核：`device_add` 与 `release`、`fd_install`、块设备队列冻结<br>业界：Spring `@PostConstruct`、`@PreDestroy`、Spring Boot 优雅停机、就绪状态 `ReadinessState`、Node.js `server.close()` | [S15 两段式生命周期](shapes/S15-two-phase-lifecycle.md)<br>[S16 关闸排空](shapes/S16-gate-and-drain.md) |
-| [**X11 异步与延后**](shapes/X11-async-and-deferred.md)<br>现在不做完，记下来，由固定的地方在固定的时机做 | 有些事不能或不该当场做完（要等别人、要等事务提交、要攒一批）：怎样保证它最终恰好被做一次，结果有人收？ | 内核：`bio` 与 URB 的完成回调、`task_work_add`、NAPI 收包<br>业界：Spring `@TransactionalEventListener`、Kafka `Producer.send(record, callback)`、Node.js `process.nextTick()`、Django `transaction.on_commit()` | [S18 请求对象与完成回调](shapes/S18-request-completion.md)<br>[S19 边界兑现](shapes/S19-settle-at-boundary.md)<br>[S21 事件位与单消费者](shapes/S21-event-bits-single-consumer.md) |
-| [**X16 期限与心跳**](shapes/X16-deadlines-and-heartbeats.md)<br>迟迟不结束、迟迟没动静，由框架发现并处置 | 一件事迟迟不结束，或者对方迟迟没动静：谁来发现？到点了怎么处置？ | 内核：块层的请求超时（`blk_mq_rq_timed_out`）、nfsd 的客户端租约（`nfs4_laundromat`）、工作队列看门狗<br>业界：Kafka 消费者组的心跳、Redis 分布式锁的过期时间、MySQL 的锁等待超时、Celery 先软后硬两级超时 | [S36 请求期限与超时处置](shapes/S36-request-deadline.md)<br>[S37 心跳与租约](shapes/S37-heartbeat-lease.md) |
+| [**X10 发布与下线**](shapes/X10-publish-and-retire.md)<br>建好了才露面；下线先摘牌、等用完、再拆 | 一个正在被别人使用的东西（服务、配置、对象、连接），怎样安全地上线、变更、下线，不让使用者撞上半成品或者踩空？ | 内核：`device_add` 与 `release`、`fd_install`、块设备队列冻结<br>业界：Spring `@PostConstruct`、`@PreDestroy`、Spring Boot 优雅停机、就绪状态 `ReadinessState`、Node.js `server.close()` | [S15 两段式生命周期](shapes/S15-two-phase-lifecycle.md)<br>[S16 关闸排空](shapes/S16-gate-and-drain.md)<br>[S55 协作式停止](shapes/S55-cooperative-stop.md) |
+| [**X11 异步与延后**](shapes/X11-async-and-deferred.md)<br>现在不做完，记下来，由固定的地方在固定的时机做 | 有些事不能或不该当场做完（要等别人、要等事务提交、要攒一批）：怎样保证它最终恰好被做一次，结果有人收？ | 内核：`bio` 与 URB 的完成回调、`task_work_add`、NAPI 收包<br>业界：Spring `@TransactionalEventListener`、Kafka `Producer.send(record, callback)`、Node.js `process.nextTick()`、Django `transaction.on_commit()` | [S18 请求对象与完成回调](shapes/S18-request-completion.md)<br>[S19 边界兑现](shapes/S19-settle-at-boundary.md)<br>[S21 事件位与单消费者](shapes/S21-event-bits-single-consumer.md)<br>[S57 按时刻表触发](shapes/S57-schedule-trigger.md) |
+| [**X16 期限与心跳**](shapes/X16-deadlines-and-heartbeats.md)<br>迟迟不结束、迟迟没动静，由框架发现并处置 | 一件事迟迟不结束，或者对方迟迟没动静：谁来发现？到点了怎么处置？ | 内核：块层的请求超时（`blk_mq_rq_timed_out`）、nfsd 的客户端租约（`nfs4_laundromat`）、工作队列看门狗<br>业界：Kafka 消费者组的心跳、Redis 分布式锁的过期时间、MySQL 的锁等待超时、Celery 先软后硬两级超时 | [S36 请求期限与超时处置](shapes/S36-request-deadline.md)<br>[S37 心跳与租约](shapes/S37-heartbeat-lease.md)<br>[S56 代次隔离](shapes/S56-generation-fencing.md) |
 | [**X17 缓存与失效**](shapes/X17-cache-and-invalidation.md)<br>留一份下次直接用；源头变了，这一份按规矩作废 | 算过或取回来的结果想留一份下次直接用：源头变了，这一份怎样作废？谁来发现它过期了？ | 内核：目录项缓存（dcache）、页表变更通知（`mmu_notifier`）、路由缓存的 `dst_check`<br>业界：Spring `@Cacheable`、Spring `@CacheEvict`、Redis 客户端缓存的失效推送、ETag 与 304 | [S38 未命中填充](shapes/S38-fill-on-miss.md)<br>[S39 改时通知失效](shapes/S39-invalidate-on-change.md)<br>[S40 用时校验](shapes/S40-validate-on-use.md) |
 
 **横切：贯穿所有流程的检查与限制**
@@ -162,16 +162,16 @@ MyLuncher、statemachine、pipeliner 是这个项目的起点，现在是目录�
 |---|---|
 | `shapes/README.md` | 构形目录：17 个构形的总表、三个词的解释、从业务文档选型的三步法、旧编号的去向、规格卡模板、核对状态 |
 | `shapes/Xnn-*.md` | 17 个构形各一页：是什么、生活和业务里的例子、业界软件里的对应物、怎么选变体、内核实例、对应的设计模式、最小示意 |
-| `shapes/Snn-*.md` | 52 张变体规格卡：固定的流程、扩展点、唯一写法规则（每条写明谁来检查）、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
+| `shapes/Snn-*.md` | 57 张变体规格卡：固定的流程、扩展点、唯一写法规则（每条写明谁来检查）、内核实例、迁移到业务系统的草图、给 coding agent 的约束 |
 | `shapes/common-rules.md` | 每张规格卡都要守的两条通用规矩：缺省从严，放宽要显式写；撞名、缺项、写了不生效，都当场报错。每条有内核出处、硬规则和验收办法，卡的第 7 节末尾指到它 |
-| `shapes/examples/` | 每个变体一页源码走读。52 页的代码逐字摘自 Linux 7.0，3 页摘自三个已有仓库自带的例子 |
+| `shapes/examples/` | 每个变体一页源码走读。57 页的代码逐字摘自 Linux 7.0，3 页摘自三个已有仓库自带的例子 |
 | `shapes/compare/` | 和九类业界软件、23 个设计模式的对照，以及「这些做法是不是出自 Linux」 |
 | `GUIDE.md` | 本页：构形是什么、怎么用、和业界的对照、落地顺序、证据与核对 |
 | `trial/` | 四份实战记录。[试做复盘](trial/README.md)：用聚合支付平台的需求从选型做到改需求，看这 17 个构形在实际项目里管不管用。[对照实验](trial/controlled-experiment.md)：同一个模型同一份需求跑九次，分成「不给方法论／给构形／给 microservices.io」三组，五项指标逐一对比，结论是「更完整但看不出更好，且和另一套方法论分不出高下」。[第二次对照实验](trial/mrp-experiment.md)：换成制造业物料需求计划，接口契约写死在需求里、计划表每一格都有唯一答案，三组各跑一次，结论是三组全部满分分不出高下。[第三次实验](trial/third-experiment.md)：把「照没照构形做」和「照做了是不是更好改」分开量，结论是给了构形确实更多地照着做，但是不是更好改还分不清。代码在仓库之外，这里只有结论 |
 | `formal/` | 17 个构形各一份不依赖编程语言、机器能检查的描述（用 Quint 写），加一页说明：和规格卡每条规则的对照、落地时要定的事、检查器查出了什么。共 1013 条检查，`formal/check.py` 一条命令全部重跑 |
 | `shapes/figures/` | 首页的横幅、17 个构形的封面、每个变体一张点线图（SVG）和总览页；`src/` 下是画图用的规格文件 |
-| `skills/x-shape/` | 给 coding agent 用的 skill 入口，能单独拷走。`SKILL.md` 是手写的：什么时候用、六个步骤、交付什么；里面的变体速查、`references/select.md`（选型三步法）、`references/examples.md`（框架例子页的索引）、`references/shapes/`（52 张规格卡、17 页构形页、3 页 P 类走读和通用规矩页的拷贝，去掉了图，链接改成包内路径或仓库地址）都由脚本生成。`evals/` 下是四道试题，和测「会不会被自动选中」用的 32 条查询（`trigger-queries.json`） |
-| `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、55 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
+| `skills/x-shape/` | 给 coding agent 用的 skill 入口，能单独拷走。`SKILL.md` 是手写的：什么时候用、六个步骤、交付什么；里面的变体速查、`references/select.md`（选型三步法）、`references/examples.md`（框架例子页的索引）、`references/shapes/`（57 张规格卡、17 页构形页、3 页 P 类走读和通用规矩页的拷贝，去掉了图，链接改成包内路径或仓库地址）都由脚本生成。`evals/` 下是四道试题，和测「会不会被自动选中」用的 32 条查询（`trigger-queries.json`） |
+| `shapes/catalog.json` | 构形目录的唯一清单：17 个构形、60 个变体各自的一句话、例子、对应的设计模式。上面几类页面里的总表和说明都从它生成 |
 | `shapes/existing-shapes-in-kernel.md` | 责任链、状态机、数据流图在内核里的对应物，以及可以借鉴的做法 |
 | `shapes/enforcement.md` | 内核靠哪七层检查让几千人把构形写成同一个样子，以及它怎样映射成 harness 的分层（第 8 章是本项目的提议） |
 | `shapes/candidates.md` | 26 个二级候选：有苗头，但证据或可迁移性还不够 |

@@ -1,0 +1,44 @@
+{
+ "shape": "X16",
+ "verdicts": [
+  {
+   "id": "Z06-09",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "SystemCommandTasklet.java:121-162 本线程按 checkInterval 轮询，超过 timeout 就 cancel 任务并抛 SystemCommandException；208-217 启动时要求 timeout 大于 0。扩展点只有时限和执行器，处置固定。",
+   "gap": "期限由等待线程自己比时间，不是框架统一计时；没有处置回调和可回答的结果。到点只对等待任务（FutureTask）调 cancel，所以要结束外部进程，得在命令本身或 CommandRunner 里自己安排。"
+  },
+  {
+   "id": "Z13-10",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "DirectPoller.java:79-117 先问一次，之后按间隔问，下次时点超过期限就抛 TimeoutException；timeout 不大于 0 时一直等（95 行）。使用处 MessageChannelPartitionHandler.java:309-317、RemoteStep.java:101-118，缺省 -1 即不设期限。",
+   "gap": "期限由调用线程在两次询问之间推算，没有计时器和超时处置回调，只抛异常、不取消远端；单次询问卡住发现不了；缺省没有期限。"
+  },
+  {
+   "id": "Z14-07",
+   "verdict": "merge",
+   "into": "Z13-10",
+   "why": "期限登记、计时、超时抛出全在 DirectPoller 里；MessageChannelPartitionHandler.java:265-317 和 RemoteStep.java:100-119 只提供「查仓库看还在不在跑」的 Callable 并传入 timeout，是同一段固定流程的两个使用处。分片收齐那一半属 Z14-06。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "grep timeout|heartbeat|lease|deadline|Thread.sleep|awaitTermination|currentTimeMillis|nanoTime|lastUpdated（*/src/main 非注释行）：打开看过 SystemCommandTasklet、DirectPoller、TimeoutTerminationPolicy（账本 Z13-02，已挂 also X16/S36）、ChunkMessageChannelItemWriter.waitForResults（Z14-02，已挂 also）、receiveReplies（Z14-06）。",
+  "只是把时限透传给外部库、不算机制：KafkaItemWriter/Reader、BlockingQueueItemReader、游标读取器 queryTimeout、事务 timeout、JmsItemReader（只断言 JmsTemplate 必须有接收时限）。",
+  "心跳与租约（S37）：JobExecution/StepExecution 的 lastUpdated 只写不比，没有任何巡检按过期处置；进程死掉靠人工 JobOperator.recover（Z04-03，X15）。heartbeat、lease 无命中。漏项 0。"
+ ],
+ "refinements": [
+  {
+   "variant": "S36",
+   "name": "等待方自己轮询计时",
+   "rule": "期限是不是发起等待的线程在两次轮询之间自己比出来的，到点只能按写死的办法收场？",
+   "ids": [
+    "Z06-09",
+    "Z13-10"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,162 @@
+{
+ "unit": "M15",
+ "searches": [
+  {
+   "re": "[Tt]imeout|[Dd]eadline|[Hh]eartbeat|expir|[Ii]dle|lastAccess|[Ww]atchdog|ping|[Ll]ease",
+   "uncovered": 52,
+   "looked": 9,
+   "note": "起步式。多数命中是 release()、skipping 日志、mapping 一类字样，按命中行排除；打开看的是带 timeout 的几处：都是把时限交给驱动或队列、或超时即抛异常，没有另外的处置扩展点。"
+  },
+  {
+   "re": "getVersion|setVersion|incrementVersion|[Oo]ptimisticLock",
+   "uncovered": 16,
+   "looked": 4,
+   "note": "找代次号。命中是执行记录版本号（已记 Z05-03）和框架版本串；版本号每次写都加一，不是换人时才换代。"
+  },
+  {
+   "re": "getLastUpdated|setLastUpdated|LAST_UPDATED",
+   "uncovered": 12,
+   "looked": 3,
+   "note": "找心跳时间戳。只有写入和读回映射，没有看到按它判过期的查询或比较。"
+  },
+  {
+   "re": "[Ee]poch|[Ff]enc|[Gg]eneration|[Ss]tale|[Oo]bsolete|outdated|synchronizeStatus|upgradeStatus",
+   "uncovered": 19,
+   "looked": 7,
+   "note": "找发号比号。只有 leaderEpoch 随偏移提交、synchronizeStatus 读回版本号、状态只升不降三类。"
+  },
+  {
+   "re": "[Aa]bandon|UNKNOWN|recover\\(|orphan|STARTING.*STARTED",
+   "uncovered": 30,
+   "looked": 5,
+   "note": "找超时回收。命中多是状态枚举判断；回收进程死掉的记录靠人工调 recover（已记 Z04-03），没有计时。"
+  },
+  {
+   "re": "Scheduled|Timer|scheduleAt|ScheduledExecutor|TaskScheduler|Thread\\.sleep|parkNanos",
+   "uncovered": 4,
+   "looked": 4,
+   "note": "找后台检查者。命中是指标计时器 Timer，没有周期巡检任务。"
+  },
+  {
+   "re": "System\\.(currentTimeMillis|nanoTime)|LocalDateTime\\.now|Instant\\.now|Duration\\.between",
+   "uncovered": 9,
+   "looked": 3,
+   "note": "找自己比时间。只有 SystemCommandTasklet、DirectPoller、TimeoutTerminationPolicy 拿时间差做判断，均已记。"
+  },
+  {
+   "re": "poll\\(|\\.get\\([^)]*TimeUnit|await\\(|tryAcquire|join\\([0-9a-zA-Z]",
+   "uncovered": 6,
+   "looked": 6,
+   "note": "找限时等待。队列读、Kafka 拉取、发送确认，到点返回空或抛异常。"
+  },
+  {
+   "re": "addShutdownHook|destroy\\(\\)|interrupt\\(\\)|shutdownNow|cancel\\(",
+   "uncovered": 4,
+   "looked": 3,
+   "note": "找到点打断。命中是中断传播和停止处理，不是按期限触发。"
+  },
+  {
+   "re": "sequenceNumber|[Ss]equence.*(!=|==|<|>)|redeliver|JMSRedelivered|correlation",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "找按序号丢迟到消息。应答带 sequence 但接收侧没有比它；重投标记只计数和告警。"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcStepExecutionDao.java",
+    257,
+    "OptimisticLockingFailureException"
+   ],
+   "why_not": "版本号写进更新条件、对不上就抛异常，形似代次比号；但号是每次写都加一，不是换负责人时才发（已记 Z05-03）。"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcStepExecutionDao.java",
+    334,
+    "setVersion"
+   ],
+   "why_not": "作业停止中时先把库里的版本号读回内存再写，版本号在这里用来对齐状态，不充当代次。"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    450,
+    "BATCH_RECOVERED"
+   ],
+   "why_not": "人工收尾停在运行中的执行记录：没有期限和检查者，也不另发号（已记 Z04-03）。"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    172,
+    "setLastUpdated"
+   ],
+   "why_not": "每次更新都写时间戳，像进度记号；没有看到按它判停滞的检查者。"
+  },
+  {
+   "at": [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    262,
+    "isRedelivered"
+   ],
+   "why_not": "应答带重投标记时记数并告警，照样收下；没有比代次或序号后拒收。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+    223,
+    "leaderEpoch"
+   ],
+   "why_not": "代次号原样随偏移交给 Kafka，比号不在框架里。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/policy/TimeoutTerminationPolicy.java",
+    83,
+    "timeout"
+   ],
+   "why_not": "到点让重复循环不再开下一轮，是可换的完成条件（已记 Z13-02），没有超时处置回调。"
+  },
+  {
+   "at": [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    327,
+    "MessageTimeoutException"
+   ],
+   "why_not": "等分片应答超时直接抛异常，处置写死（随分片汇合已记）。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemWriter.java",
+    90,
+    "timeout"
+   ],
+   "why_not": "给发送确认设等待时限，到点抛异常，没有处置扩展点。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/queue/BlockingQueueItemReader.java",
+    52,
+    "poll"
+   ],
+   "why_not": "限时取队列，到点返回 null 当作读完，只有时限取值可配。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+    189,
+    "setQueryTimeout"
+   ],
+   "why_not": "把时限交给 JDBC 驱动，框架自己不计时。"
+  }
+ ],
+ "empty": {
+  "S37": "搜了 heartbeat、lease、expir、idle、lastAccess、watchdog、LAST_UPDATED、Scheduled/Timer/sleep、时间差计算，没有。最像的是 spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java:172（每次更新步骤执行都写 lastUpdated），差的是按阈值周期检查的检查者和过期处置扩展点；进程停掉后的记录靠人工调 JobOperator.recover 收尾。",
+  "S56": "搜了 epoch、fence、generation、stale、version、sequence、redelivered，没有专门的换代发号。最像的是 spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcStepExecutionDao.java:257（带版本号的条件更新，对不上抛异常），差的是换负责人时发号、指令和延后动作带号；版本号每次写都加一，SimpleJobRepository.update 写作业执行前还会用 synchronizeStatus 读回当前版本。远程分块应答按 jobInstanceId 归队（ChunkMessageChannelItemWriter.java:409-411），带 sequence 但接收侧没有比它。"
+ },
+ "out_claim": []
+}

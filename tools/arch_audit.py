@@ -133,7 +133,7 @@ def cmd_units(fw):
     json.dump(units, open(fw.data + '/audit/units.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
     for kind in ('verify', 'miss', 'deep'):
         us = [u for u in units if u['kind'] == kind]
-        print(kind, len(us), ' '.join('%s(%d)' % (u['id'], len(u.get('ids') or u.get('files') or u.get('shapes'))) for u in us))
+        print(kind, len(us), ' '.join('%s(%d)' % (u['id'], len(u.get('ids') or u.get('files') or u.get('shapes') or [])) for u in us))
 
 
 def brief(m):

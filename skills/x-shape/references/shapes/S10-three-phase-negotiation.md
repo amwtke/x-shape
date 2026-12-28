@@ -149,6 +149,7 @@ DRM 的文档把这一点写得很直白：它明确不采用「先试着提交�
 - S08 可逆步骤梯：同一个所有者按顺序做、倒序撤销；S10 是平级各方、各自撤销自己的预留。
 - S20 事件通知链：普通的事前事件只能否决，已同意者不会被通知。网络设备的 `NETDEV_PRE_UP` 就是这样，否决后直接返回（`net/core/dev.c:1689-1692`），没有取消。只有少数事件走 robust 变体，网络设备里只有统计卸载这一对（`net/core/dev.c:9170-9171`）。所以 03.14 的可否决事件归 S20，不归 S10。
 - S26 层级配额记账：`page_counter_try_charge` 沿父链逐级扣，某级超限就从最低级退到该级之前（`mm/page_counter.c:118-172` 的 `page_counter_try_charge`，回退循环 `page_counter_cancel` 在 `:167-169`，`for (c = counter; c != *fail; ...)`）。各级是父子关系，节点彼此知道对方，归 S26。
+- [S54 幂等受理](S54-idempotent-receipt.md)：确认、取消重复到达时，参与方按协商号认出是同一个动作，认和回话的做法见它。
 
 **反面教材：PCI 错误恢复的投票合并**（`drivers/pci/pcie/err.c:24-46`）。各驱动返回投票码，`merge_result` 逐个并入累计结果。它有两个问题：
 1. 合并结果依赖投票顺序。累计值是 `CAN_RECOVER` 时新票 `RECOVERED` 会取代它，累计值是 `RECOVERED` 时新票 `CAN_RECOVER` 也会取代它，两种顺序得到不同结果。后一阶段是否执行取决于累计值是否恰好等于 `PCI_ERS_RESULT_CAN_RECOVER`（`drivers/pci/pcie/err.c:244`），所以顺序会改变后续流程。是否有驱动在实际中返回这种组合，没有核实。

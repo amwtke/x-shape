@@ -39,15 +39,18 @@
 | X07 | S44 | `group_replication_autorejoin_tries` | 成员被组踢出后自动尝试重新加入，默认 3 次，每次隔 5 分钟，等待可被打断；次数用完按 `group_replication_exit_state_action` 收场。部分对应：间隔固定。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/group-replication-responses-failure-rejoin.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/plugin/group_replication/src/autorejoin.cc) |
 | X08 | P02 | XA 状态 `ACTIVE`、`IDLE`、`PREPARED`、`ER_XAER_RMFAIL` | 状态有固定的推进路线，在不允许的状态下发命令会返回 XAER_RMFAIL。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/xa-states.html)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/xa.cc) |
 | X08 | S42 | `ALTER USER ... FINISH REGISTRATION SET CHALLENGE_RESPONSE`、`requires_registration` | 部分对应：`INITIATE REGISTRATION` 生成随机挑战记在账户的这个认证因子上；`FINISH REGISTRATION` 时在权限缓存写锁里先查该因子还在待注册状态，把应答和存下的挑战交给 WebAuthn 插件验，通过了才换成公钥凭据并清掉待注册标志，第二、第三因子再来一次报 `ER_PLUGIN_REGISTRATION_DONE`。差别是开源代码里没看到挑战的有效期，注册成功前重复发起拿到的还是同一个；验应答的服务器端插件只在企业版里，没有看到。 | [源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/auth/sql_mfa.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/auth/sql_user.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/share/messages_to_clients.txt)、[文档](https://dev.mysql.com/doc/refman/8.4/en/webauthn-pluggable-authentication.html) |
+| X08 | S54 | GTID 自动跳过（`gtid_next`、`gtid_executed`） | 带着已经提交过的 GTID 的事务再来，服务器不执行，也不报错；认事务靠的就是这个号。部分对应：回的只是成功，不带第一次的结果；GTID 是复制和回放日志用的，不是给业务请求带的键。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/replication-gtids-lifecycle.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/rpl_gtid_execution.cc) |
 | X09 | P03 | `RowIterator`、`TableScanIterator`、`FilterIterator`、`HashJoinIterator` | 部分对应：8.0 起查询计划是一棵迭代器树，由根向下逐层拉取行。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/iterators/row_iterator.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/sql/iterators/hash_join_iterator.h) |
 | X09 | P03 | `Binlog Dump` 线程、I/O 线程、relay log、`replica_parallel_workers` | 主库 dump 线程发送，副本 I/O 线程写入 relay log，协调线程再分给多个 worker 并行回放。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/replication-threads.html) |
 | X10 | S16 | 元数据锁（MDL） | 在线 DDL 要等持有表锁的事务结束；它排队等的时候，后来的事务也被挡在它后面。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-performance.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/metadata-locking.html) |
 | X10 | S15 | 组复制成员状态 `RECOVERING`、`ONLINE` | 部分对应：新成员先做分布式恢复，手册说只有 ONLINE 才算与组完全同步并参与其中。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/group-replication-server-states.html) |
 | X10 | S15 | InnoDB purge | 部分对应：被删除的行要等没有读视图和回滚再需要它，才物理清除。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-purge-configuration.html) |
 | X10 | S15 | `buf_fix_count` | 部分对应：缓冲池页的这个计数大于 0 表示有人在用，此时不在 LRU 链上，也不能变回空闲页。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/storage/innobase/include/buf0buf.h) |
+| X10 | S55 | `KILL QUERY`、`KILL CONNECTION`、`thd->killed` | 下命令的一方给那个线程置终止标志（连接空闲时的 `KILL QUERY` 不置），执行语句的线程在读行之类的检查点自己看，看到就中止并清理；`KILL` 不等它停完就返回。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/kill.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/sql_class.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/sql_union.cc) |
 | X11 | S21 | binlog 组提交 `BINLOG_FLUSH_STAGE`、`SYNC_STAGE`、`COMMIT_STAGE` | 事务按阶段排队，由组提交 leader 带着整批依次推进 flush、sync、commit。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/binlog.cc) |
 | X11 | S21 | InnoDB page cleaner 线程、`innodb_page_cleaners` | 部分对应：修改过的脏页留在缓冲池，由专门的 page cleaner 线程统一刷盘。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-buffer-pool-flushing.html) |
 | X11 | S19 | InnoDB change buffer | 二级索引页不在缓冲池时只缓存改动，等该页被读进缓冲池再合并。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-change-buffer.html) |
+| X11 | S57 | 事件调度器：`CREATE EVENT … ON SCHEDULE EVERY`、`event_scheduler` | 到点由调度线程起一个工作线程执行，不用谁请求，派发时就算好下一次；下一次总是取现在之后的时刻，停机漏掉的不逐次补。部分对应：上一次没跑完照样再起一个，要自己用 `GET_LOCK()` 之类挡住。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/create-event.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/events-configuration.html)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/event_data_objects.cc)、[源码](https://github.com/mysql/mysql-server/blob/mysql-8.4.9/sql/event_queue.cc) |
 | X12 | S22 | `BEFORE INSERT` 触发器与 `SIGNAL` | BEFORE 触发器失败则这一行不执行，整条语句失败；SIGNAL 是主动报错的办法。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/trigger-syntax.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/signal.html) |
 | X12 | S22 | `validate_password` 组件 | 部分对应：设置明文密码的语句先过强度策略检查，不合格返回错误并拒绝。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/validate-password.html) |
 | X12 | S20 | `Trans_observer`（`before_commit`、`after_commit` 等） | 插件登记这组事务回调挂进提交流程，组复制插件用 `register_trans_observer()` 登记。 | [源码](https://github.com/mysql/mysql-server/blob/8.4/sql/replication.h)、[源码](https://github.com/mysql/mysql-server/blob/8.4/plugin/group_replication/src/plugin.cc) |
@@ -74,6 +77,7 @@
 | X15 | S33 | redo log、崩溃恢复 | 改数据前先记 redo log；意外关机后，没落到数据文件的修改在初始化时、接受连接之前自动重放。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-redo-log.html) |
 | X15 | S33 | `mysql.innodb_ddl_log` | DDL 先把「怎么前滚、怎么回滚」写进这张隐藏表，再动手，最后重放并删掉；执行中停机的，恢复时按数据字典事务是否已提交，前滚或回滚。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/atomic-ddl.html) |
 | X15 | S35 | `SOURCE_AUTO_POSITION`、`gtid_executed` | 副本握手时报上自己已有的 GTID 集合，源端只发集合里没有的事务。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/replication-gtids-auto-positioning.html) |
+| X15 | S53 | `mysql.slave_relay_log_info`、`relay_log_recovery` | 副本把回放到的位置记在这张表里，和事务本身一起原子提交；打开 `relay_log_recovery`（缺省 `OFF`）时，意外停机重启后从记下的位置重新拉日志接着回放。部分对应：非原子的 DDL 和不支持原子 DDL 的引擎，位置可能落后，要人工补。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/replication-solutions-unexpected-replica-halt.html) |
 | X16 | S36 | `max_execution_time` | 部分对应：只管只读的 `SELECT`，到点服务器中止这条语句；可以在会话里改，也可以用 `MAX_EXECUTION_TIME(N)` 提示按语句覆盖；没有回调。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html) |
 | X16 | S36 | `innodb_lock_wait_timeout` | 部分对应：等行锁超过这么多秒（默认 50），回滚当前这条语句，整个事务默认不回滚，要回滚整个事务得另开 `innodb_rollback_on_timeout`。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/innodb-parameters.html) |
 | X16 | S37 | `SOURCE_HEARTBEAT_PERIOD`、`replica_net_timeout` | 源库没有数据可发时按这个周期给副本发心跳，默认是 `replica_net_timeout` 的一半；副本超过 `replica_net_timeout`（默认 60 秒）既没收到数据也没收到心跳，就认为连接断了，中止读取并重连。 | [文档](https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html)、[文档](https://dev.mysql.com/doc/refman/8.4/en/replication-options-replica.html) |
@@ -113,6 +117,7 @@ MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培�
 - 2026-12-25 增补 X12 的 S43 时删掉一行候选：选项文件、命令行、`mysqld-auto.cnf` 的层层覆盖只是配置分层，没有按次序调用的回调，不算这个变体（它归后来增补的 S50 分层取值，已列在上表）。
 - 2026-12-25 稍后增补的 8 个变体（S44 到 S51）里，没有核对到可靠对应物的有：X07 的 S45 熔断与回退、S46 死信转存；不硬补。S45 删掉一行候选：MySQL Router 会把连续连不上的目的地隔离、定时试探后放回，但 Router 是服务器之外单独的程序，不在本页范围。S46 只看了复制应用重试和组复制自动重加入，次数用完是停下或走退出动作，没看到把做不成的原件带原因另存、可重投的做法。另删一行 `max_join_size`（X13 的 S49）：它只拿优化器估计的行数在执行前挡一次，不边做边数，默认等于不限。
 - 2026-12-27 增补 S52 对接方参数表时删掉一行候选：`mysql.user` 的账户行。账户是登录本服务器的用户，不是系统去接入的一家对接方；主机可以写通配，几行都匹配时取最具体的一行，不是按键取唯一的一行；这张表的权限规则已列在 S23 下。
+- 2026-12-28 增补的 5 个变体（S53 到 S57）里，没有核对到可靠对应物的有：X16 的 S56 代次隔离；不硬补。组复制的视图号用来标记成员组的变化，这次没有核对到「写入带号、旧号被拒」的做法。`INSERT … ON DUPLICATE KEY UPDATE` 和唯一键只是条件写，S54 不收。`SOURCE_AUTO_POSITION` 一行仍挂 S35：副本报的是已有事务的集合，源端求差，不是一个位置。
 
 ## 核对记录
 
@@ -125,3 +130,5 @@ MySQL 常说的「连接层、Server 层、存储引擎层」是教科书和培�
 2026-12-25 稍后增补 S44 到 S51 八个变体：候选 13 行（其中改挂 2 行、新增 11 行），由另一位核对者逐行打开出处核对后保留 11 行（其中改写 5 行），删除 2 行。核对所看版本：源码为 mysql-8.4.9 标签的原始文件；参考手册和 Router 手册为 8.4，是直接抓取到的页面 HTML。
 
 2026-12-27 增补 S52 对接方参数表：候选 3 行（其中改挂 0 行、新增 3 行），由另一位核对者逐行打开出处核对后保留 2 行（其中改写 2 行），删除 1 行。核对所看版本：源码为 mysql-8.4.9 标签的原始文件；参考手册为 8.4，是直接抓取到的页面 HTML。
+
+2026-12-28 增补 S53 到 S57 五个变体：候选 4 行（其中改挂 0 行、新增 4 行），由另一位核对者逐行打开出处核对后保留 4 行（其中改写 3 行），删除 0 行。核对所看版本：源码为 mysql-8.4.9 标签的原始文件，参考手册为 8.4。

@@ -4,7 +4,7 @@
 
 > 由 `tools/arch_build.py` 生成，不要手改。源码 `2026.0.1（13 个仓库，各自的提交号见 data/zones.json）`。
 
-共 11 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
+共 10 处。多数是写死的规则或单个协定，不必勉强套构形；反复出现的主题列在前面，等更多框架的证据再决定要不要立新构形。
 
 ## 反复出现的主题
 
@@ -24,7 +24,6 @@
 | **按函数签名接线与发送（FunctionToDestinationBinder / supplierInitializer）** `Z24-08` | 同一个函数 bean 可能是命令式、响应式、多路或生产者，框架按签名选接法，并统一处理进出消息头和按消息头改投目的地。 |  | `FunctionConfiguration.java:486`、`FunctionConfiguration.java:776`、`FunctionConfiguration.java:717` |
 | **从绑定配置推导交换机、队列、死信队列和绑定（RabbitExchangeQueueProvisioner）** `Z27-01` | 把目的地名、消费组、分区号和扩展属性换算成 RabbitMQ 的交换机、队列、死信队列和绑定。 |  | `RabbitExchangeQueueProvisioner.java:196`、`RabbitExchangeQueueProvisioner.java:364`、`RabbitExchangeQueueProvisioner.java:479` |
 | **总线目的地寻址与匹配（ServiceMatcher、Destination.Factory、PathServiceMatcher）** `Z28-03` | 广播出去的事件带一个目的地模式，每个实例自己判断是不是给自己的、是不是自己发的。 |  | `PathServiceMatcher.java:58`、`PathDestinationFactory.java:34`、`DefaultBusPathMatcher.java:50` |
-| **服务端模式登记与版本号分配（ServerController.register）** `Z28-13` | 同一主题和格式下，相同内容重复登记拿回原版本，新内容得到下一个版本号。 |  | `ServerController.java:82`、`ServerController.java:100`、`ServerController.java:102` |
 | **读不到秘密时失败即停或放过（failFast）** `Z30-12` | 同一个开关管住所有读取路径：开着就让启动失败，关着就记日志、少掉这一份属性继续。 |  | `VaultConfigTemplate.java:96`、`VaultPropertySource.java:82`、`VaultConfigDataLoader.java:322` |
 
 ## 完整位置
@@ -89,13 +88,6 @@
   - `spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/DefaultBusPathMatcher.java:50` `matchMultiProfile`
   - `spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/PathServiceMatcherAutoConfiguration.java:54` `ServiceMatcher`
   - `spring-cloud-stream/bus/spring-cloud-bus/src/main/java/org/springframework/cloud/bus/event/RemoteApplicationEvent.java:68` `destination`
-
-- `Z28-13` 服务端模式登记与版本号分配（ServerController.register）
-  - `spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java:82` `lock`
-  - `spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java:100` `match`
-  - `spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java:102` `getVersion`
-  - `spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/support/AvroSchemaValidator.java:65` `match`
-  - `spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java:167` `isAllowSchemaDeletion`
 
 - `Z30-12` 读不到秘密时失败即停或放过（failFast）
   - `spring-cloud-vault/spring-cloud-vault-config/src/main/java/org/springframework/cloud/vault/config/VaultConfigTemplate.java:96` `isFailFast`

@@ -203,7 +203,7 @@ if (ht->cfg.max && ht->count >= ht->cfg.max) {
 | 扩展点：超了怎么回 | 只返回不匹配，丢还是放由规则的动作定 |
 | R1 判和扣一步 | `net/netfilter/xt_hashlimit.c:207` 拿锁，`net/netfilter/xt_hashlimit.c:783` 放锁 |
 | R3 被拒不扣、不归还 | 按包计数时只有 `net/netfilter/xt_hashlimit.c:782` 一处在扣 |
-| R9 到 R13 | 内核里没有，迁移新增 |
+| R9 到 R14 | 内核里没有，迁移新增 |
 
 ## 5. 再看一处
 

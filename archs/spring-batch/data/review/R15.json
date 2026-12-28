@@ -1,0 +1,212 @@
+{
+ "shape": "X15",
+ "verdicts": [
+  {
+   "id": "Z03-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "SimpleStepHandler.java:94 按「作业实例+步骤名」取上次执行，shouldStart（约 170-200 行）对 UNKNOWN 拒绝、COMPLETED/ABANDONED 跳过，未完成的沿用旧上下文（121 行起）。固定流程、扩展点（步骤名、allowStartIfComplete）、规则（名字唯一，FlowJob 只告警）都在，和 Z08-02 同一尺度判贴合。完成状态由 AbstractStep.java finally 里另行保存，和业务写入不是同一个事务。并入 Z07-05。",
+   "gap": "进度位点续做（步级）：位置是「步骤名→结局」。现有 S33/S34/S35 没有「做完的按名跳过、没做完的带旧上下文再做」。步骤结局晚于业务提交落库，中间断掉会整步重进：块步骤靠块位点兜住，普通 Tasklet 须自己可重做。改步骤名就认不出上次。结果不明（UNKNOWN，含提交结果不明和元数据存不上）时拒绝续做。要人重新提交才触发。"
+  },
+  {
+   "id": "Z04-03",
+   "verdict": "keep",
+   "variant": "S34",
+   "fit": "部分",
+   "why": "SimpleJobOperator.java:421-460 只把仍在运行态的步骤和作业改成 FAILED、写 BATCH_RECOVERED 并落库，不重做，也不判断原进程是否还活着；记号是开跑前就落库的执行状态（AbstractJobRepositoryFactoryBean.java create* 走 REQUIRES_NEW）。并入 Z05-05（同一段「先记运行态、死后人工收尾」）。",
+   "gap": "有「动手前落库的运行态」这个标记，缺启动时自动扫描和统一重做：要人先 recover 再 restart。不看心跳也不设最短年龄，所以调用前要由调用的人确认原进程已经停了。"
+  },
+  {
+   "id": "Z07-02",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ChunkOrientedStep.java:439-475 事务内 processNextChunk 之后调 saveState，其中 compositeItemStream.update、updateExecutionContext、update(stepExecution) 都在同一个 TransactionTemplate 回调里；374-383 行自动登记读、处理、写里的 ItemStream；392-395 行先 open 找回位置。只有作业仓库和业务用同一事务管理器时才真同事务，缺省是 ResourcelessTransactionManager（143 行）。作为本组主条目，并入 Z06-03、Z09-02、Z05-06。",
+   "gap": "进度位点续做（主条目）：每批事务里把读写位置写进键值上下文、和步骤计数一起提交，重启 open 时找回。S33 记意图重放、S34 记可能没做完、S35 存期望，都不是记游标。合并进来的内容：接口 ItemStream.open/update/close（默认空实现，漏写 update 不报错）；另一套引擎 TaskletStep（事务内 stream.update 后存上下文，Tasklet 返回 CONTINUABLE/FINISHED）；落库实现 ExecutionContextDao。文件等非事务资源不在同一事务里，靠各写端自己的位点兜底。"
+  },
+  {
+   "id": "Z07-03",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ChunkOrientedStep.java:586-603 扫描中提交时只把读流状态更新到丢弃的空上下文、另记 CHUNK_SCAN_OFFSET；409-431 行 open 之后按偏移空读丢弃（仍走跳过规则），不可跳过就抛 ItemStreamException。偏移和这次提交同事务（saveState 内）。有独立代码和独立规则，保留。",
+   "gap": "进度位点续做里的「批内偏移」：批内部分提交时主游标不动、另记已定论的读次数；要求重启后读出顺序不变（仅约定）。读取器不写状态（saveState=false）时不记偏移。"
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "SimpleStepExecutionSplitter.java:113-145 以「步骤名:分区键」查上次执行，没有就建、该重做的沿用上次上下文；154-183 行份数先存进管理步骤上下文再分；shouldStart 188 行起 UNKNOWN 和运行态抛异常。是对分片集合另写的一套判定，不并进 Z03-08。",
+   "gap": "进度位点续做（份级）：位置是「份名→结局」。靠 Partitioner 给出稳定的份名（仅约定）；份名变了就当新份，重做或漏做。各份结局和业务结果不是一次提交，份内续做靠各自的块位点。成功的份不重跑但计入汇总（PartitionStep.java:150）。"
+  },
+  {
+   "id": "Z09-03",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractItemCountingItemStreamItemReader.java:175-185 update 只存已读条数；open 取回后调 jumpToItem，缺省实现 69-73 行一条条重读丢弃；子类可换成 rs.absolute（AbstractCursorItemReader.java:493）或算页号（AbstractPagingItemReader.java:166）。条数经步骤事务提交，定位靠源顺序不变，无检查。",
+   "gap": "进度位点续做：按条数重读跳过。源数据插入、删除或重排后跳错位置，不报错；处理时改掉查询条件所依赖的字段会漏行，应改用处理标记并关 saveState。"
+  },
+  {
+   "id": "Z09-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "AbstractFileItemWriter.java:321-343 update 记 state.position()（含事务缓冲未落盘字节）和行数；重启时 checkFileSize 后 truncate 到该位置再追加。TransactionAwareBufferedWriter 在 beforeCommit 落盘，所以断在落盘和数据库提交之间时文件偏长、被截掉。并入 Z12-08。",
+   "gap": "进度位点续做：输出端按字节位置截断。位置经步骤事务提交，文件本身不是事务资源。XML 写端（StaxEventItemWriter，原 Z12-08）同法但另有代码：还存未闭合的页眉元素，且不核对文件是否短于位点。文件被换掉或改过而长度仍够时不会发现。"
+  },
+  {
+   "id": "Z10-03",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "JdbcPagingItemReader.java:244-256 页读完存本页末键、页中存上一页末键；261-270 行 open 找回；第二页起走带键条件的 remainingPagesSql。页号和页内下标仍由条数换算（AbstractPagingItemReader.java:166），键只决定从哪一页的起点查。排序键唯一只是约定。",
+   "gap": "进度位点续做：按排序键续页。排在已记键之前的新行不会读到；键不唯一会漏行或重行；页内用条数跳过，所以两次运行页大小要一致，当前页内已处理行若从结果里消失会跳过未处理的行。"
+  },
+  {
+   "id": "Z11-11",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "MultiResourceItemReader.java update 存文件下标并让委托存自己的位置；open 先 Arrays.sort 再按下标 setResource、用同一份上下文打开委托。两级定位，有自己的代码，保留并并入写端 Z11-12。",
+   "gap": "进度位点续做：两级位置（第几个文件 + 文件内位置）。文件清单或排序结果变了，下标指到别的文件，无检查。写端 MultiResourceItemWriter（原 Z11-12）存序号和当前文件条数，按序号指回文件再让委托按字节位置续写。"
+  },
+  {
+   "id": "Z12-09",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "KafkaItemReader.java:208 open 按上下文里的偏移覆盖起点后逐分区 seek；233-250 行 update 先写上下文再 commitSync（在数据库提交之前），重启只认上下文（setPartitionOffsets 的说明）。固定流程、扩展点、规则都在，和其它读端同判贴合。",
+   "gap": "进度位点续做：按源端偏移直接 seek，不重读。位置经步骤事务提交；消费组位点在业务提交前就推进，只作旁路。日志被清理或分区清单变化时无处置。"
+  },
+  {
+   "id": "Z14-03",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "ChunkMessageChannelItemWriter.java update 只存 expected、actual 两个计数；open 恢复后 waitForResults，超时抛 ItemStreamException。计数随步骤事务提交，发出去的消息未必同事务。没有使用者填的扩展点。",
+   "gap": "进度位点续做的一个特例：记的是在途数量，不是位置。不能重发也不能重做，只能等原应答到达，靠消息通道持久（仅约定）；缺扩展点。"
+  },
+  {
+   "id": "Z05-05",
+   "verdict": "merge",
+   "into": "Z04-03",
+   "why": "SimpleJobRepository.createJobExecution 先落 STARTING 记录，本身没有处置；处置在 SimpleJobOperator.recover，是同一段「先记运行态、死后收尾」的两半。"
+  },
+  {
+   "id": "Z05-06",
+   "verdict": "merge",
+   "into": "Z07-02",
+   "why": "SimpleJobRepository.java:195 只是位点的存取实现，调用点就是 ChunkOrientedStep.saveState 和 TaskletStep。"
+  },
+  {
+   "id": "Z06-03",
+   "verdict": "merge",
+   "into": "Z07-02",
+   "why": "TaskletStep.java 事务回调里 execute → apply → stream.update → updateExecutionContext → update，和 ChunkOrientedStep.saveState 是同一段固定流程的另一套引擎。"
+  },
+  {
+   "id": "Z07-05",
+   "verdict": "merge",
+   "into": "Z03-08",
+   "why": "ChunkOrientedStep.java:526-540 只做「结果不明就置 UNKNOWN 并终止」，没有扩展点；另一半是 SimpleStepHandler.shouldStart 见 UNKNOWN 拒绝续做（TaskletStep 的 afterCompletion 有同样处理）。"
+  },
+  {
+   "id": "Z09-02",
+   "verdict": "merge",
+   "into": "Z07-02",
+   "why": "ItemStream.java:27-40 是接口，固定流程在 core 的 ChunkOrientedStep 和 TaskletStep。"
+  },
+  {
+   "id": "Z11-12",
+   "verdict": "merge",
+   "into": "Z11-11",
+   "why": "MultiResourceItemWriter.java open/update 同样是「资源序号 + 当前资源内进度 + 委托自己的位置」两级定位。"
+  },
+  {
+   "id": "Z12-08",
+   "verdict": "merge",
+   "into": "Z09-04",
+   "why": "StaxEventItemWriter.java:644-660 记字节位置（含事务缓冲），open 时截到该处（setPosition 的 truncate），和 AbstractFileItemWriter 同一种定位办法。"
+  },
+  {
+   "id": "Z06-11",
+   "verdict": "move",
+   "to": "X08/NEW",
+   "why": "JobStep.java:108-118 只把子作业参数存进步骤上下文再 start：目的是重跑时让子作业的业务键和上次一样，续不续做由启动入口按实例判（Z04-01），属于「按业务键认同一件事」。而且启动子作业前上下文没有单独落库（AbstractStep 在结束时才存），进程中途没了会重新抽取，算不上进度位点。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "rg 六个模块 src/main：open(ExecutionContext 52 行/41 文件；update(ExecutionContext 29/23；jumpToItem|jumpToPage 14/11；getLast*Execution|findRunningJobExecutions 37/17；ExecutionContext().(put|containsKey|get) 23/17；BatchStatus.(UNKNOWN|ABANDONED) 21/11；saveState 164/34；processIndicator|PROCESSED 9/6；recover|reconcile|resume|checkpoint 42/11；SmartLifecycle|ApplicationRunner|ShutdownHook 9/3。",
+  "对照续做实现：游标/分页/Spring Data 读端的 jumpToItem 是按条数定位的变体（在 Z10-01/02、Z09-03）；ResourcesItemReader 按下标计数同属按条数；Composite/Synchronized/Mapping/Async/Peekable 只转交 ItemStream（Peekable 在 Z09-10）；RedisItemReader、AvroItemWriter 不记位置；JobExecutionShutdownHook 是发停止请求（协作式停止），不是续做。没有新增。",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的文件按 ExecutionContext|saveState|restart|BatchStatus|offset|position|shutdown|resume|recover 搜正文，命中 22 个，逐个看命中行：2 个 RowMapper、2 个 Converter 只搬字段，18 个 Builder 只传 saveState/partitionOffsets。不是机制。",
+  "样例模块有处理标记法（samples/common/StagingItemReader/Processor：只读 PROCESSED=N 的行，同事务改标记），是另一种定位办法，但样例不在本批范围（zones.json scope），未列入 added。"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "进度位点续做",
+   "rule": "一大批活分小批或分单元做，做到哪持久记下，停了以后从记下处接着做、做过的不重做吗？",
+   "ids": [
+    "Z07-02",
+    "Z03-08",
+    "Z07-03",
+    "Z08-02",
+    "Z09-03",
+    "Z09-04",
+    "Z10-03",
+    "Z11-11",
+    "Z12-09",
+    "Z14-03"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "进度位点续做·按单元名记结局",
+   "rule": "记的是每个步骤或分片的名字和结局（做完就整个跳过、结果不明就拒绝），而不是数据里的某个位置吗？",
+   "ids": [
+    "Z03-08",
+    "Z08-02"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "进度位点续做·按条数重读跳过",
+   "rule": "位置只是一个次数，重启后要从源头（或本批起点）按这个次数跳过去、靠源顺序不变吗？",
+   "ids": [
+    "Z09-03",
+    "Z07-03"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "进度位点续做·按源端键或偏移直接定位",
+   "rule": "记的是源数据自带的排序键或偏移量，重启能直接查到或 seek 到、不靠数前面有几条吗？",
+   "ids": [
+    "Z10-03",
+    "Z12-09"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "进度位点续做·输出按字节截断",
+   "rule": "记的是写出端的长度，重启要先丢掉位置之后多写的内容再接着写吗？",
+   "ids": [
+    "Z09-04",
+    "Z12-08"
+   ]
+  },
+  {
+   "variant": "NEW",
+   "name": "进度位点续做·两级位置",
+   "rule": "位置分两层（第几个资源 + 资源内位置），先换到那个资源再让内层部件自己定位吗？",
+   "ids": [
+    "Z11-11",
+    "Z11-12"
+   ]
+  }
+ ]
+}

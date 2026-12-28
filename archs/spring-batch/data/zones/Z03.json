@@ -1,0 +1,457 @@
+[
+ {
+  "id": "Z03-01",
+  "name": "作业执行模板（AbstractJob.execute）",
+  "what": "每个作业跑一次都要记状态、校验参数、通知监听器、把异常翻成结束状态并落库，这些不让各作业自己写。",
+  "fixed": "execute 是 final：注册作业上下文→校验参数→若已在停止中就直接记 STOPPED，否则置 STARTED、beforeJob、doExecute→中断与其他异常各自映射成状态和退出码→finally 里写结束时间、落库、afterJob、再落库、释放上下文。",
+  "slot": "继承 AbstractJob 只实现 doExecute、getStep、getStepNames；可经 JobBuilderHelper 设校验器、递增器、监听器、是否可重启。",
+  "check": "启动时：afterPropertiesSet 断言 jobRepository 非空；运行时：execute 统一接住异常记成 FAILED 或 STOPPED；其余靠 final 由编译器保证。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    251,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    282,
+    "doExecute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    241,
+    "doExecute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    312,
+    "Exception"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板方法加钩子：步骤写死在 execute 里，只有 doExecute 一处由子类实现，步骤不是登记进来的，也没有撤销。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-02",
+  "name": "顺序作业（SimpleJob）",
+  "what": "作业是一串按声明顺序执行的步骤，前一步没成功就不往下走。",
+  "fixed": "按列表顺序逐个 handleStep；某步状态不是 COMPLETED 就停；最后一个执行过的步骤的状态和退出码成为作业的结果。",
+  "slot": "用 JobBuilder.start(step).next(step) 或 setSteps/addStep 登记步骤；步骤之间经执行上下文传话。",
+  "check": "编译器：步骤必须实现 Step；步骤清单为空不报错，作业记 NOOP 退出描述。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+    119,
+    "steps"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+    120,
+    "handleStep"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+    86,
+    "addStep"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/builder/SimpleJobBuilder.java",
+    143,
+    "next"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-03",
+  "name": "作业监听器（JobExecutionListener 的调用点）",
+  "what": "别的模块要在作业开始前和结束后知情或补记结果，而不改作业本身。",
+  "fixed": "模板在固定两点调组合监听器：beforeJob 按次序正序，afterJob 倒序且放在 finally 里（作业失败也调）；afterJob 抛出的异常只记日志，之后再落库一次。",
+  "slot": "实现 JobExecutionListener，或在任意对象的方法上标 @BeforeJob/@AfterJob，经 builder.listener(...) 登记。组合器在 listener/CompositeJobExecutionListener。",
+  "check": "编译器：接口方式查签名；运行时：beforeJob 抛错使作业失败，afterJob 抛错被吞并记日志。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    280,
+    "beforeJob"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    336,
+    "afterJob"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/builder/JobBuilderHelper.java",
+    145,
+    "listener"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/CompositeJobExecutionListener.java",
+    46,
+    "reverse"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-04",
+  "name": "作业参数校验器（JobParametersValidator）",
+  "what": "参数不对就不让作业干活，各作业的校验办法不同。",
+  "fixed": "框架在模板里执行任何步骤之前调 validate（启动入口另有一处调用，见 launch/support/TaskExecutorJobLauncher）；抛 InvalidJobParametersException 即作业失败；CompositeJobParametersValidator 按列表顺序全部调用，任一抛错即拒绝。",
+  "slot": "实现 validate，经 builder.validator(...) 装上；不装用 DefaultJobParametersValidator。",
+  "check": "编译器查签名；启动时：Composite 的清单为 null 或空时断言失败；运行时：抛 InvalidJobParametersException。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    273,
+    "validate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/JobParametersValidator.java",
+    27,
+    "validate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/CompositeJobParametersValidator.java",
+    33,
+    "validators"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/builder/JobBuilderHelper.java",
+    82,
+    "validator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-05",
+  "name": "必填参数键表（DefaultJobParametersValidator）",
+  "what": "大多数作业只要求某几个参数必须给，用一组键名声明即可，不用写代码。",
+  "fixed": "通用校验器拿参数名集合逐个比对必填键，缺任何一个就抛错并列出缺的键；装配时检查必填与可选两组键不重叠。",
+  "slot": "给 requiredKeys、optionalKeys 两组键名。",
+  "check": "启动时：两组重叠断言失败；运行时：缺必填键抛 InvalidJobParametersException。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/DefaultJobParametersValidator.java",
+    100,
+    "requiredKeys"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/DefaultJobParametersValidator.java",
+    49,
+    "DefaultJobParametersValidator"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/DefaultJobParametersValidator.java",
+    62,
+    "optionalKeys"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "表里只有键名和是否必填，没有类型、范围、默认值；类型要到取值时才查（JobParameters.getLong 等）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-06",
+  "name": "下一次参数递增器（JobParametersIncrementer）",
+  "what": "定时批要每次跑出一个新实例，由作业自己声明怎么从上一次的参数算出下一次的。",
+  "fixed": "启动入口（launch/support 的 SimpleJobOperator、CommandLineJobRunner）取上一次执行的参数交给 getNext，用返回值启动。",
+  "slot": "实现 getNext 经 builder.incrementer(...) 装上；自带 RunIdIncrementer（上次加一）和 DataFieldMaxValueJobParametersIncrementer（取数据库序列）。",
+  "check": "编译器查签名；运行时：RunIdIncrementer 遇到非数字值抛 IllegalArgumentException；返回值有没有变化无检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/JobParametersIncrementer.java",
+    25,
+    "getNext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/RunIdIncrementer.java",
+    40,
+    "getNext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/DataFieldMaxValueJobParametersIncrementer.java",
+    42,
+    "nextLongValue"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    282,
+    "getNext"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-07",
+  "name": "作业实例身份键（JobKeyGenerator、identifying 参数）",
+  "what": "同一个任务再次提交时认出「就是上次那个」：作业名加上参与身份的参数。",
+  "fixed": "只取 identifying 为真的参数，按名字排序拼串后做 MD5，仓库按作业名和这个键查实例（repository/dao 下的 JobInstanceDao）；认出以后拒绝还是续跑由启动入口和步骤续跑规则决定。",
+  "slot": "提交方给每个参数标 identifying（缺省 true）；可换 JobKeyGenerator 实现，在仓库工厂上设。",
+  "check": "编译器查签名；参数名、值、类型不许为 null，构造时断言；参数标错是否参与身份无检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/DefaultJobKeyGenerator.java",
+    41,
+    "identifying"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/DefaultJobKeyGenerator.java",
+    45,
+    "md5DigestAsHex"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/JobKeyGenerator.java",
+    27,
+    "generateKey"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/parameters/JobParameter.java",
+    52,
+    "true"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是「两次提交是不是同一件事」的身份推导。最接近 S42（编号只认一次）：S42 第二次一律拒绝、有认领这一步，这里只算键，且失败过的实例允许同键续跑；S33、S34、S35 讲回来还差什么，不讲怎么认出同一件事。没有现成的幂等卡。",
+  "also": [],
+  "refine": "可考虑单列「幂等键与重提处置」变体：键怎么算、哪些参数参与、第二次按上次状态拒绝或续跑。"
+ },
+ {
+  "id": "Z03-08",
+  "name": "重提续跑：按步记状态，做完的跳过（SimpleStepHandler、StepState、EndState）",
+  "what": "作业失败或停止后用同一实例再提交，已经成功的步骤不重做，没做完的带着上次的上下文接着做。",
+  "fixed": "每步前查该实例同名步骤的上一次执行：UNKNOWN 拒绝；ABANDONED、或 COMPLETED 且不许重跑的跳过；否则先建步骤执行记录再执行，未成功过的沿用旧上下文；流程离开一个失败步骤时把它改成 ABANDONED；stopAndRestart 的停止点续跑时放行。靠步骤名认步骤。",
+  "slot": "步骤起唯一的名字、设 allowStartIfComplete；把断点写进步骤执行上下文；可关掉整个作业的重启（preventRestart）。",
+  "check": "运行时：UNKNOWN 抛 JobRestartException；启动时：FlowJob 发现重名步骤只记警告（有作用域代理步骤时不查）；步骤内部可否重做无检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    94,
+    "getLastStepExecution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    191,
+    "isAllowStartIfComplete"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    125,
+    "createStepExecution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/StepState.java",
+    56,
+    "abandonStepExecution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/FlowJob.java",
+    173,
+    "warn"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "和 S33 比：有先记后做、做完记状态，但没有框架在重启后自动扫记录重放，要人重新提交；不是按类型交给重放函数，而是从头走一遍流程、按记录跳过做完的步。和 S34 比：记的是每一步的结果而不是「可能没做完」的记号。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "按步断点续跑：步骤名作键、做完跳过、结果不明拒绝自动续跑。"
+ },
+ {
+  "id": "Z03-09",
+  "name": "跨多次执行的步骤启动次数上限（startLimit）",
+  "what": "一个步骤反复失败时，不让人无限次重提。",
+  "fixed": "启动步骤前从仓库数这个实例里该步骤已有的执行次数，达到 startLimit 就抛 StartLimitExceededException；被跳过的步骤不走这道检查。",
+  "slot": "在步骤上设 startLimit。",
+  "check": "运行时：超限抛 StartLimitExceededException。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    202,
+    "countStepExecutions"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    203,
+    "getStartLimit"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/StartLimitExceededException.java",
+    11,
+    "StartLimitExceededException"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "次数记在持久仓库、跨进程多次人工重提累计；S44 是进程内自动退避重发、有间隔和总时限，这里没有间隔、不自动重试；S49 的数只活一次操作，这里跨执行累计。超限后没有收场动作。",
+  "also": [
+   "X13/S49"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-10",
+  "name": "流程状态图（SimpleFlow、StateTransition、FlowBuilder、State、JobExecutionDecider）",
+  "what": "步骤的走向要按上一步的退出码分支、回头、提前结束或停下，把走法声明成图而不是写 if。",
+  "fixed": "从起始状态起循环：state.handle 返回状态码→在该状态的转移里按模式具体程度匹配（更具体的先比）→到下一状态或结束；匹配不到、状态缺失即抛错。builder 补上缺省的失败与完成出口。流程可嵌成状态（FlowState）或步骤（FlowStep）。",
+  "slot": "用 builder 写 from(..).on(模式).to(步骤/决策器/子流程)、end、fail、stop、stopAndRestart；决策逻辑实现 JobExecutionDecider；State 接口有步骤、决策、结束、子流程、分叉五种实现。",
+  "check": "启动时：无起点、无终态、指向不存在的状态、终态带下一步都抛错；运行时：退出码匹配不到任何转移抛 FlowExecutionException。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+    156,
+    "handle"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+    210,
+    "matches"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+    317,
+    "end"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/StateTransition.java",
+    114,
+    "IllegalStateException"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/DefaultStateTransitionComparator.java",
+    52,
+    "compare"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/JobExecutionDecider.java",
+    34,
+    "decide"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S23",
+   "X01/S01"
+  ],
+  "refine": "流程编排图：事件是上一步返回的字符串码、支持通配匹配，和业务对象状态机可分开讲。"
+ },
+ {
+  "id": "Z03-11",
+  "name": "流程分叉与汇总（SplitState、FlowExecutionAggregator）",
+  "what": "几段互不依赖的子流程并行做，全部做完后得出一个结论决定下一步。",
+  "fixed": "每个子流程包成 FutureTask 交给执行器（子线程内注册作业上下文）→全部取回结果→有异常抛第一个→按状态严重度取最大值作为本状态结果（FAILED 高于 STOPPED 高于 COMPLETED 一类）。",
+  "slot": "用 split(taskExecutor).add(flow...) 给子流程和执行器；缺省执行器是同步的。汇总器接口只有一个自带实现且写死在字段里。",
+  "check": "运行时：执行器拒收抛 FlowExecutionException；子流程异常汇总后抛出；子流程之间是否独立无检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+    112,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+    127,
+    "get"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/MaxValueFlowExecutionAggregator.java",
+    35,
+    "max"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/builder/FlowBuilder.java",
+    625,
+    "add"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "分头做再汇总成一个结论。X05/P01 是串行步骤链；P03 数据流图是成批数据过节点、有缓冲背压，这里是固定几段一次性的控制流，要等齐并归并结论；S10 三段式是先问后做，这里直接做。",
+  "also": [
+   "X08/P02"
+  ],
+  "refine": "可考虑「并行分叉、等齐、按严重度归并」变体。"
+ },
+ {
+  "id": "Z03-12",
+  "name": "协作式停止（STOPPING 状态与中断异常的传递）",
+  "what": "有人请求停止时，正在跑的作业在固定位置看到请求并有序停下，留下可续跑的状态。",
+  "fixed": "作业开跑前、每步开始前查执行状态是否 STOPPING；步骤被要求终止（terminateOnly）或以停止状态返回时，抛 JobInterruptedException 一路上抛，模板把作业记成 STOPPED 并落库。",
+  "slot": "请求方改执行状态（launch 与 repository 分区负责送达）；步骤或任务在自己的循环里查 terminateOnly（step 分区）。",
+  "check": "无，仅约定：步骤内部不查就要等它自己结束；框架只保证步骤边界上会看。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    81,
+    "isStopping"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    275,
+    "STOPPING"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/JobFlowExecutor.java",
+    65,
+    "isTerminateOnly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    134,
+    "STOPPING"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+    309,
+    "STOPPED"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是「怎样让正在跑的活停下」。S16 是关入口等在途做完再改，不打断在途；X16 是到期自动处置，这里是人发起；X12 钩子是回调登记，这里是在固定检查点读状态。没有取消请求的卡。",
+  "also": [],
+  "refine": "可考虑「取消标志、固定检查点、停下后可续」变体。"
+ }
+]

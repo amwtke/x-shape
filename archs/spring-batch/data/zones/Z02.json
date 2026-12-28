@@ -1,0 +1,250 @@
+[
+ {
+  "id": "Z02-01",
+  "name": "XML 流程声明编译成状态转移表（AbstractFlowParser）",
+  "what": "把 <job>/<flow> 里的 step、decision、flow、split 和 next/stop/end/fail 声明翻译成一组 StateTransition，交给 SimpleFlow 执行。",
+  "fixed": "按子元素名分给四个解析器各产出状态和转移；没写转移时补 FAILED、UNKNOWN 走失败、COMPLETED 走 next 或结束；end/fail/stop 生成独立的 EndState；最后检查从第一个元素出发的可达性；状态名统一加流程名前缀。",
+  "slot": "使用者在 XML 里声明状态元素和 on/to 转移；步骤、决策器用 bean 引用接入；SimpleFlowFactoryBean 可由子类覆盖 createNewStepState。",
+  "check": "启动时：解析器经 ReaderContext.error 拒绝——没有任何 step/flow/split、有元素不可达、同一元素的 on 模式重复、next 属性和转移元素并用、split 少于两条 flow。转移目标写错名字不在这里查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/AbstractFlowParser.java",
+    147,
+    "doParse"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/AbstractFlowParser.java",
+    202,
+    "is unreachable"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/AbstractFlowParser.java",
+    338,
+    "Duplicate transition pattern"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/AbstractFlowParser.java",
+    307,
+    "createTransition"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/SplitParser.java",
+    75,
+    "flowElements.size() < 2"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/SimpleFlowFactoryBean.java",
+    150,
+    "createNewStepState"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "本分区只有声明和启动期校验，执行引擎（SimpleFlow、State 各实现）在 job/flow；转移只按退出状态的模式匹配，没有另外的守卫条件和转移动作。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-02",
+  "name": "XML 作业/步骤声明的启动期校验（解析器 + StepParserStepFactoryBean.validateFaultTolerantSettings）",
+  "what": "在建出对象之前拦住自相矛盾或缺项的声明：几选一、必填、两项必须成对出现；abstract 或带 parent 的半成品声明豁免必填。",
+  "fixed": "解析期逐元素检查“恰好一个/不能并用/只能出现一次”；造对象时先跑 validateDependency（可声明为单向或双向依赖），通过后才按填了哪些项决定造容错步、简单步、Tasklet 步、Flow 步、Job 步或分区步。",
+  "slot": "使用者填 XML 属性和子元素；父声明用 abstract/parent 只填一部分，子声明补齐。",
+  "check": "启动时：解析器报 ReaderContext.error；validateDependency 抛 IllegalArgumentException 并点名字段和步骤。processor-transactional=false 与事务型队列读取并用也在此拒绝。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/StepParserStepFactoryBean.java",
+    519,
+    "validateFaultTolerantSettings"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/StepParserStepFactoryBean.java",
+    542,
+    "validateDependency"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/ChunkElementParser.java",
+    108,
+    "propertyValues.contains"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/TaskletParser.java",
+    159,
+    "must have exactly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/AbstractListenerParser.java",
+    87,
+    "verifyListenerAttributesAndSubelements"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespaceUtils.java",
+    192,
+    "isUnderspecified"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "只校验字段之间的关系（互斥、成对），规则是代码里的一条条调用而不是字段表；类型和默认值交给 XSD 和 Spring 的属性转换。和 S28 差在没有逐字段的表与通用解析器。",
+  "also": [],
+  "refine": "字段之间的依赖规则（单向/双向、互斥、几选一）"
+ },
+ {
+  "id": "Z02-03",
+  "name": "XML 步骤/作业的缺省协作者补齐（CoreNamespacePostProcessor）",
+  "what": "使用者没写 jobRepository、transactionManager 时自动补上：步骤跟随所在作业的仓库，再没有就用固定名字的缺省 bean。",
+  "fixed": "先在 BeanFactoryPostProcessor 阶段改步骤定义（作业声明的 jobRepository 覆盖到步骤，否则引用名为 jobRepository 的 bean；把继承链上的步骤改成工厂类），再在初始化前给仍为空的工厂对象注入缺省 jobRepository 和 transactionManager。",
+  "slot": "使用者在 job 或顶层 step 上写 job-repository、在 tasklet 上写 transaction-manager，或定义同名缺省 bean。",
+  "check": "启动时：缺省名字的 bean 不存在时 getBean 或引用解析失败。步骤定义上原有的 jobRepository 被作业级或缺省值盖掉时没有任何提示。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespacePostProcessor.java",
+    45,
+    "postProcessBeanFactory"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespacePostProcessor.java",
+    68,
+    "addPropertyValue"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespacePostProcessor.java",
+    109,
+    "injectDefaults"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespacePostProcessor.java",
+    122,
+    "requiresTransactionManager"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "只有两三层（作业级、缺省 bean 名，transactionManager 是步骤级、缺省名）；查不出最终值是哪层定的；作业级盖过步骤继承来的值，层次次序分散在两个回调里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-04",
+  "name": "命名空间基础件缺了才补注册（CoreNamespaceUtils.autoregisterBeansForNamespace）",
+  "what": "任一顶层批处理元素被解析时，保证步骤作用域、作业作用域、Range 编辑器、后处理器和转移比较器各有一份，使用者已定义的不再重复。",
+  "fixed": "固定清单逐项检查（按类名或固定 bean 名），没有才注册为基础设施 bean；每个顶层解析器入口都调一次。",
+  "slot": "使用者自己定义同类的作用域 bean，或用固定名字定义自己的 StateTransition 比较器顶替缺省。",
+  "check": "无：清单写死；比较器只按 bean 名判断，类型不对要到注入时才报错。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespaceUtils.java",
+    62,
+    "autoregisterBeansForNamespace"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespaceUtils.java",
+    91,
+    "!foundScope"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/CoreNamespaceUtils.java",
+    106,
+    "stateTransitionComparatorAlreadyDefined"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/xml/InlineFlowParser.java",
+    54,
+    "STATE_TRANSITION_COMPARATOR"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "只有“使用者给的/框架缺省”两层，钥匙是 bean 类名或固定名；没有分层取值的通用读取入口，也查不出来源。归类较勉强。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-05",
+  "name": "作业参数与字符串互转（JobParametersConverter）",
+  "what": "把命令行或属性文件里的 name=value,type,identifying（或 JSON）翻译成带类型、带“是否参与认定作业实例”标记的 JobParameters，并能反向写回。",
+  "fixed": "getJobParameters/getProperties 逐条遍历，每条走 decode/encode；缺省类型 String、identifying 缺省 true；值经 ConversionService 转换，失败抛 JobParametersConversionException。",
+  "slot": "实现接口，或继承 DefaultJobParametersConverter 覆盖 encode/decode（JSON 版即是）；经 setJobParametersConverter 或 getJobParametersConverter 装到 JobOperator。",
+  "check": "运行时：类型找不到或转换失败抛 JobParametersConversionException（JSON 版的转换失败没有包装）；编解码是否对称没有检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/JobParametersConverter.java",
+    31,
+    "getJobParameters"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/DefaultJobParametersConverter.java",
+    82,
+    "decode"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/DefaultJobParametersConverter.java",
+    118,
+    "encode"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/JsonJobParametersConverter.java",
+    102,
+    "decode"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/DefaultJobParametersConverter.java",
+    141,
+    "JobParametersConversionException"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-06",
+  "name": "参数值的类型与字符串转换器表（ConversionServiceFactory）",
+  "what": "框架持久化和读参数时统一用一套按类型登记的转换器（日期时间一律 ISO 格式），使用者可换掉整套或往里加类型。",
+  "fixed": "工厂建 Spring 的缺省 ConversionService 再登记 Date 和 ISO 日期时间格式；参数转换器、JDBC 元数据 DAO 等各处按目标类型查表转换。",
+  "slot": "拿到 ConfigurableConversionService 后 addConverter，或经 setConversionService 整个替换。",
+  "check": "运行时：没有对应转换器时转换抛异常；替换成不含日期格式的服务、读写两端不一致都没有启动检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/ConversionServiceFactory.java",
+    31,
+    "createConversionService"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/ConversionServiceFactory.java",
+    33,
+    "addFormatterForFieldType"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/DefaultJobParametersConverter.java",
+    108,
+    "setConversionService"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/DefaultJobParametersConverter.java",
+    137,
+    "conversionService.convert"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/converter/DateFormatter.java",
+    23,
+    "Formatter<Date>"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "查表和匹配全在 Spring 的 ConversionService（框架外），本框架只固定缺省登记和格式；重复登记不查重。",
+  "also": [],
+  "refine": ""
+ }
+]

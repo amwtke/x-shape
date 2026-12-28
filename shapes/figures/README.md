@@ -119,6 +119,10 @@
 <td width="50%" valign="top"><img src="P02-statemachine.svg" alt="P02 statemachine 审批流状态机"><br><a href="../examples/P02-statemachine.md"><b>P02 statemachine 审批流状态机</b></a><br>点是业务状态，带箭头的线是允许的转移，和 BA 画的审批流程图一一对应。橙色是当前所在的状态，从它出发只能走画出来的线，图上没有的转移会被拒绝。下面那条弧线是退回重走，右上带芯的环是终态。</td>
 <td width="50%" valign="top"><img src="S42-one-time-credential.svg" alt="S42 一次性凭据"><br><a href="../S42-one-time-credential.md"><b>S42 一次性凭据</b></a><br>左边两个实心点是带着同一张凭据来的两个请求。橙色的点是认领：没用过才标成已用，这一步一次做完，所以只有一个请求过得去，过去了才办事（右边的实心点）。另一个请求被挡在外面（叉号），虚线表示它没有往下走。上方的空心环是凭据发出时留下的记录，认领划掉的就是它。</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><img src="S54-idempotent-receipt.svg" alt="S54 幂等受理"><br><a href="../S54-idempotent-receipt.md"><b>S54 幂等受理</b></a><br>左边两个一样的实心点是同一个请求来了两次。中间的空心环是登记处。上面是第一次：没登记过，进右边办理处办一遍，办完留下一条带结果的记录（橙色）。下面是第二次：在登记处被认出来，沿下面的线直接取那条记录里的结果返回给对方，不再进办理处。</td>
+<td width="50%"></td>
+</tr>
 </table>
 
 ## [X09 数据流图](../X09-dataflow-graph.md)：数据一批批流过由节点连成的图
@@ -137,6 +141,10 @@
 <td width="50%" valign="top"><img src="S15-two-phase-lifecycle.svg" alt="S15 两段式生命周期"><br><a href="../S15-two-phase-lifecycle.md"><b>S15 两段式生命周期</b></a><br>从左到右是一个对象的一生。上坡是私下准备，准备完的最后一步才公开（橙色顶点），使用者只在公开期间拿得到它（下面三条细线）；下坡先撤下公开，等手里还握着它的使用者都放手，最后才释放。两端的空心环表示此时对象不存在。</td>
 <td width="50%" valign="top"><img src="S16-gate-and-drain.svg" alt="S16 关闸排空"><br><a href="../S16-gate-and-drain.md"><b>S16 关闸排空</b></a><br>两条横线之间是处理通道。要做维护时先把闸（橙色）关上，新来的停在闸外排队；已经在里面的不打断，让它们走完。等里面一个都不剩，才动手改，改完开闸。</td>
 </tr>
+<tr>
+<td width="50%" valign="top"><img src="S55-cooperative-stop.svg" alt="S55 协作式停止"><br><a href="../S55-cooperative-stop.md"><b>S55 协作式停止</b></a><br>中间那条长线是一个接一个的工作单元，从左往右做：实心点是做过的和正在做的，空心环是没做的。上面左边的点是停止方，它只做一件事：放下一个「请停」记号（橙色）。干活的做完手上这个单元，走到单元之间的检查点（短粗线）才看见记号，拐进下面一小段收尾，停在末端的实心点上；后面的单元不再开。最下面的虚线是停止方等到对方确实退出。</td>
+<td width="50%"></td>
+</tr>
 </table>
 
 ## [X11 异步与延后](../X11-async-and-deferred.md)：现在不做完，记下来，由固定的地方在固定的时机做
@@ -148,7 +156,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="S21-event-bits-single-consumer.svg" alt="S21 事件位与单消费者"><br><a href="../S21-event-bits-single-consumer.md"><b>S21 事件位与单消费者</b></a><br>左边的生产者谁都可以随时置位，同一位被置多少次都只算一次（两条线进同一格）。中间那一列是待处理的事件位。右边橙色的唯一消费者一次把它们全部取走清零，再挨个处理；因为只有它一个在处理，处理逻辑里不需要再加锁。</td>
-<td width="50%"></td>
+<td width="50%" valign="top"><img src="S57-schedule-trigger.svg" alt="S57 按时刻表触发"><br><a href="../S57-schedule-trigger.md"><b>S57 按时刻表触发</b></a><br>上面是时间轴，等距的点是一个个计划时刻，到点就往下落一次执行。空心的那一拍错过了，沿虚线并到下一拍（橙色），只做一次。下面的长条是上一次还在跑，这时又到点的那条线被短粗线拦住。</td>
 </tr>
 </table>
 
@@ -204,7 +212,7 @@
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="S35-desired-state-reconcile.svg" alt="S35 期望状态对账"><br><a href="../S35-desired-state-reconcile.md"><b>S35 期望状态对账</b></a><br>左边一列是「应该是什么样」，右边一列是「现在是什么样」，同一行对着比。对得上的行（实线）什么也不做；比出来不一样的那一行（虚线箭头）只补那一点，橙色就是这一点差。下面的回环表示每次有变化都再转一圈重新比，不记做到哪一步。</td>
-<td width="50%"></td>
+<td width="50%" valign="top"><img src="S53-progress-cursor-resume.svg" alt="S53 进度位点续做"><br><a href="../S53-progress-cursor-resume.md"><b>S53 进度位点续做</b></a><br>上面一排点是要做的一长串活，从左到右；左边实心的已经做完，橙色的短线是「做到这里」的位置。位置往下落进方框，表示这一个数存了盘。叉号是正在做下一件时中途停了；下面一排是重启后从存下的位置接着往右做，前面做完的不再碰。</td>
 </tr>
 </table>
 
@@ -214,6 +222,10 @@
 <tr>
 <td width="50%" valign="top"><img src="S36-request-deadline.svg" alt="S36 请求期限与超时处置"><br><a href="../S36-request-deadline.md"><b>S36 请求期限与超时处置</b></a><br>左边是刚发出去的一个请求，它同时有两条路：上面那条是对方按时做完（完成），下面那条是等到期限（到期，橙色是到期的那一刻，框架在这里调处置回调）。两条路汇到右边的环，再过一道闸门，只放先到的那一个过去；后到的被挡住。</td>
 <td width="50%" valign="top"><img src="S37-heartbeat-lease.svg" alt="S37 心跳与租约"><br><a href="../S37-heartbeat-lease.md"><b>S37 心跳与租约</b></a><br>上面一行是长期存在的一方（左边大点），每隔一阵报到一次（沿线的小实心点）。下面一行是框架的检查者（左边大点），按固定间隔巡视（竖着的短粗线）。最后一次该报到却漏掉了（橙色空环），巡视到这一站，虚线伸上去，把它摘下。</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="S56-generation-fencing.svg" alt="S56 代次隔离"><br><a href="../S56-generation-fencing.md"><b>S56 代次隔离</b></a><br>上面是两个执行者：左边空心环是被换掉的旧的一方，右边实心点是新接手的。两人各往下面框里的同一个落账处发一条线，中间是一道闸（橙色短粗线）。小点的个数是号：旧的带一个，新的带两个，闸上记着两个。新的穿过闸落下去，旧的在闸前被挡住打叉。</td>
+<td width="50%"></td>
 </tr>
 </table>
 

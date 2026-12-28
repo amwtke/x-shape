@@ -1,0 +1,55 @@
+{
+ "shape": "X14",
+ "verdicts": [
+  {
+   "id": "Z05-10",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AbstractJobRepositoryFactoryBean.java:188-200 在事务拦截器之前给 create* 加切点，有实际事务就抛 IllegalStateException；前提是运行期断言、由框架建立，107 行的开关只能整个关掉。",
+   "gap": "前提声明和检查写死在工厂里，只护框架自己的 create* 方法，别人没有填写自己前提的位置；只在经过代理时查。"
+  }
+ ],
+ "added": [
+  {
+   "name": "读写器必须先打开才能用（ReaderNotOpenException / WriterNotOpenException）",
+   "what": "没 open 就读写、或没 close 就再次 open，当场报错。",
+   "fixed": "各读写器在 read/write 入口查内部资源是否已建，没建就抛专门异常；游标和分页读取器 open 时断言尚未打开。",
+   "slot": "无登记位置；新读写器照着基类子类化或自己手写同样的检查。",
+   "check": "运行时抛 ReaderNotOpenException、WriterNotOpenException 或 IllegalStateException；编译期不查。",
+   "anchors": [
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+     216,
+     "WriterNotOpenException"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileItemReader.java",
+     280,
+     "ReaderNotOpenException"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+     460,
+     "ReaderNotOpenException"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+     415,
+     "initialized"
+    ]
+   ],
+   "variant": "S31",
+   "fit": "部分",
+   "gap": "对象状态前提是各类里手写的判断，没有统一声明，也没有别人填写的位置。"
+  }
+ ],
+ "searches": [
+  "isActualTransactionActive|isSynchronizationActive：8 处；只有仓库代理是拒绝调用（Z05-10），其余按有无事务分支。",
+  "Propagation.MANDATORY|NEVER、holdsLock|isHeldByCurrentThread、@ThreadSafe|@GuardedBy、类名 Guard|Precondition|Assert：均 0 处（@Transactional 只在 1 条报错文字里）。",
+  "Assert.state/IllegalStateException 带 context|open|initialized|transaction|thread：17 处，看过；Job/StepScope 上下文外报错已在 Z08-04（also X14/S31），StepExecutionSimpleCompletionPolicy:79-115「没当监听器登记」属同类状态检查，未另立。",
+  "ReaderNotOpenException|WriterNotOpenException：抛出点 7 处（含样例 1 处），清单里无对应条目（Z09-02、Z09-03 未讲这条前提），补 1 条。",
+  "not thread-safe 注释 4 处（ResourcelessJobRepository、CompositeItemReader、Redis/Kafka 读取器）：只写在文档里、没有流程，不立条。"
+ ],
+ "refinements": []
+}

@@ -1,6 +1,6 @@
 # X16 期限与心跳：机器能检查的描述
 
-[← 回到总说明](README.md) · [构形页面](../shapes/X16-deadlines-and-heartbeats.md) · [S37 规格卡](../shapes/S37-heartbeat-lease.md) · [描述文件](X16-deadlines-and-heartbeats.qnt)
+[← 回到总说明](README.md) · [构形页面](../shapes/X16-deadlines-and-heartbeats.md) · [S37 规格卡](../shapes/S37-heartbeat-lease.md) · [S56 规格卡](../shapes/S56-generation-fencing.md) · [描述文件](X16-deadlines-and-heartbeats.qnt)
 
 ## 写了什么
 
@@ -15,6 +15,19 @@
 **S37 自己去续**（模块 `SelfRenew`，实例前缀 `S37R_`）：「我」是被盯的一方。业务填有效期、续约间隔、单次调用时限、停手余量。框架固定走「登记→定时续约→按回答分派（续上、不认识、被停用、连不上）→身份活开工前问一句还算不算数」。对方按自己收到的时刻计时；请求和回答是两步，中间时间可以走；调用可能挂住再也不回；对方可能忘掉我（重启、被手工摘掉）或停用我再解除。身份活分成「查我还算数」和「写下去」两步，中间可以卡很久。落地时要定：起点按哪个时刻记、续不上停不停手、各种回答怎么分、被告知不认识或停用时还干不干活、写的地方核不核对身份。
 
 **S37 主动去探**（模块 `ActiveProbe`，实例前缀 `S37P_`）：业务填探测间隔、单次时限、摘除门槛。框架固定走「定时发探测→对方作答→结果送到后记进状态→连着够次数就摘，通了放回」。同一份状态还被真实请求的结果改。探测和请求都可能叠着在路上，回来的先后不限。名单上只有一个对象，所以「它被摘了」就是「全部摘光」。落地时要定：通一次清不清零、摘掉的还探不探、摘光时怎么办、发得早回得晚的结果记不记、近期有别的往来时省不省探测。
+
+**S56 代次隔离**（六个模块 `Fence*`，实例前缀 `S56`）：接着 `SelfRenew` 的「写的地方核对身份」往下写，那里只是一个开关，这里展开号怎么发、怎么比、被拒以后怎么办。
+
+| 模块 | 管哪一段 | 业务填的和落地时要定的 |
+|---|---|---|
+| `FenceIssue` | 发号和生效；两个接手者并发、回应丢了、进程没了、从备份恢复 | 换代怎么写、号和业务变更是否同一次提交、先落盘还是先交出去、认不认重试、墙钟、恢复后怎么办 |
+| `FenceWrite` | 写入处比号；旧的一方被拒以后 | 比号写在哪、缓存、容忍落后、号的位宽、查不到号、静默成功、不带号的入口、被拒处置 |
+| `FenceResolve` | 写超时、结果不明 | 先不先换代、比号是不是一步 |
+| `FenceReceive` | 只记「见过的最大号」的落账处；号绑在活上的时刻；超前号；迟到的拒绝 | 跟不跟上、要不要先推新号、退不退位、号什么时候绑 |
+| `FenceTask` | 延后动作、带号记录的保留期 | 改期算不算换代、别的换代要不要重排任务、比号和动作是否一步、保留期和积压 |
+| `FenceDownstream` | 下游不认号的三种兜底 | 等多久、查不查、下游有没有硬时限、幂等键带不带号、对账到何时、冲哪些 |
+
+租约什么时候到期、旧持有者自己停不停手，上面 `HeartbeatLease` 和 `SelfRenew` 已经查过，这里不重复。
 
 ## 规则对照
 
@@ -51,10 +64,26 @@
 | S37 硬规则 11 时限、门槛；照样探；摘光明确报错 | `noSendToEjected` 等 | 部分 | 「门槛必须显式给」只看有没有填，和执行顺序无关 |
 | S37 固定流程第 6 步（自己去续）旧身份下的活不能接着算数 | `noBadWrite` | 写进来了 | 坏实例：只靠自己停手，写的地方不核对身份 |
 | S37 固定流程第 6 步（主动去探）探测和真实流量改同一份状态 | `noStaleApplied` | 写进来了 | 「同一份状态」之外还要管新旧，见下节 |
+| S56 R1 号只增不减，不复用不回退，不用墙钟 | `epochNeverGoesBack`、`noSharedNumber`、`restoreVoidsOld` | 写进来了 | 坏实例：先交号后落盘、从备份照常恢复、跳号跳得不够、墙钟回拨 |
+| S56 R2 号和业务变更同一次提交 | `changedMeansFenced` | 写进来了 | 坏实例：业务先提交、号另加 |
+| S56 R3 写成了新号才生效、才交给别人 | `handedIsDurable`、`noOldAfterEffective` | 写进来了 | 坏实例：`S56I_effect_first`、`S56R_follow_only` |
+| S56 R4 受保护的写都带号 | `onlyCurrentLands` | 写进来了 | 坏实例：`S56W_unguarded` |
+| S56 R5 比号和落账一步；比当前号；不容忍落后；做不成一步就排空 | `onlyCurrentLands`、`paidOnce` | 写进来了 | 坏实例：先查后写、子查询、缓存、容忍一格、号太窄；排空见 `FenceDownstream` |
+| S56 R6 旧号返回专门错误 | `rejectionIsVisible` | 部分 | 只查「不当成功」。错误类型是写法要求。坏实例就是把开关翻成结果，检查器没给新信息 |
+| S56 R7 查不到号、恢复不出号按旧号拒 | `onlyCurrentLands`、`restoreVoidsOld`、`staleTaskNoEffect` | 写进来了 | 坏实例：查不到就放行 |
+| S56 R8 停手丢结果、确认负责人；不原样重试、不换号照写 | `noRetryAfterFenced`、`noOldResultAfterFenced`、`newOwnerNotUsurped` | 写进来了 | 坏实例：原样重试、换号照写、不确认就领号 |
+| S56 R9 要继续干就重新领号、重读现状 | `noOldResultAfterFenced` | 写进来了 | 好实例 `S56W_reread_ok`；坏实例：拿旧快照 |
+| S56 R10 延后动作醒来比号，过时丢弃记一条 | `staleTaskNoEffect`、`dueTaskNotLost`、`staleNotFailure`、`staleRecorded` | 写进来了 | 后两条坏实例是把开关翻成结果 |
+| S56 R11 超前号：无发号权的跟上退位，发号方判非法 | `noOldAfterNewSeen`、`noOldAfterEffective`、`aheadNotAccepted` | 部分 | 跟上和退位查了；「回稍后再说」没建模；`aheadNotAccepted` 的坏实例是把开关翻成结果 |
+| S56 R12 换代是条件写 | `oneTakerPerRound`、`noSharedNumber` | 写进来了 | 坏实例：不带条件加一、读后整写 |
+| S56 R13 同一接手者重试认得出 | `retryRecognized` | 写进来了 | |
+| S56 R14 针对更早号的拒绝不动当前状态 | `currentNotStopped` | 部分 | 坏实例是把开关翻成结果，只证明这句话能写下来 |
+| S56 R15 不认号下游列出并选兜底 | `paidOnce`、`legitNotReversed`、`effectIsCurrent` | 部分 | 一个都没配（`S56D_no_fallback`）和各兜底的前提查了；「`build()` 时报错」是静态检查，没建模 |
+| S56 R16 到 R18（回写时加的） | `staleTaskNoEffect`、`dueTaskNotLost`、`noOldResultAfterFenced`、`noOldAfterEffective`、`newOwnerNotUsurped` | 写进来了 | 这三条是本文件查出来再写回卡上的：换代时重排延后动作、号在定活时绑定、先推号后交活和领号前确认 |
 
 ## 检查结果
 
-穷举（`PORT=18140 JOBS=2 python3 -I -B check.py X16`），全部 57 条和预期一致：原有 31 条，`S37R_` 14 条，`S37P_` 12 条。每条都在 10 秒以内跑完。
+穷举（`PORT=18240 JOBS=2 python3 -I -B check.py X16`），全部 146 条和预期一致：S36 和 S37 原有 31 条，`S37R_` 14 条，`S37P_` 12 条，`S56` 89 条（成立 27、被推翻 62）。每条都在 20 秒以内跑完。
 
 | 实例 | 一句话 | `allRules`／各条规则 |
 |---|---|---|
@@ -102,6 +131,49 @@
 | `S37P_void_probes_only` | 只作废过时的探测结果 | `noStaleApplied` 被推翻 |
 | `S37P_skip_on_traffic` | 发过请求就不探，请求结果又不记 | `deadGetsEjected` 被推翻 |
 
+S56。表里只列点名的那几条；「成立」指穷举无反例。
+
+| 实例 | 一句话 | 结果 |
+|---|---|---|
+| `S56I_ok` | 带旧号做条件、同一次提交、先落盘再交出、认得重试、恢复后换纪元 | `allRules` 成立 |
+| `S56I_blind_increment` | 换代只做号加一，不带条件 | `oneTakerPerRound` 被推翻，`noSharedNumber` 成立 |
+| `S56I_read_then_set` | 读号、加好、整个写回 | `noSharedNumber`、`oneTakerPerRound` 被推翻 |
+| `S56I_bump_separate` | 业务变更先提交，号另外再加 | `changedMeansFenced`、`noSharedNumber` 被推翻 |
+| `S56I_effect_first` | 号先交出去后落盘，进程没了 | `handedIsDurable`、`epochNeverGoesBack`、`noSharedNumber` 被推翻 |
+| `S56I_retry_forgotten` | 回应丢了，重来认不出 | `retryRecognized` 被推翻，`noSharedNumber`、`oneTakerPerRound` 成立 |
+| `S56I_restore_as_is` | 从旧备份恢复照常用 | `restoreVoidsOld`、`epochNeverGoesBack` 被推翻 |
+| `S56I_restore_small_jump` | 恢复后只跳 1 格 | 同上两条被推翻 |
+| `S56I_restore_big_jump` | 跳 5 格 | 同上两条成立 |
+| `S56I_wall_clock` | 墙钟当号，回拨过 | `epochNeverGoesBack`、`noSharedNumber` 被推翻 |
+| `S56W_ok` / `S56W_reread_ok` / `S56W_lock_row_ok` | 一步条件写并停手 / 确认后重领重读 / 分两行先锁号行 | `allRules` 成立 |
+| `S56W_read_then_write`、`_subquery`、`_unguarded`、`_cached`、`_tolerate_one`、`_missing_passes` | 名字即做法 | `onlyCurrentLands` 被推翻 |
+| `S56W_narrow_number` / `S56W_wide_enough` | 号有 2 个 / 3 个值，换代最多 2 次 | `onlyCurrentLands` 被推翻 / `allRules` 成立 |
+| `S56W_silent` | 拒了当成功返回 | `rejectionIsVisible` 被推翻，`onlyCurrentLands` 成立 |
+| `S56W_retry_same` | 原样重试 | `noRetryAfterFenced` 被推翻，`onlyCurrentLands` 成立 |
+| `S56W_retry_after_loss` | 原样重试叠上查不到就放行 | `noOldResultAfterFenced` 被推翻 |
+| `S56W_swap_number` | 换个新号照写旧结果 | `onlyCurrentLands`、`noOldResultAfterFenced` 被推翻 |
+| `S56W_reclaim_stale` | 确认过负责人、领新号、写旧快照 | 上两条被推翻，`newOwnerNotUsurped` 成立 |
+| `S56W_reclaim_blind` | 不确认就领号 | `newOwnerNotUsurped` 被推翻，`onlyCurrentLands` 成立 |
+| `S56Q_ok` / `S56Q_read_only` / `S56Q_two_step` | 先换代再读 / 直接读 / 换了代但写入处先查后写 | 成立 / `verdictHolds` 被推翻 / 被推翻 |
+| `S56R_ok` / `S56R_step_down_only` | 全做对 / 号现取但得知新号就丢旧活 | `allRules` 成立 |
+| `S56R_no_follow` | 见到新号照办但不跟上 | `noOldAfterNewSeen` 被推翻 |
+| `S56R_follow_only` | 跟上了，换代时没推给落账处 | `noOldAfterEffective` 被推翻，`noOldAfterNewSeen` 成立 |
+| `S56R_stamp_late` | 号发出时现取，旧活不丢 | `noOldAfterEffective`、`noOldAfterNewSeen` 被推翻 |
+| `S56R_accept_ahead` / `S56R_late_reject` | 放过超前号 / 迟到拒绝让现任停手 | `aheadNotAccepted` / `currentNotStopped` 被推翻 |
+| `S56T_ok` | 比号落在要做的那条写上，任务重排同一次提交，保留 6 格 | `allRules` 成立 |
+| `S56T_no_compare`、`_check_then_act`、`_reschedule_not_listed`、`_retention_short_runs` | 不比 / 先比再做 / 改期没列进换代 / 记录删了当没过时 | `staleTaskNoEffect` 被推翻 |
+| `S56T_transfer_drops_task` | 转派换了代，原任务没重排 | `dueTaskNotLost` 被推翻，`staleTaskNoEffect` 成立 |
+| `S56T_enqueue_separate` | 换代提交后才排新任务，进程没了 | `dueTaskNotLost` 被推翻 |
+| `S56T_retention_short` / `_retention_equal` | 保留 3 格 / 5 格（= 最长延后 4 + 积压 1） | `dueTaskNotLost` 被推翻 |
+| `S56T_stale_retried` / `_stale_silent` | 过时当失败 / 不记 | `staleNotFailure` / `staleRecorded` 被推翻 |
+| `S56D_drain_ok` | 最长在途 5，等 6，先查，下游有硬时限，旧方换代时就开始发 | `allRules` 成立 |
+| `S56D_no_fallback`、`_wait_short`、`_wait_equal`、`_no_query`、`_no_hard_limit`、`_late_start` | 没兜底 / 只等 2 / 等 5 / 不查就重发 / 只有读超时 / 旧方晚开始 | `paidOnce` 被推翻 |
+| `S56D_key_business_ok` | 不带号的业务键 | `paidOnce` 成立，`effectIsCurrent` 被推翻 |
+| `S56D_key_with_epoch` / `_key_expires` | 键里拼号 / 下游记键太短 | `paidOnce` 被推翻 |
+| `S56D_reconcile_ok` / `_after_life` | 一直对账 / 晚过最长在途才结案 | `allRules` 成立 / `paidOnce` 成立 |
+| `S56D_reconcile_once`、`_late_start`、`_no_hard_limit`、`_irreversible` | 对一次就结案 / 旧方晚开始 / 没有硬时限 / 撤不回 | `paidOnce` 被推翻 |
+| `S56D_reconcile_by_number` | 按号冲正所有旧号操作 | `legitNotReversed` 被推翻 |
+
 ## 检查器查出了什么
 
 1. **「到期先复查」和「崩溃后正确恢复」必须同时做对，少一样都会让完成和处置同时生效。** 反例：框架到期判定「要放弃处置」，开始按 effect-first 的方式释放资源，这时进程没了。因为效果还没来得及记到盘上，重启后框架完全不记得这件事发生过，这个请求看起来又是一个全新的「pending」请求。后续支付完成的通知正常到达，框架把它标成「完成」。结果是：资源已经按处置流程放出去了，这个请求却又被标成了成功，`raceExclusive` 和 `noDoubleRelease` 一起被推翻。`S36_memory_only`、`S36_naive_late` 各自用不同原因触发了同一条 `raceExclusive`：前者是进程崩溃之后彻底忘了这回事，后者是迟到的完成信号被当成普通完成直接覆盖。「超时和完成只认一个」这条规则不是到期那一刻复查一下就能保证的，它依赖于处置链路本身是崩溃安全的，这条依赖关系规格卡没有写。
@@ -126,6 +198,23 @@
 11. **只作废过时的探测结果不够。** 发得早、回得晚的真实请求同样会把结论翻回去（`S37P_void_probes_only`）。这里新旧按发出先后算，框架拿不到对方作答的时刻。
 12. **省掉探测有前提。** 「发过请求就不探」而请求的结果又不记进状态，对方坏了永远摘不掉。要么只在近期成功过时省，要么保证别的往来的成败都记进同一份状态。
 
+### S56 代次隔离
+
+13. **换代不只作废该作废的任务。**（`S56T_transfer_drops_task`）订单转派，号加一，原来排的超时任务带旧号，到点被当过时丢掉；这一单从此没人做超时处理。一个隔离键只有一个号，任何换代都会让它名下所有排着的动作过时。要定：每个换代事件列出还该做的延后动作，在同一次提交里带新号重排；或者任务比的是另一个只随它自己失效而变的号。
+14. **新任务要和换代同一次提交排下。**（`S56T_enqueue_separate`）改期提交了号，排新任务之前进程没了：旧任务醒来被丢，新任务不存在。
+15. **排空的前提比卡上写的多一条。**（`S56D_late_start`）式子 `等待 ≥ 总次数 × 单次时限 + 间隔` 从换代时刻起算，默认旧方的发送序列在换代前就已经开始。旧方不必卡住，只要还不知道换了人、在换代后第 3 格才开始发，等够 6 格也付两笔。卡上只提了「卡住后才发出」挡不住，应写成前提：换代提交后旧方不再开始新的发送序列。框架保证不了这一点。
+16. **等待刚好等于最长在途仍是两笔。**（`S56D_wait_equal`）下游在时限那一刻还执行。格子模型的边界，真实系统里表现为时钟误差，式子宜写成大于并留余量。
+17. **带业务键去重只保证一笔，不保证是新的那一笔。**（`S56D_key_business_ok`）旧请求先到，接手方改过金额或收款信息后发同一个键，被吸收，拿回旧那笔的成功。接手方要核对返回结果的内容，不一致走冲正。
+18. **「按号对账冲正」会冲掉正当的操作。**（`S56D_reconcile_by_number`）旧方换代前付成功并记了账，它的号现在也是旧号。要按「下游做了、本地账上没有一次比号通过的写认领」来挑。
+19. **对账的前提也要下游有硬时限，而且挡得住停顿的只有不结案的对账。**（`S56D_reconcile_no_hard_limit`、`_late_start`）卡上表里对账的前提只有「能查、能撤」；「至少再对一次且晚于换代加最长在途」在没有硬上限或旧方晚开始时都会漏。宜写成周期性对账，回看范围覆盖全部未认领操作。
+20. **号要在读数据、定下这件活时绑上，不能发出时现取。**（`S56R_stamp_late`）旧方从心跳回应里得知新号，进程里的「当前号」更新了，排着的旧活发出时穿上新号，写入处放行。R3 的「带上发出时的号」容易读反；光跟上号不退位就是这个结果。
+21. **落账处只记「见过的最大号」时，跟上不够。**（`S56R_follow_only`）接手方已被告知生效，新号还没到过落账处，旧方照样写进去。换代要先把新号推到落账处，推到了才算生效。
+22. **被拒以后：换号照写会穿过所有数据库层面的检查。**（`S56W_swap_number`、`_reclaim_stale`）确认过自己还是负责人也不行，只要结果是旧快照算的。不确认就领号会把现任顶掉（`_reclaim_blind`）：领号本身就是换代。原样重试在一步条件写下数据不会错（`_retry_same`），但叠上「查不到就放行」就写进去了（`_retry_after_loss`）。
+23. **号与数据分两行、只带子查询：结论取决于数据库。**（`S56W_subquery`）模型假定子查询是不加锁的快照读，在这个前提下换代能钻过去；模型里它和「先查后写」是同一组动作，检查器没有独立验证这个前提。PostgreSQL 文档说读已提交下的更新语句看不到别的行上并发提交的改动，前提成立；MySQL 文档说 `UPDATE ... IN (SELECT ... FROM s)` 会给 `s` 的行加共享锁，那里换代会被挡住等待。两家都没有实测。硬规则 10 的做法（先锁号行）查过成立（`S56W_lock_row_ok`），理由宜改成「不能指望子查询」。
+24. **换代的三种写法后果不同。**（`S56I_blind_increment`、`_read_then_set`）不带条件的号加一，号不重复，但两个接手者都被告知成功；读后整写，两人拿到同一个号，比号从此分不开他们。业务先提交、号另加时，条件写同样挡不住第二个接手者（`_bump_separate`）。
+25. **恢复后跳号要跳过备份之后发过的全部号，而这个数恰恰随数据丢了。**（`S56I_restore_small_jump`）优先用纪元前缀；固定跳幅要写明依据。
+26. 卡上原有的几条得到确认：号的个数要大于旧消息寿命内的换代次数（3 对 2 成立，2 对 2 不成立）；保留期必须严格大于最长延后加积压（`_retention_equal`）；结果不明时先换代再读，只有写入处一步比号才成立（`S56Q_two_step`）；排空不先查就付两笔（`S56D_no_query`）。
+
 ## 建议回写到规格卡的
 
 | 规格卡 | 要补的内容 | 类别 |
@@ -139,6 +228,17 @@
 | S37 硬规则 10 | 得知被停用，当下就停靠身份才能做的活 | 卡上没有 |
 | S37 第 6 步、硬规则 11 | 发得早的相反结果作废，探测和真实请求的结果都一样 | 卡上没有 |
 | S37 R17 | 省掉探测的前提：别的往来的成败记进同一份状态 | 卡上说得不够 |
+| S56 第 2 节固定流程第 1 步、R10 | 换代时列出还该做的延后动作，同一次提交里带新号重排；新排的任务和换代同一次提交 | 卡上没有 |
+| S56 第 2 节兜底表「排空」、式子 | 前提加「换代提交后旧方不再开始新的发送序列」；等待取大于最长在途并留余量 | 卡上说得不够 |
+| S56 第 2 节兜底表「幂等键」 | 业务键去重拿回的可能是旧内容，要核对 | 卡上没有 |
+| S56 第 2 节兜底表「事后对账」、对账回看范围 | 挑本地账上没认领的，不按号一刀切；前提加下游有硬时限；周期性对账不结案 | 卡上说得不够 |
+| S56 第 3 步「带号」、R3 | 号在读数据、定下这件活时绑定，发送时不现取 | 卡上说得不清 |
+| S56 R11、第 2 节 | 落账处只记见过的最大号时，新号推到了才算生效 | 卡上没有 |
+| S56 第 2 节「比号写在哪」 | 子查询挡不挡得住取决于数据库和隔离级别，不能指望 | 卡上说得太满 |
+| S56 R12 | 「条件写」指带上看到的旧号；不带条件加一、读后整写都不算 | 卡上说得不够 |
+| S56 第 2 节「号丢了或回退」 | 固定跳幅必须大于备份后发过的号数，优先纪元前缀 | 卡上说得不够 |
+
+S56 的 9 行 2026-12-28 都已回写到卡上：卡加了 R16 到 R18、硬规则 11 到 14，第 2 节的固定流程、兜底表、式子和「落地时要定的事」原地改了。
 
 ## 没覆盖的
 
@@ -149,3 +249,9 @@
 - 自己去续：两边的钟走得不一样快（虚拟机挂起、改时钟）；续约任务抛错后定时停掉（卡上第 7 节的验收办法）；注销和在途续约的互斥、迟到的旧登记；「我」的进程重启；同一身份两个进程同时续；登记回调被重复调用的副作用。
 - 自己去续：连不上后立刻快速重试没有建模，`aliveNotExpired` 的结论只对「等下一轮」的写法成立。
 - 主动去探：只有一个对象，一个挂住的探测拖住别的对象看不出来；「结果太旧就不再信」（巡检停了）；进程重启后摘除状态丢失；多个实例各探各的；「挑中对象」和「发出请求」之间它被摘掉。
+- S56：错误类型长什么样（R6）、`build()` 的静态检查和撞名（R15、硬规则 9、G2）是写法要求。
+- S56：一次业务操作分几个事务写，换代插在中间留下半截结果；接手方怎么认出并收拾，没建模。
+- S56：见到超前号「回稍后再说」（R11 的另一种取法）；发号方自己从备份恢复后看到的超前号，这时错的是发号方不是对方，卡上「只能是对方错了」这句在这种情况下不成立（这是推理，没有单独建实例）。
+- S56：同一负责人自己并发造成的旧号；排空里「撤掉旧请求」那一支；接手方自己的付款结果不明、接手方再被接手；对账和排空叠用。
+- S56：`FenceDownstream` 只有一个旧方、一笔款、2 次尝试、单次 2 格、间隔 1；时间是小整数格，没有两边时钟走速不同。
+- S56：卡上引的内核行为本身不在这里验证。

@@ -1,10 +1,10 @@
 # X08 状态机：机器能检查的描述
 
-[← 回到总说明](README.md) · [构形页面](../shapes/X08-state-machine.md) · [S42 规格卡](../shapes/S42-one-time-credential.md) · [描述文件](X08-state-machine.qnt)
+[← 回到总说明](README.md) · [构形页面](../shapes/X08-state-machine.md) · [S42 规格卡](../shapes/S42-one-time-credential.md) · [S54 规格卡](../shapes/S54-idempotent-receipt.md) · [描述文件](X08-state-machine.qnt)
 
 ## 写了什么
 
-X08 有两个变体：P02 状态机和 S42 一次性凭据。
+X08 有三个变体：P02 状态机、S42 一次性凭据和 S54 幂等受理。
 
 ### P02 状态机
 
@@ -17,6 +17,19 @@ P02 没有规格卡，依据是 `shapes/examples/P02-statemachine.md`（statemac
 模块是 `OneTimeCredential`。一张凭据，发给「甲」重置密码，有效期 2 个时刻。两个请求同时在跑：A 固定是真主人；B 可以还是真主人（重放、连点两次），可以是伪造的，可以是「乙」拿着真凭据来的。两个请求分别打到两台机器上。另有一个时钟和一个清理任务，清理任务什么时候跑不一定。
 
 **业务填**一份定义：有效期、绑不绑人、绑不绑事、第二次来要不要连带作废。**框架固定**验真、认领、办事、第二次来的处置这套顺序。**落地时要定**的写成常量：记发出的还是记见过的；认领是不是一步；先验后标还是反过来；核不核对绑定；过期在哪一步判；记录从什么时候起可以删；两台机器是不是共用记录；认领和办事是不是同一个事务；进程死了让不让重新申请；连带作废怎么做。
+
+### S54 幂等受理
+
+分四个核心模块，各查一类问题。
+
+| 模块 | 业务填的 | 框架固定的 | 落地时要定的（写成常量） |
+|---|---|---|---|
+| `IdempotentReceipt` | 第二个请求是什么（原样重发、换金额、换追踪号、换编号、别的调用方）、键带什么、指纹比什么、处置表四格、失败归类、办理函数有哪些结局 | 查插、撞上后核对和查表、办理、写结论 | 先登记还是先办；查插和改回在办是不是一步；是否同一事务；是否调外部、下游去不去重；怎么放开「在办」、放开时原来那个停没停、换不换代次、代次挡到哪；进程死、记录库出错 |
+| `ReceiptExpiry` | 过期判法、保留期、可接受窗口、重发窗口、时钟偏差 | 过期判断、占记录、清理 | 判过期和占记录是不是一步；删记录和推水位是不是同一事务；长期留键删什么、回什么 |
+| `ReceiptCapacity` | 容量 | 插记录、清理 | 满了怎么办；结局不明有没有出口 |
+| `ReceiptTimers` | 办理时限、接手时限、等待时限、对方超时 | 办、接手、等 | 办理时限是不是真的停得下来 |
+
+`IdempotentReceipt` 里最多三个请求：A 是原请求，B 从声明的几种里挑，C 和 A 一样、什么时候来都行。下游去重按「同一个键第一次给了结论，以后还是这个」建。
 
 ## 规则对照
 
@@ -50,18 +63,42 @@ X08 没有编号的 R1、R2，这里按它页面上「写错了谁来拦」表�
 | R2 先验真再标记 | `invalidNeverMarks` | 是 | 坏实例：先标记后验真 |
 | R3 绑给谁、办什么事，回来时核对 | `onlyBoundActs`、`wellFormed` | 是 | 坏实例：框架不核对；定义里没声明绑给谁 |
 | R4 第二次来不办事并记下来 | `actedAtMostOnce`、状态里的 `secondSeen` | 部分 | 「不办事」查了；「留下记录」只是一个观察用的记号，没单独立规则 |
-| R5 过期在使用那一刻判 | `notUsedAfterExpiry`、`wellFormed` | 是 | 坏实例：只靠清理任务；定义里没声明有效期。「使用那一刻」按验真那一刻算。对方自带编号的窗口没建模 |
-| R6 记录留到不可能再被接受为止 | `actedAtMostOnce` | 是 | 坏实例：过期前就删；留到过期但验真和认领之间被删。「这期间同一个值不能再发给别人」没建模 |
+| R5 过期在使用那一刻判 | `notUsedAfterExpiry`、`wellFormed` | 是 | 坏实例：只靠清理任务；定义里没声明有效期。「使用那一刻」按验真那一刻算。对方自带编号的窗口没建模。卡第 2 节第 2 步 2026-12-28 加的例外（声明了连带作废的，用过的过期后再来也走第 5 步）没写进来：模型里过期的一律拒掉 |
+| R6 记录留到不可能再被接受为止；连带作废的还要留到第一次发出的东西全部失效 | `actedAtMostOnce` | 部分 | 坏实例：过期前就删；留到过期但验真和认领之间被删。后半句（2026-12-28 加）没写进来：模型里发出的东西没有寿命。「这期间同一个值不能再发给别人」没建模 |
 | R7 办完或办不成都要作废 | 没写 | 否 | 办事在这里不会自己失败 |
 | R8 只存摘要 | 没写 | 否 | 存什么内容，和执行顺序无关 |
-| R9 第二次来连带作废 | `revokedAfterReplay` | 部分 | 「编号办事前定好」查了；作废失败要重试没建模 |
+| R9 第二次来连带作废 | `revokedAfterReplay` | 部分 | 「编号办事前定好」查了；作废失败要重试没建模；过期以后才来的第二次在模型里按过期拒掉，不算认出第二次 |
 | R10 拒绝只有一种说法 | 没写 | 否 | 响应内容，和执行顺序无关 |
 | R11 多个实例共用一份记录 | `actedAtMostOnce` | 是 | 坏实例：两台机器各记各的 |
+| R12 短码要限错误次数，也要限发送次数 | 没写 | 否 | 2026-12-28 新加。模型只有一张凭据，没有错次、发送次数和猜中概率 |
 | 「落地时要定的事」第 1 条 | `burnedMeansDone` | 是 | 凭据用掉了，就得事办成了，或者能重新申请 |
+
+### S54
+
+| 卡上的规则 | 描述里的名字 | 写进来了吗 | 说明（坏实例省掉前缀 `S54_`） |
+|---|---|---|---|
+| R1 查和登记一步 | `onceOnly` | 是 | `check_then_insert`；失败改回在办分两步 `redo_two_step` |
+| R2 在办的不许再办、不许回成功 | `onceOnly`、`successMeansDone` | 是 | `busy_execute`、`busy_success` |
+| R3 有结论的按声明回话 | `onceOnly`、`successMeansDone`、`rejectIsFinal` | 是 | `done_redo`、`already_any`。「当初没存结果的给专门回答」就是 `already-ok-only` 这一类 |
+| R4 结论写全才可见 | `wholeResultOnly` | 是 | `half_result` |
+| R5 同键内容不同要拒 | `onlyOwnResult`、`oneContentPerKey` | 部分 | `no_fingerprint`、`delete_loses_print`、`same_tx_throw`。「报出来」（告警）没建模 |
+| R6 键按调用方分范围 | `onlyOwnResult` | 是 | `unscoped_key` |
+| R7 同一事务；做不到要声明并给放开办法 | `onceOnly`、`noStuck` | 是 | `claim_then_die`、`do_then_record`、`external_same_tx` |
+| R8 出错先归类 | `onceOnly`、`rejectIsFinal` | 部分 | `unknown_as_failed`、`reject_deleted`。「办到一半续做」没建模 |
+| R9 结局不明不自动重做 | `unknownNotRedone`、`onceOnly`、`successMeansDone` | 是 | `unknown_redo`、`unknown_success` |
+| R10 保留期和上限，在办和不明不清 | `fullNotRedone`、`resultKept`、`notWedged` | 是 | `evict_done`、`evict_busy`、`window_small`、`unknown_no_exit`。清理只清有结论的是模型写死的框架步骤，挤掉在办的用 `evict_busy` 反证 |
+| R11 过期的拒，不当新的 | `expiredNotRedone`、`alreadyMeansDone`、`inWindowNotTooOld` | 是 | 三种判法各有好实例和坏实例 |
+| R12 时间戳、追踪号不进键和指纹 | `onceOnly`、`legitNotRefused` | 是 | `trace_in_key`、`trace_in_print`。规范化没建模 |
+| R13 重发不换键 | `onceOnly` | 是 | `new_number`：是对对方的假设，受理方挡不住 |
+| R14 记不下来就不办 | `noBlindRun`、`onceOnly` | 是 | `store_down_run`；记录满了见 `ReceiptCapacity` |
+| R15 「在办」有放开的路，接手带代次 | `noStuck`、`staleCannotWrite`、`noOverlap` | 是 | `claim_then_die`、`takeover_no_fence`、`takeover_early` |
+| R16 到 R18（回写时加的） | 见上面各行 | 是 | 这三条就是本文件查出来再写回卡上的：R16 对应 `already_any`、`alreadyMeansDone`；R17 对应人工放开改成失败的坏实例和 `staleCannotWrite`；R18 对应 `first_sent_*` 里判断和插入分两步的坏实例、`delete_loses_print`、`same_tx_throw` |
+| 处置表「失败过」 | `noEffectFailureNotFinal` | 是 | `failed_replay`。卡允许这一格填「拒」（要人先改参数的），这里查的是没产生效果的临时失败被当成最终结论 |
+| 几个数要算得拢（五条） | 各模块的 `wellFormed` 加运行时规则 | 是 | 保留期和可接受窗口：`first_sent_wide`、`first_sent_narrow`、`short_keep_*`；容量：`full_refuse_ok`；接手：`takeover_early`；等待：`wait_too_long`；窗口：`window_small` |
 
 ## 检查结果
 
-穷举（`PORT=9500 JOBS=2 python3 -I check.py X08`），50 条全部和预期一致：P02 占 31 条，S42 占 19 条。每条都在 5 秒左右跑完。
+穷举（`PORT=18220 JOBS=2 python3 -I -B check.py X08`），145 条全部和预期一致：P02 占 31 条，S42 占 19 条，S54 占 95 条。单条 1.5 到 20 秒（机器同时在跑别的检查）。
 
 ### P02
 
@@ -97,6 +134,88 @@ X08 没有编号的 R1、R2，这里按它页面上「写错了谁来拦」表�
 | `revoke_issued_only` | 只作废此刻已经发出的东西 | `revokedAfterReplay` **被推翻** |
 | `bad_no_ttl` / `bad_no_binding` | 定义里没声明有效期 / 没声明绑给谁 | `wellFormed` **被推翻** |
 
+### S54
+
+实例名省掉前缀 `S54_`。「没列」是没有单独声明这一条。
+
+认领、处置表、提交和放开（`IdempotentReceipt`）：
+
+| 实例 | 说明 | 结果 |
+|---|---|---|
+| `same_tx_ok` | 好的：记录和业务同一事务（只改本库），进程可能死一次，之后还有第三次重发。 | `allRules` 成立 |
+| `separate_ok` | 好的：记录单独提交、要调外部；卡住的到点转结局不明，原来那个可能还活着，放开时代次加一。 | `allRules` 成立 |
+| `takeover_dedup_ok` | 好的：自动接手，原来那个还活着；下游按同一个键去重，代次连业务写一起挡，删记录不清代次。 | `allRules` 成立 |
+| `release_checked_dead_ok` | 好的：先查下游再放开，而且确认原来那个已经停了才放。 | `allRules` 成立 |
+| `same_tx_throw` | 同一事务里办理函数抛错、记录跟着回滚：和删记录一样，指纹没了，同键换内容照办。 | `onceOnly` 成立；`oneContentPerKey` **被推翻** |
+| `check_then_insert` | 坏的：先查有没有，再另起一步插「在办」。 | `onceOnly` **被推翻** |
+| `redo_two_step` | 坏的：失败过的重做时，读到「失败」和改回「在办」分两步。 | `onceOnly` **被推翻** |
+| `half_result` | 坏的：先把状态改成已完成，结果另一步写。 | `wholeResultOnly` **被推翻** |
+| `busy_execute` | 坏的：在办的重复照样调办理函数。 | `onceOnly` **被推翻** |
+| `busy_success` | 坏的：在办的重复回成功。 | `onceOnly` 成立；`successMeansDone` **被推翻** |
+| `done_redo` | 坏的：已完成的重做。 | `onceOnly` **被推翻** |
+| `already_any` | 坏的：已完成这一格回「已办过」（对方认作成功），业务拒绝也落在这一格。 | `successMeansDone` **被推翻** |
+| `already_ok_only_ok` | 好的：回「已办过」，但记录里分得清成败，拒绝的照回拒绝。 | `allRules` 成立 |
+| `failed_replay` | 坏的：失败过的直接把上次的失败当结论回。 | `onceOnly` 成立；`noEffectFailureNotFinal` **被推翻** |
+| `unknown_redo` | 坏的：结局不明的自动重做。 | `unknownNotRedone`、`onceOnly` **被推翻** |
+| `unknown_success` | 坏的：结局不明的回成功。 | `successMeansDone` **被推翻** |
+| `unknown_as_failed` | 坏的：认不出的错按「没产生效果」记成失败。 | `onceOnly` **被推翻** |
+| `reject_deleted` | 坏的：业务拒绝按没办过删掉记录，重发又办，这次成了。 | `rejectIsFinal` **被推翻** |
+| `delete_loses_print` | 坏的（卡上 R8 允许的写法）：没产生效果就删记录，指纹跟着没了，同键换内容照办。 | `onceOnly` 成立；`oneContentPerKey` **被推翻** |
+| `failed_keeps_print` | 好的对照：记成可重做、指纹留着。 | `oneContentPerKey`、`allRules` 成立 |
+| `no_fingerprint` | 坏的：不比指纹，换了金额的请求拿到上一次的结果。 | `onlyOwnResult` **被推翻** |
+| `unscoped_key` | 坏的：键不带调用方，乙用同样的编号拿到甲的结果。 | `onlyOwnResult` **被推翻** |
+| `trace_in_print` | 坏的：追踪号进了指纹，正常重发被当成内容不同。 | `legitNotRefused` **被推翻** |
+| `trace_in_key` | 坏的：追踪号进了键。 | `onceOnly` **被推翻** |
+| `new_number` | 坏的：对方重发换了编号（R13 的约定没守住，受理方挡不住）。 | `onceOnly` **被推翻** |
+| `claim_then_die` | 坏的：先登记后办，办之前进程没了，没有放开的路。 | `onceOnly` 成立；`noStuck` **被推翻** |
+| `do_then_record` | 坏的：先办后登记，办完、登记前进程没了，重发又办一遍。 | `onceOnly` **被推翻** |
+| `external_same_tx` | 坏的：调了外部系统却当成同一事务，回滚撤不掉外面的效果。 | `onceOnly` **被推翻** |
+| `store_down_run` | 坏的：记录库报错时放行。 | `noBlindRun`、`onceOnly` **被推翻** |
+| `release_to_failed` | 坏的：照 Spring Batch 那样把卡住的改成「失败」，处置表里失败是重做。 | `onceOnly` **被推翻** |
+| `release_checked_alive` | 坏的：先查了下游说没有就放开，可原来那个还活着、还没调出去。 | `onceOnly` **被推翻** |
+| `release_no_bump` | 坏的：放开时不换代次（卡上只要求自动接手带代次），旧持有者迟到的结论照样写进去。 | `staleCannotWrite` **被推翻** |
+| `takeover_external` | 坏的：自动接手加代次核对，但下游不去重：旧的那个照样把钱扣出去。 | `staleCannotWrite` 成立；`onceOnly` **被推翻** |
+| `takeover_no_fence` | 坏的：接手后写结论不核对代次。 | `staleCannotWrite` **被推翻** |
+| `fence_record_only` | 坏的：代次只挡结论那一行，本库的业务写另外提交。 | `staleCannotWrite` 成立；`onceOnly` **被推翻** |
+| `fence_with_business_ok` | 好的对照：业务写和核对代次在同一事务，只改本库时接手是安全的。 | `allRules` 成立 |
+| `gen_reset` | 坏的：删记录后代次从头数，停着的旧持有者对上了新记录的代次。 | `staleCannotWrite` **被推翻** |
+
+保留期和过期判法（`ReceiptExpiry`）：
+
+| 实例 | 说明 | 结果 |
+|---|---|---|
+| `first_sent_ok` | 好的：首次发起时刻，判过期和占记录一步做完。3 + 1 ≤ 4 ≤ 5 − 1。 | `wellFormed`、`allRules` 成立 |
+| `first_sent_judge_apart` | 坏的（数和上面一样，满足卡上的式子）：第 2 步判过期、第 3 步占记录，中间记录被清掉。 | `wellFormed` 成立；`expiredNotRedone` **被推翻** |
+| `first_sent_restamp` | 坏的：对方重发时换了首次发起时刻。 | `expiredNotRedone` **被推翻** |
+| `first_sent_wide` | 坏的：可接受窗口比保留期长。 | `wellFormed`、`expiredNotRedone` **被推翻** |
+| `first_sent_narrow` | 坏的：可接受窗口没给时钟偏差留量，窗口内的重发被拒。 | `expiredNotRedone` 成立；`wellFormed`、`inWindowNotTooOld` **被推翻** |
+| `no_expiry_judge` | 坏的：不判过期，保留期刚好盖住重发窗口：更晚到的（人工重放、队列积压）又做一遍。 | `wellFormed` 成立；`expiredNotRedone` **被推翻** |
+| `short_keep_first_sent` | 保留期短于重发窗口，按首次发起时刻判且窗口跟着缩：不重做，但窗口内的重发被拒。 | `expiredNotRedone` 成立；`wellFormed`、`inWindowNotTooOld` **被推翻** |
+| `short_keep_watermark` | 保留期短于重发窗口，记水位：不重做，但窗口内的重发只能被拒。 | `expiredNotRedone` 成立；`wellFormed`、`inWindowNotTooOld` **被推翻** |
+| `short_keep_long_key` | 保留期短于重发窗口，长期留键：照样挡得住。 | `allRules` 成立 |
+| `watermark_ok` | 好的：水位，判水位和插记录一步，删记录和推水位同一事务。 | `wellFormed`、`allRules` 成立 |
+| `watermark_unlocked` | 坏的：判水位和插记录分两步。 | `expiredNotRedone` **被推翻** |
+| `watermark_two_tx` | 坏的：先删记录，水位另一步推。 | `expiredNotRedone` **被推翻** |
+| `long_key_already` | 坏的（照卡上原话）：结果删掉后再来一律回「已办过」，当初是业务拒绝或没产生效果的失败也这么回。 | `expiredNotRedone` 成立；`alreadyMeansDone` **被推翻** |
+| `long_key_done_only_ok` | 对照：首次一定是成功时，回「已办过」没问题。 | `allRules` 成立 |
+| `long_key_whole_delete` | 坏的：长期留键却把整条删了。 | `expiredNotRedone` **被推翻** |
+
+记录满了（`ReceiptCapacity`）和两个时限（`ReceiptTimers`）：
+
+| 实例 | 说明 | 结果 |
+|---|---|---|
+| `full_refuse_ok` | 好的：满了回稍后再来，结局不明的处理完能清。 | `allRules` 成立；`wellFormed`、`newKeyTakenIn` **被推翻** |
+| `capacity_enough_ok` | 好的：容量装得下保留期里的键数。 | `wellFormed`、`newKeyTakenIn`、`allRules` 成立 |
+| `evict_done` | 坏的：挤掉保留期内有结论的。 | `fullNotRedone` **被推翻** |
+| `evict_busy` | 坏的：挤掉在办的。 | `fullNotRedone` **被推翻** |
+| `window_small` | 坏的：按窗口记结果，窗口 2、对方在途 3。 | `fullNotRedone` 成立；`resultKept` **被推翻** |
+| `window_enough_ok` | 好的：窗口装得下在途数。 | `allRules` 成立 |
+| `unknown_no_exit` | 坏的（卡上没给结局不明的出口）：不明的占满记录库，以后什么都收不进来。 | `fullNotRedone` 成立；`notWedged` **被推翻** |
+| `timers_ok` | 好的：5 > 3 + 1，等 1 < 对方超时 2。 | `wellFormed`、`allRules` 成立 |
+| `takeover_early` | 坏的：接手时限只等于办理时限加偏差。 | `wellFormed`、`noOverlap` **被推翻** |
+| `handle_unenforced` | 坏的：式子算得拢，但办理时限到了停不下来（停顿、下游不返回）。 | `wellFormed` 成立；`noOverlap` **被推翻** |
+| `wait_too_long` | 坏的：等的时间长过对方单次超时。 | `wellFormed`、`answeredInTime` **被推翻** |
+
 ## 检查器查出了什么
 
 ### P02
@@ -119,6 +238,24 @@ X08 没有编号的 R1、R2，这里按它页面上「写错了谁来拦」表�
 9. **只拒绝不作废，第一次发出的东西一直有效。**
 10. **只作废「已经发出的」会漏。** 一个请求认领了还没办完，第二次就到了。这时没东西可作废，之后办出来的东西一直有效。要按事先定好的编号作废，让后发出来的也算作废（`ok`）。
 
+### S54
+
+下面十一条是卡上没写或写得不够的。
+
+1. **删记录和「同键不同内容要拒」冲突。** `delete_loses_print`：首次金额 100，确定没产生效果，按 R8 删记录；同一个键换成 200 再来，查不到记录，照办。同一事务里办理函数抛错、记录回滚也一样（`same_tx_throw`）。定法：要保住 R5，就记成可重做、指纹留着（`failed_keeps_print`）；同一事务里要么把这类失败作为结论提交，要么写明 R5 只在记录还在时有效。
+2. **长期留键一律回「已办过」，会把没办成的说成办成了。** `long_key_already`：首次是业务拒绝，或没产生效果的失败；过了保留期结果删掉；再来回「已办过」，回调类对方当成功。定法：按留着的状态回，拒绝的照回拒绝，失败的按处置表。
+3. **「已完成」这一格装着两种结论。** `already_any`：余额不足记为结论，处置填「已办过」，重发得到对方认作成功的返回码。定法：记录分成功和拒绝，「已办过」只给成功的（`already_ok_only_ok`）。
+4. **按首次发起时刻判时，判过期和占记录分两步，数全合规也会做两次。** `first_sent_judge_apart`（保留 5、可接受 4、偏差 1）：对方钟快 1，首次带的时刻是 1；首次在时刻 0 有结论；时刻 5 重发通过判断（1 ≥ 5 − 4）；时刻 6 清理删掉记录；这时占记录，占到了，又办一次。式子里的 `可接受窗口 ≤ 保留期 − 偏差` 没给两步之间的停顿留量。定法：和水位一样，判过期和插记录在同一步（插进去以后再判一次也行），或式子再减去这段最长耗时。
+5. **不只自动接手要换代次，任何放开都要。** `release_no_bump`：到点转「结局不明」时代次不变，原来那个还活着，迟到的结论照样盖上去。定法：放开一律换代次（或写结论时带「状态仍是在办且持有者是我」的条件）。
+6. **人工放开不能简单改成「失败」。** `release_to_failed`：办理调出去成功了、写结论前进程死掉；人按 `recover` 的做法改成失败；处置表「失败过」填的是重做；又扣一次。R9 被绕过去了。定法：放开只能落到「结局不明」，或查过下游后落到已完成或失败。
+7. **「查到没有」只有在原来那个已经停了以后才算数。** `release_checked_alive`：原来那个占了记录、还没调出去；查下游没有；改成失败；重发重做；原来那个随后也调出去。定法：先确认原持有者停了，或下游按同一个键去重。
+8. **代次只挡得住写记录。** `takeover_external`：结论写不进去，钱照样扣了两次。`fence_record_only`：本库的业务写和核对代次不在一个事务，旧持有者的记账照样落。定法：自动接手的前提写死成两条：外部调用带同一个键且下游去重；本库写和核对代次同一事务、代次不对整个回滚。卡上的「办理本身可重入」要换成这两条可检查的话。
+9. **删记录不能把代次一起删掉。** `gen_reset`：甲拿代次 1 后停住；乙接手拿 2，没产生效果、删记录；丙插入又是 1；甲醒来代次对上，写进了丙的记录。定法：开了自动接手就不删记录（记成可重做），或代次取全局单调的号（S56）。
+10. **「结局不明」没有出口。** 固定流程第 8 步说不明的不清，全卡没说人处理完以后记录改成什么。`unknown_no_exit`：不明的攒够容量，从此什么都收不进来；容量式子不含这一项。定法：写明人工处理要把记录改成已完成、拒绝或失败（带代次），保留期从这时起算，并对不明条数单独告警。
+11. **办理时限得是真的停得下来的。** `handle_unenforced`：接手时限 5 > 办理时限 3 + 偏差 1，式子通过；办理线程停顿超过 3，别人接过去，两个都做成。`build()` 查不出，声明的办理时限要有强制手段（下游调用超时加总时限），否则接手要靠第 8 条。
+
+另外几条结果和卡上说法一致，顺带记下：保留期短于重发窗口时，记水位和长期留键不会重做，只是窗口内的重发拿不到结果（`short_keep_watermark`、`short_keep_long_key`）；首次发起时刻只有可接受窗口跟着缩到 `保留期 − 偏差` 以内才挡得住（`short_keep_first_sent` 对 `first_sent_wide`）。
+
 ## 建议回写到规格卡的
 
 X08 没有编号的规格卡，以下是建议补进 X08 页面本身的内容：
@@ -130,6 +267,13 @@ X08 没有编号的规格卡，以下是建议补进 X08 页面本身的内容�
 | X08 | 迁移被拒绝不该连累调用方整个事务 | 落地时要定的事 |
 | S42 | R6 和「落地时要定的事」第 3 条只说「保留期不短于有效期」，不够：认领那一步要同时判过期，或者保留期再加上一个请求从验真到认领最长要花的时间 | 修正说法（2026-12-25 已回写到 S42） |
 | S42 | R9 要说清：作废是针对那个编号的，编号作废以后才发出来的东西也算作废。只作废当时已发出的会漏。第 5 节典型场景提到了，规则本身没写 | 补进 R9（2026-12-25 已回写） |
+| S54 | R8、R5：删记录会丢指纹；记成可重做并留指纹，同事务回滚的写明例外 | 补进 R8（2026-12-28 已回写） |
+| S54 | 长期留键和「已办过」都要分成败，拒绝和失败的不许回「已办过」 | 改第 2 节处置表、过期判法，硬规则 8（2026-12-28 已回写） |
+| S54 | 首次发起时刻的判断要和插记录在同一步 | 改固定流程第 2、3 步和过期判法（2026-12-28 已回写） |
+| S54 | 任何放开都换代次；放开不许直接改成「失败」；查下游要在原持有者停了之后或下游去重 | 改 R15、「落地时要定的事」（2026-12-28 已回写） |
+| S54 | 自动接手的前提改成「下游按键去重」加「本库写与核对代次同事务」；删记录不清代次 | 改「落地时要定的事」、硬规则 11（2026-12-28 已回写） |
+| S54 | 结局不明的人工处理结果要写回记录，保留期从此起算 | 补进固定流程第 7、8 步和 R9（2026-12-28 已回写） |
+| S54 | 办理时限要有强制手段 | 补进「几个数之间要算得拢」（2026-12-28 已回写） |
 
 ## 没覆盖的
 
@@ -139,7 +283,15 @@ X08 没有编号的规格卡，以下是建议补进 X08 页面本身的内容�
 - 「活动（activity）自动推进、带步数上限」这部分框架行为（statemachine 源码里的 `runFrom` / `maxAutoSteps`）没有建模，因为它不涉及本构形要查的落地问题，加进来只会让状态空间变大却查不出新结论。
 - S42 办事失败的处置（R7、扩展点「办事失败的处置」）：办事在这里一步做完，不会自己失败。
 - S42 作废接口抛错后的补做（R9 后半句）。
-- S42 对方自带编号的接受窗口：这里「记见过的」只看有效期，没有编号大小和滑动窗口。
+- S42 对方自带编号的接受窗口：这里「记见过的」只看有效期，没有编号大小和滑动窗口，窗口和乱序程度的关系也就没查。
+- S42 连带作废时记录要活得比发出去的东西久，以及过期后带用过的码再来也要作废（卡第 2 节）：模型里发出的东西没有寿命，过期的请求在验真时就拒了。`ok` 实例声明了连带作废、记录只留到有效期（`RETENTION = 2`），按卡现在的说法不够。
+- S42 对方带时间戳时的允许偏差和节点时钟差：模型只有一个时钟。
+- S42 短码的错次和发送限额（R12）：是次数和概率的算术，没建模。
 - S42 只存摘要（R8）、拒绝只有一种说法（R10）：是存什么、回什么，和执行顺序无关。
 - S42「重新申请」只是一个记号，没有把新凭据再走一遍。
 - S42 只有两个请求、一张凭据，进程最多死一次。
+- S54 处置表「在办」的「等它办完」「丢弃不回」两种处置，「失败过」的「续做」（位点见 S53）和「拒」。
+- S54 结果里敏感信息的加密、脱敏、大小上限，指纹不一致的告警，键的规范化：是存什么、回什么。
+- S54 多个受理实例之间的时钟差、进程内缓存：模型里记录库只有一份，过期只按一个钟判。
+- S54 容量式子里的峰值和保留期秒数没按数值建，只用「保留期里会有几个键」代替；运行时告警和验收办法没建模。
+- S54 `ReceiptExpiry`、`ReceiptCapacity`、`ReceiptTimers` 各只看一个方面，彼此没组合；水位只有一个编号，乱序到达的小编号被水位挡掉没查。

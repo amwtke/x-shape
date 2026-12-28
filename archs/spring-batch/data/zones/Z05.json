@@ -1,0 +1,381 @@
+[
+ {
+  "id": "Z05-01",
+  "name": "可换后端的元数据仓库（JobRepository、四个 DAO 接口与工厂）",
+  "what": "作业实例、执行、步骤执行、执行上下文存到哪里可以换：关系库、MongoDB、只在内存的单实例实现，上层只认 JobRepository。",
+  "fixed": "SimpleJobRepository 写死先后：建执行时先写记录再写上下文；删实例时逐层删执行、步骤、上下文；查询时把上下文和步骤补齐。工厂的 getTarget/createXxxDao 装出四个 DAO 再套代理。",
+  "slot": "实现 JobInstanceDao、JobExecutionDao、StepExecutionDao、ExecutionContextDao，并继承 AbstractJobRepositoryFactoryBean 填四个 createXxxDao；也可直接实现 JobRepository（ResourcelessJobRepository）。",
+  "check": "编译器拦必须实现的方法；可选方法是 default，多数调到时才抛 UnsupportedOperationException，少数返回空集合；缺数据源、事务管理器在启动时断言失败。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    140,
+    "createStepExecution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    212,
+    "deleteJobExecution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    71,
+    "createJobInstanceDao"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/StepExecutionDao.java",
+    17,
+    "StepExecutionDao"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/ResourcelessJobRepository.java",
+    46,
+    "implements JobRepository"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-02",
+  "name": "按任务身份键认出「这就是上次那个」（JobInstance 与 JOB_KEY）",
+  "what": "同一个作业名加同一组标识参数算同一个任务实例：再次提交时查得到上次的实例和它最后一次执行，而不是另起一个。",
+  "fixed": "由 JobKeyGenerator 从参数算出键；建实例前先按「名字+键」查，已存在就断言失败；表上另有 (JOB_NAME, JOB_KEY) 唯一约束；getLastJobExecution(名字, 参数) 按同一个键回查。建执行走单独的新事务和指定的隔离级别。",
+  "slot": "提交方决定哪些 JobParameter 是标识性的；可换 JobKeyGenerator（setJobKeyGenerator）。认出以后拒绝还是续跑由启动方决定（Z04）。",
+  "check": "运行时：重复建实例时 Assert.state 抛异常，关系库另有唯一约束拦。参数的标识性标错（该标没标或反过来）无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobInstanceDao.java",
+    146,
+    "JobInstance must not already exist"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobInstanceDao.java",
+    156,
+    "generateKey"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobInstanceDao.java",
+    348,
+    "setJobKeyGenerator"
+   ],
+   [
+    "spring-batch-core/src/main/resources/org/springframework/batch/core/schema-h2.sql",
+    8,
+    "JOB_INST_UN"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/JobKeyGenerator.java",
+    19,
+    "JobKeyGenerator"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "最近的是 S42（对方带来的编号只认一次）。差在：第二次来不是一律拒绝，而要先取回上次那个实例的执行状态，再决定拒绝、接着做还是重做；键是由业务参数算出来的，不是发出去的凭据，没有有效期和验真；认领是「先查后插」，并发靠事务隔离和唯一约束。本分区只有认出这一半，处置规则在启动入口（Z04）。",
+  "also": [],
+  "refine": "重复提交的处置：拒绝、返回上次结果、接着做、另起一次"
+ },
+ {
+  "id": "Z05-03",
+  "name": "执行记录的版本号乐观锁（JobExecution、StepExecution 的 VERSION）",
+  "what": "多个线程或进程改同一条执行记录时，不让后写的悄悄盖掉先写的。",
+  "fixed": "关系库实现里，更新和删除语句都带 WHERE VERSION = 旧值，成功后内存里版本号加一；改到 0 行就抛 OptimisticLockingFailureException。",
+  "slot": "换后端时，自写的 DAO 要在 updateJobExecution/updateStepExecution 里照做；业务侧没有要填的回调。",
+  "check": "运行时：版本对不上抛异常。自写 DAO 漏比版本号，无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobExecutionDao.java",
+    79,
+    "VERSION = :version"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobExecutionDao.java",
+    289,
+    "OptimisticLockingFailureException"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcStepExecutionDao.java",
+    257,
+    "OptimisticLockingFailureException"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/JobExecutionDao.java",
+    45,
+    "updateJobExecution"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S13",
+  "fit": "部分",
+  "gap": "S13 的重试循环这里没有：框架只发现冲突并抛异常，不重读重做；扩展点里没有可重入的循环体。只有「提交时比版本」这一步。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-04",
+  "name": "停止请求经落库状态送达正在跑的步骤（synchronizeStatus）",
+  "what": "别的线程或进程把执行状态改成停止中以后，正在跑的那一方在下次写进度时读到它，并让步骤收尾停下。",
+  "fixed": "每次 update(StepExecution) 先同步 JobExecution：库里版本变了就取较靠后的状态和新版本号；若作业已停止或停止中，就同步步骤状态并置 terminateOnly。update(JobExecution) 时，停止中且已有结束时间的升为 STOPPED。",
+  "slot": "请求方只改状态并 update；执行方不用填回调，看 terminateOnly 的位置在步骤循环里（别的分区）。",
+  "check": "无：仅约定。长时间不写进度的步骤看不到请求。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    175,
+    "synchronizeStatus"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    179,
+    "setTerminateOnly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    162,
+    "upgradeStatus"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobExecutionDao.java",
+    347,
+    "isGreaterThan"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/mongodb/MongoStepExecutionDao.java",
+    119,
+    "synchronizeStatus"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "S19 是同一条流程自己记下、到边界兑现；S21 是进程内置位并叫醒唯一工人。这里请求方和执行方可以在不同进程，标志是落库的状态列，没有唤醒，执行方在固定的写进度点顺带读；停下后留下状态记录供续跑，请求方收不到完成回调。扩展点缺：没有业务可登记的处置。",
+  "also": [
+   "X10/S16"
+  ],
+  "refine": "协作式取消：标志存在哪、在哪些位置看、停下后留什么"
+ },
+ {
+  "id": "Z05-05",
+  "name": "执行状态先落库（STARTING/STARTED 记录）",
+  "what": "作业和步骤开跑前先在库里建记录，进程没了以后能查出哪些执行停在「没做完」的状态。",
+  "fixed": "建执行记录走 REQUIRES_NEW 事务；状态、起止时间、计数随进度更新；findRunningJobExecutions 按 STARTING、STARTED、STOPPING 查出未结束的。",
+  "slot": "框架自己写；使用方通过查询接口读，恢复或放弃在启动操作入口做（Z04）。",
+  "check": "无：仅约定。停在运行态的记录本分区没有谁自动处理。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    99,
+    "createJobExecution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    219,
+    "REQUIRES_NEW"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobExecutionDao.java",
+    97,
+    "STOPPING"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/mongodb/MongoJobExecutionDao.java",
+    133,
+    "STOPPING"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S34",
+  "fit": "部分",
+  "gap": "有「动手前留记号、做完改掉」和按记号查出未完成对象；缺重启后的自动扫描和统一重做，重做入口与判定在别的分区，且要人来触发。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-06",
+  "name": "执行上下文作为断点落库（ExecutionContextDao）",
+  "what": "一大批活做到哪了，以键值形式按执行存一份，下次续跑时读回来。",
+  "fixed": "建执行时插入上下文；之后 updateExecutionContext 整份序列化覆盖，并清掉 dirty 标记；关系库实现里短内容放 SHORT_CONTEXT，超长另存大字段；查询执行时一并读回。",
+  "slot": "业务和读写器往 ExecutionContext 里放键值（另一半在步骤和读写器分区）；换存储就实现 ExecutionContextDao。",
+  "check": "运行时：默认序列化器遇到空值或不可序列化的值抛异常；键写错、续跑时读不到，无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    195,
+    "updateExecutionContext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    196,
+    "clearDirtyFlag"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcExecutionContextDao.java",
+    270,
+    "persistSerializedContext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/ExecutionContextDao.java",
+    69,
+    "updateExecutionContext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/mongodb/MongoExecutionContextDao.java",
+    98,
+    "updateExecutionContext"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "S33 记每件要做的事，S34 只记可能没做完，S35 只存期望状态。这里存的是「做到哪的位置」，续跑时从位置往后做，已做的不重做；要求进度和业务数据的提交对得齐。本分区只有存取，何时保存、恢复时怎么用在步骤和读写器分区。",
+  "also": [],
+  "refine": "检查点续做：进度和业务写入是否同一个事务"
+ },
+ {
+  "id": "Z05-07",
+  "name": "可换的执行上下文序列化器（ExecutionContextSerializer）",
+  "what": "上下文这张键值表变成字节的办法可以换：Java 序列化加 Base64、Jackson 3、Jackson 2。",
+  "fixed": "DAO 写时调 serialize、读时调 deserialize，当前只有配置的那一个生效。",
+  "slot": "实现 ExecutionContextSerializer，经工厂或 DAO 的 setSerializer 接入。",
+  "check": "编译器拦接口方法；换了序列化器读旧数据，运行时反序列化失败；没有格式版本检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcExecutionContextDao.java",
+    338,
+    "serialize"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcExecutionContextDao.java",
+    119,
+    "setSerializer"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/ExecutionContextSerializer.java",
+    22,
+    "ExecutionContextSerializer"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/JacksonExecutionContextStringSerializer.java",
+    37,
+    "implements ExecutionContextSerializer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-08",
+  "name": "反序列化类型白名单",
+  "what": "从库里读回上下文时只允许造出受信任的类型，库里被写进别的类名就拒绝。",
+  "fixed": "默认序列化器给 ObjectInputStream 装过滤器，模式按顺序匹配，末尾 !* 兜底拒绝；两个 Jackson 实现用受信类名单或包前缀校验。",
+  "slot": "setObjectInputFilter 整个替换过滤规则；Jackson 2 版在构造时追加受信类名；Jackson 3 版可传自己的 builder 或 mapper。",
+  "check": "运行时：类型不在名单里，反序列化抛异常。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/DefaultExecutionContextSerializer.java",
+    48,
+    "!*"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/DefaultExecutionContextSerializer.java",
+    107,
+    "setObjectInputFilter"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/JacksonExecutionContextStringSerializer.java",
+    39,
+    "TRUSTED_TYPE_PREFIXES"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/Jackson2ExecutionContextStringSerializer.java",
+    355,
+    "isTrusted"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "有按顺序求值的放行和拒绝规则与默认拒绝；规则是一段模式串或名单，求值引擎是 JDK 或 Jackson 的，框架自己没有通用的条件到动作引擎；三种实现写法各不相同。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-09",
+  "name": "仓库方法按名字套事务（工厂生成的事务代理）",
+  "what": "所有元数据读写都在事务里，建执行记录用独立新事务和较高隔离级别，不跟业务事务混在一起。",
+  "fixed": "工厂给 SimpleJobRepository 套接口代理：create* 和 getLastJobExecution 用 REQUIRES_NEW 加指定隔离级别（缺省 SERIALIZABLE），其余 REQUIRED。",
+  "slot": "setIsolationLevelForCreate、setTransactionManager、setTransactionAttributeSource 整套替换按名字的规则。",
+  "check": "启动时断言事务管理器非空；方法名和规则对不上无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    202,
+    "addAdvice"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    218,
+    "create*"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    156,
+    "setTransactionAttributeSource"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/explore/support/AbstractJobExplorerFactoryBean.java",
+    133,
+    "TransactionInterceptor"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "套层的接口和被包一层一样，但层由工厂固定装好，别人不能再加层，只能换属性表；拦截器本身是 spring-tx 的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-10",
+  "name": "建记录前不许已有事务（validateTransactionState）",
+  "what": "调用方如果带着自己的事务来建执行记录，记录会跟业务一起回滚或看不见，所以直接拒绝。",
+  "fixed": "代理在 create* 方法上先查当前线程有没有实际事务，有就抛 IllegalStateException，再往下走事务拦截器。",
+  "slot": "声明的前提由框架定；setValidateTransactionState 可关。",
+  "check": "运行时：抛异常并提示去掉调用方的 @Transactional。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    191,
+    "isActualTransactionActive"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    198,
+    "create*"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java",
+    107,
+    "setValidateTransactionState"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ }
+]

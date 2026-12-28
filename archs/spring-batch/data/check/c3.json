@@ -1,0 +1,88 @@
+{
+ "pages": [
+  {
+   "page": "x7/S44-retry-then-skip.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "读取器走过坏行后再试读到下一行（标推断）",
+     "now": "以 FlatFileItemReader 为例，按源码读出，没有跑过",
+     "proof": "spring-batch-infrastructure/.../item/file/FlatFileItemReader.java doRead/readLine；spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java:913-926"
+    },
+    {
+     "was": "数据库出错后整个事务作废（如 PostgreSQL），重试一定再失败",
+     "now": "不点名数据库，标明没有实测",
+     "proof": "常识句，无源码依据"
+    }
+   ],
+   "skel": [
+    "跳过条数改成只从记录表数，去掉内存计数器（和额度页打架，重跑清零）",
+    "间隔封顶后仍带抖动（原来到上限后固定）",
+    "规则 3 只有注释，改标「不在骨架里」",
+    "存跳过记录抛错时挂上原异常",
+    "真跑：暂时故障、一直死锁、恰好用完、超额、重跑、修好后重跑、存记录抛错、中断、名单重叠"
+   ],
+   "unsure": [
+    "死锁后同一事务还能否提交，取决于数据库，未实测",
+    "并发会漏判是读代码推出的，这一页没跑"
+   ]
+  },
+  {
+   "page": "x7/S46-skip-quota.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "处理阶段跳掉的条目不会再通知",
+     "now": "本次执行里不会再通知",
+     "proof": "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java:944-958（重跑是新执行，会重读）"
+    },
+    {
+     "was": "分片并行时把计数做成原子操作即可",
+     "now": "共用批次号按行号数会漏判，要全部做完后整批再数",
+     "proof": "交错顺序模拟"
+    },
+    {
+     "was": "规则 8 用监听器记录就能满足「含超额那条」",
+     "now": "超额那条 SkipListener 收不到，另记",
+     "proof": "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java:983-986,1036,1209"
+    }
+   ],
+   "skel": [
+    "存记录抛错时挂上原异常",
+    "真跑：恰好用完、超额、重跑、修好后、额度 0、不可跳、存记录抛错；并发为单线程交错模拟"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x15/S53-scan-for-bad-item.md",
+   "claims": 18,
+   "wrong": [
+    {
+     "was": "不能跳的异常抛 NonSkippableWriteException",
+     "now": "只有逐条重做时如此；整块写时不能跳的直接让步骤失败",
+     "proof": "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java:1118-1121,1222"
+    }
+   ],
+   "skel": [
+    "TooManyBad 带原因；记坏件抛错时挂上 BadItem",
+    "真跑：整批成功、一笔坏、恰好用完、超额重启、扫描中再坏、扫描中断后续做、存记录抛错"
+   ],
+   "unsure": [
+    "多实例、提交结果不明没有跑"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "对账脏行超 20 行失败 → 坏几条记下跳过，对",
+   "整批提交被一条约束带崩 → 逐条重做，对",
+   "跑批偶尔死锁重试 3 次 → 批量逐项重试，对",
+   "调银行超时不能发两遍 → 单次外部调用，对",
+   "个别行单列、改好补录 → 坏几条记下跳过（记录照 S46），对"
+  ],
+  "moved": [],
+  "reworded": [
+   "S44 批量行 signal：「重试 3 次还不行就跳过」和页面规则 6 打架，改成数据问题跳过、故障让步失败"
+  ]
+ }
+}

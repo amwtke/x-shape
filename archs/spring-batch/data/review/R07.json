@@ -1,0 +1,96 @@
+{
+ "shape": "X07",
+ "verdicts": [
+  {
+   "id": "Z03-09",
+   "verdict": "keep",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "SimpleStepHandler.java:202-210 从仓库数该实例同名步骤的执行次数，不小于 startLimit 就抛专门异常；125 行先建执行记录再执行，次数跨重启留得住。由清点的 NEW 改判：对应 S44 的「次数上限加明确结局」这一段，不另立变体。和 Z03-08（X15）同在 shouldStart 里，但这是独立的一道闸，不合并。",
+   "gap": "只有 S44 的次数上限和用完报错：再做一次靠人重新提交，没有失败归类、间隔和总时限；缺省上限实际等于不限。"
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "keep",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "JdbcStepExecutionDao.java:256-261 改到 0 行就抛 OptimisticLockingFailureException，成功才加版本号。清点漏了一步：SimpleJobRepository.java:157、175-178 写之前先 synchronizeStatus，版本不同时重读并取较重的状态（JdbcStepExecutionDao.java:323-337），只为不盖掉别处写的停止状态。",
+   "gap": "只有提交时比版本，加一次写前重读合并（仅状态和版本号）；没有重做循环，也没有业务可填的循环体。"
+  },
+  {
+   "id": "Z06-14",
+   "verdict": "keep",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "FaultTolerantStepBuilder.java:472-480 补固定名单，638-674 用按异常类型分派的策略盖住使用者的重试和跳过策略，518-541 另强制两类异常回滚。只在已弃用的旧构建器里。",
+   "gap": "只是 S44 第 1 步「失败归类」的框架保底名单（同时管到跳过归类）；次数、间隔、循环在别处。"
+  },
+  {
+   "id": "Z07-06",
+   "verdict": "keep",
+   "variant": "S44",
+   "fit": "贴合",
+   "why": "ChunkOrientedStep.java:926、1027、1154 把读、处理、写各交给 retryTemplate；缺省策略一次不重试（165 行），ChunkOrientedStepBuilder.java:460-471 按 retryLimit 和异常类型建策略，试完的 RetryException 交跳过策略收场（893、986、1100）。"
+  },
+  {
+   "id": "Z07-07",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ChunkOrientedStep.java:935、1036、1209 在读、处理、写失败处带累计跳过数问 SkipPolicy，准则记数继续，不准则让步骤失败；LimitCheckingItemSkipPolicy.java:115-121 超额抛 SkipLimitExceededException。扩展点是 SkipPolicy。",
+   "gap": "归「坏件容忍额度」。S46 要存原件并有人重投，这里只记数和通知监听器；S49 管单次操作、超了整次作废，这里跨整个步骤累计、额度内照常往下走。"
+  },
+  {
+   "id": "Z07-08",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "ChunkOrientedStep.java:1100-1117 可跳过的整块写失败后进扫描模式，1173-1223 每个事务重放一条，坏的回滚并计跳过，480-487 另用事务落库；processorTransactional 决定重放时是否重调处理器（1175）。",
+   "gap": "归「坏件容忍额度」里的「整批失败后拆细重做找坏件」。现有 X07 变体都是原样重做或换手段，没有「拆成单条、各自提交」。"
+  },
+  {
+   "id": "Z07-09",
+   "verdict": "keep",
+   "variant": "S44",
+   "fit": "贴合",
+   "why": "FaultTolerantChunkProcessor.java:288、497 按条目钥匙开 RetryState；BatchRetryTemplate.java:90-101 任一钥匙不能再试就整批不试，146-184 试尽走 recovery；间隔可经 backOffPolicy 给（FaultTolerantStepBuilder.java:602-603）。由 NEW 改判：归类、次数、用完处置都是 S44，差别只在重试跨事务重入、次数按钥匙记，属写法差异。整套已弃用。"
+  },
+  {
+   "id": "Z12-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "SimpleMailMessageItemWriter.java:86-90 捕获 MailSendException 后对每个失败项调一次 handle，正常返回即本批算成功；DefaultMailErrorHandler.java:42-45 缺省直接抛。",
+   "gap": "归「坏件容忍额度」：逐件决定坏件是否算失败，但框架不计数、没有额度，记不记全看处置者；缺省容忍为零。"
+  },
+  {
+   "id": "Z13-04",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "贴合",
+   "why": "RethrowOnThresholdExceptionHandler.java:76-86 按异常类型取额度、在上下文计数加一、大于额度才重抛；缺省额度 0（34 行）；useParent 决定嵌套几轮是否合计（90-94）。SimpleLimitExceptionHandler.java:45-58 是它的简化装配。",
+   "gap": "归「坏件容忍额度」。吞掉后做下一件，不重做失败那件；不单独记下坏件。S44、S45、S49 都对不上。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "rg 式 grep（*/src/main，去掉注释和 import 行）Retry|retry|recover(|backOff|OptimisticLock|Deadlock|CannotAcquire|circuit|deadLetter|ErrorHandler|ExceptionHandler|redeliver|reconnect|maxAttempts|attempt：命中约 55 个文件，多数是旧新构建器、ChunkOrientedStep、FaultTolerant*、BatchRetryTemplate、repeat/exception、mail，已有条目。",
+  "打开看过的条目外命中：JmsMethodInvocationRecoverer（53-64 行把失败条目发到 JMS 目的地，形似死信，但只是外部接口 MethodInvocationRecoverer 的一个实现，全仓库无装配处，记 ext 合理）；MongoSequenceIncrementer（47、119 行内部用 RetryTemplate 重试取号，无扩展点，不算机制）；StagingItemListener（样例里条件更新失败即抛，无重试）；SimpleRetryExceptionHandler（账本已归 Z07-09）。",
+  "grep catch.*OptimisticLockingFailureException、synchronizeStatus：core 主流程里没有捕获版本冲突后重做的循环；synchronizeStatus 记在 Z05-03 的理由里。",
+  "grep [sS]kip（除 step 构建器/item/skip、DAO、linesToSkip）：只剩 SkipListener 及其组合、Chunk/SkipWrapper，属 Z07-07、Z07-11；FaultTolerantChunkProvider.java:92-94 的单块读跳过上限是 Z07-07 的一部分。",
+  "断路器、死信队列、升级阶梯（S45、S46、S12）：circuit、deadLetter、dlq 无命中；账本 none:* 文件里上述命中词没有另外的机制。漏项 0。"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "坏件容忍额度",
+   "rule": "坏掉几件是不是可以不算失败：框架逐件判定或累计，超过允许的量才让整批失败（含整批失败后拆细重做找出坏的那件）？",
+   "ids": [
+    "Z07-07",
+    "Z07-08",
+    "Z12-04",
+    "Z13-04"
+   ]
+  }
+ ]
+}

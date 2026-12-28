@@ -1,0 +1,719 @@
+{
+ "unit": "W07",
+ "results": [
+  {
+   "id": "Z03-08",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "每个步骤在作业仓库里单独建一条执行记录，连同初始上下文一起存下。「位置」就是这些记录：靠作业实例加步骤名找回来。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+      140,
+      147
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "步骤主体跑完后才把状态和上下文写进仓库，和步骤内的业务提交是分开的两次写。这次写失败，状态记为 UNKNOWN。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+      291,
+      303
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "再次提交时，按作业实例和步骤名取上次的执行记录；如果它属于本次作业执行（同名步骤），就当没有。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+      92,
+      106
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "上次已完成且不许重跑、或已放弃的步骤，直接返回 false，跳过不执行。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+      191,
+      199
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "没完成过的步骤沿用上次上下文的副本，断点由此带回；完成后重跑的则从作业上下文重新开始。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+      112,
+      125
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "上次结局是 UNKNOWN 就抛异常，要人处理。步骤改名则查不到旧记录，按新步骤执行，这里没有另外的比对。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+      185,
+      189
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-02",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "步骤初始化时只把直接传入的读、处理、写组件里实现了 ItemStream 的登记进来；只有登记过的流才会被存位置。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      375,
+      383
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "每块在一个事务里执行：处理完一块后，没被标记回滚才调 saveState。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      447,
+      473
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "让各个流把当前位置写进步骤上下文，再和步骤计数一起存进作业仓库，都在块事务之内。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      507,
+      516
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "执行前用持久化的上下文打开所有登记的流，各流从里面取回自己的位置。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      392,
+      396
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "按条数记位置的读取器在打开时取出已读条数，跳到那一条。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+      153,
+      168
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "块事务结局不明时，步骤记为 UNKNOWN 并停止取下一块，之后的重启会拒绝它。数据源内容是否变过，这里不比对。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      528,
+      538
+     ]
+    }
+   ],
+   "outside": "位置和业务结果能否一起生效，取决于配置的事务管理器以及业务资源是否参加这个事务。",
+   "missing": []
+  },
+  {
+   "id": "Z07-03",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "逐条重放还没做完时，读取器的状态只写进临时上下文；读取器有状态可存，才在步骤上下文里记「已有定论的读取次数」。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      592,
+      602
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "扫描中走上面的偏移写法；扫描结束或正常块则推进读流检查点，并删掉偏移。随后和步骤记录一起落库。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      507,
+      514
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "重启时先用上次检查点打开读流，再取出偏移；没有偏移就直接返回。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      411,
+      418
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "按偏移空读丢弃。数据提前读完就静默返回；遇到不可跳过的读异常抛 ItemStreamException。读出顺序是否与上次一致不比对。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      419,
+      433
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-08",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "整块写失败且可跳过时，本块已处理的条目连同读取位次排进扫描队列。队列只在内存里。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      1377,
+      1381
+     ]
+    },
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "每次取出一条重放时，记下它的读取位次；扫描中途落库的偏移就用这个数。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      1395,
+      1401
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "重放的条目被跳过时，它的事务已回滚，另开一个事务把跳过计数和位置落库。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      478,
+      488
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "扫描中途停机后重启：队列不再恢复，只按存下的偏移把已有定论的读取丢掉，剩下的按正常块处理。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      414,
+      433
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "重放中写失败：可跳过就记数并回滚这一条，不可跳过抛异常让步骤失败。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      1209,
+      1223
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-02",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "份数第一次执行时写进管理步骤的上下文，之后沿用这个值。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+      149,
+      155
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "每一份是一次独立的步骤执行，跑完由它自己把状态和上下文存进仓库，各份分别落库。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+      320,
+      332
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "首次或份数刚写入时调 partition 生成内容；重启时若分区器实现了 PartitionNameProvider，只取份名、上下文给空的。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+      157,
+      179
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "以「步骤名:分区键」查这一份上次的执行：没有就新建；允许续做时用上次的上下文建新记录。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+      123,
+      137
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "汇总时到历次作业执行里找回以前成功、这次没跑的份，取编号最大的那条。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+      163,
+      175
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "UNKNOWN、仍在运行态或已放弃的份直接抛异常。份名变了就查不到旧记录，按新份处理。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+      189,
+      222
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z09-03",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "把当前已读条数写进上下文，键是组件名加 read.count；saveState 关掉就不写。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+      175,
+      185
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "块步骤在块事务里调各流的 update，再把上下文和步骤记录一起落库。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      507,
+      516
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "重启打开时先 doOpen，再取回条数上限和已读条数。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+      149,
+      159
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "默认的定位办法是一条条读出来丢掉；子类可以覆盖成直接跳转。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+      69,
+      73
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "条数在上限以内才跳转，跳转抛错包成 ItemStreamException。数据源增删或重排过不做比对。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+      161,
+      171
+     ]
+    }
+   ],
+   "outside": "块事务和步骤记录由步骤一侧管理（ChunkOrientedStep），读取器只负责记条数和跳转。",
+   "missing": []
+  },
+  {
+   "id": "Z09-04",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "把文件的字节位置和已写行数写进上下文，键带组件名。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      329,
+      339
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "记下的位置是通道当前位置；开启事务写时再加上缓冲里还没落盘的字节数。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      405,
+      411
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "这个更新由块步骤在块事务里触发，随后上下文和步骤记录一起落库。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      507,
+      516
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "重启打开时读回字节位置和行数。允许删空文件且上次一行没写时，按新文件处理。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      426,
+      436
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "续写时先查文件长度，再把文件截到上次记下的位置。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      556,
+      559
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "文件比上次记下的位置短就抛 ItemStreamException；长度够时内容是否换过不比对。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      608,
+      618
+     ]
+    }
+   ],
+   "outside": "文件本身不是事务资源；写到磁盘后能否保住由操作系统和存储决定（forceSync 可要求强制刷盘）。",
+   "missing": []
+  },
+  {
+   "id": "Z10-03",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "页读完时存本页末行的排序键值，页读到一半时存上一页的末键，键带组件名。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+      244,
+      256
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "取页时记下最后一行的排序键值，作为下一页的起点。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+      237,
+      240
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "块步骤在块事务里调 update，并把上下文和步骤记录一起落库。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      507,
+      516
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "打开时从上下文取回排序键值，再交给父类取回已读条数。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+      265,
+      273
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "父类按条数跳转时只算出页号和页内序号，不重读前面的页。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractPagingItemReader.java",
+      170,
+      171
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "页号大于 0 时，用取回的键值跑「续页」SQL，取比它靠后的行。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+      218,
+      231
+     ]
+    }
+   ],
+   "outside": "「键大于上次值」的条件由数据库执行，SQL 由 PagingQueryProvider 按数据库类型生成。",
+   "missing": [
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "why": "读取器不比对数据是否变过，也不在运行中核对排序键是否唯一；JdbcPagingItemReader 和父类的打开、取页代码里没有这类检查。事务结局不明由步骤一侧处理。"
+    }
+   ]
+  },
+  {
+   "id": "Z11-11",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "把当前文件的下标写进上下文，再让委托读取器记它在文件内的位置；两项在同一份上下文里。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+      205,
+      211
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "当前文件读到 null 就关掉委托、下标加一、打开下一个文件；下标到下次检查点才写进上下文。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+      119,
+      132
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "没有任何资源时：strict 抛异常，否则记警告并按无输入处理。清单或排序结果和上次是否一致不比对。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+      171,
+      182
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "先按比较器排序，再按存下的下标指回那个文件，用同一份上下文打开委托让它定位。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/MultiResourceItemReader.java",
+      183,
+      198
+     ]
+    }
+   ],
+   "outside": "上下文落库的时机由所在步骤决定（块步骤在块事务里调 update）。",
+   "missing": []
+  },
+  {
+   "id": "Z12-09",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "把每个分区读到的偏移按分区号写进上下文，固定用一个键；saveState 关掉就不写。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+      234,
+      240
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "读一条就在内存里记下它的偏移，以及要向消费组提交的下一个偏移。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+      218,
+      228
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "update 在写完上下文后接着向消费组 commitSync；它发生在步骤落库和业务事务提交之前。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+      241,
+      246
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "打开时用上下文里的值覆盖配置起点：保存值为 0 时从 0 开始，否则从保存值下一条；然后逐分区 seek。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+      200,
+      208
+     ]
+    }
+   ],
+   "outside": "分区日志的保留和越界偏移的处理在 Kafka 客户端与服务端，由消费者配置决定。",
+   "missing": [
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "why": "打开时直接按存下的偏移 seek，不核对分区清单是否变化、偏移处的数据是否还在；KafkaItemReader 里没有这类检查。"
+    }
+   ],
+   "slot": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemReader.java",
+    184,
+    186
+   ]
+  },
+  {
+   "id": "Z14-03",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "检查点里写两个数：已发出的块数和已收到的应答数。记的是在途数量。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      194,
+      198
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "发出一块请求后，内存里的已发数加一。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      114,
+      123
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "收到应答后交给本地状态并把已收数加一；应答标着失败则抛异常。两个数到下次 update 才写进上下文。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      271,
+      276
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "重新打开时恢复两个数，先把积压的应答收齐才让步骤开始；收不齐抛 ItemStreamException。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      185,
+      192
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "逐次等应答直到收齐或达到次数上限；中途的错误先记下，循环结束后再抛。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      224,
+      237
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "收到标记为重投的应答时记一条警告并累计次数，之后照常处理。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      262,
+      270
+     ]
+    }
+   ],
+   "outside": "应答能否在进程停掉后保留，由消息中间件和通道配置决定；写进上下文的数由所在步骤落库。",
+   "missing": []
+  },
+  {
+   "id": "Z06-09",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "把命令包成 FutureTask，记下开始时间，交给 TaskExecutor 异步执行。期限就是开始时间加 timeout。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+      116,
+      123
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "执行步骤的线程自己按 checkInterval 睡眠、醒来检查；配了 JobRepository 时顺带查作业是否在停止。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+      126,
+      135
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "每次醒来先看任务是否做完：做完就按退出码结束，即使这时已经超过期限。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+      137,
+      147
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "没做完且超过期限：对 FutureTask 调 cancel，然后抛 SystemCommandException。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+      148,
+      151
+     ]
+    }
+   ],
+   "outside": "系统进程由操作系统运行；cancel 作用在等待任务上，结束进程要在命令或 CommandRunner 里安排。",
+   "missing": [],
+   "slot": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/CommandRunner.java",
+    38,
+    40
+   ]
+  },
+  {
+   "id": "Z13-10",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "调用方配了 timeout（不小于 0）就用带期限的 get，否则用不带期限的。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+      112,
+      118
+     ]
+    },
+    {
+     "ring": "登记期限",
+     "say": "进入 get 后先问过一次，再定下次询问时点，并把期限换算成毫秒；起点是 Future 创建时刻。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+      88,
+      90
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "由调用线程自己睡到下一个时点；没有单独的计时器，单次询问不返回时这里不会走到判断。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+      99,
+      104
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "循环开头用下次时点推算是否超期，超了抛 TimeoutException；换算结果为 0 时不做期限判断。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+      94,
+      97
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "问到非空结果后先回到循环条件，条件不再成立就返回结果，不再看期限。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+      106,
+      115
+     ]
+    }
+   ],
+   "outside": "远端步骤在别处运行，超时只结束本地等待。",
+   "missing": []
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+{
+ "shape": "X09",
+ "verdicts": [
+  {
+   "id": "Z07-01",
+   "verdict": "keep",
+   "variant": "P03",
+   "fit": "部分",
+   "why": "ChunkOrientedStep.java 的 doExecute 按 chunkTracker.moreItems 循环开事务，processChunkSequentially（727 起）固定 readChunk、processChunk、writeChunk、计提交数，SilentlyRolledBackException 查悄悄回滚；374 断言 chunkSize 大于 0。成批流过固定几道工序、节点由业务填，问题对得上；没有图、队列、背压。",
+   "gap": "节点固定是读、处理、写三个，没有声明连线的图；节点间没有队列和背压，靠拉取和块大小限量；卡上没有「一批一个事务」这一步（进度随事务提交另记在 Z07-02、Z06-03）。"
+  },
+  {
+   "id": "Z07-12",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "ChunkOrientedStep.java:656 每条 submit 一个任务（659 挂上下文），678 按提交顺序 get，全部收齐才 writeChunk：是拆成子请求、全部完成父才继续、第一个错误算父的错，对得上 S18 第 8 步，不是节点连成的图。fit 部分。缺口：怎么切（按条）、按原序收齐、整批回滚、上下文带到工作线程 S18 卡没讲；没有剩余计数和完成回调，父线程阻塞 get；只有中断分支（689-695）取消任务，普通异常分支（697 起）不取消也不等剩下的；子任务状态不落库。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "三模块 src/main 搜 Flux|Publisher<|BlockingQueue|SynchronousQueue|pipeline|Subscriber|IntegrationFlow|MessageChannel|QueueChannel|Exchanger：命中远程分块与远程分区（Z14 各条）、BlockingQueueItemReader/Writer（Z09-01）、重复模板的结果队列（Z13-09），逐个对过，没有声明节点与连线的图",
+  "打开 BlockingQueueItemReader、BlockingQueueItemWriter 正文：只是队列当数据源和落点（poll 超时返回 null、put 阻塞），可让两个步骤接起来，但框架不管连线和并行，不另立",
+  "看了 integration 与 core 的 AsyncItemProcessor/Writer：integration 版已废弃并继承 core 版，归 Z07-13",
+  "账本 none:UTIL/GLUE/BASE/ALG 51 个文件搜同一批痕迹：只命中 JobLaunchingMessageHandler（消息转启动请求），不是"
+ ],
+ "refinements": []
+}

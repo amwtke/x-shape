@@ -187,7 +187,7 @@ case NFT_JUMP:
 | 扩展点：被限的操作 | `validate`（`include/net/netfilter/nf_tables.h:976`） |
 | R1 一处声明 | 验证和运行时跳转栈用同一个名字（`jumpstack`，`net/netfilter/nf_tables_core.c:258`） |
 | R3、R4 必经点、共用计数器 | 同一个 `ctx` 传下去；层数靠实现者自己加，是弱的一环 |
-| R9 到 R12 | 内核里没有，迁移新增 |
+| R9 到 R13 | 内核里没有，迁移新增 |
 
 ## 5. 再看一处
 

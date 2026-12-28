@@ -1,0 +1,58 @@
+{
+ "shape": "X08",
+ "verdicts": [
+  {
+   "id": "Z01-06",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "BatchStatus.java:100-109 按枚举全序合并，StepExecution.java:257-258、JobExecution.java:144-145 走它，JdbcJobExecutionDao.java:347-348 合并别的进程写的状态时也走它。",
+   "gap": "没有转移图、事件和守卫；退回被忽略而不是拒绝；setStatus 在 AbstractStep、AbstractJob、SimpleJobOperator 等多处直接赋值绕过，只是约定。"
+  },
+  {
+   "id": "Z02-01",
+   "verdict": "merge",
+   "into": "Z03-10",
+   "why": "AbstractFlowParser.java:147-215 只把 XML 声明成 StateTransition 列表（307 createTransition），执行和匹配全在 SimpleFlow；是同一张图的第二种声明入口。并入时保留它独有的启动期检查：有元素不可达（202）、on 模式重复（338）、缺省补 FAILED/UNKNOWN 转移。"
+  },
+  {
+   "id": "Z03-10",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "贴合",
+   "why": "SimpleFlow.java:149 起循环 handle→nextState，nextState 按退出码匹配、匹配不到或状态缺失抛 FlowExecutionException，initializeTransitions 启动时拒绝缺状态、无终态。扩展点是 State 实现、JobExecutionDecider 和 builder 的 from/on/to。守卫只有退出码模式。"
+  },
+  {
+   "id": "Z04-01",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "完整流程在 TaskExecutorJobLauncher.java:102-178：105 按作业名加标识参数查实例；111-115 没有则校验后实例和首次执行一个事务建；120 取最后一次执行；126 在跑拒绝、131 UNKNOWN 拒绝、136 COMPLETED/ABANDONED 拒绝、145 不可重启拒绝、152-164 步骤在跑或 UNKNOWN 拒绝；168-177 带上次上下文建新执行接着做。键在 DefaultJobKeyGenerator.java:35-50（只取 identifying，按名排序后取 MD5）。首次提交靠三道只认一个：create* 用 REQUIRES_NEW 加 SERIALIZABLE（AbstractJobRepositoryFactoryBean.java:218-219）、JdbcJobInstanceDao.java:146 插前再查、schema-h2.sql:8 的 (JOB_NAME,JOB_KEY) 唯一约束。abandon 在 SimpleJobOperator.java:404-415。",
+   "gap": "和 S42 差：第二次不是一律拒绝，要按上次结局分拒绝或接着做（没有「回原结果」）；键由业务参数算出，无验真和有效期。和 P02 差：处置是一串写死的 if，不是声明的图。再次提交这条路没有原子认领：查上次状态（105-164）和建执行（177）不在一个事务，建执行也不带条件、没有唯一约束，两个并发重提可能都通过。"
+  },
+  {
+   "id": "Z05-02",
+   "verdict": "merge",
+   "into": "Z04-01",
+   "why": "JdbcJobInstanceDao.java:141-193 的按键查、插前断言就是 TaskExecutorJobLauncher.java:105、115 调进去的前半段，同一条流程；它自己也写明处置规则在启动入口。并入时保留：可换 JobKeyGenerator、唯一约束、标识性标错无人检查。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "createJobExecution|createJobInstance|getLastJobExecution(|getJobInstance(：149 行（含各层接口声明）。启动判定只有 TaskExecutorJobLauncher 一处；SimpleJobOperator 的 start/restart/startNextInstance 都落到 run；CommandLineJobRunner -restart/-next 只是取参数后同样走启动；SimpleStepHandler.shouldStart 和 SimpleStepExecutionSplitter 是步骤级的按上次结局决定跳过或续做，账本已记 Z03-08、Z08-02（X15）",
+  "enum *Status|State|Phase|Mode 与 class *State|Status|Lifecycle|Phase：18 行，看过 State 各实现（归 Z03-10）、FlowExecutionStatus、RepeatStatus、两个 OutputState（文件写出位点，归 X15）、ChunkMessageChannelItemWriter.LocalState（计数，归 Z14）",
+  "AtomicBoolean|compareAndSet|putIfAbsent|computeIfAbsent|already …|duplicate|redeliver|initialized = true：97 行。MapJobRegistry/MapStepRegistry 重名拒绝归 Z01-03；ChunkMessageChannelItemWriter.java:262 对重投应答只计数不去重，不是一次性认领；AbstractPagingItemReader.java:144 的重复打开断言太小；BATCH_RECOVERED 归 Z04-03",
+  "SimpleJobOperator 的 stop/abandon/recover 各自按状态放行（333、406、430），分别在 Z04-02、Z04-01、Z04-03 里，不另立。没有要补的；S42 在框架里没有实例"
+ ],
+ "refinements": [
+  {
+   "variant": "NEW",
+   "name": "按业务键认同一件事",
+   "rule": "同一请求再次提交时，是否靠业务参数算出的键找到上次那个，再按它最后一次的结局决定拒绝还是带着进度接着做",
+   "ids": [
+    "Z04-01",
+    "Z05-02"
+   ]
+  }
+ ]
+}

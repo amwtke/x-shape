@@ -2,7 +2,7 @@
 
 # 框架里的例子页
 
-规格卡讲规则，例子页讲「在一个真实框架里照着怎么写」。共 231 页，覆盖 49 个变体，来自 Spring Framework、Spring Security、Spring Boot、Spring Cloud 的源码对照，外加几页框架里没有实例、照规格卡自己写的。
+规格卡讲规则，例子页讲「在一个真实框架里照着怎么写」。共 232 页，覆盖 50 个变体，来自 Spring Framework、Spring Security、Spring Boot、Spring Cloud 的源码对照，外加几页框架里没有实例、照规格卡自己写的。
 
 每页的结构相同：什么时候照它写、框架固定的流程、实现者写什么、写错了谁来拦、照着写（规则、Java 骨架、边界情况）、和规格卡不一样的地方。骨架编译过，没有运行过。
 
@@ -238,6 +238,10 @@
 - Spring Security：发出去的链接和验证码只认一次（OneTimeTokenService）（`archs/spring-security/x8/S42-one-time-token.md`）
 - Spring Security：每次用都换新值，旧值再现就作废（PersistentTokenBasedRememberMeServices）（`archs/spring-security/x8/S42-rotate-and-detect-theft.md`）
 - Spring Security：对方带来的编号，见过就拒（DPoPProofReplayValidator）（`archs/spring-security/x8/S42-seen-once-registry.md`）
+
+**S54 幂等受理**
+
+- 自己写的例子：对方的通知：验签验时间，重发只办一次回成功（自己写的例子）（`archs/own/x8/S54-callback-inbox.md`）
 
 ## X09 数据流图
 

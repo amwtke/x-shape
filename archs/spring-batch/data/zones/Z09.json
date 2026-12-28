@@ -1,0 +1,497 @@
+[
+ {
+  "id": "Z09-01",
+  "name": "读、处理、写三接口与空值约定（ItemReader / ItemProcessor / ItemWriter）",
+  "what": "按块处理时数据怎么来、怎么变、怎么出去，各家实现接同一套接口。",
+  "fixed": "步骤（另一半在 core 的 ChunkOrientedStep）逐条 read，read 返回 null 表示读完；逐条 process，返回 null 表示这条过滤掉；整块交给 write。",
+  "slot": "实现 ItemReader.read、ItemProcessor.process、ItemWriter.write；现成的有列表、迭代器、队列、函数式接口适配、脚本等实现。",
+  "check": "编译器管签名；null 的含义无人检查，仅靠接口注释约定。解析、输入、I/O 失败用 ItemReaderException 子类区分类别。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ItemReader.java",
+    41,
+    "read"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ItemProcessor.java",
+    44,
+    "process"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ItemWriter.java",
+    40,
+    "write"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    976,
+    "processedItem"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X09/P03",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-02",
+  "name": "流的检查点契约（ItemStream + ExecutionContext）",
+  "what": "一大批活分块做，做到哪要能存下来，重启后从那里接着做。",
+  "fixed": "步骤启动时调 open(上下文) 让部件找回进度；每提交一块前调 update 写进度，框架把上下文落库（另一半在 core 的 ChunkOrientedStep、TaskletStep）；结束调 close。上下文是带脏标记的键值表。",
+  "slot": "实现 open/update/close（默认都是空方法）；进度以自己名字为前缀的键写进 ExecutionContext。",
+  "check": "取值类型不对时 readAndValidate 抛 ClassCastException；漏实现 update 无人发现（默认空方法），重启后从头做。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ItemStream.java",
+    27,
+    "open"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ItemStream.java",
+    37,
+    "update"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ExecutionContext.java",
+    117,
+    "dirty"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    511,
+    "update"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    515,
+    "updateExecutionContext"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S33/S34/S35 都不同：不记待做的意图、不打「可能没做完」的记号、也不存期望状态，而是每提交一块记一次进度游标，回来从游标接着做；缺一张「分批做、记断点、续做」的卡。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": "NEW 可叫「分批断点续做」；进度可以是条数、文件偏移、任意键值"
+ },
+ {
+  "id": "Z09-03",
+  "name": "按条数续读模板（AbstractItemCountingItemStreamItemReader）",
+  "what": "数据源没有天然的断点时，用已读条数当进度。",
+  "fixed": "read 先卡 maxItemCount、计数、再调 doRead；open 先 doOpen，再取存下的条数，调 jumpToItem 跳过；update 写条数；close 清零并调 doClose。",
+  "slot": "子类实现 doRead/doOpen/doClose，可覆盖 jumpToItem（默认一条条重读丢弃）；saveState 决定是否记进度。",
+  "check": "两次运行的记录顺序必须一致：无检查，仅约定。打开或跳转抛错时包成 ItemStreamException。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+    80,
+    "currentItemCount"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+    163,
+    "jumpToItem"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+    45,
+    "doRead"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractItemCountingItemStreamItemReader.java",
+    179,
+    "READ_COUNT"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "同 Z09-02 的断点续做写法：进度是条数，靠重读跳过来定位；现有 S33/S34/S35 都没有「按游标跳过已做部分」这一步，也没有「源数据顺序须稳定」这条规则。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "与 Z09-02 可并作一个变体下的两种写法"
+ },
+ {
+  "id": "Z09-04",
+  "name": "写文件续写：按已提交位置截断（AbstractFileItemWriter）",
+  "what": "写到一半进程没了，文件尾巴上有未提交的内容，重启要先切掉再接着写。",
+  "fixed": "update 记下文件位置（含事务缓冲里未落盘的量）和已写行数；重启 open 时读回，先查文件没有变短，再截到该位置；新文件才写表头，close 时写表尾、可删空文件。",
+  "slot": "子类实现 doWrite 把一块数据拼成文本；可给 headerCallback、footerCallback；开关 transactional、saveState、append。",
+  "check": "运行时：未 open 就写抛 WriterNotOpenException；文件小于上次提交位置抛 ItemStreamException；目标已存在且不许覆盖时抛错。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+    332,
+    "position"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+    558,
+    "truncate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+    616,
+    "ItemStreamException"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+    241,
+    "doWrite"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/util/FileUtils.java",
+    40,
+    "setUpOutputFile"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S33/S34/S35 不同：不是重做没做完的，而是凭记下的提交位置把多写的撤掉，再从那里继续；缺「外部追加型产物按检查点截断」这一步和「截断前先核对长度」这条规则。",
+  "also": [
+   "X11/S19",
+   "X14/S31",
+   "X05/P01"
+  ],
+  "refine": "事务缓冲提交后才落盘的部分在 support/transaction 的 TransactionAwareBufferedWriter（别的分区）"
+ },
+ {
+  "id": "Z09-05",
+  "name": "组合流的统一开关与记录（CompositeItemStream / CompositeItemWriter / CompositeItemReader / MappingItemWriter 转发）",
+  "what": "一个步骤里有多个带状态的部件，open/update/close 要一个不漏地传到每一个。",
+  "fixed": "登记（去重）后按登记顺序挨个 open、update；close 全部都关，异常攒起来最后一起抛。组合读取器按顺序读完一个换下一个，update 只到当前这个为止。",
+  "slot": "register/setStreams 登记 ItemStream；步骤自动登记本身实现了 ItemStream 的读、处理、写部件（core 的 ChunkOrientedStep）。",
+  "check": "藏在别的对象里、又没登记的流不会被调用：无检查。close 失败汇总抛 ItemStreamException。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemStream.java",
+    53,
+    "register"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemStream.java",
+    169,
+    "open"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemStream.java",
+    147,
+    "exceptions"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemReader.java",
+    78,
+    "currentDelegate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    376,
+    "registerItemStream"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09",
+   "X10/S15"
+  ],
+  "refine": "生命周期广播：开和记遇错即停，关要全部关完再汇总报错"
+ },
+ {
+  "id": "Z09-06",
+  "name": "状态键按部件名加前缀（ItemStreamSupport / ExecutionContextUserSupport）",
+  "what": "多个部件共用一份持久化状态，键不能互相覆盖。",
+  "fixed": "部件默认名是类短名，作为 bean 且名字仍是默认值时换成 bean 名；键拼成「名字.后缀」；组合流 open 时发现重名记一条警告。",
+  "slot": "setName 或 bean 名给出唯一名字；用 getExecutionContextKey 拼键。",
+  "check": "名字为空时运行时抛错；重名记一条 warn 日志后照常运行，所以保存状态的几个部件要由使用者各给一个不同的名字。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/util/ExecutionContextUserSupport.java",
+    53,
+    "hasText"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/util/ExecutionContextUserSupport.java",
+    54,
+    "suffix"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/ItemStreamSupport.java",
+    55,
+    "defaultName"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemStream.java",
+    86,
+    "warn"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「多个部件共用一份状态怎样不串键」，17 个构形没有回答它的：不是登记分发（X01/X02），也不是上下文契约（X14 管调用场合）。可作为断点续做卡里的一条硬规则。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-07",
+  "name": "处理器接力链（CompositeItemProcessor）",
+  "what": "一条数据要依次经过几道加工。",
+  "fixed": "按列表顺序调用，上一个的返回值是下一个的入参，任何一步返回 null 就停。",
+  "slot": "给一个 ItemProcessor 列表。",
+  "check": "启动时只查列表非空；前后类型对不上到运行时才 ClassCastException。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemProcessor.java",
+    60,
+    "processItem"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemProcessor.java",
+    56,
+    "result"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemProcessor.java",
+    78,
+    "delegates"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "步骤靠返回值接力、返回空即短路的写法"
+ },
+ {
+  "id": "Z09-08",
+  "name": "同一块写到多处（CompositeItemWriter.write）",
+  "what": "一份数据要按固定顺序写给几个目的地。",
+  "fixed": "按列表顺序把同一个 Chunk 交给每个写入器；某个抛错后面的不再写，也不撤销前面的，靠外层事务回滚。",
+  "slot": "给一个 ItemWriter 列表。",
+  "check": "启动时只查列表非空；非事务性目的地写成一半无人处理。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemWriter.java",
+    70,
+    "write"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemWriter.java",
+    69,
+    "delegates"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/CompositeItemWriter.java",
+    76,
+    "delegates"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤之间不传话（每步拿到同样的输入），没有撤销和统一失败处置；只有「按声明顺序挨个执行」这一点对得上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-09",
+  "name": "按条分类路由（ClassifierCompositeItemProcessor / ClassifierCompositeItemWriter）",
+  "what": "不同种类的数据交给不同的处理器或写入器。",
+  "fixed": "逐条调 Classifier 选出实现；写入侧先按选中的写入器分组（保持首次出现顺序），再各写一次。",
+  "slot": "给一个 Classifier（现成的按类型、按模式匹配表在别处）返回处理器或写入器；被路由到的写入器若带状态，要自己登记为步骤的流。",
+  "check": "运行时：没配 classifier 或没人认领时返回 null，随后空指针；没有统一的「无人认领」错误。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ClassifierCompositeItemWriter.java",
+    50,
+    "classify"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ClassifierCompositeItemWriter.java",
+    58,
+    "write"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ClassifierCompositeItemProcessor.java",
+    42,
+    "classify"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/ClassifierCompositeItemWriter.java",
+    35,
+    "setClassifier"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "挑人的办法是使用者给的一个函数，框架不持有「钥匙→实现」的表，不能查重、列清单，也没有无人认领的处置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-10",
+  "name": "同接口装饰读写器：预读（SingleItemPeekableItemReader / PeekableItemReader）",
+  "what": "要先看一眼下一条再决定怎么读，又不能让预读打乱断点。",
+  "fixed": "peek 前先让底层流记下当时的进度，再多读一条缓存；有缓存时 update 交出预读前的那份进度；read 先给缓存。",
+  "slot": "包一个 ItemReader；底层若是 ItemStream，open/update/close 一并转发。",
+  "check": "构造时只查 delegate 非空；步骤若直接用底层读取器而绕过包装，无人发现。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/SingleItemPeekableItemReader.java",
+    87,
+    "updateDelegate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/SingleItemPeekableItemReader.java",
+    133,
+    "next"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/SingleItemPeekableItemReader.java",
+    74,
+    "delegate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/PeekableItemReader.java",
+    37,
+    "peek"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X15/S53"
+  ],
+  "refine": "套层改变了读取时机时，要连检查点一起修正"
+ },
+ {
+  "id": "Z09-11",
+  "name": "串行化装饰器（SynchronizedItemReader / ItemStreamReader / ItemWriter / ItemStreamWriter）",
+  "what": "不是线程安全的读写器要给多线程步骤用。",
+  "fixed": "包一层同接口对象，read/write（读取器还有 update）用一把锁，一次只放一个线程进去。",
+  "slot": "把原读写器交给包装器构造。",
+  "check": "忘了包无人检查，只在注释里说明；构造时只查非空。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/SynchronizedItemStreamReader.java",
+    56,
+    "lock"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/SynchronizedItemStreamReader.java",
+    79,
+    "update"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/SynchronizedItemStreamWriter.java",
+    68,
+    "lock"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/SynchronizedItemWriter.java",
+    42,
+    "delegate"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "名额固定为 1，抢不到就无限期等，没有有限等待或当场拒绝；归还写在 finally 里。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-12",
+  "name": "按方法名调用现成对象（AbstractMethodInvokingDelegator + HippyMethodInvoker）",
+  "what": "已有的业务对象不实现框架接口，也能当读取器、处理器、写入器用。",
+  "fixed": "启动时核对目标类有同名且参数相容的方法；调用时反射找最贴近的方法（实参顺序可打乱、可多给），业务异常原样抛出。写入适配器逐条调用。",
+  "slot": "配 targetObject、targetMethod、arguments；或按属性名从数据里取实参。",
+  "check": "启动时 afterPropertiesSet 查方法存在；运行时找不到匹配实参抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/adapter/AbstractMethodInvokingDelegator.java",
+    126,
+    "targetClassDeclaresTargetMethod"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/adapter/AbstractMethodInvokingDelegator.java",
+    100,
+    "prepare"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/adapter/HippyMethodInvoker.java",
+    28,
+    "findMatchingMethod"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/adapter/AbstractMethodInvokingDelegator.java",
+    179,
+    "setTargetObject"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "实现者不填接口表，而是报「对象＋方法名」，对得上靠启动时反射核对；没有可选方法与默认行为。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-13",
+  "name": "条目校验：不过则过滤或抛错（ValidatingItemProcessor + Validator）",
+  "what": "坏数据要么悄悄丢掉、要么报错交给跳过策略。",
+  "fixed": "先调 Validator.validate；抛 ValidationException 时 filter=true 返回 null，否则原样抛出；通过则原样返回。",
+  "slot": "实现 Validator，或用 SpringValidator / BeanValidatingItemProcessor 适配现成校验体系。",
+  "check": "启动时查 validator 非空；SpringValidator 遇到不支持的类型运行时抛 ValidationException。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/ValidatingItemProcessor.java",
+    69,
+    "validate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/ValidatingItemProcessor.java",
+    72,
+    "filter"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/SpringValidator.java",
+    42,
+    "validate"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/validator/Validator.java",
+    21,
+    "validate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有装配时塞进去的一个校验器，没有按名字切换的配置项；「过滤还是算错」是这里多出的一个开关。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ }
+]

@@ -1,9 +1,10 @@
 // -*- mode: Bluespec; -*-
-// 构形 X16「期限与心跳」的形式化描述。两个变体各一个模块：
+// 构形 X16「期限与心跳」的形式化描述。三个变体：
 //   RequestDeadline  S36 请求期限与超时处置（盯一次请求：发出去就计时，完成和到期只认先到的那个）
 //   HeartbeatLease   S37 心跳与租约（盯一个长期存在的对方：定期报到，过期没动静就收回它占的东西）
 //   SelfRenew        S37 的另一种站位「自己去续」（被盯的一方自己定时续约）
 //   ActiveProbe      S37 的另一种站位「主动去探」（盯的一方自己定时去问）
+//   Fence*           S56 代次隔离（换了负责人或改了单以后，旧的一方的操作在落账处被拒），六个模块
 //
 // 这份文件和任何编程语言、框架、存储都无关。规格卡（S36、S37）写的是内核里的证据，内核进程不会
 // 中途消失、没有数据库事务；业务系统里这些是头等大事，所以这份描述把「状态放哪」「进程没了怎么办」
@@ -941,6 +942,1161 @@ module S37P_skip_on_traffic {
     TRAFFIC_COUNTS = false, TRAFFIC = true, FLIPS = 1, BLIPS = 0).*
 }
 
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 变体 S56：代次隔离（卡上 R1–R15，硬规则 1–10）
+//
+// 接着上面「自己续租的一方：写入处还要核对身份」往下写：SelfRenew 只用一个开关说「写的地方核对
+// 身份」，这里展开号怎么发、怎么比、被拒以后怎么办、下游不认号怎么办。租约什么时候到期不重复建模。
+//
+//   FenceIssue       发号和生效：换代、接手者并发、回应丢了、进程没了、从备份恢复、墙钟当号
+//   FenceWrite       写入处比号，以及旧的一方被拒以后干什么
+//   FenceResolve     写超时、结果不明时怎么得出定论
+//   FenceReceive     接收方见到超前号；号在什么时刻绑到活上；迟到的拒绝回应
+//   FenceTask        延后动作醒来比号、带号记录的保留期
+//   FenceDownstream  下游不认号的三种兜底
+// ═════════════════════════════════════════════════════════════════════════════
+
+// 发号。"A" 是现任（手里是 1 号），"B"、"C" 是两个想接手的。写入处只认「生效的号」。
+module FenceIssue {
+
+  // ───────────── 落地时要定的事 ─────────────
+  // 换代那条写怎么写："cas" 带着看到的旧号做条件；"increment" 不带条件的号加一；
+  // "readThenSet" 先读号、算好加一、再整个写回
+  const CHANGE_MODE: str
+  const BUMP_WITH_CHANGE: bool    // 号和引起换代的业务变更在同一次提交里
+  const PERSIST_FIRST: bool       // 提交成功才把新号交出去、才生效（否则先交出去后落盘）
+  const RETRY_KEYED: bool         // 记下是哪一次请求换的代，同一请求重来拿回同一个号
+  const CLOCK_AS_NUMBER: bool     // 拿墙钟当号
+  const RESTORE_POLICY: str       // 从旧备份恢复之后："none" 照用 | "jump" 整体跳 JUMP 格 | "era" 换纪元前缀
+  const JUMP: int
+
+  // ───────────── 环境：最多坏几次 ─────────────
+  const CRASHES: int              // 发号方进程没了
+  const LOSSES: int               // 换代的回应丢了
+  const RESTORES: int             // 数据从换代之前的备份恢复
+  const CLOCK_BACKS: int          // 墙钟回拨
+
+  type Taker = {
+    phase: str,      // "idle" | "read" | "handed"（号交出去了还没落盘） | "committed" | "done" | "lost"
+    seen: int,       // 换代前读到的号
+    num: int,        // 手里拿到的号，0 表示还没拿到
+    got: int,        // 落盘时实际写进去的号
+  }
+
+  type State = {
+    epoch: int, owner: str, lastReq: str,   // 落盘的
+    mem: int,                                // 发号方内存里已经生效的号
+    clock: int,
+    b: Taker, c: Taker,
+    maxLive: int,                            // 生效过的最大号
+    wentBack: bool,
+    lossesLeft: int, crashesLeft: int, restoresLeft: int, backsLeft: int,
+    restored: bool,
+    staleAlive: bool,                        // 恢复之后，恢复前发出的某个号又能通过比较
+  }
+
+  var s: State
+
+  def effective(x: State): int = if (PERSIST_FIRST) x.epoch else x.mem
+  pure val fresh: Taker = { phase: "idle", seen: 0, num: 0, got: 0 }
+
+  action init = s' = {
+    epoch: 1, owner: "A", lastReq: "", mem: 1, clock: 2,
+    b: fresh, c: fresh, maxLive: 1, wentBack: false,
+    lossesLeft: LOSSES, crashesLeft: CRASHES, restoresLeft: RESTORES, backsLeft: CLOCK_BACKS,
+    restored: false, staleAlive: false,
+  }
+
+  // 落下一个新状态时顺带记：生效的号有没有倒退。
+  def noted(x: State): State =
+    { ...x,
+      wentBack: x.wentBack or effective(x) < x.maxLive,
+      maxLive: if (effective(x) > x.maxLive) effective(x) else x.maxLive }
+
+  def nextNum(x: State, t: Taker): int =
+    if (CLOCK_AS_NUMBER) x.clock
+    else if (CHANGE_MODE == "increment") x.epoch + 1
+    else t.seen + 1
+
+  def setT(x: State, who: str, t: Taker): State = if (who == "B") { ...x, b: t } else { ...x, c: t }
+  def getT(x: State, who: str): Taker = if (who == "B") x.b else x.c
+
+  // 接手者先读现在的号。
+  action read(who: str): bool = all {
+    getT(s, who).phase == "idle",
+    s' = setT(s, who, { ...getT(s, who), phase: "read", seen: s.epoch }),
+  }
+
+  // 错误写法：号先交给接手者、在内存里生效，落盘是后面的事。
+  action handOut(who: str): bool = {
+    val t = getT(s, who)
+    val n = nextNum(s, t)
+    all {
+      not(PERSIST_FIRST), t.phase == "read",
+      s' = noted(setT({ ...s, mem: n }, who, { ...t, phase: "handed", num: n, got: n })),
+    }
+  }
+  action persist(who: str): bool = {
+    val t = getT(s, who)
+    all {
+      t.phase == "handed",
+      s' = noted(setT({ ...s, epoch: t.got, owner: who }, who, { ...t, phase: "done" })),
+    }
+  }
+
+  // 正确顺序：先提交。
+  action commit(who: str): bool = {
+    val t = getT(s, who)
+    val n = nextNum(s, t)
+    val retried = RETRY_KEYED and s.lastReq == who
+    all {
+      PERSIST_FIRST, t.phase == "read",
+      s' =
+        if (retried)
+          setT(s, who, { ...t, phase: "committed", got: s.epoch })
+        else if (CHANGE_MODE == "cas" and s.epoch != t.seen)
+          setT(s, who, { ...t, phase: "lost" })
+        else
+          noted(setT({ ...s, epoch: if (BUMP_WITH_CHANGE) n else s.epoch, mem: n,
+                      owner: who, lastReq: who },
+                    who, { ...t, phase: "committed", got: n })),
+    }
+  }
+
+  // 业务变更和加号分成两次提交时的第二次。
+  action bumpLater(who: str): bool = {
+    val t = getT(s, who)
+    all {
+      not(BUMP_WITH_CHANGE), t.phase == "committed", s.epoch < t.got,
+      s' = noted({ ...s, epoch: t.got, mem: t.got }),
+    }
+  }
+
+  // 回应到了接手者手里。
+  action respond(who: str): bool = {
+    val t = getT(s, who)
+    all {
+      t.phase == "committed",
+      BUMP_WITH_CHANGE or s.epoch >= t.got,
+      s' = setT(s, who, { ...t, phase: "done", num: t.got }),
+    }
+  }
+  // 回应丢了：接手者不知道成没成，带着原来看到的号重来。
+  action loseResponse(who: str): bool = {
+    val t = getT(s, who)
+    all {
+      s.lossesLeft > 0, t.phase == "committed",
+      s' = setT({ ...s, lossesLeft: s.lossesLeft - 1 }, who, { ...t, phase: "read" }),
+    }
+  }
+
+  // 进程没了：内存里的号丢了，只剩落盘的。已经交出去的号还在接手者手里。
+  def dropHanded(t: Taker): Taker = if (t.phase == "handed") { ...t, phase: "done" } else t
+  action crash = {
+    all {
+      s.crashesLeft > 0, not(PERSIST_FIRST),
+      s' = noted({ ...s, mem: s.epoch, b: dropHanded(s.b), c: dropHanded(s.c), crashesLeft: s.crashesLeft - 1 }),
+    }
+  }
+
+  // 数据从换代之前的备份恢复（号回到 1、现任回到 A），然后按策略处理。
+  action restore = {
+    val n = if (RESTORE_POLICY == "jump") 1 + JUMP
+            else if (RESTORE_POLICY == "era") 101
+            else 1
+    val after = noted({ ...s, epoch: n, mem: n, owner: "A", lastReq: "", restored: true,
+                        restoresLeft: s.restoresLeft - 1 })
+    all {
+      s.restoresLeft > 0, s.b.phase == "done", s.c.phase != "committed", s.c.phase != "handed",
+      // 恢复前发出过的号（A 的 1 号已经被换掉，加上接手者拿到的号）现在又能通过比较
+      s' = { ...after, staleAlive: n == 1 or s.b.num == n or s.c.num == n },
+    }
+  }
+
+  action clockTick = all { s.clock < 4, s' = { ...s, clock: s.clock + 1 } }
+  action clockBack = all { s.backsLeft > 0, s.clock > 2, s' = { ...s, clock: s.clock - 2, backsLeft: s.backsLeft - 1 } }
+
+  action step = any {
+    read("B"), read("C"), handOut("B"), handOut("C"), persist("B"), persist("C"),
+    commit("B"), commit("C"), bumpLater("B"), bumpLater("C"), respond("B"), respond("C"),
+    loseResponse("B"), loseResponse("C"), crash, restore, clockTick, clockBack,
+    all { true, s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// R1：生效的号从不倒退。
+  val epochNeverGoesBack = not(s.wentBack)
+  /// R1：两个接手者手里不会是同一个号（号不复用）。
+  val noSharedNumber = not(s.b.num != 0 and s.b.num == s.c.num)
+  /// R1、硬规则 4：从备份恢复后，恢复前发出去的号全部作废。
+  val restoreVoidsOld = not(s.staleAlive)
+  /// R2：业务上现任已经换了人，旧的 1 号就不能还通得过。
+  val changedMeansFenced = (s.owner != "A") implies effective(s) != 1
+  /// R3：交到别人手里的号一定已经落了盘。
+  val handedIsDurable = not(s.restored) implies (s.b.num <= s.epoch and s.c.num <= s.epoch)
+  /// R12：看着同一个旧号换代的两个接手者，只成一个。
+  val oneTakerPerRound = not(s.b.got != 0 and s.c.got != 0 and s.b.seen == s.c.seen)
+  /// R13：换代成功、号还是现行的那个接手者，不会被告知失败。
+  val retryRecognized =
+    not((s.b.phase == "lost" and s.lastReq == "B") or (s.c.phase == "lost" and s.lastReq == "C"))
+
+  val allRules = and {
+    epochNeverGoesBack, noSharedNumber, restoreVoidsOld, changedMeansFenced,
+    handedIsDurable, oneTakerPerRound, retryRecognized,
+  }
+}
+
+// ───────────── 几种落地方式，各查一遍 ─────────────
+
+// 好的：带旧号做条件、号和业务变更同一次提交、先落盘再交出去、认得重试、恢复后换纪元。
+module S56I_ok {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = true, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "era", JUMP = 0, CRASHES = 1,
+    LOSSES = 1, RESTORES = 1, CLOCK_BACKS = 0).*
+}
+// 坏的：换代不带条件，只做号加一。两个都成功。
+module S56I_blind_increment {
+  import FenceIssue(CHANGE_MODE = "increment", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = false, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "era", JUMP = 0, CRASHES = 1,
+    LOSSES = 0, RESTORES = 0, CLOCK_BACKS = 0).*
+}
+// 坏的：先读号、算好加一、整个写回。两个接手者拿到同一个号。
+module S56I_read_then_set {
+  import FenceIssue(CHANGE_MODE = "readThenSet", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = false, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "era", JUMP = 0, CRASHES = 1,
+    LOSSES = 0, RESTORES = 0, CLOCK_BACKS = 0).*
+}
+// 坏的：业务变更先提交，号另外再加。
+module S56I_bump_separate {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = false, PERSIST_FIRST = true,
+    RETRY_KEYED = true, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "era", JUMP = 0, CRASHES = 1,
+    LOSSES = 0, RESTORES = 0, CLOCK_BACKS = 0).*
+}
+// 坏的：号先交出去、先生效，后落盘；中间进程没了。
+module S56I_effect_first {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = true, PERSIST_FIRST = false,
+    RETRY_KEYED = true, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "era", JUMP = 0, CRASHES = 1,
+    LOSSES = 0, RESTORES = 0, CLOCK_BACKS = 0).*
+}
+// 坏的：回应丢了，重来时认不出是同一次请求。
+module S56I_retry_forgotten {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = false, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "era", JUMP = 0, CRASHES = 1,
+    LOSSES = 1, RESTORES = 0, CLOCK_BACKS = 0).*
+}
+// 坏的：从旧备份恢复后照常用。
+module S56I_restore_as_is {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = true, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "none", JUMP = 0, CRASHES = 1,
+    LOSSES = 1, RESTORES = 1, CLOCK_BACKS = 0).*
+}
+// 坏的：恢复后跳号，跳的格数不比备份之后发过的号多。
+module S56I_restore_small_jump {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = true, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "jump", JUMP = 1, CRASHES = 1,
+    LOSSES = 1, RESTORES = 1, CLOCK_BACKS = 0).*
+}
+// 跳的格数大过备份之后发过的号：成立（前提是知道发过多少）。
+module S56I_restore_big_jump {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = true, CLOCK_AS_NUMBER = false, RESTORE_POLICY = "jump", JUMP = 5, CRASHES = 1,
+    LOSSES = 1, RESTORES = 1, CLOCK_BACKS = 0).*
+}
+// 坏的：拿墙钟当号，钟回拨过。
+module S56I_wall_clock {
+  import FenceIssue(CHANGE_MODE = "cas", BUMP_WITH_CHANGE = true, PERSIST_FIRST = true,
+    RETRY_KEYED = true, CLOCK_AS_NUMBER = true, RESTORE_POLICY = "era", JUMP = 0, CRASHES = 1,
+    LOSSES = 0, RESTORES = 0, CLOCK_BACKS = 1).*
+}
+
+// 写入处。A 手里是 1 号；换代由别人做（改派给 B，或改单但仍归 A）。
+// basis 是 A 算结果时读到的数据是第几版；业务数据的版本随换代走。
+module FenceWrite {
+
+  // ───────────── 业务填的：受保护的写 ─────────────
+  const UNGUARDED_ENTRY: bool     // 还留着一个不带号的写入口
+
+  // ───────────── 落地时要定的事 ─────────────
+  // 比号写在哪："cas" 条件写在写语句里，一步；"readThenWrite" 先查后写；
+  // "subquery" 号和数据分两行、只在条件里带子查询（假定子查询是不加锁的快照读，于是和先查后写同形）；
+  // "lockRow" 分两行、先锁号那一行再比再写
+  const COMPARE: str
+  const CACHED: bool              // 比的是缓存里的号
+  const TOLERANCE: int            // 容忍落后几格
+  const MODULUS: int              // 号能表示几个值（绕回）
+  const MISSING_PASSES: bool      // 查不到号就放行
+  const SILENT_REJECT: bool       // 拒了但告诉对方成功
+  // 被拒以后："stop" | "retrySame" 原样重试 | "swapNumber" 换个新号照写旧结果
+  //   | "reclaimStale" 确认自己还是负责人、领新号，但拿旧结果写
+  //   | "reclaimReread" 确认、领新号、重读重算 | "reclaimBlind" 不确认就领号
+  const ON_REJECT: str
+
+  // ───────────── 环境 ─────────────
+  const CHANGES: int              // 别人换代几次
+  const NUMBER_LOSSES: int        // 号丢了几次（号那一行被删、缓存被清）
+
+  type State = {
+    epoch: int, present: bool, cache: int, assignee: str,
+    num: int, basis: int,
+    phase: str,        // "idle" | "computed" | "checked" | "locked" | "rejected" | "done"
+    rejected: bool,    // 被拒过
+    badLanded: bool,   // 落下去的写不属于现任现版
+    silentLoss: bool,  // 没落下去却被告知成功
+    retried: bool,     // 原样重试过
+    staleAfterReject: bool,  // 被拒以后又把被拒之前算的结果写进去了
+    usurped: bool,     // 已经不是负责人，却又领了号
+    changesLeft: int, lossesLeft: int,
+    old: bool,         // 手里的结果是被拒之前算的
+  }
+
+  var s: State
+
+  action init = s' = {
+    epoch: 1, present: true, cache: 1, assignee: "A",
+    num: 1, basis: 0, phase: "idle", rejected: false,
+    badLanded: false, silentLoss: false, retried: false, staleAfterReject: false, usurped: false,
+    changesLeft: CHANGES, lossesLeft: NUMBER_LOSSES, old: false,
+  }
+
+  def matches(x: State): bool = {
+    val cur = if (CACHED) x.cache else x.epoch
+    if (not(x.present)) MISSING_PASSES
+    else {
+      val lag = cur % MODULUS - x.num % MODULUS
+      0 <= lag and lag <= TOLERANCE
+    }
+  }
+
+  def landed(x: State): State =
+    { ...x, phase: "done",
+      badLanded: x.badLanded or x.assignee != "A" or x.basis != x.epoch,
+      staleAfterReject: x.staleAfterReject or x.old }
+
+  def refused(x: State): State =
+    if (SILENT_REJECT) { ...x, phase: "done", silentLoss: true }
+    else { ...x, phase: "rejected", rejected: true }
+
+  // A 读数据、算出结果（这一步可以花很久）。
+  action compute = all {
+    s.phase == "idle",
+    s' = { ...s, phase: "computed", basis: s.epoch, old: false },
+  }
+
+  // 别人换代：改派给 B，或改单但负责人不变。号那一行被 A 锁住时换不了。
+  action change = {
+    nondet dest = Set("A", "B").oneOf()
+    all {
+      s.changesLeft > 0, s.phase != "locked",
+      s' = { ...s, epoch: s.epoch + 1, present: true, assignee: dest, changesLeft: s.changesLeft - 1 },
+    }
+  }
+  action refreshCache = all { s.cache != s.epoch, s' = { ...s, cache: s.epoch } }
+  action loseNumber = all {
+    s.lossesLeft > 0, s.present, s.phase != "locked",
+    s' = { ...s, present: false, lossesLeft: s.lossesLeft - 1 },
+  }
+
+  action writeCas = all {
+    COMPARE == "cas", s.phase == "computed",
+    s' = if (matches(s)) landed(s) else refused(s),
+  }
+  action check = all {
+    COMPARE == "readThenWrite" or COMPARE == "subquery", s.phase == "computed",
+    s' = if (matches(s)) { ...s, phase: "checked" } else refused(s),
+  }
+  action writeChecked = all { s.phase == "checked", s' = landed(s) }
+  action lockAndCheck = all {
+    COMPARE == "lockRow", s.phase == "computed",
+    s' = if (matches(s)) { ...s, phase: "locked" } else refused(s),
+  }
+  action writeLocked = all { s.phase == "locked", s' = landed(s) }
+  action writeUnguarded = all { UNGUARDED_ENTRY, s.phase == "computed", s' = landed(s) }
+
+  // ── 被拒以后 ──
+  action retrySame = all {
+    ON_REJECT == "retrySame", s.phase == "rejected", not(s.retried),
+    s' = { ...s, phase: "computed", retried: true, old: true },
+  }
+  action swapNumber = all {
+    ON_REJECT == "swapNumber", s.phase == "rejected", s.present,
+    s' = { ...s, phase: "computed", num: s.epoch, old: true },
+  }
+  // 领新号本身是一次换代（号加一）。
+  action reclaim = {
+    val confirm = ON_REJECT != "reclaimBlind"
+    val keep = ON_REJECT == "reclaimStale"
+    all {
+      ON_REJECT == "reclaimStale" or ON_REJECT == "reclaimReread" or ON_REJECT == "reclaimBlind",
+      s.phase == "rejected", s.present, s.num < s.epoch,
+      s' =
+        if (confirm and s.assignee != "A") { ...s, phase: "done" }
+        else { ...s, epoch: s.epoch + 1, num: s.epoch + 1, assignee: "A",
+               usurped: s.usurped or s.assignee != "A",
+               phase: if (keep) "computed" else "idle",
+               basis: if (keep) s.basis else 0,
+               old: keep },
+    }
+  }
+
+  action step = any {
+    compute, change, refreshCache, loseNumber, writeCas, check, writeChecked,
+    lockAndCheck, writeLocked, writeUnguarded, retrySame, swapNumber, reclaim,
+    all { true, s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// R4、R5、R7：落下去的写一定出自现任负责人、按现行版本算的。
+  val onlyCurrentLands = not(s.badLanded)
+  /// R6：没落下去就不能告诉对方成功。
+  val rejectionIsVisible = not(s.silentLoss)
+  /// R8：被拒后不原样重试。
+  val noRetryAfterFenced = not(s.retried)
+  /// R8、R9：被拒之前算的结果，不再写进去。
+  val noOldResultAfterFenced = not(s.staleAfterReject)
+  /// R8：已经不是负责人的一方不会靠领新号把现任顶掉。
+  val newOwnerNotUsurped = not(s.usurped)
+
+  val allRules = and {
+    onlyCurrentLands, rejectionIsVisible, noRetryAfterFenced, noOldResultAfterFenced,
+    newOwnerNotUsurped,
+  }
+}
+
+// ───────────── 几种落地方式，各查一遍 ─────────────
+
+// 好的：一步条件写，比存储里的当前号，不容忍落后，查不到就拒，拒了就停。
+module S56W_ok {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 1).*
+}
+// 好的另一种：确认自己还是负责人、领新号、重读重算。
+module S56W_reread_ok {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "reclaimReread",
+    CHANGES = 2, NUMBER_LOSSES = 1).*
+}
+// 号和数据分两行，先锁号行再比再写：成立。
+module S56W_lock_row_ok {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "lockRow", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 1).*
+}
+// 坏的：先查后写，换代插在中间。
+module S56W_read_then_write {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "readThenWrite", CACHED = false,
+    TOLERANCE = 0, MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop",
+    CHANGES = 2, NUMBER_LOSSES = 0).*
+}
+// 坏的：分两行只带子查询（前提见 COMPARE 的说明）。
+module S56W_subquery {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "subquery", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 0).*
+}
+// 坏的：留着不带号的写入口。
+module S56W_unguarded {
+  import FenceWrite(UNGUARDED_ENTRY = true, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 1).*
+}
+// 坏的：拿缓存里的号比。
+module S56W_cached {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = true, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 0).*
+}
+// 坏的：容忍落后一格。
+module S56W_tolerate_one {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 1,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 0).*
+}
+// 坏的：号只有 2 个值，旧消息活着的时间里换代 2 次。
+module S56W_narrow_number {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 2, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 0).*
+}
+// 号的个数 3 大于最多换代次数 2：成立。
+module S56W_wide_enough {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 3, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 0).*
+}
+// 坏的：查不到号就放行。
+module S56W_missing_passes {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = true, SILENT_REJECT = false, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 1).*
+}
+// 坏的：拒了当成功返回。
+module S56W_silent {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = true, ON_REJECT = "stop", CHANGES = 2,
+    NUMBER_LOSSES = 1).*
+}
+// 原样重试：条件写下数据不会错，只是违反 R8。
+module S56W_retry_same {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "retrySame",
+    CHANGES = 2, NUMBER_LOSSES = 0).*
+}
+// 原样重试叠上查不到就放行：第一次被拒，重试时号丢了，写进去了。
+module S56W_retry_after_loss {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = true, SILENT_REJECT = false, ON_REJECT = "retrySame",
+    CHANGES = 2, NUMBER_LOSSES = 1).*
+}
+// 坏的：换个新号照写旧结果。
+module S56W_swap_number {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "swapNumber",
+    CHANGES = 2, NUMBER_LOSSES = 0).*
+}
+// 坏的：确认过自己还是负责人，但拿旧快照写。
+module S56W_reclaim_stale {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "reclaimStale",
+    CHANGES = 2, NUMBER_LOSSES = 0).*
+}
+// 坏的：不确认就领号。
+module S56W_reclaim_blind {
+  import FenceWrite(UNGUARDED_ENTRY = false, COMPARE = "cas", CACHED = false, TOLERANCE = 0,
+    MODULUS = 64, MISSING_PASSES = false, SILENT_REJECT = false, ON_REJECT = "reclaimBlind",
+    CHANGES = 2, NUMBER_LOSSES = 0).*
+}
+
+// 写超时、结果不明（卡上第 2 节「落地时要定的事」）。那条写还在路上，接手方要得出「它到底生效没有」。
+module FenceResolve {
+
+  const BUMP_BEFORE_READ: bool    // 先换代再读现状
+  const ATOMIC_COMPARE: bool      // 写入处比号和落账是一步
+
+  type State = { epoch: int, phase: str, applied: bool, verdict: str }
+  var s: State
+
+  action init = s' = { epoch: 1, phase: "flying", applied: false, verdict: "" }
+
+  action arriveAtomic = all {
+    ATOMIC_COMPARE, s.phase == "flying",
+    s' = { ...s, phase: "over", applied: s.epoch == 1 },
+  }
+  action arriveCheck = all {
+    not(ATOMIC_COMPARE), s.phase == "flying",
+    s' = { ...s, phase: if (s.epoch == 1) "checked" else "over" },
+  }
+  action arriveWrite = all { s.phase == "checked", s' = { ...s, phase: "over", applied: true } }
+  action bump = all { BUMP_BEFORE_READ, s.epoch == 1, s' = { ...s, epoch: 2 } }
+  action readState = all {
+    s.verdict == "", not(BUMP_BEFORE_READ) or s.epoch == 2,
+    s' = { ...s, verdict: if (s.applied) "applied" else "notApplied" },
+  }
+
+  action step = any { arriveAtomic, arriveCheck, arriveWrite, bump, readState, all { true, s' = s } }
+
+  /// 读出来的结论以后不会被推翻。
+  val verdictHolds = (s.verdict == "notApplied") implies not(s.applied)
+  val allRules = and { verdictHolds }
+}
+
+// ───────────── 几种落地方式，各查一遍 ─────────────
+
+// 好的：先换代再读，写入处一步比号。
+module S56Q_ok {
+  import FenceResolve(BUMP_BEFORE_READ = true, ATOMIC_COMPARE = true).*
+}
+// 坏的：不换代直接读，旧写稍后才到。
+module S56Q_read_only {
+  import FenceResolve(BUMP_BEFORE_READ = false, ATOMIC_COMPARE = true).*
+}
+// 坏的：换了代，但写入处先查后写，查在换代之前。
+module S56Q_two_step {
+  import FenceResolve(BUMP_BEFORE_READ = true, ATOMIC_COMPARE = false).*
+}
+
+// 落账处和发号处分开时：落账处手里没有号的库，只记着自己见过的最大号（Kafka 分区那种）。
+// A 是旧负责人（1 号），B 是接手的（2 号）。另带一段：A 重新领到号以后，迟到的旧拒绝回应到了。
+module FenceReceive {
+
+  // ───────────── 落地时要定的事 ─────────────
+  const FOLLOW: bool              // 见到超前号就跟上（否则照办但不跟上）
+  const PUSH_BEFORE_EFFECT: bool  // 换代要先把新号推到落账处，推到了才算接手生效
+  const STEP_DOWN: bool           // 一方得知更大的号时，丢掉旧身份下排着的活
+  const STAMP_AT_READ: bool       // 号在读数据、定下这件活的时候绑上（否则发出时现取）
+  const ACCEPT_AHEAD: bool        // 发号方自己收到超前号也放过（条件写成了「不小于」）
+  const IGNORE_OLD_REJECT: bool   // 针对更早号的拒绝回应不动当前状态
+
+  type State = {
+    seen: int,                    // 落账处见过的最大号
+    effective: bool,              // B 已经被告知接手生效
+    aNum: int,                    // A 进程里「当前的号」
+    aWork: int,                   // A 排着的那件旧活绑的号，0 表示现取，-1 表示没有
+    bLanded: bool,
+    oldAfterNew: bool, oldAfterEffective: bool,
+    reclaimed: bool, late: bool, stoppedWrongly: bool,
+    aheadAccepted: bool,
+  }
+
+  var s: State
+
+  action init = s' = {
+    seen: 1, effective: false, aNum: 1, aWork: if (STAMP_AT_READ) 1 else 0,
+    bLanded: false, oldAfterNew: false, oldAfterEffective: false,
+    reclaimed: false, late: false, stoppedWrongly: false, aheadAccepted: false,
+  }
+
+  action takeOver = all {
+    not(s.effective),
+    s' = { ...s, effective: true, seen: if (PUSH_BEFORE_EFFECT) 2 else s.seen },
+  }
+  // B 带 2 号的写到了落账处。
+  action bWrites = all {
+    s.effective, not(s.bLanded),
+    s' = { ...s, bLanded: true, seen: if (FOLLOW) 2 else s.seen },
+  }
+  // A 从别处得知现在是 2 号了（心跳回应、广播）。
+  action aLearns = all {
+    s.effective, s.aNum == 1,
+    s' = { ...s, aNum: 2, aWork: if (STEP_DOWN) -1 else s.aWork },
+  }
+  // A 把排着的旧活发出去。
+  action aSends = {
+    val n = if (s.aWork == 0) s.aNum else s.aWork
+    val accept = n >= s.seen
+    all {
+      s.aWork != -1, not(s.reclaimed),
+      s' = { ...s, aWork: -1,
+             oldAfterNew: s.oldAfterNew or (accept and s.bLanded),
+             oldAfterEffective: s.oldAfterEffective or (accept and s.effective) },
+    }
+  }
+  // 发号方收到一个比自己还大的号。
+  action aheadArrives = all {
+    not(s.aheadAccepted),
+    s' = { ...s, aheadAccepted: ACCEPT_AHEAD },
+  }
+  // A 后来又合法地拿到了 3 号；1 号时代的一个写的拒绝回应这时才到。
+  action aReclaims = all {
+    s.effective, s.bLanded, not(s.reclaimed),
+    s' = { ...s, reclaimed: true, aNum: 3, aWork: -1 },
+  }
+  action lateReject = all {
+    s.reclaimed, not(s.late),
+    s' = { ...s, late: true, stoppedWrongly: not(IGNORE_OLD_REJECT) },
+  }
+
+  action step = any {
+    takeOver, bWrites, aLearns, aSends, aheadArrives, aReclaims, lateReject,
+    all { true, s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// R11：落账处见过新号以后，旧号落不下去。
+  val noOldAfterNewSeen = not(s.oldAfterNew)
+  /// R3、R5：接手方被告知生效以后，旧的一方的写落不下去。
+  val noOldAfterEffective = not(s.oldAfterEffective)
+  /// R11：超前号不当成合法的放过（发号方）。
+  val aheadNotAccepted = not(s.aheadAccepted)
+  /// R14：迟到的、针对更早号的拒绝，不让现任停手。
+  val currentNotStopped = not(s.stoppedWrongly)
+
+  val allRules = and { noOldAfterNewSeen, noOldAfterEffective, aheadNotAccepted, currentNotStopped }
+}
+
+// ───────────── 几种落地方式，各查一遍 ─────────────
+
+// 好的。
+module S56R_ok {
+  import FenceReceive(FOLLOW = true, PUSH_BEFORE_EFFECT = true, STEP_DOWN = true,
+    STAMP_AT_READ = true, ACCEPT_AHEAD = false, IGNORE_OLD_REJECT = true).*
+}
+// 坏的：见到新号照办但不跟上。
+module S56R_no_follow {
+  import FenceReceive(FOLLOW = false, PUSH_BEFORE_EFFECT = false, STEP_DOWN = true,
+    STAMP_AT_READ = true, ACCEPT_AHEAD = false, IGNORE_OLD_REJECT = true).*
+}
+// 跟上了，但换代时没人把新号推给落账处：新写到达之前旧写照样落。
+module S56R_follow_only {
+  import FenceReceive(FOLLOW = true, PUSH_BEFORE_EFFECT = false, STEP_DOWN = true,
+    STAMP_AT_READ = true, ACCEPT_AHEAD = false, IGNORE_OLD_REJECT = true).*
+}
+// 坏的：号在发出时现取，得知新号后旧活穿着新号发出去。
+module S56R_stamp_late {
+  import FenceReceive(FOLLOW = true, PUSH_BEFORE_EFFECT = true, STEP_DOWN = false,
+    STAMP_AT_READ = false, ACCEPT_AHEAD = false, IGNORE_OLD_REJECT = true).*
+}
+// 号现取，但得知新号时丢掉旧活：成立。
+module S56R_step_down_only {
+  import FenceReceive(FOLLOW = true, PUSH_BEFORE_EFFECT = true, STEP_DOWN = true,
+    STAMP_AT_READ = false, ACCEPT_AHEAD = false, IGNORE_OLD_REJECT = true).*
+}
+// 坏的：发号方把超前号放过。
+module S56R_accept_ahead {
+  import FenceReceive(FOLLOW = true, PUSH_BEFORE_EFFECT = true, STEP_DOWN = true,
+    STAMP_AT_READ = true, ACCEPT_AHEAD = true, IGNORE_OLD_REJECT = true).*
+}
+// 坏的：迟到的旧拒绝回应让现任停手。
+module S56R_late_reject {
+  import FenceReceive(FOLLOW = true, PUSH_BEFORE_EFFECT = true, STEP_DOWN = true,
+    STAMP_AT_READ = true, ACCEPT_AHEAD = false, IGNORE_OLD_REJECT = false).*
+}
+
+// 延后动作（R10、保留期）。订单 1 版时排了一个任务（第 3 格到点）。之后可能：改期（换代并排新任务，
+// 第 4 格到点）、转派（换代，但原定任务还该做）、退订（换代，什么都不该做了）。
+module FenceTask {
+
+  // ───────────── 业务填的 ─────────────
+  const RESCHEDULE_BUMPS: bool    // 改期列进了换代事件
+  const REQUEUE_ON_CHANGE: bool   // 不改期的换代（转派）也把还该做的任务带新号重排
+  const RECORD_STALE: bool        // 丢弃过时任务时记一条
+  const ON_STALE: str             // "drop" | "retry" 当失败重试 | "alert" 告警
+
+  // ───────────── 落地时要定的事 ─────────────
+  const CHECK: str                // "inWrite" 比号落在任务要做的那条写上 | "beforeWrite" 醒来先比、再做 | "none"
+  const ENQUEUE_WITH_CHANGE: bool // 换代和排新任务在同一次提交里
+  const MISSING_RUNS: bool        // 查不到记录当成没过时
+  const RETAIN: int               // 带号的记录建好后保留几格
+  const BACKLOG: int              // 到点后最多积压几格
+
+  // ───────────── 环境 ─────────────
+  const CRASHES: int
+
+  type Task = { queued: bool, num: int, due: int, checked: bool }
+
+  type State = {
+    now: int, epoch: int, exists: bool,
+    want: int,                    // 现在该到点做事的是第几格，0 表示什么都不该做
+    t1: Task, t2: Task,
+    changed: str,                 // "" | "reschedule" | "transfer" | "cancel"
+    pendingEnqueue: bool,
+    done: int,                    // 任务实际做事做成了几次
+    wrong: bool,                  // 做了不该做的
+    badHandling: bool,            // 过时任务进了重试或告警
+    unrecorded: bool,
+    crashesLeft: int,
+  }
+
+  var s: State
+
+  pure val none: Task = { queued: false, num: 0, due: 0, checked: false }
+
+  action init = s' = {
+    now: 0, epoch: 1, exists: true, want: 3,
+    t1: { queued: true, num: 1, due: 3, checked: false }, t2: none,
+    changed: "", pendingEnqueue: false, done: 0, wrong: false, badHandling: false,
+    unrecorded: false, crashesLeft: CRASHES,
+  }
+
+  def overdue(t: Task, now: int): bool = t.queued and now >= t.due + BACKLOG
+
+  action tick = all {
+    s.now < 6, not(overdue(s.t1, s.now)), not(overdue(s.t2, s.now)), not(s.pendingEnqueue),
+    s' = { ...s, now: s.now + 1, exists: s.exists and s.now + 1 < RETAIN },
+  }
+
+  // 改单。撤原定时器撤不掉已经出队的任务，这里就当撤不掉。
+  action change = {
+    nondet kind = Set("reschedule", "transfer", "cancel").oneOf()
+    val bumps = kind != "reschedule" or RESCHEDULE_BUMPS
+    val epoch2 = if (bumps) s.epoch + 1 else s.epoch
+    val want2 = if (kind == "reschedule") 4 else if (kind == "cancel") 0 else s.want
+    val dueNew = if (kind == "reschedule") 4 else s.t1.due
+    val enqueue = kind == "reschedule" or (kind == "transfer" and REQUEUE_ON_CHANGE)
+    val task = { queued: true, num: epoch2, due: dueNew, checked: false }
+    all {
+      s.changed == "", s.exists, s.now < 4, s.done == 0, s.t1.queued,
+      s' = { ...s, changed: kind, epoch: epoch2, want: want2,
+             t2: if (enqueue and ENQUEUE_WITH_CHANGE) task else s.t2,
+             pendingEnqueue: enqueue and not(ENQUEUE_WITH_CHANGE) },
+    }
+  }
+  action enqueueLater = all {
+    s.pendingEnqueue,
+    s' = { ...s, pendingEnqueue: false,
+           t2: { queued: true, num: s.epoch,
+                 due: if (s.changed == "reschedule") 4 else s.t1.due, checked: false } },
+  }
+  action crash = all {
+    s.crashesLeft > 0, s.pendingEnqueue,
+    s' = { ...s, pendingEnqueue: false, crashesLeft: s.crashesLeft - 1 },
+  }
+
+  def current(x: State, t: Task): bool =
+    if (not(x.exists)) MISSING_RUNS else t.num == x.epoch
+
+  // 任务做事。按版本该做的时刻做成一次才算对。
+  def effect(x: State, t: Task): State =
+    { ...x, done: x.done + 1, wrong: x.wrong or t.due != x.want or x.done >= 1 }
+
+  def dropped(x: State): State =
+    { ...x,
+      badHandling: x.badHandling or ON_STALE != "drop",
+      unrecorded: x.unrecorded or not(RECORD_STALE) }
+
+  def putTask(x: State, i: int, t: Task): State = if (i == 1) { ...x, t1: t } else { ...x, t2: t }
+  def task(x: State, i: int): Task = if (i == 1) x.t1 else x.t2
+
+  action wake(i: int): bool = {
+    val t = task(s, i)
+    val gone = putTask(s, i, { ...t, queued: false })
+    all {
+      t.queued, not(t.checked), s.now >= t.due,
+      s' =
+        if (CHECK == "none") effect(gone, t)
+        else if (not(current(s, t))) dropped(gone)
+        else if (CHECK == "inWrite") effect(gone, t)
+        else putTask(s, i, { ...t, checked: true }),
+    }
+  }
+  action actAfterCheck(i: int): bool = {
+    val t = task(s, i)
+    all { t.queued, t.checked, s' = effect(putTask(s, i, { ...t, queued: false }), t) }
+  }
+
+  action step = any {
+    tick, change, enqueueLater, crash, wake(1), wake(2), actAfterCheck(1), actAfterCheck(2),
+    all { true, s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// R10：过时的延后动作不产生效果。
+  val staleTaskNoEffect = not(s.wrong)
+  /// R10、保留期：该做的那件事到了积压上限一定做成了（没有被当过时丢掉，也没有丢失）。
+  val dueTaskNotLost = (s.want != 0 and s.now > s.want + BACKLOG) implies s.done >= 1
+  /// R10：过时不算失败，不重试、不告警。
+  val staleNotFailure = not(s.badHandling)
+  /// R10：丢弃要记一条。
+  val staleRecorded = not(s.unrecorded)
+
+  val allRules = and { staleTaskNoEffect, dueTaskNotLost, staleNotFailure, staleRecorded }
+}
+
+// ───────────── 几种落地方式，各查一遍 ─────────────
+
+// 好的。保留 6 格，最长延后 4、积压 1。
+module S56T_ok {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 6, BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：醒来不比号就做。
+module S56T_no_compare {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "none", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false, RETAIN = 6,
+    BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：醒来先比号、再做，改单插在中间。
+module S56T_check_then_act {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "beforeWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 6, BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：改期漏列在换代事件里，旧的那一次到点照做。
+module S56T_reschedule_not_listed {
+  import FenceTask(RESCHEDULE_BUMPS = false, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 6, BACKLOG = 1, CRASHES = 1).*
+}
+// 转派换了代，原定任务没重排：醒来被当过时丢掉。
+module S56T_transfer_drops_task {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = false, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 6, BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：换代提交后才排新任务，中间进程没了。
+module S56T_enqueue_separate {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = false, MISSING_RUNS = false,
+    RETAIN = 6, BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：记录在任务到点前就删了；查不到就丢。
+module S56T_retention_short {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 3, BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：记录删了，查不到就当没过时。
+module S56T_retention_short_runs {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = true,
+    RETAIN = 3, BACKLOG = 1, CRASHES = 1).*
+}
+// 保留期刚好等于最长延后加积压：仍会漏。
+module S56T_retention_equal {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 5, BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：过时当失败重试。
+module S56T_stale_retried {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = true,
+    ON_STALE = "retry", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 6, BACKLOG = 1, CRASHES = 1).*
+}
+// 坏的：丢得无声。
+module S56T_stale_silent {
+  import FenceTask(RESCHEDULE_BUMPS = true, REQUEUE_ON_CHANGE = true, RECORD_STALE = false,
+    ON_STALE = "drop", CHECK = "inWrite", ENQUEUE_WITH_CHANGE = true, MISSING_RUNS = false,
+    RETAIN = 6, BACKLOG = 1, CRASHES = 1).*
+}
+
+// 下游不认号（卡上第 2 节的三种兜底）。A 要付一笔款，发完整个重试序列要 (ATTEMPTS-1)*GAP+TIMEOUT 格。
+// 第 0 格换代，B 接手。下游过了单次时限就不再执行（HARD_LIMIT），否则可能晚很久才执行。
+// A 每次只在发出那一刻起算；A 可能卡住，换代之后很久才开始发。
+module FenceDownstream {
+
+  // ───────────── 业务填的：不认号的下游选哪种兜底 ─────────────
+  const FALLBACK: str             // "none" | "drain" 排空旧的 | "key" 只靠下游按键去重 | "reconcile" 事后对账
+
+  // ───────────── 兜底的参数和前提 ─────────────
+  const WAIT: int                 // 排空：接手后等几格
+  const QUERY_FIRST: bool         // 排空：等够后先查旧请求的结果
+  const KEY_WITH_EPOCH: bool      // 幂等键里拼上号
+  const KEY_RETENTION: int        // 下游记住幂等键几格
+  const HARD_LIMIT: bool          // 下游过了单次时限就不再执行
+  const LATE_START: int           // A 最晚在换代后第几格才开始它的发送序列（卡住、不知道已换代）
+  const RECON_UNTIL: int          // 对账：到第几格那次对完就结案（99 表示一直对）
+  const SELECT_UNRECORDED: bool   // 对账：只冲正本地账上没认领的（否则按号冲正所有旧号的操作）
+  const CAN_REVERT: bool
+
+  pure val TIMEOUT = 2
+  pure val ATTEMPTS = 2
+  pure val GAP = 1
+  pure val HORIZON = 9
+
+  type State = {
+    now: int,
+    sent: int,              // A 已经发了几次
+    fly: int,               // A 在路上的请求数
+    flyAt: int,             // 最近一次在路上的请求的发出时刻
+    aPaid: int,             // A 的请求在下游生效、还没冲正的笔数
+    aRecorded: bool,        // A 在换代前已经拿到成功并记进本地账（那次记账比号通过）
+    bPhase: str,            // "waiting" | "done"
+    bPaid: int,
+    keyAt: int,             // 下游记下业务键的时刻，-1 表示没有
+    keyOwner: str,          // 占着业务键的是谁
+    absorbedOld: bool,      // B 的请求被旧的键吸收，拿回的是 A 那一笔
+    reversedLegit: bool,
+    switched: bool,         // 换代已经发生
+  }
+
+  var s: State
+
+  action init = s' = {
+    now: 0, sent: 0, fly: 0, flyAt: 0, aPaid: 0, aRecorded: false,
+    bPhase: "waiting", bPaid: 0, keyAt: -1, keyOwner: "", absorbedOld: false,
+    reversedLegit: false, switched: false,
+  }
+
+  // 时间从换代起算；换代前时间停在 0。
+  action switchOwner = all { not(s.switched), s' = { ...s, switched: true } }
+
+  def keyLive(x: State): bool = x.keyAt >= 0 and x.now - x.keyAt <= KEY_RETENTION
+  val usesBusinessKey = FALLBACK == "key" and not(KEY_WITH_EPOCH)
+
+  // A 发一次（首发或按间隔重试）。重试固定在开始后的第 sent*(GAP) 格之后。
+  action aSend = all {
+    s.sent < ATTEMPTS, s.fly == 0, s.aPaid == 0,
+    // 重试只在排定的那一刻发
+    if (s.sent == 0) s.now <= LATE_START else s.now == s.flyAt + TIMEOUT + GAP,
+    s' = { ...s, sent: s.sent + 1, fly: 1, flyAt: s.now },
+  }
+
+  def applyA(x: State): State =
+    if (usesBusinessKey and keyLive(x)) { ...x, fly: 0 }
+    else { ...x, fly: 0, aPaid: x.aPaid + 1,
+           keyAt: x.now, keyOwner: "A" }
+
+  action aApplies = all {
+    s.fly == 1, not(HARD_LIMIT) or s.now <= s.flyAt + TIMEOUT,
+    s' = applyA(s),
+  }
+  // 下游没执行（丢了，或过了时限不再执行）。
+  action aExpires = all {
+    s.fly == 1, s.now >= s.flyAt + TIMEOUT,
+    HARD_LIMIT or s.now >= HORIZON,
+    s' = { ...s, fly: 0 },
+  }
+  // A 在换代前收到成功、记进本地账。
+  action aRecords = all {
+    not(s.switched), s.aPaid > 0, not(s.aRecorded),
+    s' = { ...s, aRecorded: true },
+  }
+
+  // 现在对一次账能冲掉 A 的那笔
+  val fixable = and {
+    FALLBACK == "reconcile", CAN_REVERT, s.bPhase == "done", s.aPaid > 0,
+    not(SELECT_UNRECORDED and s.aRecorded),
+  }
+
+  action tick = all {
+    s.switched, s.now < HORIZON,
+    // 有硬时限时，在路上的请求过时前必须有结论
+    not(HARD_LIMIT and s.fly == 1 and s.now >= s.flyAt + TIMEOUT),
+    // 不卡住的话，序列按固定节奏发
+    not(s.fly == 0 and s.aPaid == 0 and s.sent > 0 and s.sent < ATTEMPTS and s.now >= s.flyAt + TIMEOUT + GAP),
+    not(s.fly == 0 and s.sent == 0 and s.now >= LATE_START and LATE_START == 0),
+    // 结案那一刻的最后一次对账做完了才过得去
+    not(s.now == RECON_UNTIL and fixable),
+    // B 到时候就动手
+    not(s.bPhase == "waiting" and s.now >= (if (FALLBACK == "drain") WAIT else 0)),
+    s' = { ...s, now: s.now + 1 },
+  }
+
+  // B 动手：本地账上已经记着成功就不发。
+  action bActs = {
+    val found = QUERY_FIRST and s.aPaid > 0
+    all {
+      s.switched, s.bPhase == "waiting", FALLBACK != "drain" or s.now >= WAIT,
+      s' =
+        if (s.aRecorded or (FALLBACK == "drain" and found)) { ...s, bPhase: "done" }
+        else if (usesBusinessKey and keyLive(s))
+          { ...s, bPhase: "done", absorbedOld: s.keyOwner == "A" }
+        else { ...s, bPhase: "done", bPaid: 1,
+               keyAt: if (usesBusinessKey) s.now else s.keyAt,
+               keyOwner: if (usesBusinessKey) "B" else s.keyOwner },
+    }
+  }
+
+  // 对账：把旧号发出的操作找出来冲正。结案以后不再对。
+  action reconcile = all {
+    s.switched, s.now <= RECON_UNTIL, fixable,
+    s' = { ...s, aPaid: s.aPaid - 1, reversedLegit: s.reversedLegit or s.aRecorded },
+  }
+
+  action step = any {
+    switchOwner, aSend, aApplies, aExpires, aRecords, tick, bActs, reconcile,
+    all { true, s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  val bDone = s.bPhase == "done"
+  val exposed = s.aPaid + s.bPaid > 1
+  // 对账还能不能把这笔多付冲掉
+  val stillFixable = fixable and s.now <= RECON_UNTIL
+
+  /// R15、三种兜底：这笔业务最终只生效一次。对账允许中途多付，但结案时（或之后）不能还多着。
+  val paidOnce = exposed implies stillFixable
+  /// 冲正不冲掉换代前已经认领过的正当操作。
+  val legitNotReversed = not(s.reversedLegit)
+  /// 接手方以为付的是自己这一版的内容，落下去的就得是（改期、改金额时内容不同）。
+  val effectIsCurrent = not(s.absorbedOld)
+
+  val allRules = and { paidOnce, legitNotReversed, effectIsCurrent }
+}
+
+// ───────────── 几种落地方式，各查一遍 ─────────────
+
+// 排空：最长在途 = 2 次 × 2 格 + 间隔 1 = 5，等 6 格、先查、下游有硬时限、旧方换代时就开始发。
+module S56D_drain_ok {
+  import FenceDownstream(FALLBACK = "drain", WAIT = 6, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：不认号的下游什么兜底都没配。
+module S56D_no_fallback {
+  import FenceDownstream(FALLBACK = "none", WAIT = 6, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：只等 2 格。
+module S56D_wait_short {
+  import FenceDownstream(FALLBACK = "drain", WAIT = 2, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 等的时间刚好等于最长在途：下游在时限那一刻还执行。
+module S56D_wait_equal {
+  import FenceDownstream(FALLBACK = "drain", WAIT = 5, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：等够就重发，不先查。
+module S56D_no_query {
+  import FenceDownstream(FALLBACK = "drain", WAIT = 6, QUERY_FIRST = false, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：单次时限只是调用方的读超时。
+module S56D_no_hard_limit {
+  import FenceDownstream(FALLBACK = "drain", WAIT = 6, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = false, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：旧方换代后第 3 格才开始发。
+module S56D_late_start {
+  import FenceDownstream(FALLBACK = "drain", WAIT = 6, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 3, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 不带号的业务键：只付一次。
+module S56D_key_business_ok {
+  import FenceDownstream(FALLBACK = "key", WAIT = 6, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：键里拼上号，新旧是两个键。
+module S56D_key_with_epoch {
+  import FenceDownstream(FALLBACK = "key", WAIT = 6, QUERY_FIRST = true, KEY_WITH_EPOCH = true,
+    KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：下游记键的时间短过旧请求能活的时间。
+module S56D_key_expires {
+  import FenceDownstream(FALLBACK = "key", WAIT = 6, QUERY_FIRST = true, KEY_WITH_EPOCH = false,
+    KEY_RETENTION = 1, HARD_LIMIT = false, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 对账一直跑、只冲没认领的。
+module S56D_reconcile_ok {
+  import FenceDownstream(FALLBACK = "reconcile", WAIT = 6, QUERY_FIRST = true,
+    KEY_WITH_EPOCH = false, KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：换代后立刻对一次就结案。
+module S56D_reconcile_once {
+  import FenceDownstream(FALLBACK = "reconcile", WAIT = 6, QUERY_FIRST = true,
+    KEY_WITH_EPOCH = false, KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 0,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 结案晚过最长在途 5（旧方按时开始、下游有硬时限）：成立。
+module S56D_reconcile_after_life {
+  import FenceDownstream(FALLBACK = "reconcile", WAIT = 6, QUERY_FIRST = true,
+    KEY_WITH_EPOCH = false, KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 6,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：同上的结案时刻，旧方卡住后才发。
+module S56D_reconcile_late_start {
+  import FenceDownstream(FALLBACK = "reconcile", WAIT = 6, QUERY_FIRST = true,
+    KEY_WITH_EPOCH = false, KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 7, RECON_UNTIL = 6,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：同上的结案时刻，下游没有硬时限。
+module S56D_reconcile_no_hard_limit {
+  import FenceDownstream(FALLBACK = "reconcile", WAIT = 6, QUERY_FIRST = true,
+    KEY_WITH_EPOCH = false, KEY_RETENTION = 9, HARD_LIMIT = false, LATE_START = 0, RECON_UNTIL = 6,
+    SELECT_UNRECORDED = true, CAN_REVERT = true).*
+}
+// 坏的：按号冲正所有旧号的操作。
+module S56D_reconcile_by_number {
+  import FenceDownstream(FALLBACK = "reconcile", WAIT = 6, QUERY_FIRST = true,
+    KEY_WITH_EPOCH = false, KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = false, CAN_REVERT = true).*
+}
+// 坏的：撤不回的动作也选对账。
+module S56D_reconcile_irreversible {
+  import FenceDownstream(FALLBACK = "reconcile", WAIT = 6, QUERY_FIRST = true,
+    KEY_WITH_EPOCH = false, KEY_RETENTION = 9, HARD_LIMIT = true, LATE_START = 0, RECON_UNTIL = 99,
+    SELECT_UNRECORDED = true, CAN_REVERT = false).*
+}
+
 // ───────────── 检查清单：check.py 读这些行，逐条跑并和预期比对 ─────────────
 // S36 请求期限与超时处置
 // @check S36_ok allRules ok
@@ -1003,3 +2159,93 @@ module S37P_skip_on_traffic {
 // @check S37P_traffic_overtakes noStaleApplied violation
 // @check S37P_void_probes_only noStaleApplied violation
 // @check S37P_skip_on_traffic deadGetsEjected violation
+
+// @check S56I_ok allRules ok
+// @check S56I_blind_increment oneTakerPerRound violation
+// @check S56I_blind_increment noSharedNumber ok
+// @check S56I_read_then_set noSharedNumber violation
+// @check S56I_read_then_set oneTakerPerRound violation
+// @check S56I_bump_separate changedMeansFenced violation
+// @check S56I_bump_separate noSharedNumber violation
+// @check S56I_effect_first handedIsDurable violation
+// @check S56I_effect_first epochNeverGoesBack violation
+// @check S56I_effect_first noSharedNumber violation
+// @check S56I_retry_forgotten retryRecognized violation
+// @check S56I_retry_forgotten noSharedNumber ok
+// @check S56I_retry_forgotten oneTakerPerRound ok
+// @check S56I_restore_as_is restoreVoidsOld violation
+// @check S56I_restore_as_is epochNeverGoesBack violation
+// @check S56I_restore_small_jump restoreVoidsOld violation
+// @check S56I_restore_small_jump epochNeverGoesBack violation
+// @check S56I_restore_big_jump restoreVoidsOld ok
+// @check S56I_restore_big_jump epochNeverGoesBack ok
+// @check S56I_wall_clock epochNeverGoesBack violation
+// @check S56I_wall_clock noSharedNumber violation
+// @check S56W_ok allRules ok
+// @check S56W_reread_ok allRules ok
+// @check S56W_lock_row_ok allRules ok
+// @check S56W_read_then_write onlyCurrentLands violation
+// @check S56W_subquery onlyCurrentLands violation
+// @check S56W_unguarded onlyCurrentLands violation
+// @check S56W_cached onlyCurrentLands violation
+// @check S56W_tolerate_one onlyCurrentLands violation
+// @check S56W_narrow_number onlyCurrentLands violation
+// @check S56W_wide_enough allRules ok
+// @check S56W_missing_passes onlyCurrentLands violation
+// @check S56W_silent rejectionIsVisible violation
+// @check S56W_silent onlyCurrentLands ok
+// @check S56W_retry_same noRetryAfterFenced violation
+// @check S56W_retry_same onlyCurrentLands ok
+// @check S56W_retry_after_loss noOldResultAfterFenced violation
+// @check S56W_swap_number onlyCurrentLands violation
+// @check S56W_swap_number noOldResultAfterFenced violation
+// @check S56W_reclaim_stale onlyCurrentLands violation
+// @check S56W_reclaim_stale noOldResultAfterFenced violation
+// @check S56W_reclaim_stale newOwnerNotUsurped ok
+// @check S56W_reclaim_blind newOwnerNotUsurped violation
+// @check S56W_reclaim_blind onlyCurrentLands ok
+// @check S56Q_ok allRules ok
+// @check S56Q_read_only verdictHolds violation
+// @check S56Q_two_step verdictHolds violation
+// @check S56R_ok allRules ok
+// @check S56R_no_follow noOldAfterNewSeen violation
+// @check S56R_follow_only noOldAfterEffective violation
+// @check S56R_follow_only noOldAfterNewSeen ok
+// @check S56R_stamp_late noOldAfterEffective violation
+// @check S56R_stamp_late noOldAfterNewSeen violation
+// @check S56R_step_down_only allRules ok
+// @check S56R_accept_ahead aheadNotAccepted violation
+// @check S56R_late_reject currentNotStopped violation
+// @check S56T_ok allRules ok
+// @check S56T_no_compare staleTaskNoEffect violation
+// @check S56T_check_then_act staleTaskNoEffect violation
+// @check S56T_reschedule_not_listed staleTaskNoEffect violation
+// @check S56T_transfer_drops_task dueTaskNotLost violation
+// @check S56T_transfer_drops_task staleTaskNoEffect ok
+// @check S56T_enqueue_separate dueTaskNotLost violation
+// @check S56T_enqueue_separate staleTaskNoEffect ok
+// @check S56T_retention_short dueTaskNotLost violation
+// @check S56T_retention_short staleTaskNoEffect ok
+// @check S56T_retention_short_runs staleTaskNoEffect violation
+// @check S56T_retention_equal dueTaskNotLost violation
+// @check S56T_stale_retried staleNotFailure violation
+// @check S56T_stale_silent staleRecorded violation
+// @check S56D_drain_ok allRules ok
+// @check S56D_no_fallback paidOnce violation
+// @check S56D_wait_short paidOnce violation
+// @check S56D_wait_equal paidOnce violation
+// @check S56D_no_query paidOnce violation
+// @check S56D_no_hard_limit paidOnce violation
+// @check S56D_late_start paidOnce violation
+// @check S56D_key_business_ok effectIsCurrent violation
+// @check S56D_key_business_ok paidOnce ok
+// @check S56D_key_with_epoch paidOnce violation
+// @check S56D_key_expires paidOnce violation
+// @check S56D_reconcile_ok allRules ok
+// @check S56D_reconcile_once paidOnce violation
+// @check S56D_reconcile_after_life paidOnce ok
+// @check S56D_reconcile_late_start paidOnce violation
+// @check S56D_reconcile_no_hard_limit paidOnce violation
+// @check S56D_reconcile_by_number legitNotReversed violation
+// @check S56D_reconcile_by_number paidOnce ok
+// @check S56D_reconcile_irreversible paidOnce violation

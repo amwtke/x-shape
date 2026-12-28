@@ -1,0 +1,186 @@
+{
+ "unit": "M10",
+ "searches": [
+  {
+   "re": "isRunning|isActive|isClosed|shutdown|awaitTermination|paus|drain|activeCount|inFlight|AtomicBoolean",
+   "uncovered": 11,
+   "looked": 9,
+   "note": "命中处多是执行状态查询和事务、连接是否还活着；没有进出口闸。"
+  },
+  {
+   "re": "addShutdownHook|ShutdownHook",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "只有 JobExecutionShutdownHook，已并在 Z04-02。"
+  },
+  {
+   "re": "DisposableBean|@PreDestroy|void destroy\\(\\)|destroyMethod",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "JobRegistrySmartInitializingSingleton 在销毁时按名注销作业，已记在 Z01-03，写进 also_add。"
+  },
+  {
+   "re": "SmartLifecycle|Lifecycle|void stop\\(",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "FlowBuilder.stop 是流程转移的定义；带生命周期回调的只有 AutomaticJobRegistrar（Z01-04）。"
+  },
+  {
+   "re": "Executor.*\\.shutdown|shutdownNow|awaitTermination|ExecutorService",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "框架正文里没有关线程池、等终止的代码。"
+  },
+  {
+   "re": "Semaphore|ReentrantLock|ReadWriteLock|CountDownLatch|Condition|BlockingQueue|wait\\(|notifyAll",
+   "uncovered": 21,
+   "looked": 17,
+   "note": "读写器的互斥锁、重复模板的名额队列、应答队列；都没有“关闸后等清零再改”。其余 4 个只是 AOT 提示和构建器字段。"
+  },
+  {
+   "re": "synchronized",
+   "uncovered": 16,
+   "looked": 14,
+   "note": "状态累加、作用域对象首次创建、回调表的互斥；不涉及上下线。"
+  },
+  {
+   "re": "interrupt|isInterrupted|Interrupted|StepInterrupt",
+   "uncovered": 21,
+   "looked": 21,
+   "note": "停止异常的声明和传递、阻塞等待时恢复中断位；停止检查点本身在已记的 Z04-02 里。"
+  },
+  {
+   "re": "STOPPING|STOPPED|isStopping|isStopped|setTerminateOnly|isTerminateOnly",
+   "uncovered": 15,
+   "looked": 15,
+   "note": "状态枚举、流程转移、重启判定、持久化字段；没有另一套停止机制。"
+  },
+  {
+   "re": "compareAndSet|\\.set\\(true\\)|boolean (stopped|closed|running|started|initialized|shutdown|terminated)",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "读写器是否已打开、一次性告警、首次惰性初始化；不是上下线机制。"
+  },
+  {
+   "re": "unregister|deregister|removeJob|destroy",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "作业登记表的注销（Z01-03）和作用域销毁回调（S09）；注销前不等在用者。"
+  },
+  {
+   "re": "close\\(\\)\\s*(throws [\\w., ]+)?\\{",
+   "uncovered": 29,
+   "looked": 29,
+   "note": "几乎都是读写器转发关闭和作用域销毁回调；TransactionAwareBufferedWriter 推迟关闭记在 near。"
+  },
+  {
+   "re": "register\\(|publish|afterSingletonsInstantiated",
+   "uncovered": 33,
+   "looked": 22,
+   "note": "监听器和流的登记、线程上下文登记、作业登记；建好后才登记作业的那处在 Z01-03。"
+  },
+  {
+   "re": "(?i)quiesce|freeze|maintenance|gate|Permit|acquire\\(|tryAcquire",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "只有结果队列的名额（Z13-09）和 XML 属性校验的 permitted 字样。"
+  },
+  {
+   "re": "(?i)(pause|resume|suspend)\\w*\\(",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "Flow.resume 是从指定状态继续跑流程；没有暂停后恢复的闸。"
+  },
+  {
+   "re": "isExpecting|getExpecting|waitForResults",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "等在途结果收齐：TaskExecutorRepeatTemplate（见 also_add）和远程分块（Z14-01/02/03）。"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z13-09",
+   "shape": "X10",
+   "variant": "S16",
+   "why": "RepeatTemplate.java:178-214 看到完成标志或结束条件后不再派新迭代，再调 waitForResults；TaskExecutorRepeatTemplate.java:140-165 逐个收回在途结果，之后 RepeatTemplate.java:247-251 才关监听器和上下文。对得上“不接新的、等在途走完、再拆”；对不上的是没有给外部使用者的尝试进入，等待用 queue.take() 不设时限，只在一次 iterate 内用一回，不开闸，所以只能算部分。"
+  },
+  {
+   "id": "Z01-03",
+   "shape": "X10",
+   "variant": "S15",
+   "why": "MapJobRegistry.java:54-58 和 JobRegistrySmartInitializingSingleton.java:123 起在单例都建好后才登记作业，后者在 :112-117 销毁时按名注销。只对得上“建好了才露面、下线摘入口”这两半，没有引用计数，注销前不等在用者，算部分。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+    116,
+    "reload"
+   ],
+   "why_not": "有“摘掉登记、关旧容器、装新的”这串改动，但前后没有闸，也不等正在跑的作业（已记 Z01-04）。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/ExtendedConnectionDataSourceProxy.java",
+    137,
+    "startCloseSuppression"
+   ],
+   "why_not": "使用期间压住连接的 close，但只是单个连接的开关标记，没有在途计数和排空（已记 Z10-08）。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+    169,
+    "bindResource"
+   ],
+   "why_not": "事务里还有缓冲时把关闭推迟到提交，等的是一个事务，不是一批使用者。"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+    105,
+    "remaining"
+   ],
+   "why_not": "按线程进出计数、减到零移除上下文；销毁回调在 release 里直接跑，不以计数归零为条件，也没有关闸（已记 Z08-05）。"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    430,
+    "acquire"
+   ],
+   "why_not": "一名额信号量只让提交段互斥，业务代码在闸外，没有改动方关闸等排空。"
+  },
+  {
+   "at": [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    188,
+    "waitForResults"
+   ],
+   "why_not": "重启打开时先把上一轮发出去的块收完才继续，有次数上限；没有拦新进入的闸，改动对象也不存在（已记 Z14-03）。"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/poller/DirectPoller.java",
+    64,
+    "cancelled"
+   ],
+   "why_not": "cancel 置标志、轮询循环检查；停的是调用方自己的等待，远端的活不受影响，没有落库和收尾（已记 Z13-10）。"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/FlowJob.java",
+    104,
+    "initialized"
+   ],
+   "why_not": "首次用到时收集步骤再置标志，是惰性初始化，没有下线一侧，也没有别人填的发布动作。"
+  }
+ ],
+ "empty": {
+  "S16": "搜了 ShutdownHook、SmartLifecycle、DisposableBean、线程池 shutdown/awaitTermination、pause/resume/suspend、quiesce/freeze/permit、锁和信号量、waitForResults、close/unregister。没有“可失败的进入 + 在途计数 + 限时排空 + 改动 + 开闸”齐全的。最像的是 TaskExecutorRepeatTemplate.java:140（停止派发后收回全部在途结果，再关上下文），差尝试进入的失败处理、排空时限和开闸，只算部分，已按 Z13-09 写进 also_add，没有新增 found。"
+ },
+ "out_claim": []
+}

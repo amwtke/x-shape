@@ -1,0 +1,347 @@
+[
+ {
+  "id": "Z08-01",
+  "name": "分片步骤：切分、分发、汇总（PartitionStep）",
+  "what": "一个步骤的活切成多份，各份当作独立的步骤执行来跑，跑完把状态和计数汇总回管理步骤。",
+  "fixed": "PartitionStep.doExecute 写死三步：PartitionHandler 切分并分发，拿回各份执行；把以前已成功的同名份补进来；StepExecutionAggregator 汇总（状态取最严重的、计数相加）。汇总结果不成功就抛异常。",
+  "slot": "Partitioner 给出「份名到该份参数」的表；StepExecutionAggregator 决定怎样合结论（默认直接合，RemoteStepExecutionAggregator 先从仓库重读再委托）；PartitionHandler 决定在哪跑（另见 Z08-03）。",
+  "check": "启动时：afterPropertiesSet 断言切分器和处理器非空。运行时：汇总状态不成功抛 JobExecutionException。份数是否等于 gridSize、份与份的数据是否重叠无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+    111,
+    "doExecute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+    118,
+    "handle"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+    128,
+    "aggregate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/Partitioner.java",
+    33,
+    "partition"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/DefaultStepExecutionAggregator.java",
+    44,
+    "max"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/RemoteStepExecutionAggregator.java",
+    84,
+    "aggregate"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「一份活切成几份分头做，再合成一个结论」，17 个构形都不回答。最近的 P01 是固定顺序做几件不同的事，这里是同一个步骤按参数复制成 N 份并行、再归并；P03 是数据沿节点图一批批流动、框架管缓冲和背压，这里没有图、没有队列，按份派完就等齐。缺的扩展点是「怎么切」和「怎么合」，缺的规则是「各份互不重叠、合并与完成顺序无关」。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-02",
+  "name": "分片重启时按份名续做（SimpleStepExecutionSplitter）",
+  "what": "同一个作业实例再次提交时，只给上次没成功的份重新建执行记录，沿用那一份上次的上下文；成功过的份不再跑，但仍计入汇总。",
+  "fixed": "首次把份数写进管理步骤的上下文并落库，之后沿用；份名为「步骤名:分区键」，按作业实例查这个名字的最后一次执行：没有就新建；FAILED、STOPPED 沿用上次上下文重建；COMPLETED 默认跳过（本次作业执行内的除外）；UNKNOWN、STARTED、STOPPING、ABANDONED 直接抛异常要人处理。PartitionStep 另把以前成功的份找回来一起汇总。",
+  "slot": "Partitioner 要稳定地给出同样的份名和内容；可另实现 PartitionNameProvider，重启时只报名字、不重算内容；allowStartIfComplete 开关决定成功过的是否重跑。",
+  "check": "运行时：状态不允许续做时抛 JobExecutionException。份名前后是否一致无人检查，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+    113,
+    "split"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+    154,
+    "splitSize"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+    132,
+    "shouldStart"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/SimpleStepExecutionSplitter.java",
+    189,
+    "UNKNOWN"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionNameProvider.java",
+    33,
+    "getPartitionNames"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+    150,
+    "withCompletedPartitions"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S33 比：不是启动时读日志按类型分派重放，而是等同一任务被再次提交，重新列出清单、按名字对上次记录。和 S34 比：不是扫到残留标记就重做，残留在 STARTED 的反而拒绝续做；只重做明确失败或停下的。和 S35 比：不比现状与期望，只看每份的历史状态。规格缺「靠什么认出是上次那个」「份名稳定」「结果不明时拒绝」这几条。",
+  "also": [],
+  "refine": "按单续做：清单可重新生成、按稳定名字对账、状态不明要人工"
+ },
+ {
+  "id": "Z08-03",
+  "name": "分片执行方式可换（PartitionHandler：本地线程池或远程消息）",
+  "what": "各份在本进程线程池跑还是发给远程工作进程跑，换一个实现即可，分片步骤不变。",
+  "fixed": "PartitionStep 只调 PartitionHandler.handle；AbstractPartitionHandler 固定先切分再 doHandle。TaskExecutorPartitionHandler 逐份提交到 TaskExecutor，被拒的份记 FAILED，其余逐个等结果。",
+  "slot": "实现 PartitionHandler 或继承 AbstractPartitionHandler.doHandle，装配时注入一个；另一个实现是 integration 模块的 MessageChannelPartitionHandler。",
+  "check": "编译器查签名；启动时断言处理器和被分片的 Step 非空；返回的份是否带正确状态无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionHandler.java",
+    40,
+    "handle"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/AbstractPartitionHandler.java",
+    46,
+    "split"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/AbstractPartitionHandler.java",
+    48,
+    "doHandle"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/TaskExecutorPartitionHandler.java",
+    129,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/TaskExecutorPartitionHandler.java",
+    132,
+    "TaskRejectedException"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    80,
+    "MessageChannelPartitionHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-04",
+  "name": "步骤作用域与作业作用域（StepScope / JobScope）",
+  "what": "标了 step 或 job 作用域的 bean，每次步骤（作业）执行各建一份，可用本次的作业参数做晚绑定，执行结束时跑销毁回调。",
+  "fixed": "BeanFactoryPostProcessor 登记作用域并把这类 bean 换成代理；取用时在当前上下文里查，没有才在锁内创建并存入；close 时逐个跑销毁回调，一个抛错记下、其余照跑，最后抛第一个。没有当前上下文时抛异常。",
+  "slot": "业务在 bean 上标 @StepScope / @JobScope，用 #{jobParameters[..]} 等表达式取值；销毁方法由 Spring 经 registerDestructionCallback 登记。",
+  "check": "运行时：上下文外调用代理抛 IllegalStateException；后处理时要求 BeanFactory 是注册表，否则启动失败。返回类型写成接口导致监听注解丢失只打告警（在 Z08-07）。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/BatchScopeSupport.java",
+    102,
+    "registerScope"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/BatchScopeSupport.java",
+    122,
+    "createScopedProxy"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/StepScope.java",
+    103,
+    "getObject"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/JobScope.java",
+    96,
+    "getObject"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContext.java",
+    124,
+    "registerDestructionCallback"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContext.java",
+    169,
+    "run"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/StepScope.java",
+    155,
+    "IllegalStateException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作随取得登记、离开时统一执行、一个失败接着还其余的，对得上。但销毁回调放在 HashMap 和 HashSet 里，不按取得的逆序；资源是容器按需建的 bean，还带「每次执行一份」和取用时才建两层意思。",
+  "also": [
+   "X02/S17",
+   "X17/S38",
+   "X14/S31"
+  ],
+  "refine": "按一次执行划分实例的作用域"
+ },
+ {
+  "id": "Z08-05",
+  "name": "当前执行上下文的线程绑定与跨线程计数（SynchronizationManagerSupport）",
+  "what": "让任意线程知道自己正在为哪个步骤或作业干活；多个工作线程共用同一份上下文，全部退出后才丢掉。",
+  "fixed": "每线程一个执行栈，register 压栈并给该执行的上下文计数加一，close 弹栈减一，减到零移除；release 先跑销毁回调再 close。作业、步骤的 execute 外有配对的切面写法；分块回调每轮登记两个上下文、finally 退出，没做完的 ChunkContext 放回队列下轮接着用。",
+  "slot": "另起线程干活的代码自己成对调 register/close；Tasklet 循环继承 StepContextRepeatCallback 填 doInChunkContext。",
+  "check": "无，仅约定：漏 register 时取作用域 bean 才报错；漏 close 时上下文一直留在表里，无人发现。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+    72,
+    "register"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+    101,
+    "decrement"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+    137,
+    "release"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepScopeManager.java",
+    31,
+    "release"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContextRepeatCallback.java",
+    80,
+    "add"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContextRepeatCallback.java",
+    100,
+    "doInChunkContext"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "成对登记归还、finally 里退出对得上。但只绑一样东西（当前上下文），没有逐项累加的归还清单；多出「按线程压栈、跨线程计数」这一层，S09 没有讲；工作线程要自己成对调用，框架不代管。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": "跨线程传递的当前上下文：谁登记谁退出，最后一个退出才清"
+ },
+ {
+  "id": "Z08-06",
+  "name": "作业、步骤、分块、逐条、跳过的监听器链（Composite*Listener、OrderedComposite）",
+  "what": "主流程在开始、结束、出错、跳过这些点通知所有登记的监听器。",
+  "fixed": "回调点固定；每类一个组合对象，带顺序声明的排前、其余按登记先后，重复对象只收一次；before 正序、after 和出错倒序调用，跳过回调正序。afterStep 的返回值按严重度并入步骤退出状态。",
+  "slot": "实现对应监听接口（方法都有空默认实现）并登记；框架自带实现：ExecutionContextPromotionListener（按退出状态把指定键提升到作业上下文）、JobParameterExecutionContextCopyListener、StepExecutionSimpleCompletionPolicy。",
+  "check": "编译器查签名；监听器抛异常向主流程传播（过时的 MulticasterBatchListener 另包成 StepListenerFailedException）；提升监听器启动时校验 keys、statuses 非空，strict 时缺键抛异常。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/OrderedComposite.java",
+    49,
+    "add"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/OrderedComposite.java",
+    83,
+    "reverse"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/CompositeChunkListener.java",
+    87,
+    "reverse"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/CompositeStepExecutionListener.java",
+    55,
+    "and"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/StepExecutionListener.java",
+    42,
+    "afterStep"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/ExecutionContextPromotionListener.java",
+    54,
+    "put"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/MulticasterBatchListener.java",
+    150,
+    "StepListenerFailedException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "登记、次序、广播都对得上。但 afterStep 能改退出状态（多个结果按严重度合并），不是纯通知；一个监听器抛错后面的就不再调，没有逐个隔离。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": "配对回调：开始正序、结束倒序"
+ },
+ {
+  "id": "Z08-07",
+  "name": "注解或方法名监听器转成监听接口（AbstractListenerFactoryBean）",
+  "what": "普通对象用注解或配置里的方法名声明回调，框架把它包成监听接口。",
+  "fixed": "按元数据枚举逐行找方法（实现的接口、配置的方法名、注解），汇成方法名到调用器的表；对象已实现全部接口就原样返回，否则造代理，拦截器按表调用并合并 ExitStatus 返回值。",
+  "slot": "业务写 @BeforeStep 等注解方法或在 XML 里填方法名；框架侧加一种回调就是在 StepListenerMetaData / JobListenerMetaData 加一行。",
+  "check": "启动时：同一注解标两个方法、参数不兼容、配置的方法名不存在都断言失败。一个回调方法都没有时得到一个什么都不做的代理，不报错。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/AbstractListenerFactoryBean.java",
+    65,
+    "getObject"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/AbstractListenerFactoryBean.java",
+    103,
+    "getMethodInvokerByAnnotation"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/AbstractListenerFactoryBean.java",
+    154,
+    "MethodInvokerMethodInterceptor"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/StepListenerMetaData.java",
+    46,
+    "BEFORE_STEP"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/MethodInvokerMethodInterceptor.java",
+    63,
+    "and"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/JobListenerMetaData.java",
+    28,
+    "BEFORE_JOB"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "多种写法在边界翻成同一套监听接口、核心只认接口，对得上。但翻译器只有一个、由元数据表驱动，没有「新增一家加一个翻译器」的扩展点。",
+  "also": [
+   "X03/S30",
+   "X02/S32"
+  ],
+  "refine": ""
+ }
+]

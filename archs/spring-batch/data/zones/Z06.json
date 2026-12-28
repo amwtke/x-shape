@@ -1,0 +1,567 @@
+[
+ {
+  "id": "Z06-01",
+  "name": "Step 接口表（Step：execute 必填，名字、启动次数上限、能否重跑有缺省）",
+  "what": "作业里的一步有多种实现（小任务步骤、分块步骤、嵌套作业、分区、流程），作业流程只按这张接口调用。",
+  "fixed": "作业只通过 Step 调用：execute(stepExecution) 做事，getStartLimit、isAllowStartIfComplete 决定同一任务再次提交时这一步要不要再跑（判断写在 job/SimpleStepHandler.java，归别的分区）。",
+  "slot": "实现 Step，execute 必填；getName 缺省取类名，getStartLimit 缺省不限，isAllowStartIfComplete 缺省 false。",
+  "check": "编译器要求实现 execute；缺省值方法不覆盖不报错。次数超限由 SimpleStepHandler 运行时抛 StartLimitExceededException。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/Step.java",
+    67,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/Step.java",
+    45,
+    "isAllowStartIfComplete"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    203,
+    "getStartLimit"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    73,
+    "TaskletStep"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-02",
+  "name": "步骤执行模板（AbstractStep.execute）",
+  "what": "每种步骤都要做的状态记录、监听回调、资源开关、异常归类和落库写在一处，子类只写干活那一段。",
+  "fixed": "置 STARTED 并落库 → beforeStep → open → doExecute → 按异常归为 STOPPED 或 FAILED → 落库 → afterStep → 再落库 → close → 释放线程上的步骤上下文；落库失败改记 UNKNOWN。execute 是 final。",
+  "slot": "继承 AbstractStep 实现 doExecute，可覆盖 open、close、doExecutionRegistration、doExecutionRelease；监听器用 registerStepExecutionListener 登记。",
+  "check": "编译器要求实现 doExecute，且 execute 不能覆盖；缺 JobRepository 时 afterPropertiesSet 启动时抛错；afterStep、close 抛错只记日志（close 的异常另记进执行记录），运行时不改变结果。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+    199,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+    171,
+    "doExecute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+    306,
+    "afterStep"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+    296,
+    "UNKNOWN"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个 final 方法里，子类只覆盖 doExecute、open、close 几步，不是登记进来的步骤清单。",
+  "also": [
+   "X05/S09",
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-03",
+  "name": "按事务分批推进并记进度（TaskletStep 循环 + Tasklet + 执行上下文）",
+  "what": "一大批活分成很多小批做，每批和进度记录一起提交，中途停了下次从记下的位置接着做。",
+  "fixed": "循环：查中断 → 开事务 → tasklet.execute 做一批 → 合并本批计数 → stream.update 把位置写进执行上下文 → 更新上下文和 StepExecution → 提交；返回 CONTINUABLE 就再来一批。缺省任何异常都回滚；事务里写进度失败按致命错误回滚。",
+  "slot": "实现 Tasklet（或用 CallableTaskletAdapter、MethodInvokingTaskletAdapter 包现成代码），返回 CONTINUABLE 或 FINISHED；要记位置的实现 ItemStream 并登记为 stream；事务管理器和事务属性可换。",
+  "check": "编译器要求实现 execute。没登记 ItemStream 时重跑从头做，无人检查；不配事务管理器时启动时换成 ResourcelessTransactionManager，只记 debug 日志。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    261,
+    "iterate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    451,
+    "stream.update"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    463,
+    "update"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/Tasklet.java",
+    36,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+    238,
+    "open"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S33 意图日志比：不为每件事先记意图、重启后也不按类型分派重放；只在每批做完时把进度位置和业务写入放在同一个事务里提交，重跑时由各数据源按位置跳过已做部分。和 S34 比：记的不是「可能没做完」的脏标记，而是做到哪。和 S35 比：查不出现状，靠记下的游标。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": "分批检查点（进度与业务写同事务）"
+ },
+ {
+  "id": "Z06-04",
+  "name": "提交失败时内存状态回退（ChunkTransactionCallback 快照与 afterCompletion）",
+  "what": "事务没提交成时，已经在内存里累加过的步骤状态要退回；提交结果不明时整步标 UNKNOWN 停下。",
+  "fixed": "事务开始前拷一份 StepExecution → 做完一批 → afterCompletion 看结果：未提交且内存已更新就用快照盖回并记一次回滚；STATUS_UNKNOWN 时升级为 UNKNOWN 并置停止标志。UNKNOWN 的步骤不许重启。",
+  "slot": "使用者不填代码；只能换事务管理器和事务属性。需要跟着回退的状态应放进执行上下文。",
+  "check": "运行时：回调自己处理；UNKNOWN 状态在重启时由 SimpleStepHandler 抛 JobRestartException。放在别处的内存状态不回退，无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    404,
+    "oldVersion"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    366,
+    "copy"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    377,
+    "UNKNOWN"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+    185,
+    "UNKNOWN"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "不是在副本上准备好再一次换入，而是原地改、留快照、提交失败后盖回；另有「提交结果不明」这第三种结局。扩展点没有。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-05",
+  "name": "本批增量缓冲（StepContribution 与 StepExecution.apply）",
+  "what": "业务代码不直接改步骤执行记录，先记在本批的增量对象上，由框架在固定位置一次并入。",
+  "fixed": "每批 createStepContribution → 业务往增量上记读、写、过滤、跳过条数和退出状态 → 事务结束前（业务抛错也走 finally）synchronized apply 并入 StepExecution。",
+  "slot": "Tasklet 收到 StepContribution 参数，调它的 increment 方法和 setExitStatus。",
+  "check": "无，仅约定：绕过增量直接改 StepExecution 没人拦。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepContribution.java",
+    45,
+    "StepContribution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepExecution.java",
+    314,
+    "apply"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    398,
+    "createStepContribution"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    445,
+    "apply"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "延后的不是一个动作而是一批计数；并入点固定，但没有「登记待办、到点执行回调」这一面。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-06",
+  "name": "多线程步骤的提交互斥（TaskletStep 的单名额信号量）",
+  "what": "多个线程同时做同一步时，执行记录和上下文的更新一次只许一个线程做，直到事务结束。",
+  "fixed": "业务做完后 semaphore.acquire → 并入增量、写上下文和执行记录 → 事务 afterCompletion 的 finally 里 release。业务代码本身不在名额内。",
+  "slot": "子类可覆盖 createSemaphore（缺省 1 个名额）。",
+  "check": "无：名额数改大不报错；等名额时被中断会置停止标志。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    304,
+    "createSemaphore"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    430,
+    "acquire"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    385,
+    "release"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "等名额不带时限、也不当场拒；扩展点只有一个可覆盖的工厂方法。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-07",
+  "name": "协作式停止（StoppableStep、StoppableTasklet、StepInterruptionPolicy、terminateOnly）",
+  "what": "别的线程或进程要求停一个正在跑的步骤时，把请求送到运行方，运行方在固定位置查看并收尾。",
+  "fixed": "请求两条路：同进程由 SimpleJobOperator 调 stop（置 terminateOnly、状态 STOPPED）；跨进程时作业置 STOPPING，JobRepository.update 同步回来后置 terminateOnly。步骤在每批事务前后调 checkInterrupted，抛 JobInterruptedException，AbstractStep 归为 STOPPED。",
+  "slot": "长时间不返回的 Tasklet 实现 StoppableTasklet；步骤实现 StoppableStep；检查办法可换 StepInterruptionPolicy（缺省看线程中断位和 terminateOnly）。",
+  "check": "无：不实现 StoppableTasklet 的长任务要等本次 execute 返回才停，没人提示。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StoppableStep.java",
+    29,
+    "setTerminateOnly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    271,
+    "checkInterrupted"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepInterruptionPolicy.java",
+    26,
+    "checkInterrupted"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/ThreadStepInterruptionPolicy.java",
+    46,
+    "isTerminateOnly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/StoppableTasklet.java",
+    42,
+    "stop"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    363,
+    "stop"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+    179,
+    "setTerminateOnly"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 S19 比：记下待办的是另一个线程或进程，不是同一条流程自己；请求要跨进程经持久层送达，安全点上做的是中止并留下可续跑的状态，不是兑现一笔延后动作。和 S16 关闸排空比：不是为了改东西后再开闸，也没有排空计数。",
+  "also": [
+   "X10/S16"
+  ],
+  "refine": "停止请求的送达与检查点"
+ },
+ {
+  "id": "Z06-08",
+  "name": "按名字查步骤（StepLocator / ListableStepLocator / StepHolder）",
+  "what": "停止、装载配置时要凭步骤名拿到步骤对象，嵌套的作业和流程也要能往里找。",
+  "fixed": "调用方判断作业是否实现 StepLocator，再按名字要；ListableStepLocator 另给全部名字；容器型步骤和状态递归往下查。",
+  "slot": "作业、流程状态实现 StepLocator 或 ListableStepLocator；持有单个步骤的实现 StepHolder。实现在 job 包。",
+  "check": "运行时：作业没实现时装载器抛 UnsupportedOperationException，停止流程则静默跳过。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepLocator.java",
+    18,
+    "getStep"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/ListableStepLocator.java",
+    18,
+    "getStepNames"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepHolder.java",
+    16,
+    "getStep"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+    350,
+    "StepLocator"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+    97,
+    "getStep"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "按名字取实例，但没有统一登记表、不查重，由每个容器自己递归查。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-09",
+  "name": "外部命令执行的期限与停止轮询（SystemCommandTasklet）",
+  "what": "跑一个系统命令，超过时限、被要求停止时不再等它。",
+  "fixed": "命令交给 TaskExecutor 异步跑，本线程每隔 checkInterval 轮询：做完取退出码 → 超时抛错 → terminateOnly 抛中断 → 停止标志返回 FINISHED；后三种 cancel 任务。",
+  "slot": "填命令、timeout、检查间隔、CommandRunner、TaskExecutor；给了 JobRepository 才查作业的停止状态。",
+  "check": "启动时：afterPropertiesSet 要求命令非空、timeout 大于 0。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+    148,
+    "timeout"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+    149,
+    "cancel"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+    215,
+    "timeout"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+    238,
+    "setTimeout"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/CommandRunner.java",
+    38,
+    "exec"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "期限由等待线程自己轮询，不是框架统一计时；到点没有可换的处置回调，固定为取消并抛错。",
+  "also": [
+   "X11/NEW"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-10",
+  "name": "退出码翻译（SystemProcessExitCodeMapper）",
+  "what": "外部进程的整数退出码翻成框架内部的 ExitStatus。",
+  "fixed": "命令结束后固定调 getExitStatus(exitCode)，结果写进增量；等于 FAILED 时抛错。",
+  "slot": "实现 SystemProcessExitCodeMapper；自带「0 成功其余失败」和按映射表（必须含 else 键）两种。",
+  "check": "启动或装配时：setMappings 缺 else 键抛错；缺省表只有 else→UNKNOWN，运行时不按失败抛错。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemProcessExitCodeMapper.java",
+    22,
+    "getExitStatus"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java",
+    139,
+    "getExitStatus"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/ConfigurableSystemProcessExitCodeMapper.java",
+    46,
+    "ELSE_KEY"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "只有一个外部来源，翻译的只是一个整数到状态，没有多家各一个翻译器的登记。",
+  "also": [
+   "X03/S05"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-11",
+  "name": "嵌套作业步骤的子作业参数一次算定（JobStep + JobParametersExtractor）",
+  "what": "把一个作业当作另一个作业的一步；重跑时要用同样的参数启动子作业，才认得出是上次那个。",
+  "fixed": "执行上下文里有存过的参数就用，没有就调 extractor 算出并存入 → jobOperator.start → 子作业退出状态并入本步，不成功则抛错，STOPPED 则本步记停止。",
+  "slot": "给 Job、JobOperator；换 JobParametersExtractor（缺省带上全部父参数，再按 keys 从执行上下文或父参数取）。",
+  "check": "启动时：缺 Job 或 JobOperator 时 Assert 抛错；参数算得不稳定无人检查。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/JobStep.java",
+    110,
+    "JOB_PARAMETERS_KEY"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/JobStep.java",
+    115,
+    "put"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/JobStep.java",
+    118,
+    "start"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/JobParametersExtractor.java",
+    28,
+    "getJobParameters"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/job/DefaultJobParametersExtractor.java",
+    55,
+    "getJobParameters"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "和 S33 意图日志比：存的是子请求的身份（参数），重跑时拿同一身份再提交、由子作业自己决定续跑，不做日志重放；且参数只放进内存里的执行上下文，启动子作业前没有单独落库。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": "子请求身份先存后用"
+ },
+ {
+  "id": "Z06-12",
+  "name": "步骤构建器（StepBuilder → 各类型 Builder.build，含 XML 用的 StepFactoryBean）",
+  "what": "按步骤类型选构建器，公共设置一处收、一处套用，装出可用的步骤对象。",
+  "fixed": "StepBuilder 按 tasklet、chunk、partitioner、job、flow 换到对应构建器并带上公共属性 → build：new 步骤 → enhance 套公共项 → 填类型专有项和缺省（事务管理器、重试与跳过策略、分区处理器、JobOperator 等）→ afterPropertiesSet。",
+  "slot": "链式设置各项；子类覆盖 createTasklet、createChunkProvider、createChunkProcessor、createBuilder、applyConfiguration。",
+  "check": "启动时：build 里的 Assert 和 afterPropertiesSet 抛错；chunkSize 与 CompletionPolicy 二选一由 Assert 拦。多数缺省静默生效。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/StepBuilder.java",
+    53,
+    "tasklet"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/StepBuilderHelper.java",
+    138,
+    "enhance"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/AbstractTaskletStepBuilder.java",
+    94,
+    "build"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/AbstractTaskletStepBuilder.java",
+    86,
+    "createTasklet"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.java",
+    445,
+    "build"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/factory/SimpleStepFactoryBean.java",
+    319,
+    "getObject"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "装配步骤写死在各 build 方法里，子类只覆盖创建部件的几步，不是登记进来的清单；公共项是先缺省后设置，但不是回调。",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-13",
+  "name": "协作对象顺带认作监听器和流（构建器与 TaskletStep.setTasklet）",
+  "what": "读、处理、写、tasklet 对象如果同时是监听器或 ItemStream，不用再手工登记一次。",
+  "fixed": "build 时逐个检查传入对象：是 ItemStream 就登记为流，实现监听接口或带监听注解就按类型分到各监听清单；步骤监听器若还实现 chunk、item、skip 监听接口也一并登记。",
+  "slot": "让对象实现对应接口或在方法上打 @BeforeStep 等注解；被包在别的对象里的要自己调 listener、stream 登记。",
+  "check": "无：没认出来不报错。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.java",
+    529,
+    "addAsStreamAndListener"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.java",
+    537,
+    "isListener"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/SimpleStepBuilder.java",
+    377,
+    "registerAsStreamsAndListeners"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    168,
+    "StepExecutionListener"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S32",
+  "fit": "部分",
+  "gap": "只看直接传进来的那几个对象，没有跨文件收集和按级别排序。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-14",
+  "name": "容错装配的强制异常分类（FaultTolerantStepBuilder）",
+  "what": "使用者配了可重试、可跳过的异常，框架仍要保证某些异常绝不重试、不跳过，某些异常一定回滚。",
+  "fixed": "装配时补上固定的不可跳过、不可重试名单，用按异常类型分类的代理包住使用者的策略；noRollback 清单之外再强制两类内部异常回滚；ChunkListener 抛错一律包成致命异常。",
+  "slot": "用 retry、noRetry、skip、noSkip、noRollback、retryPolicy、skipPolicy 填类型和策略。整个类已标记废弃。",
+  "check": "启动时：给了 retryLimit 却没给可重试异常时 Assert 抛错；名单内的异常配成可重试或可跳过会在运行时被代理盖掉，不报错。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+    472,
+    "addSpecialExceptions"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+    638,
+    "getFatalExceptionAwareProxy"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+    524,
+    "ForceRollbackForWriteSkipException"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+    386,
+    "retry"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+    716,
+    "FatalStepExecutionException"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S44",
+  "fit": "部分",
+  "gap": "这里只定哪些失败算可重试的，次数、退避和循环在别处；重点是框架名单盖过用户配置。",
+  "also": [
+   "X03/S50"
+  ],
+  "refine": "框架保底的不可重试名单"
+ }
+]

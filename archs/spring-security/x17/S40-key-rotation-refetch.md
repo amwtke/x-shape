@@ -157,7 +157,7 @@
 
 ### 骨架
 
-示意，已编译，未运行（Java 21）。服务运行中配置不会变的，规则 2、4 里比配置的部分（`config.equals`、`triedConfig`）可以省；限频那一句要改判 `triedAt != null`，只删掉 `config.equals` 会在第一次取之前空指针。回调会自动重发的，签名里带时间和编号、只办一次的写法照 [对方的通知](../../own/x8/NEW-callback-inbox.md)。
+示意，已编译，未运行（Java 21）。服务运行中配置不会变的，规则 2、4 里比配置的部分（`config.equals`、`triedConfig`）可以省；限频那一句要改判 `triedAt != null`，只删掉 `config.equals` 会在第一次取之前空指针。回调会自动重发的，签名里带时间和编号、只办一次的写法照 [对方的通知](../../own/x8/S54-callback-inbox.md)。
 
 <!-- skel -->
 ```java

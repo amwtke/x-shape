@@ -1,0 +1,22 @@
+{"unit": "V07",
+ "results": [
+  {"id": "Z01-07", "verdict": "fix", "shape": "OUT", "variant": "", "fit": "",
+   "why": "ExitStatus.java:151-209 只是两两合并：severity 按前缀分 7 档，同档时 :180 再按退出码字符串比大小；调用方除监听链、分块贡献、子流程外还有 DefaultStepExecutionAggregator.java:45 的分区汇总。最接近 X12/S22 的合并规则，但这里是开放的字符串码，不产出放行或拒绝；X13/S25 要长期挂着、可撤的约束，这里没有。",
+   "fix": {"what": "监听器、分块贡献、子流程、各分区各给一个退出结论，合成一个给流程跳转用。",
+           "fixed": "按退出码前缀定严重度（EXECUTING 最轻，依次 COMPLETED、NOOP、STOPPED、FAILED、UNKNOWN，自定义最重），取较重的码；同一档的两个码按字符串顺序取靠后的那个；描述拼接。所以业务代码起自定义码时，要按这两条比较规则取名。"}},
+  {"id": "Z02-02", "verdict": "fix", "shape": "OUT", "variant": "", "fit": "",
+   "why": "StepParserStepFactoryBean.java:217-242 先按声明内容分支，只有分块步骤那一支在 :222 调 validateFaultTolerantSettings；:519-552 是三次成对依赖检查加一个 if。过了 17 个构形：最接近 X03/S28，但没有字段行和通用解释器，跨属性约束也不属于字段行；X06/S11 的副本替换在这里没有。",
+   "fix": {"fixed": "解析期逐元素检查“恰好一个/不能并用/只能出现一次”；造对象时按填了哪些项分支，分块步骤这一支先跑 validateDependency（可声明为单向或双向依赖），通过后再决定造容错步还是简单步；其余分支造 Tasklet 步、Flow 步、Job 步或分区步。"}},
+  {"id": "Z06-06", "verdict": "ok", "shape": "OUT", "variant": "", "fit": "",
+   "why": "TaskletStep.java:259 每次步骤执行建一个信号量，:430 在业务做完后占，:385 在 afterCompletion 的 finally 里还，只护住执行记录和上下文的更新。最接近 X13/S48，但 S48 卡第 1 节把进程内互斥改一份数据的普通锁排除在外，这里也没有占不到时的办法；X05/S09 要边拿边登记归还动作，这里只有这一把锁。"},
+  {"id": "Z06-08", "verdict": "fix", "shape": "OUT", "variant": "", "fit": "",
+   "why": "SimpleJob、FlowJob.java:105-118 在组合结构里递归按名找步骤实例；StepLocator 另有集成模块的 BeanFactoryStepLocator.java:35，RemotePartitioningWorkerStepBuilder.java:217 缺省用它。最接近 X01/S02，但没有登记表和查重，查到的是步骤对象本身，不是按钥匙挑一家实现。",
+   "fix": {"what": "停止、装载配置、远程分区工作端要凭步骤名拿到步骤对象，嵌套的作业和流程也要能往里找。",
+           "slot": "作业和 StepState 实现 StepLocator 或 ListableStepLocator；集成模块的 BeanFactoryStepLocator 按名到 Bean 工厂里取，是远程分区工作端的缺省实现，可以换；持有单个步骤的实现 StepHolder（如 StepState、TaskExecutorPartitionHandler）。",
+           "gap": "StepLocator 是“按步骤名要步骤对象”的查询接口：SimpleJob、FlowJob 在自己的组合结构里递归找实例，远程分区工作端的缺省实现到 Bean 工厂里按名取。没有登记多家实现、按钥匙挑一家做事，X01 的问题对不上；工作端调用它的那段流程记在远程分区那条。"}},
+  {"id": "Z09-06", "verdict": "fix", "shape": "OUT", "variant": "", "fit": "",
+   "why": "ExecutionContextUserSupport.java:53-54 名字为空抛错、键拼成「名字.后缀」；ItemStreamSupport.java:55 只在名字仍是默认值时换成 bean 名；CompositeItemStream.java:86 重名记 warn。最接近 X15/S53，但这里不读写位置、没有续做流程，只是它的键名前提（S53 卡 R15 已收这一条）。",
+   "fix": {"fixed": "部件默认名是类短名，作为 bean 且名字仍是默认值时换成 bean 名；键拼成「名字.后缀」；组合流 open 时发现重名记一条警告。",
+           "check": "名字为空时运行时抛错；重名记一条 warn 日志后照常运行，所以保存状态的几个部件要由使用者各给一个不同的名字。",
+           "gap": "问题是「几个部件共用一份持久化状态，键怎样不撞」。X02 管部件怎么收集和按序拉起、S17 是每租户一份实例，这里不分实例只分键名；X01/S02 查重的是分发钥匙，这里的名字不用来选谁；X14 查调用场合；X15/S53 管停了以后从记下的位置接着做，键前缀只是它读写位点的前提（见 Z07-02），单独拿出来没有恢复流程。其余构形的问题不涉及键的命名空间。"}}
+ ]}

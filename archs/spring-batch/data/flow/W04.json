@@ -1,0 +1,1043 @@
+{
+ "unit": "W04",
+ "results": [
+  {
+   "id": "Z08-04",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "第一次取用时按名字查当前步骤上下文，没有才进锁再查一次、用工厂创建并存入。没有当前上下文时 getContext 直接抛异常。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/StepScope.java",
+      89,
+      112
+     ]
+    },
+    {
+     "ring": "获取并登记释放",
+     "say": "销毁回调由容器交给作用域，作用域记到当前步骤上下文上；按名字存进集合，不记取得的先后。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContext.java",
+      124,
+      129
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "装配时把标了本作用域的 bean 定义换成作用域代理。别人注入到的是代理，每次调用时才按当前上下文取真正的对象。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/BatchScopeSupport.java",
+      140,
+      152
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "步骤结束时逐个跑登记过的回调；某个抛错先记下，其余照跑，全部跑完后抛第一个。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContext.java",
+      154,
+      190
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "步骤无论成败都走到 finally 的这里：关资源的异常只记日志并记入执行记录，接着 doExecutionRelease 触发上面的回调。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+      334,
+      344
+     ]
+    }
+   ],
+   "outside": "作用域代理怎样转发调用、容器怎样生成销毁回调，在 Spring Framework 里。",
+   "missing": []
+  },
+  {
+   "id": "Z08-05",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "register 把执行压进本线程的栈，按执行对象取或建一份共享上下文，再给它的计数加一。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+      72,
+      83
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "别处代码要当前上下文时，取本线程栈顶的执行去表里查；栈空返回 null。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+      56,
+      63
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "close 走到这里：弹栈、计数减一，减到零才把上下文和计数从表里移除。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+      101,
+      112
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "执行本身结束时用 release：先跑上下文的 close（不看计数），finally 里再弹栈减计数。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/SynchronizationManagerSupport.java",
+      137,
+      147
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "分块回调每轮先登记两个上下文；回调抛错也会走 finally 退出，没做完的 ChunkContext 放回队列。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/scope/context/StepContextRepeatCallback.java",
+      57,
+      84
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-07",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "使用者在循环上下文上登记归还动作，按名字存进 HashMap 加 HashSet。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+      77,
+      83
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "每一轮模板把同一个上下文交给回调，回调在这里面使用和登记。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      349,
+      357
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "循环结束时在 finally 里先关监听器，再调 context.close；有要抛出的异常时也照样走到。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      244,
+      252
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "close 复制一份登记表逐个执行，单个抛错记下继续，全部跑完后抛第一个。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+      86,
+      125
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-08",
+   "steps": [
+    {
+     "ring": "获取并登记释放",
+     "say": "循环开始时以当前上下文为父建新上下文，并绑到本线程，盖住外层那个。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      452,
+      458
+     ]
+    },
+    {
+     "ring": "把资源交给别人用",
+     "say": "回调深处的代码不传参就能拿到当前上下文或置「提前结束」；循环外拿到 null，置标志这个方法什么也不做。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatSynchronizationManager.java",
+      40,
+      52
+     ]
+    },
+    {
+     "ring": "正常结束时释放",
+     "say": "iterate 进来先记住外层，finally 里清掉当前绑定，有外层再绑回去。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      125,
+      140
+     ]
+    },
+    {
+     "ring": "出错时释放",
+     "say": "并发模板的工作线程原本没有上下文时临时绑上，回调抛错先记下，finally 里只清掉自己绑的。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/TaskExecutorRepeatTemplate.java",
+      224,
+      247
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z13-12",
+   "steps": [
+    {
+     "ring": "取副本或暂存",
+     "say": "代理拦每次调用：没有实际事务就直接放行；本事务第一次调用时建副本、绑到事务上并登记同步，之后都作用在副本上。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+      214,
+      231
+     ]
+    },
+    {
+     "ring": "提交或切换",
+     "say": "写回时锁住原对象：非追加模式先清空再灌入副本，追加模式只合并进去。它由下一步的事务结束回调调用。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+      116,
+      133
+     ]
+    },
+    {
+     "ring": "放弃",
+     "say": "事务结束后回调：只有已提交才调写回；否则什么都不写，只解绑，副本随之丢弃。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareProxyFactory.java",
+      197,
+      205
+     ]
+    }
+   ],
+   "outside": "事务的开始、提交和回调触发在 Spring Framework 的事务管理器里。",
+   "missing": [
+    {
+     "ring": "整体校验",
+     "why": "写回之前没有校验步骤：提交与否只看事务状态，构造器是私有的，也没有可覆盖的校验点。"
+    }
+   ]
+  },
+  {
+   "id": "Z05-03",
+   "steps": [
+    {
+     "ring": "记下凭据",
+     "say": "从库里读出执行记录时，把 VERSION 一起装进内存对象，之后写回就拿它当凭据。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JobExecutionRowMapper.java",
+      74,
+      84
+     ]
+    },
+    {
+     "ring": "做",
+     "say": "写作业执行记录前先同步一次库里的版本和状态，停止中且已有结束时间的升为 STOPPED，再交给 DAO 写。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+      155,
+      164
+     ]
+    },
+    {
+     "ring": "做",
+     "say": "同步这一步：版本不同时，状态只往更靠后的方向合并，内存版本号换成库里的。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobExecutionDao.java",
+      340,
+      352
+     ]
+    },
+    {
+     "ring": "校验凭据",
+     "say": "更新语句带 VERSION 条件，改到 0 行就抛 OptimisticLockingFailureException；成功后内存版本号加一。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobExecutionDao.java",
+      275,
+      293
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "冲突后重来，以及上限",
+     "why": "这里抛出异常后没有重读重做的循环，仓库层和 DAO 里也搜不到捕获它再来一次的调用方，要不要重做由使用者决定。"
+    }
+   ]
+  },
+  {
+   "id": "Z03-09",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "步骤执行抛错时，中断类异常记 STOPPED，其余记 FAILED，写进步骤执行记录供下次启动时看。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+      385,
+      392
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "下次启动同一实例时先看上次状态：UNKNOWN 直接抛错；已完成（且不允许重跑）或已放弃返回 false，跳过且不走次数检查。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+      185,
+      199
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "数这个实例里该步骤已有的执行次数，小于 startLimit 才放行，否则抛 StartLimitExceededException。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleStepHandler.java",
+      201,
+      211
+     ]
+    }
+   ],
+   "outside": "什么时候重新提交作业由使用者或外部调度器决定。",
+   "missing": [
+    {
+     "ring": "隔多久",
+     "why": "步骤级的再次执行靠使用者重新提交作业，框架不排下一次，也就没有间隔。"
+    }
+   ]
+  },
+  {
+   "id": "Z06-14",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "装配步骤时补齐固定名单：哪些异常绝不跳过、哪些绝不重试，使用者已配的不重复加。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+      472,
+      480
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "用按异常类型分派的代理包住使用者的重试策略：名单里的类型走 NeverRetryPolicy，其余才问原策略。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+      638,
+      653
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "只有使用者给了 backOffPolicy 才设进重试模板，之后装上包好的策略。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+      601,
+      605
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "同时换掉步骤的异常处理器：非致命异常在重试没用尽前只记调试日志，用尽或致命时才交给原处理器。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/SimpleRetryExceptionHandler.java",
+      72,
+      82
+     ]
+    }
+   ],
+   "outside": "重试循环和默认的间隔行为在 spring-retry 的 RetryTemplate 里。",
+   "missing": []
+  },
+  {
+   "id": "Z07-06",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "容错开启时，读操作包成 Retryable 交给 RetryTemplate 执行；处理和整块写是同样的包法。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      913,
+      931
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "装配时定策略：给了次数或可重试异常就按它建，只给次数时对 Exception 生效；什么都没给则一次不重试。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.java",
+      460,
+      472
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "启动时把策略交给 RetryTemplate。上一步只设了次数和异常类型，间隔用 RetryPolicy 构造器的缺省。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      385,
+      388
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "读重试用尽后带累计跳过数问跳过策略：同意就通知监听器、记一次读跳过，否则抛异常让步骤失败。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      933,
+      942
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "整块写用尽且异常可跳过时进入扫描模式，仍把异常抛出回滚本事务，之后逐条在新事务里重写。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      1100,
+      1121
+     ]
+    }
+   ],
+   "outside": "重试循环、等待和缺省间隔在 Spring Framework 的 RetryTemplate 与 RetryPolicy 里。",
+   "missing": []
+  },
+  {
+   "id": "Z07-09",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "缓冲时输入块存进分块上下文，事务回滚后下一次进来拿到的还是同一批。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedTasklet.java",
+      65,
+      74
+     ]
+    },
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "写这一块时，需回滚的异常原样抛出；配成不回滚的也改抛强制回滚异常，好让下一轮定位坏条。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+      326,
+      341
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "处理按条目钥匙开带状态的重试，次数随钥匙记在重试上下文缓存里，跨事务接着数。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+      287,
+      291
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "整批钥匙一起判断时，任何一个不能再试，整批就不试。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/BatchRetryTemplate.java",
+      90,
+      102
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "只有使用者给了 backOffPolicy 才设进重试模板。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/FaultTolerantStepBuilder.java",
+      601,
+      605
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "缓冲模式下整块写试尽：异常不可跳过就抛 ExhaustedRetryException，可跳过则标记扫描、逐条写。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+      390,
+      405
+     ]
+    }
+   ],
+   "outside": "带状态重试的循环、次数缓存和退避的实现在 spring-retry 里。",
+   "missing": []
+  },
+  {
+   "id": "Z07-07",
+   "steps": [
+    {
+     "ring": "什么时候判定做不成",
+     "say": "层级策略沿 cause 链看类型能否跳过；累计数传负数只探测类别，已达上限则抛 SkipLimitExceededException。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/LimitCheckingExceptionHierarchySkipPolicy.java",
+      40,
+      53
+     ]
+    },
+    {
+     "ring": "转存到哪、带上什么",
+     "say": "处理失败且允许跳过时，先把条目和原因交给跳过监听器，再记跳过数。存到哪由监听器决定；监听器抛错则不记数。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      1034,
+      1043
+     ]
+    },
+    {
+     "ring": "转存到哪、带上什么",
+     "say": "写阶段逐条扫描时也交给监听器，随后本事务置为回滚。监听器要落库得用独立事务（接口文档写明）。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      1209,
+      1217
+     ]
+    },
+    {
+     "ring": "转存成了才处理掉原件",
+     "say": "写跳过的那条所在事务回滚后，另开事务提交检查点，这时这条才算处理过，重启不再重做。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      479,
+      488
+     ]
+    },
+    {
+     "ring": "转存不成怎么办",
+     "say": "监听器抛出的异常不会被吞：本块回滚、步骤失败；扫描中失败还会先退出扫描模式。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      802,
+      808
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "转存之后谁来管",
+     "why": "框架只回调监听器并记数，没有读取转存记录或重投的组件，后续处理由使用者安排。"
+    }
+   ]
+  },
+  {
+   "id": "Z12-04",
+   "steps": [
+    {
+     "ring": "什么时候判定做不成",
+     "say": "整批调一次 send，抛 MailSendException 时取出失败的那几封和各自的异常。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/mail/SimpleMailMessageItemWriter.java",
+      83,
+      87
+     ]
+    },
+    {
+     "ring": "转存到哪、带上什么",
+     "say": "对每个失败项调一次处置者，带上原邮件和异常；要记到哪里由使用者的处置者决定。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/mail/SimpleMailMessageItemWriter.java",
+      88,
+      90
+     ]
+    },
+    {
+     "ring": "转存成了才处理掉原件",
+     "say": "处置者都正常返回时 write 也正常返回，这一批按写成功算（这是 MimeMessage 版的同一写法）。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/mail/javamail/MimeMessageItemWriter.java",
+      95,
+      98
+     ]
+    },
+    {
+     "ring": "转存不成怎么办",
+     "say": "处置者抛错会穿出 write，后面的失败项不再回调。缺省实现就是直接抛 MailSendException。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/mail/DefaultMailErrorHandler.java",
+      41,
+      46
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "转存之后谁来管",
+     "why": "处置者之后没有框架组件读取或重投这些邮件，由使用者安排。"
+    }
+   ]
+  },
+  {
+   "id": "Z13-04",
+   "steps": [
+    {
+     "ring": "什么时候判定做不成",
+     "say": "回调抛错后模板先通知监听器，再交给异常处理器；处理器抛出的异常记入待抛列表，循环随之停下。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      266,
+      295
+     ]
+    },
+    {
+     "ring": "什么时候判定做不成",
+     "say": "按异常类型取带额度的键，在上下文里计数加一，超过额度才把原异常重新抛出；没超就吞掉继续。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/RethrowOnThresholdExceptionHandler.java",
+      76,
+      88
+     ]
+    },
+    {
+     "ring": "什么时候判定做不成",
+     "say": "简单版在装配时落额度：limit 大于 0 时可容错类型给 limit、致命类型给 0；limit 不大于 0 则不设任何额度。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/exception/SimpleLimitExceptionHandler.java",
+      46,
+      59
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "转存到哪、带上什么",
+     "why": "处理器只计数和决定抛不抛，不保存失败的那一件。"
+    },
+    {
+     "ring": "转存成了才处理掉原件",
+     "why": "没有转存这一步，也就没有以转存成功为前提的确认。"
+    },
+    {
+     "ring": "转存不成怎么办",
+     "why": "没有转存动作，不存在它失败的处置。"
+    },
+    {
+     "ring": "转存之后谁来管",
+     "why": "没有坏件记录可供后续处理。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-06",
+   "steps": [
+    {
+     "ring": "发出并记下",
+     "say": "步骤做完后，作业把步骤状态经 upgradeStatus 记到自己的执行记录上。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/SimpleJob.java",
+      132,
+      138
+     ]
+    },
+    {
+     "ring": "第二次来怎么处置",
+     "say": "再次报状态时：任一方超过 STARTED 就取较重的，否则有 COMPLETED 取 COMPLETED。退回的值被忽略，不报错。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/BatchStatus.java",
+      100,
+      109
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "取走或标记已用",
+     "why": "状态字段可以被反复上报和读取，没有一次性消费的动作。"
+    },
+    {
+     "ring": "过期怎么算",
+     "why": "状态随执行记录保存，没有期限。"
+    }
+   ]
+  },
+  {
+   "id": "Z03-10",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "第一次启动流程时，把各转移上的状态按名字收进表里。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+      274,
+      278
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "按起点分组存转移；给了比较器就按模式具体程度排序，否则按声明顺序。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+      299,
+      311
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "拿状态返回的退出码依次比模式，第一个匹配的生效；PENDING 也可匹配 STOPPED 的转移。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+      209,
+      219
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "所有走向都经这个循环：执行状态、拿退出码、求下一状态；出错先关执行器再抛。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+      149,
+      174
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "运行中匹配不到转移或指向不存在的状态，抛 FlowExecutionException。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+      221,
+      232
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "建表时缺终态直接抛错；同一处还检查空声明和指向缺失的状态。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/SimpleFlow.java",
+      315,
+      320
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-01",
+   "steps": [
+    {
+     "ring": "键从哪来",
+     "say": "只取标记为 identifying 的参数，按名字排序拼起来做 MD5，加上作业名认出同一个实例。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/DefaultJobKeyGenerator.java",
+      33,
+      46
+     ]
+    },
+    {
+     "ring": "查有没有并登记成在办（一步）",
+     "say": "先查实例；没有就校验参数，实例和第一次执行在同一个事务里建出来，create* 缺省用可序列化隔离的新事务。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+      105,
+      116
+     ]
+    },
+    {
+     "ring": "查有没有并登记成在办（一步）",
+     "say": "建实例前再查一遍，插入带 job_key；建表脚本另有 (JOB_NAME, JOB_KEY) 唯一约束。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/jdbc/JdbcJobInstanceDao.java",
+      146,
+      158
+     ]
+    },
+    {
+     "ring": "同键再来按上次的状态怎么处置",
+     "say": "有实例就看最后一次执行：仍在跑、UNKNOWN、已完成或已放弃、不可重启，分别抛对应异常。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+      126,
+      147
+     ]
+    },
+    {
+     "ring": "同键再来按上次的状态怎么处置",
+     "say": "再看各步骤状态，通过后带着上次的执行上下文新建一次执行。查状态和新建是先后两步。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+      152,
+      177
+     ]
+    },
+    {
+     "ring": "记录留多久、结果怎么落",
+     "say": "执行器拒收时把这次执行记为 FAILED 并写库。记录没有过期设置，一直留在仓库里。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+      230,
+      235
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-01",
+   "steps": [
+    {
+     "ring": "数据怎么在节点间传",
+     "say": "顺序模式下，读出的块作为返回值传给处理，处理结果再传给写，都在当前线程和同一事务里。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      768,
+      780
+     ]
+    },
+    {
+     "ring": "并行和背压",
+     "say": "并发模式下最多读一块大小的条目，逐条提交处理任务，收齐后才写；下一块要等这一块结束。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      651,
+      669
+     ]
+    },
+    {
+     "ring": "结束和失败",
+     "say": "主循环：读器报告没有更多、或被要求停止时退出；否则每块开一个事务处理。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      445,
+      456
+     ]
+    },
+    {
+     "ring": "结束和失败",
+     "say": "处理或写抛错时置回滚；扫描中的失败退出扫描，两种情况都抛 FatalStepExecutionException。进入扫描模式的那次回滚除外。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      802,
+      808
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "图怎么声明",
+     "why": "节点固定是读、处理、写三个，由使用者把三个实现交给 builder，没有节点和连线的声明。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-04",
+   "steps": [
+    {
+     "ring": "暗处建好",
+     "say": "随父容器启动，逐个工厂装载模块；重名作业在这里变成启动失败。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/AutomaticJobRegistrar.java",
+      148,
+      156
+     ]
+    },
+    {
+     "ring": "暗处建好",
+     "say": "工厂按资源类型建一个以父容器为父的子容器。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/GenericApplicationContextFactory.java",
+      62,
+      70
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "子容器建好后取出 Job 逐个登记；若建容器期间已被自动登记过，这里不再登记。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+      164,
+      186
+     ]
+    },
+    {
+     "ring": "发布：从哪一刻起可见",
+     "say": "写进映射表的那一刻起按名字可查，重名时不覆盖、抛异常。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/MapJobRegistry.java",
+      67,
+      75
+     ]
+    },
+    {
+     "ring": "使用者怎么拿到",
+     "say": "按作业名从表里取，取不到返回 null。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/MapJobRegistry.java",
+      84,
+      86
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "重载：先按记录注销旧名字、关旧容器，再装新的；不等正在跑的作业。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+      119,
+      136
+     ]
+    },
+    {
+     "ring": "撤下并释放，或建失败时怎么收",
+     "say": "停止时整批清掉：先关各子容器，再逐个注销名字。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/configuration/support/DefaultJobLoader.java",
+      102,
+      112
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z04-02",
+   "steps": [
+    {
+     "ring": "请停记在哪、怎么送到",
+     "say": "只接受 STARTING 或 STARTED：置 STOPPING、写退出状态和结束时间，写入仓库。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java",
+      333,
+      346
+     ]
+    },
+    {
+     "ring": "请停记在哪、怎么送到",
+     "say": "同进程里对正在跑的步骤调 stop；缺省实现置 terminateOnly，并直接把步骤状态写成 STOPPED。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/StoppableStep.java",
+      28,
+      33
+     ]
+    },
+    {
+     "ring": "干活的在哪里看",
+     "say": "每次写步骤记录时从库里同步作业状态，发现在停就置 terminateOnly，别的进程发来的请求靠这条送到。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+      174,
+      182
+     ]
+    },
+    {
+     "ring": "干活的在哪里看",
+     "say": "事务步骤在开事务前、提交后各检查一次中断，做事中途不查。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+      269,
+      290
+     ]
+    },
+    {
+     "ring": "看到以后怎么收尾、留下什么",
+     "say": "步骤主体返回后若带 terminateOnly，就抛 JobInterruptedException，步骤记为停止。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/AbstractStep.java",
+      249,
+      251
+     ]
+    },
+    {
+     "ring": "看到以后怎么收尾、留下什么",
+     "say": "作业层接住中断异常，状态取 STOPPED 与异常状态中较重的，记下失败异常。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/AbstractJob.java",
+      308,
+      310
+     ]
+    },
+    {
+     "ring": "停止方怎么知道停成了、等不到怎么办",
+     "say": "停止方这次写库时，因已有结束时间，STOPPING 当场升为 STOPPED；它不等执行方退出。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/SimpleJobRepository.java",
+      157,
+      164
+     ]
+    }
+   ],
+   "outside": "进程关闭信号由 JVM 发出；JobExecutionShutdownHook 要使用者自己注册。",
+   "missing": []
+  },
+  {
+   "id": "Z13-06",
+   "steps": [
+    {
+     "ring": "请停记在哪、怎么送到",
+     "say": "请停只是在上下文上置标志，只能置上不能撤；terminate 同时置 complete。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/context/RepeatContextSupport.java",
+      45,
+      58
+     ]
+    },
+    {
+     "ring": "请停记在哪、怎么送到",
+     "say": "别处代码经当前线程绑定找到上下文来置位；也可以沿父链把外层一起置上。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatSynchronizationManager.java",
+      81,
+      87
+     ]
+    },
+    {
+     "ring": "干活的在哪里看",
+     "say": "开始时和每个监听器 open 之后查一次，已置位就一轮也不做。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      157,
+      164
+     ]
+    },
+    {
+     "ring": "干活的在哪里看",
+     "say": "每轮末尾再查；回调长时间不返回就看不到标志。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      206,
+      208
+     ]
+    },
+    {
+     "ring": "干活的在哪里看",
+     "say": "查的时候沿父链向上，外层置位内层也停。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      381,
+      389
+     ]
+    },
+    {
+     "ring": "看到以后怎么收尾、留下什么",
+     "say": "退出循环后照常关监听器和上下文；只是正常结束，不留续做状态。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/RepeatTemplate.java",
+      244,
+      252
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "停止方怎么知道停成了、等不到怎么办",
+     "why": "置标志的一方没有返回值或回调可等，也没有超时升级。"
+    }
+   ]
+  }
+ ]
+}

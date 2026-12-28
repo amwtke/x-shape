@@ -34,6 +34,7 @@
 | X10 | S15 | `ReadinessState.ACCEPTING_TRAFFIC` | 所有 runners 跑完、ApplicationReadyEvent 发出之后，紧接着才发布，之前平台不会把流量路由进来。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java) |
 | X10 | S15 | `WebServerStartStopLifecycle` | 内嵌 web server 在上下文刷新末尾才启动，此前 bean 已建好，请求不会撞上半成品。 | [源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/web/servlet/context/WebServerStartStopLifecycle.java)、[文档](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-2.3-Release-Notes) |
 | X10 | S16 | `server.shutdown`、`spring.lifecycle.timeout-per-shutdown-phase` | 宽限期内拒新请求、放行在途请求；2.3 引入，3.4 起默认 graceful，宽限默认 30 秒。 | [文档](https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html)、[文档](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.4-Release-Notes) |
+| X11 | S57 | `spring.quartz.*`、`JobDetail` 与 `Trigger` bean | 部分对应：Boot 把这些 bean 登记进自动配置的 Quartz 调度器，到点执行；缺省存内存，`job-store-type=jdbc` 落库。库里已有的缺省不覆盖，改了时刻要开 `overwrite-existing-jobs`。错过了怎么办、多机谁跑是 Quartz 的事，不在 Boot。 | [文档](https://docs.spring.io/spring-boot/reference/io/quartz.html)、[源码](https://github.com/spring-projects/spring-boot/blob/v4.2.1/module/spring-boot-quartz/src/main/java/org/springframework/boot/quartz/autoconfigure/QuartzAutoConfiguration.java)、[源码](https://github.com/spring-projects/spring-framework/blob/v7.1.1/spring-context-support/src/main/java/org/springframework/scheduling/quartz/SchedulerAccessor.java) |
 | X12 | S20 | `ApplicationStartingEvent` 到 `ApplicationReadyEvent`、`ApplicationFailedEvent` | 启动走到每个阶段都发事件，由 `EventPublishingRunListener` 把回调转成事件；谁关心谁监听。 | [文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc)、[源码](https://github.com/spring-projects/spring-boot/blob/main/core/spring-boot/src/main/java/org/springframework/boot/context/event/EventPublishingRunListener.java) |
 | X12 | S43 | `EnvironmentPostProcessor` | 环境先建好、配好缺省的属性源，登记的处理器再按次序依次改同一个环境，全部跑完环境才拿去用；处理器不表决。 | [源码](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/core/spring-boot/src/main/java/org/springframework/boot/support/EnvironmentPostProcessorApplicationListener.java)、[源码](https://github.com/spring-projects/spring-boot/blob/3.5.x/spring-boot-project/spring-boot/src/main/java/org/springframework/boot/env/EnvironmentPostProcessor.java)、[文档](https://github.com/spring-projects/spring-boot/blob/main/documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/external-config.adoc) |
 | X12 | S43 | `WebServerFactoryCustomizer`、`WebServerFactoryCustomizerBeanPostProcessor` | 内置服务器的工厂先按缺省值建好，后处理器把容器里所有定制器排好序，挨个改同一个工厂，改完才用它建服务器；不写定制器照样能启动。 | [源码](https://github.com/spring-projects/spring-boot/blob/7d86639408f0a37eeb3fddb484b2dc393626a5c9/module/spring-boot-web-server/src/main/java/org/springframework/boot/web/server/WebServerFactoryCustomizerBeanPostProcessor.java) |
@@ -52,11 +53,12 @@
 - X06 先验后提交：Spring Boot 启动失败时只是关闭上下文并交给 FailureAnalyzer 报告，没有「在副本上准备、一次性替换」的机制，原候选行已删。
 - X07 重试与升级：Boot 对重试和死信只提供属性与装配，循环和转存在 Spring Framework、Spring Kafka、Spring AMQP、Pulsar 客户端或消息代理里；升级阶梯没有对应物。
 - X09 数据流图：Boot 只负责装配，数据流图在 Spring Batch、Spring Integration 等独立项目里。
-- X11 异步与延后：任务执行与调度的自动配置只是把 Framework 的机制接上，Boot 自己没有这一构形的机制。
+- X11 异步与延后：任务执行与调度的自动配置只是把 Framework 的机制接上，Boot 自己没有这一构形的机制。表里 S57 的 Quartz 一行同理，收进来是因为 Boot 给它配了自己的属性（存内存还是落库、改了时刻覆不覆盖），触发、错过和多机都在 Quartz。
 - X14 上下文契约：`spring.jpa.open-in-view` 默认开启时会在启动日志给出警告（3.5 源码确认，设置成显式值即消除），但这是对默认值的提醒，不是声明调用前提再由工具检查，原候选行已删。
 - X13 S27 与 X05 S09 等其余变体：Boot 层面没有贴切的对应物。
 - 2026-12-16 增补的变体里，没有核对到可靠对应物的有：X15 的 S33 意图日志与重放、X15 的 S34 待办标记与重做、X16 的 S36 请求期限与超时处置、X17 的 S38 未命中填充、X17 的 S39 改时通知失效、X12 的 S41 同接口套层；不硬补。
 - 2026-12-25 稍后增补的 8 个变体（S44 到 S51）里，没有核对到可靠对应物的有：X07 的 S45 熔断与回退（4.2.1 源码和参考文档里没有 Boot 自己的熔断装配或属性，只在健康检查一节建议调用方考虑用熔断）、X13 的 S47 按键限速（只见 `spring.cassandra.request.throttler` 的总速率，不分键，由 Cassandra 驱动执行）、X13 的 S51 按权重分配（只见 gRPC 客户端的 weighted_round_robin，权重按后端上报的负载动态算，分配在 grpc-java）；不硬补。
+- 2026-12-28 增补的 5 个变体（S53 到 S57）里，没有核对到可靠对应物的有：X15 的 S53 进度位点续做、X08 的 S54 幂等受理、X10 的 S55 协作式停止、X16 的 S56 代次隔离；不硬补。前三个在 Spring Batch、Spring Integration 里（见 Spring 那一页），Boot 的 `spring.batch.job.*` 只是装配；`spring.task.scheduling.*` 只配线程池、并发上限和停机等待，不算 S57。
 
 ## 核对记录
 
@@ -69,3 +71,5 @@
 2026-12-25 稍后增补 S44 到 S51 八个变体：候选 13 行（其中改挂 1 行、新增 12 行），由另一位核对者逐行打开出处核对后保留 13 行（其中改写 10 行），删除 0 行。核对所看版本：源码链接为 Spring Boot v4.2.1 标签（与本地 4.2.1 源码树逐文件一致），一处 Spring Framework 出处为 v7.1.1 标签；文档为 docs.spring.io/spring-boot 的当前版（4.2）。
 
 2026-12-27 增补 S52 对接方参数表：候选 3 行（其中改挂 0 行、新增 3 行），由另一位核对者逐行打开出处核对后保留 1 行（其中改写 1 行），删除 2 行：授权服务器客户端、SAML2 身份提供方两行和客户端登记那一行说的是同一做法，并进一行。核对所看版本：源码为 Spring Boot v4.2.1 标签（下载源码原文打开），文档为 docs.spring.io/spring-boot 的当前版（4.2）。
+
+2026-12-28 增补 S53 到 S57 五个变体：候选 1 行（其中改挂 0 行、新增 1 行），由另一位核对者逐行打开出处核对后保留 1 行（其中改写 0 行，补 1 个出处），删除 0 行。核对所看版本：源码为 Spring Boot v4.2.1 标签，一处 Spring Framework 出处为 v7.1.1 标签，文档为 docs.spring.io/spring-boot 的当前版（4.2）。

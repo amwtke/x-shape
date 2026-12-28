@@ -1,0 +1,934 @@
+{
+ "unit": "W05",
+ "results": [
+  {
+   "id": "Z03-11",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "每个子流程包成一个 FutureTask 交给执行器，子线程里先挂上作业上下文。缺省执行器是同步的，这时逐个跑完；执行器拒收直接抛异常。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+      96,
+      118
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "父线程先处理串在前面的上一层分叉（parentSplit），再按提交顺序逐个 get。这里的 get 不带超时；执行异常先收进清单，继续取下一个。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+      120,
+      139
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "全部取完以后才看异常清单，有就抛第一个。这一层没有超时和取消。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+      141,
+      143
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "没有异常才合并结论，有上一层分叉时再取两者里较重的，作为返回值交给流程引擎。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/SplitState.java",
+      145,
+      149
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "合并规则：取排序最大的那个子流程状态；一个结果都没有时是 UNKNOWN。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/job/flow/support/state/MaxValueFlowExecutionAggregator.java",
+      31,
+      36
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-12",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "步骤线程串行读，每读到一条就向执行器提交一个处理任务；工作线程先挂上步骤和作业上下文，结束时摘掉。一条都没读到就直接返回。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      650,
+      673
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "步骤线程按提交顺序逐个 get，不带超时；返回 null 的条目不进输出块。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      677,
+      684
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "全部取完后，在步骤线程、同一个事务里把整块写出，然后提交计数加一。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      686,
+      687
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "步骤线程等待时被中断：标记回滚并要求终止，对每个任务调 cancel(true)，再恢复中断标志。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      689,
+      696
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "其它异常（包括任务里抛出、由 get 带回的）：标记回滚。刚转入逐条扫描就返回，留给下一个事务；否则抛 FatalStepExecutionException。这一支里没有取消其余任务的调用。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+      697,
+      721
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/builder/ChunkOrientedStepBuilder.java",
+    424,
+    427
+   ],
+   "wrong": "「谁来拦」写「启动时只断言非空」不符：是否并发就看 taskExecutor 是否为 null（ChunkOrientedStep.java:1241-1242），没配时走串行；:616 的断言在处理每一块时执行，且进到这里时必然非空。"
+  },
+  {
+   "id": "Z07-13",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "处理器包装把委托的处理过程包成 FutureTask，任务里挂上步骤上下文，交给执行器。缺省是同步执行器，这时提交即在当前线程跑完。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemProcessor.java",
+      83,
+      97
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "交给执行器后立刻返回这个 Future 本身，它作为处理结果随块一起传给写出器。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemProcessor.java",
+      98,
+      99
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "写出器按块里的顺序逐个 get，不带超时，null 丢弃；任务抛的异常拆出原因直接抛出，后面的 Future 不再取也不取消。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemWriter.java",
+      71,
+      92
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "全部取到后，一次性交给真正的写出器。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemWriter.java",
+      94,
+      95
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemProcessor.java",
+    49,
+    52
+   ]
+  },
+  {
+   "id": "Z07-14",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "每次 write 建一份增量对象，包成 FutureTask 记进 responses 集合，交给执行器后立即返回。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+      84,
+      100
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "工作线程里：跳过超限等终局异常、以及非容错处理器的任何异常，只把增量的退出状态记成 FAILED；容错处理器的其它异常原样抛出。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+      103,
+      121
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "步骤结束时逐个 get 取回各块的增量对象，不带超时。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+      179,
+      185
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "afterStep 先把写数、写跳过、提交、回滚计数清零，再逐份累加；有一份是 FAILED 就把步骤置为 FAILED。取结果时抛异常同样按失败交。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+      129,
+      163
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z08-01",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "分发入口：先让切分器按 gridSize 切出各份步骤执行记录，再交给子类决定在哪跑。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/AbstractPartitionHandler.java",
+      43,
+      49
+     ]
+    },
+    {
+     "ring": "提交或登记请求",
+     "say": "线程池实现：每份包成任务交给执行器；被拒收的那一份直接记 FAILED 放进结果，其余照常提交。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/TaskExecutorPartitionHandler.java",
+      125,
+      144
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "按任务集合逐个 get，全部回来才返回，没有超时。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/TaskExecutorPartitionHandler.java",
+      146,
+      150
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "管理步骤拿到结果后，补上历次已成功的同名份，再交给汇总器，只汇总这一次。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+      118,
+      129
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "缺省汇总器：状态取更严重的，退出状态合并，各项计数相加。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/support/DefaultStepExecutionAggregator.java",
+      42,
+      54
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "汇总后的状态不成功就抛 JobExecutionException，管理步骤失败。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/partition/PartitionStep.java",
+      132,
+      134
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-02",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "在途数超过上限时先收应答腾位置；然后发出一块，已发计数加一。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      107,
+      125
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "从本作业实例的队列取一条应答，取到就存起来、已收计数加一，失败应答抛异常。接收超时为负时一直阻塞；到时没取到则什么也不做。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      247,
+      277
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "收尾循环：直到在途为 0 或次数用完。每轮不论收没收到都算一次；中途失败只记下最后一个，收完其余再抛。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      217,
+      238
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "只有步骤状态为 COMPLETED 才收尾。无论收尾成败，finally 里都把收到的增量并入步骤记录；超时则步骤记 FAILED。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      137,
+      176
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "并入时用 poll 把应答从本地队列取空，同一条增量不会被取出两次。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      323,
+      333
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-04",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "分块侧：步骤开始前就按作业实例号建好自己的应答队列。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      128,
+      134
+     ]
+    },
+    {
+     "ring": "提交或登记请求",
+     "say": "分片侧：发请求前按「作业执行号:步骤名」建一个容量为 1 的队列；走轮询仓库时不建。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      236,
+      240
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "分块侧：共享通道上的应答按作业实例号放进对应队列，没有队列就现建；不带实例号的只记警告。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      406,
+      416
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "分片侧：按关联号找队列，找不到（没人在等）就记警告丢弃。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      129,
+      138
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "分块侧的等待者只从自己键的队列取，取走即从队列移除。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      247,
+      256
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "分片侧在自己的队列上等一条聚合结果；接收超时为负时一直等。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      322,
+      324
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "分片侧等不到就抛 MessageTimeoutException。分块侧取不到则不抛异常，由外层按次数处理。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      326,
+      332
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "分块侧关闭时摘掉本实例的队列，并清零计数；分片侧在发送和等待外层的 finally 里摘（260 到 262 行）。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+      178,
+      182
+     ]
+    }
+   ],
+   "outside": "消息的传输和投递在消息中间件与 Spring Integration 通道里。",
+   "missing": []
+  },
+  {
+   "id": "Z14-05",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "装配时把请求通道接到处理器上，处理器的返回值送往应答通道。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/RemoteChunkingWorkerBuilder.java",
+      107,
+      110
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "跳过超限等终局异常、以及非容错处理器的任何异常，转成失败原因返回；容错处理器的其它异常原样抛出，这次不产生应答。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkProcessorChunkRequestHandler.java",
+      96,
+      113
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "按有没有失败原因造成功或失败应答，带上请求的序号、作业实例号和增量计数，作为返回值发出。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkProcessorChunkRequestHandler.java",
+      70,
+      82
+     ]
+    }
+   ],
+   "outside": "请求的投递、异常后的重投在消息中间件和 Spring Integration 里。",
+   "missing": [
+    {
+     "ring": "交给等的人，只交一次",
+     "why": "工作端只返回一条应答，这里没有等结果的人；按键分发和交给等待者在管理端（ChunkMessageChannelItemWriter）。"
+    }
+   ]
+  },
+  {
+   "id": "Z14-06",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "每份发一条请求，带步骤名、执行号、序号、总数和关联号；全部发完才开始收，按启动时定的方式走其中一路。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      243,
+      251
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "应答通道方式：装配时接一个聚合流，把各工作端的回复聚成一条再送到应答通道。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/RemotePartitioningManagerStepBuilder.java",
+      185,
+      194
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "轮询方式：每隔一段时间查仓库，先数在跑的份数（仓库不支持就改为加载整个作业执行），全部不在跑才返回结果。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      292,
+      306
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "应答通道方式下，父线程从本次的队列取那一条聚合结果；接收超时内没等到就抛 MessageTimeoutException。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      321,
+      335
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "轮询方式的超时在这里：timeout 非负才限时，缺省 -1 一直等。超时只是父线程不再等，这里不向工作端发取消。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      309,
+      317
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "不论成败，finally 里摘掉本次的等待队列，之后到的回复会被记警告丢弃。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+      260,
+      262
+     ]
+    }
+   ],
+   "outside": "请求投递和回复聚合的实现在消息中间件与 Spring Integration 里。",
+   "missing": []
+  },
+  {
+   "id": "Z14-08",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "先在仓库里建一条工作步骤执行记录（带上本地步骤的执行上下文），再把步骤名和执行号发出去。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+      85,
+      91
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "结果不走消息：发起方按间隔查仓库里那条记录，直到状态不再是在跑。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+      101,
+      112
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "timeout 非负才限时，缺省 -1 一直等；超时异常向外抛出，这里不向工作端发取消。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+      113,
+      118
+     ]
+    },
+    {
+     "ring": "交给等的人，只交一次",
+     "say": "等到后把执行上下文、状态和退出状态抄回本地步骤记录。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+      95,
+      97
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-09",
+   "steps": [
+    {
+     "ring": "提交或登记请求",
+     "say": "收到请求后按执行号取记录、按步骤名找步骤；任一找不到就直接抛异常，不返回执行记录。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+      51,
+      61
+     ]
+    },
+    {
+     "ring": "超时、取消或出错怎么交",
+     "say": "执行步骤：中断异常记 STOPPED，其它任何异常记进失败清单并置 FAILED，都不再往外抛。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+      63,
+      74
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "没配应答通道时用 NullChannel 丢弃返回值，管理端要靠轮询仓库得知结果。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/RemotePartitioningWorkerStepBuilder.java",
+      221,
+      227
+     ]
+    },
+    {
+     "ring": "结果从哪条路回来",
+     "say": "装配：请求通道接到处理器，返回的执行记录送往应答通道。",
+     "cite": [
+      "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/RemotePartitioningWorkerStepBuilder.java",
+      233,
+      236
+     ]
+    }
+   ],
+   "outside": "请求投递和重投在消息中间件与 Spring Integration 里。",
+   "missing": [
+    {
+     "ring": "交给等的人，只交一次",
+     "why": "工作端只把执行记录作为返回值发出，这里没有等结果的人；等待和认领在管理端（MessageChannelPartitionHandler 或 RemoteStep）。"
+    }
+   ]
+  },
+  {
+   "id": "Z06-05",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "每一批开头从步骤执行记录建一个增量对象。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+      396,
+      400
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "业务只在增量对象上记数，这时步骤执行记录还没有变。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepContribution.java",
+      70,
+      95
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "边界是业务执行完、事务提交之前：finally 里先拿锁，再并入增量，业务抛错也走这里。拿锁被中断只标记停止，仍继续并入。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+      423,
+      447
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "并入动作写死：各项计数累加，退出状态合并。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/StepExecution.java",
+      314,
+      322
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "事务最终没有提交时：如果步骤记录已经更新过，就换回批前的副本，明确回滚的再记一次回滚。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+      360,
+      372
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-11",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "读出错且可跳过：计数加一，把异常记在块上，接着读下一条，这时不调监听器。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProvider.java",
+      84,
+      105
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "处理重试耗尽后可跳过：条目和异常从块里移到跳过清单。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+      270,
+      275
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "一批的固定次序：处理与写，然后读跳过的回调，两者都在步骤事务里。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedTasklet.java",
+      73,
+      74
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "写（含重试）正常走完才调到这里（428 行）：先发处理跳过，再发写跳过，发完清空两份清单。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+      432,
+      457
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "读跳过在这里逐个回调。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProvider.java",
+      110,
+      119
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "监听器抛运行时异常就包成 SkipListenerFailedException 抛出。写调用抛出异常时到不了统一回调，记下的跳过这一轮不发。",
+     "cite": [
+      "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+      465,
+      472
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "slot": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/listener/SkipListener.java",
+    42,
+    63
+   ],
+   "wrong": "流程总述说处理的跳过在写完成后统一回调，有一支不是：处理器异常属于不回滚且可跳过时当场调 onSkipInProcess，依据 FaultTolerantChunkProcessor.java:240-247。"
+  },
+  {
+   "id": "Z10-09",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "没有事务就直接写；有事务只把条目加进绑在事务上的缓冲。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+      196,
+      207
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "首次绑缓冲时登记的事务同步：提交前由事务管理器回调，只读事务不写。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+      302,
+      311
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "按构造时选的模式批量插入、删除或覆盖插入；空缓冲不做事。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+      214,
+      222
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "事务结束（提交或回滚）都解绑缓冲。回滚时不经过提交前回调，缓冲里的内容就丢掉了。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+      313,
+      318
+     ]
+    }
+   ],
+   "outside": "提交前和结束后的回调由 Spring 事务管理器触发。",
+   "missing": []
+  },
+  {
+   "id": "Z13-11",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "没有事务直接写通道；有事务只追加到事务绑定的缓冲。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+      183,
+      200
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "关闭也推后：事务里缓冲非空时只记一个「待关闭」标记。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+      165,
+      174
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "事务同步的提交前回调：只读事务不写；写出失败包成 FlushFailedException 让提交失败。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+      92,
+      102
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "整个缓冲一次写进通道，写的字节数不足就抛异常；可选强制落盘，有待关闭标记再调关闭回调。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+      104,
+      122
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "事务结束后，不论结果都清掉绑定。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+      87,
+      90
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "清掉缓冲和待关闭两个绑定。回滚时缓冲内容就此丢弃。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/support/transaction/TransactionAwareBufferedWriter.java",
+      124,
+      131
+     ]
+    }
+   ],
+   "outside": "提交前和结束后的回调由 Spring 事务管理器触发。",
+   "missing": []
+  },
+  {
+   "id": "R12+1",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "页眉回调只有一个槽位，后设置的替换先设置的。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      183,
+      185
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "页脚回调同样只有一个。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      193,
+      195
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "open 时，输出状态还没初始化才走打开逻辑。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      287,
+      289
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "页眉：只在位点为 0 且非追加时调，回调直接往写出器里写，之后框架补一个换行；IOException 包成 ItemStreamException。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      304,
+      314
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "页脚：close 时设了回调就调一次，然后 flush。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      252,
+      255
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "页脚抛 IOException 时包装后抛出；finally 里照样关流，并按配置删掉没有写过数据行的文件。回调没有返回值。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+      257,
+      271
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z12-06",
+   "steps": [
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "页眉回调只有一个槽位。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/xml/StaxEventItemWriter.java",
+      190,
+      192
+     ]
+    },
+    {
+     "ring": "回调怎么收集、谁先谁后",
+     "say": "页脚回调同样只有一个。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/xml/StaxEventItemWriter.java",
+      199,
+      201
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "打开时只在起始位点为 0 才调页眉回调，并记下回调开了没闭合的元素；IOException 包成 ItemStreamException。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/xml/StaxEventItemWriter.java",
+      413,
+      425
+     ]
+    },
+    {
+     "ring": "主流程在哪个点调用",
+     "say": "关闭写出器时把页脚回调交给输出状态去调。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/xml/StaxEventItemWriter.java",
+      589,
+      609
+     ]
+    },
+    {
+     "ring": "逐个调用、结果怎么传下去",
+     "say": "先调页脚回调，再写根结束标签。重启过且页眉有未闭合元素时，换一个能补写结束标签的包装写出器给回调。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/xml/StaxEventItemWriter.java",
+      820,
+      831
+     ]
+    },
+    {
+     "ring": "返回空或出错怎么办",
+     "say": "页脚或结束标签出错时抛 ItemStreamException。回调没有返回值。",
+     "cite": [
+      "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/xml/StaxEventItemWriter.java",
+      832,
+      837
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

@@ -1,0 +1,342 @@
+[
+ {
+  "id": "Z10-01",
+  "name": "游标读取固定流程（AbstractCursorItemReader）",
+  "what": "开一条连接和一个游标，整个步骤里逐行读，关的时候按固定顺序归还；重启时把游标挪到上次读到的行。",
+  "fixed": "doOpen 取连接、按配置改自动提交、调 openCursor；doRead 移一行、调 readCursor、核对游标位置没被别处挪过；doClose 关结果集、调 cleanupOnClose、还原自动提交、归还连接；jumpToItem 逐行跳过或用 absolute。",
+  "slot": "子类覆盖 openCursor、readCursor、cleanupOnClose、getSql（自带 JdbcCursorItemReader、StoredProcedureItemReader）；JDBC 版再给 SQL、RowMapper、PreparedStatementSetter。",
+  "check": "编译器要求实现抽象方法；重复打开、未打开就读在运行时抛异常；行号对不上时 verifyCursorPosition 抛异常（可关）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+    414,
+    "doOpen"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+    451,
+    "openCursor"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+    469,
+    "verifyCursorPosition"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcCursorItemReader.java",
+    112,
+    "openCursor"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里，子类只填其中几步，不是登记进来的清单；没有撤销。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-02",
+  "name": "分页读取固定流程（AbstractPagingItemReader、AbstractPaginatedDataItemReader、RepositoryItemReader）",
+  "what": "一次取一页，逐条交出去；取页失败时把已加的读取计数退回，下次重读同一页；重启时按条数算出页号和页内位置。",
+  "fixed": "doRead 持锁：当前页用完就调取页钩子，抛异常则计数减一、页号不进；成功才页号加一；jumpToItem 用整除和取余定位；doClose 清零。JPA 版每页单独开事务。",
+  "slot": "子类实现 doReadPage / doPageRead（JDBC、JPA、Mongo、Pageable 函数）；RepositoryItemReader 自带一份同样的流程，按方法名调仓库方法。",
+  "check": "编译器要求实现取页方法；pageSize 不大于 0 在启动或设值时断言失败（RepositoryItemReader 在 afterPropertiesSet）；排序是否稳定没有检查。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractPagingItemReader.java",
+    96,
+    "doRead"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractPagingItemReader.java",
+    114,
+    "setCurrentItemCount"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractPagingItemReader.java",
+    139,
+    "doReadPage"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/AbstractPaginatedDataItemReader.java",
+    97,
+    "doPageRead"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/RepositoryItemReader.java",
+    258,
+    "doPageRead"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "只有取页一步可换，步骤写死、不登记、无撤销；要紧的规则是「取页失败不推进位置」，P01 的卡没有讲可重读的游标位置。",
+  "also": [],
+  "refine": "可细分出「按页号偏移分页」和「按排序键续页」两种"
+ },
+ {
+  "id": "Z10-03",
+  "name": "按排序键续页与断点续读（JdbcPagingItemReader 的 start.after）",
+  "what": "不按偏移量翻页，记住上一页最后一行的排序键值，下一页取比它大的；键值随步骤上下文存下，重启后从那里继续。",
+  "fixed": "取页时记下每行的排序键值；update 时页读完就存本页末键，页读到一半存上一页末键（配合条数在页内跳过）；open 时读回；第一页和后续页用两条 SQL。",
+  "slot": "使用者给排序键和升降序（Map<String,Order>），由 PagingQueryProvider 生成带「键大于上次值」条件的 SQL；saveState 可关。",
+  "check": "启动时 init 断言排序键非空；排序键必须唯一只写在注释里，无人检查（不唯一会漏行或重行）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+    249,
+    "START_AFTER_VALUE"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+    266,
+    "START_AFTER_VALUE"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcPagingItemReader.java",
+    354,
+    "getSortKeys"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/SqlPagingQueryUtils.java",
+    211,
+    "buildSortConditions"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/AbstractSqlPagingQueryProvider.java",
+    141,
+    "setSortKeys"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S33 记意图、S34 记可能没做完的对象、S35 只存期望；这里存的是「做到哪儿」的进度键，回来从下一条接着读，三张卡都没有进度检查点，也没有「位置要和已提交的数据一起存」这条规则。",
+  "also": [],
+  "refine": "断点检查点：按偏移量记、按排序键记"
+ },
+ {
+  "id": "Z10-04",
+  "name": "按数据库类型选分页方言（PagingQueryProvider）",
+  "what": "同一套分页读取，各数据库取前 N 行的写法不同；每种库一个实现，启动时按库类型挑一个。",
+  "fixed": "init 校验子句和排序键、判定占位符风格；读取器只调 generateFirstPageQuery / generateRemainingPagesQuery；SqlPagingQueryProviderFactoryBean 和 JdbcPagingItemReaderBuilder 按 DatabaseType 挑实现。",
+  "slot": "继承 AbstractSqlPagingQueryProvider 覆盖两个生成方法，用 SqlPagingQueryUtils 拼 SQL；自带十几种方言；也可直接把自己的实现交给读取器构造器。",
+  "check": "启动时断言必填子句、不许混用两种占位符、库类型认不出来就报错；生成的 SQL 对不对到运行时才知道。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/PagingQueryProvider.java",
+    33,
+    "generateFirstPageQuery"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/SqlPagingQueryProviderFactoryBean.java",
+    157,
+    "providers"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/builder/JdbcPagingItemReaderBuilder.java",
+    340,
+    "switch"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/MySqlPagingQueryProvider.java",
+    22,
+    "generateFirstPageQuery"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-05",
+  "name": "按数据库类型造主键自增器（DataFieldMaxValueIncrementerFactory）",
+  "what": "取下一个主键号的办法各库不同（序列、自增列表），按库类型名造出对应的自增器。",
+  "fixed": "调用方给库类型和名字，工厂返回 DataFieldMaxValueIncrementer；另给出支持哪些类型的查询。",
+  "slot": "实现 DataFieldMaxValueIncrementerFactory 换掉默认工厂；默认工厂内部是一串 if，Sqlite 的自增器由本框架补写。",
+  "check": "类型名不在枚举里时 valueOf 抛异常；不支持的类型运行时抛 IllegalArgumentException。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/DataFieldMaxValueIncrementerFactory.java",
+    28,
+    "getIncrementer"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/DefaultDataFieldMaxValueIncrementerFactory.java",
+    77,
+    "getIncrementer"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/support/SqliteMaxValueIncrementer.java",
+    33,
+    "getNextKey"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "加一种库要换整个工厂，默认实现是写死的 if 链，没有登记表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-06",
+  "name": "批量写库的参数映射两路（JdbcBatchItemWriter）",
+  "what": "一批数据一次批量执行一条 SQL；把一条数据变成参数的办法由使用者给，按 SQL 占位符风格走两条路之一。",
+  "fixed": "afterPropertiesSet 数占位符定路子；write 逐条映射、batchUpdate；assertUpdates 开着时任一条更新 0 行就报错并指出第几条；最后调 processUpdateCounts。",
+  "slot": "「?」占位给 ItemPreparedStatementSetter（自带 ColumnMap 版）；命名占位给 ItemSqlParameterSourceProvider（自带 BeanProperty 版），Map 数据可不给；子类可覆盖 processUpdateCounts。",
+  "check": "启动时拦：缺 SQL、混用占位符、用「?」却没给 setter；命名占位且数据不是 Map 却没给 provider 不拦，运行时空指针。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcBatchItemWriter.java",
+    136,
+    "countParameterPlaceholders"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcBatchItemWriter.java",
+    170,
+    "createSqlParameterSource"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcBatchItemWriter.java",
+    179,
+    "setValues"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JdbcBatchItemWriter.java",
+    186,
+    "assertUpdates"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/ItemPreparedStatementSetter.java",
+    29,
+    "setValues"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-07",
+  "name": "JPA 查询提供者（JpaQueryProvider）",
+  "what": "简单查询写字符串；要用命名查询、原生 SQL 或代码拼查询时，换一个提供者造 Query。",
+  "fixed": "读取器打开时建 EntityManager 注入提供者，读时调 createQuery，再套参数和提示；没给提供者就用 queryString。",
+  "slot": "实现 JpaQueryProvider 或继承 AbstractJpaQueryProvider；自带命名查询和原生查询两种。",
+  "check": "启动时：提供者和 queryString 都没有就断言失败；自带提供者在 afterPropertiesSet 查必填项（要作为 bean 才会调）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/orm/JpaQueryProvider.java",
+    28,
+    "createQuery"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JpaCursorItemReader.java",
+    130,
+    "setEntityManager"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/JpaPagingItemReader.java",
+    267,
+    "createQuery"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/orm/JpaNamedQueryProvider.java",
+    30,
+    "createQuery"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-08",
+  "name": "跨事务保住游标连接（ExtendedConnectionDataSourceProxy）",
+  "what": "游标要跨多次提交一直开着，同时同一步骤里别处取连接、关连接照常；在 DataSource 外包一层，把指定连接的 close 压住。",
+  "fixed": "代理 getConnection 返回拦 close 的连接代理；游标读取器打开时 startCloseSuppression、关闭时 stopCloseSuppression；被压住的连接第一次再借时原样给回。",
+  "slot": "把自己的 DataSource 包进代理，并设读取器 useSharedExtendedConnection=true。",
+  "check": "开关开着而 DataSource 不是这个代理时打开即抛异常；事务里是否另有人直接用原 DataSource 无人检查。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/ExtendedConnectionDataSourceProxy.java",
+    166,
+    "getConnection"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/ExtendedConnectionDataSourceProxy.java",
+    137,
+    "startCloseSuppression"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/ExtendedConnectionDataSourceProxy.java",
+    273,
+    "shouldClose"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/database/AbstractCursorItemReader.java",
+    433,
+    "startCloseSuppression"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-09",
+  "name": "写入攒到提交前一次做（MongoItemWriter）",
+  "what": "有事务时写调用只进缓冲区，提交前统一批量写；事务回滚就什么都没写出去。",
+  "fixed": "write 发现有事务就把数据加进绑定在事务上的缓冲；首次绑定时登记事务同步：beforeCommit 非只读才写，afterCompletion 解绑；没有事务直接写。",
+  "slot": "使用者选 Mode（插入、覆盖插入、删除）和主键字段；子类可覆盖 doWrite。",
+  "check": "无检查；写错误在提交时抛出，步骤的跳过和重试管不到（只写在注释里）。",
+  "anchors": [
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+    203,
+    "getCurrentBuffer"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+    301,
+    "registerSynchronization"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+    303,
+    "beforeCommit"
+   ],
+   [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/MongoItemWriter.java",
+    214,
+    "doWrite"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

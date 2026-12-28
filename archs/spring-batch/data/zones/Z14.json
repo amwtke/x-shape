@@ -1,0 +1,341 @@
+[
+ {
+  "id": "Z14-01",
+  "name": "远程分块的在途请求上限（ChunkMessageChannelItemWriter.write）",
+  "what": "管理端发块比工作端处理快时，限住发出去还没回音的块数，超了就先收应答再发。",
+  "fixed": "每次写之前，只要在途数（已发减已收）大于 throttleLimit，就先取一条应答；发出后在途数加一，收到应答后算归还。",
+  "slot": "使用者只给上限：builder 的 throttleLimit(n) 或 setThrottleLimit，缺省 6。",
+  "check": "启动时：builder 断言 throttleLimit 大于 0；直接用 setter 不查。运行时：某次等应答超时只是再循环，写阶段没有总次数或总时限。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    110,
+    "throttleLimit"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    121,
+    "incrementExpected"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/RemoteChunkingManagerBuilder.java",
+    165,
+    "throttleLimit"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "名额是已发和已收两个计数之差，以应答到达归还；写阶段等应答的循环没有总次数或总时限，照 S48 第 3 条自己写时要给这个等待加总时限；比较用的是大于，在途最多到 throttleLimit 加一。",
+  "also": [],
+  "refine": "单线程派发者用收结果来腾名额（发和收在同一个线程）"
+ },
+ {
+  "id": "Z14-02",
+  "name": "远程分块的收尾汇合（waitForResults 与 StepContributionSource）",
+  "what": "块分头发给工作端做，步骤结束前要等齐全部应答，把各块的计数合进步骤结果。",
+  "fixed": "afterStep 在步骤正常走完时循环收应答，直到在途为 0 或次数用完；中途有失败先记下、继续收完其余的，最后再抛；收到的计数清零后逐条累加；超时则步骤记失败。",
+  "slot": "工作端的结果由 ChunkResponse 带回；maxWaitTimeouts 定收尾最多等几轮；取计数的一方实现 StepContributionSource。",
+  "check": "运行时：应答标记失败就抛 AsynchronousFailureException；超时把步骤置为 FAILED；maxWaitTimeouts 只在 builder 里断言大于 0。重投递的应答只记日志和计数。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    145,
+    "waitForResults"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    224,
+    "maxCount"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    201,
+    "getStepContributions"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/StepContributionSource.java",
+    27,
+    "getStepContributions"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "和 S18 的差别：不是一个请求恰好回调一次，而是一批未决请求只记已发、已收两个数，在步骤边界等齐并汇总成一个结论；不按序号认应答，不能保证每块只记一次。和 S19 的差别：兑现的不是自己记下的动作，而是别人做的结果。",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": "分头做、边界处汇合：失败先记下、收完其余再报"
+ },
+ {
+  "id": "Z14-03",
+  "name": "在途块数写进检查点，重启先收完积压（update 与 open）",
+  "what": "管理端中途停了，重启后要知道还有几块发出去没回音，先收完再继续。",
+  "fixed": "每次更新检查点时存已发数和已收数；重新打开时若检查点里有这两个数就恢复，并先等齐积压，等不齐抛异常不让步骤开始。",
+  "slot": "使用者不填代码；靠步骤的 ExecutionContext 持久化，和可靠的消息通道保住应答。",
+  "check": "启动时（步骤打开时）：等不齐抛 ItemStreamException。通道是否持久没有人查。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    186,
+    "EXPECTED"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    188,
+    "waitForResults"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    196,
+    "EXPECTED"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "只记在途的数量，不记每块内容，不能重发也不能重做，只能等原来的应答到达；S33 要记下意图并重放，S34 要按标记重做，这里两样都没有。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-04",
+  "name": "共享应答通道按键分给等的人（ReplyRouter 与 pendingReplies）",
+  "what": "多个同时运行的作业或步骤共用一个应答通道，应答要交到发请求的那一个手里。",
+  "fixed": "每个应答通道只订阅一次；应答按键（分块用作业实例号，分片用关联号）放进该键的阻塞队列，等的人只从自己的队列取；用完摘掉；对不上的记警告丢弃。",
+  "slot": "使用者只给应答通道；键由框架在请求里放好，工作端要原样带回。",
+  "check": "运行时：应答没有键或键没人等，只记警告。工作端没带回键没有别的检查。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    391,
+    "subscribe"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java",
+    411,
+    "queueFor"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    130,
+    "CORRELATION_ID"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    239,
+    "pendingReplies"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "只做把应答送回发起方这一半：队列是等待处，不是回调；不保证恰好一次；分块那份按作业实例分键，不按单个请求。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-05",
+  "name": "远程分块工作端：处理一块、回一条应答（ChunkRequestHandler）",
+  "what": "工作端收到一块数据，处理完把成败和计数回给管理端。",
+  "fixed": "取请求里的 StepContribution，交给 ChunkProcessor；成功回成功应答，跳过超限等终局异常回失败应答；容错处理器抛的其它异常原样抛出，交给消息中间件重投。",
+  "slot": "使用者给 ItemProcessor 和 ItemWriter（RemoteChunkingWorkerBuilder），或直接给 ChunkProcessor。",
+  "check": "启动时：缺 ChunkProcessor、writer 或通道时断言失败。重投能不能安全重做没有检查。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkProcessorChunkRequestHandler.java",
+    64,
+    "handle"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkProcessorChunkRequestHandler.java",
+    75,
+    "ChunkResponse"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkProcessorChunkRequestHandler.java",
+    104,
+    "FaultTolerantChunkProcessor"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkRequestHandler.java",
+    31,
+    "handle"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/RemoteChunkingWorkerBuilder.java",
+    108,
+    "handle"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "抛出去重投的那一支当次没有应答，要靠中间件；异常怎么分两类是写死的。",
+  "also": [
+   "X07/S44"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-06",
+  "name": "远程分片管理端：分发分片、收齐结果（MessageChannelPartitionHandler）",
+  "what": "一个步骤切成多个分片交给远程工作端，全部回来后才算完。",
+  "fixed": "每个分片发一条请求（只带步骤名和执行号，带序号、总数、关联号）；发完后按启动时定的办法收结果：应答通道聚合一次收齐，或轮询仓库；结束摘掉等待队列。",
+  "slot": "使用者给工作步骤名、发送模板，以及应答通道或 JobRepository；切分在基类 AbstractPartitionHandler 和别处的 StepExecutionSplitter。",
+  "check": "启动时：缺步骤名或发送模板断言失败；builder 不许再设 partitionHandler（抛异常）。运行时：应答超时抛 MessageTimeoutException。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    244,
+    "partitionStepExecutions"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    250,
+    "send"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    199,
+    "aggregate"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    113,
+    "pollRepositoryForResults"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/RemotePartitioningManagerStepBuilder.java",
+    278,
+    "partitionHandler"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "和 S18 的差别：一次扇出多个请求，要全部回来才交一次结果，没有单个请求的回调，部分失败由上层聚合器（别的分区）定结论；S18 只讲一个请求。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": "固定份数扇出后汇合；收结果的办法启动时二选一"
+ },
+ {
+  "id": "Z14-07",
+  "name": "轮询共享仓库等远程执行结束（pollReplies 与 RemoteStep）",
+  "what": "不靠应答消息，直接查作业仓库里的状态，直到远程那边不在运行。",
+  "fixed": "按固定间隔轮询；还有在跑的返回空继续等，都结束了交回执行记录；设了 timeout 就最多等这么久。",
+  "slot": "使用者给轮询间隔和总时限；缺省间隔 10 秒，不设总时限。",
+  "check": "运行时：超时从 Future.get 抛出；builder 断言间隔大于 0；缺省一直等。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    309,
+    "DirectPoller"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/MessageChannelPartitionHandler.java",
+    313,
+    "timeout"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+    101,
+    "DirectPoller"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+    104,
+    "isRunning"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/RemotePartitioningManagerStepBuilder.java",
+    144,
+    "timeout"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S36",
+  "fit": "部分",
+  "gap": "只有总时限，没有到点处置回调：超时只是抛出，远程的执行不取消、状态不改；完成靠轮询发现；缺省没有期限。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-08",
+  "name": "远程步骤代理：状态放仓库、消息只带编号（RemoteStep）",
+  "what": "把一个步骤放到另一个进程执行，本地步骤照常出现在作业里。",
+  "fixed": "在仓库里建工作步骤执行记录，只发步骤名和执行号；等它结束后把执行上下文、状态、退出状态抄回本地步骤。",
+  "slot": "使用者给远程步骤名、发送模板和通道。",
+  "check": "运行时：工作端找不到执行记录或步骤抛异常；两边是否共用一个仓库、名字对不对，启动时不查。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+    85,
+    "createStepExecution"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+    91,
+    "convertAndSend"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/remote/RemoteStep.java",
+    96,
+    "upgradeStatus"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "没有回调，发起方自己轮询等；请求对象只是编号，事情的内容和结果都在仓库里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-09",
+  "name": "远程步骤工作端：按编号取执行、按名取步骤、总是交回状态（StepExecutionRequestHandler）",
+  "what": "工作端收到请求后找到执行记录和步骤，执行完把结果交回。",
+  "fixed": "按执行号取记录，按步骤名经 StepLocator 取步骤并执行；停止异常记 STOPPED，其它异常记进失败清单并置 FAILED；两种都照常返回执行记录。",
+  "slot": "步骤按 bean 名登记，查找办法可换 StepLocator（缺省 BeanFactoryStepLocator）。",
+  "check": "运行时：找不到记录或步骤抛 RuntimeException，这时没有应答。",
+  "anchors": [
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+    52,
+    "getStepExecution"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+    58,
+    "getStep"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/StepExecutionRequestHandler.java",
+    72,
+    "setStatus"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/BeanFactoryStepLocator.java",
+    36,
+    "getBean"
+   ],
+   [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/partition/RemotePartitioningWorkerStepBuilder.java",
+    231,
+    "setStepLocator"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "业务异常会变成结果交回，但找不到记录或步骤时直接抛出、没有应答；不防同一请求被重投后再执行（要看步骤自身和仓库）。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ }
+]

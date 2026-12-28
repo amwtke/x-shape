@@ -58,12 +58,15 @@
 |  | 规格卡以外的新写法 | — | 1 |  |
 | [X08 状态机](x8/README.md) | P02 statemachine 审批流状态机 | — | 1 | [timed-breaker](x8/P02-timed-breaker.md) |
 |  | S42 一次性凭据（One-Time Credential） | — | — |  |
+|  | S54 幂等受理（Idempotent Receipt） | — | 1 |  |
 | [X09 数据流图](x9/README.md) | P03 pipeliner 流式数据流图 | — | 1 |  |
 | [X10 发布与下线](x10/README.md) | S15 两段式生命周期（Two-phase Lifecycle） | — | 6 | [register-after-ready](x10/S15-register-after-ready.md) |
 |  | S16 关闸排空（Gate and Drain） | 1 | 1 | [pause-one-consumer](x10/S16-pause-one-consumer.md)、[swap-after-in-flight](x10/S16-swap-after-in-flight.md) |
+|  | S55 协作式停止（Cooperative Stop） | — | — |  |
 | [X11 异步与延后](x11/README.md) | S18 请求对象与完成回调（Request Object + Completion） | — | 1 |  |
 |  | S19 边界兑现（Settle at the Boundary） | 1 | 2 | [handover-early-objects](x11/S19-handover-early-objects.md)、[rewrite-before-send](x11/S19-rewrite-before-send.md) |
 |  | S21 事件位与单消费者（Event Bits + Single Consumer） | — | — |  |
+|  | S57 按时刻表触发（Schedule Trigger） | — | — |  |
 | [X12 钩子](x12/README.md) | S20 事件通知链（Notifier Chain） | 2 | 18 | [send-result](x12/S20-send-result.md)、[task-lifecycle](x12/S20-task-lifecycle.md) |
 |  | S22 钩子点与裁决栈（Hook Points and Verdict Stack） | 2 | 2 | [claimants-all-pass](x12/S22-claimants-all-pass.md)、[fail-or-skip](x12/S22-fail-or-skip.md) |
 |  | S41 同接口套层（Same-Interface Wrapper Stack） | 2 | 12 | [merged-filter-chain](x12/S41-merged-filter-chain.md)、[narrowing-layers](x12/S41-narrowing-layers.md) |
@@ -80,14 +83,16 @@
 | [X15 恢复与对账](x15/README.md) | S33 意图日志与重放（Intent Log and Replay） | — | — |  |
 |  | S34 待办标记与重做（Dirty Mark and Redo） | — | — |  |
 |  | S35 期望状态对账（Desired-State Reconcile） | — | 2 | [ensure-external-resources](x15/S35-ensure-external-resources.md) |
+|  | S53 进度位点续做（Progress Cursor Resume） | — | — |  |
 | [X16 期限与心跳](x16/README.md) | S36 请求期限与超时处置（Request Deadline and Timeout Handler） | — | 2 | [timeout-per-route](x16/S36-timeout-per-route.md) |
 |  | S37 心跳与租约（Heartbeat and Lease） | — | 5 | [active-probe](x16/S37-active-probe.md)、[hold-leadership](x16/S37-hold-leadership.md)、[register-and-renew](x16/S37-register-and-renew.md) |
+|  | S56 代次隔离（Generation Fencing） | — | — |  |
 | [X17 缓存与失效](x17/README.md) | S38 未命中填充（Fill on Miss） | — | 7 | [batch-per-run](x17/S38-batch-per-run.md)、[pass-through-response](x17/S38-pass-through-response.md) |
 |  | S39 改时通知失效（Invalidate on Change） | — | 7 | [mark-stale](x17/S39-mark-stale.md)、[rebuild-snapshot](x17/S39-rebuild-snapshot.md) |
 |  | S40 用时校验（Validate on Use） | — | 6 | [background-compare](x17/S40-background-compare.md) |
-| **合计** | | **83** | **206** | |
+| **合计** | | **83** | **207** | |
 
-另有 [11 处对不上任何构形](out.md)。
+另有 [10 处对不上任何构形](out.md)。
 
 <!-- /gen -->
 
@@ -237,7 +242,8 @@
 |  | S42 | 认领后办事，重复提交就追回已发的 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-claim-and-replay-revoke.md) |
 |  | S42 | 每次用都换新值，旧值再现就整条作废 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-rotate-and-detect-theft.md) |
 |  | S42 | 对方带来的请求编号，见过就拒 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-seen-once-registry.md) |
-|  | **新写法** | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/NEW-callback-inbox.md) |
+|  | S54 | 对方的通知会重发，只处理一次并回成功 | — | 没有，借 [own 的例子页](../own/x8/S54-callback-inbox.md) |
+|  | S54 | 相同内容重复登记，拿回原来那一份 | 1 | 没有，照规格卡 |
 |  | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
 |  | P02 | 一个状态字段，比较旧值再推进 | — | 没有，借 [spring 的例子页](../spring/x8/P02-cas-advance.md) |
 |  | P02 | 每个状态只写它允许的动作 | — | 没有，借 [spring 的例子页](../spring/x8/P02-state-methods.md) |
@@ -256,6 +262,7 @@
 |  | S16 | 从消息队列取消息的程序停机：先停取，做完再确认 | — | 没有，借 [own 的例子页](../own/x10/S16-consumer-shutdown.md) |
 |  | S16 | 暂停进新的，等在跑的做完，改完接着开 | — | 没有，借 [spring 的例子页](../spring/x10/S16-pause-and-drain.md) |
 |  | S16 | 用读写锁改运行中的查找表 | — | 没有，借 [spring 的例子页](../spring/x10/S16-pause-and-drain.md) |
+|  | S55 | 叫停正在做的长事，干活的在批次边界自己停 | — | 没有，借 [spring-batch 的例子页](../spring-batch/x10/S55-cooperative-stop.md) |
 | [X11 异步与延后](x11/README.md) | S18 | 结果由别处晚点送来，多路只认第一个 | 1 | 写法一样，用 [spring 的例子页](../spring/x11/S18-deferred-result.md) |
 |  | S18 | 发出去原地限时等回音 | — | 没有，借 [spring 的例子页](../spring/x11/S18-send-and-wait.md) |
 |  | S18 | 处理方法返回「将来的值」，完成后接着处理 | — | 没有，借 [spring 的例子页](../spring/x11/S18-async-return-value.md) |
@@ -272,6 +279,7 @@
 |  | S21 | 等目录里的文件拷完了再处理 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x11/S21-directory-snapshot.md) |
 |  | S21 | 同一对象的事一件件按顺序做，不合并 | — | 没有，借 [spring 的例子页](../spring/x11/S21-ordered-delivery.md) |
 |  | S21 | 重复触发合并成一次（事件位） | — | 没有，照规格卡 |
+|  | S57 | 按时刻表触发，错过和重叠按声明办 | — | 没有，照规格卡 |
 | [X12 钩子](x12/README.md) | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 5 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-relay-rewrite.md) |
 |  | **新写法** | 各家各出一份，框架收齐再合并使用 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-collect-contributions.md) |
 |  | **新写法** | 几个来源各交一批，按优先级拼成一份 | 1 | 写法一样，用 [spring-cloud 的例子页](../spring-cloud/x3/S50-merge-sources.md) |
@@ -332,6 +340,7 @@
 |  | S35 | 用之前把外部资源补齐（读现状，只补差） | 1 | [S35-ensure-external-resources](x15/S35-ensure-external-resources.md) |
 |  | S35 | 记下清单，连上或重连后整份重设 | 1 | [S35-ensure-external-resources](x15/S35-ensure-external-resources.md) |
 |  | S35 | 启动时按声明登记（增、改，可删） | — | 没有，借 [spring 的例子页](../spring/x15/S35-scheduler-registration.md) |
+|  | S53 | 一长串活分批做，记到哪个位置，停了接着做 | — | 没有，借 [spring-batch 的例子页](../spring-batch/x15/S53-checkpoint-per-chunk.md) |
 | [X16 期限与心跳](x16/README.md) | S36 | 调下游挂时限，到点掐断给固定结果 | 2 | [S36-timeout-per-route](x16/S36-timeout-per-route.md) |
 |  | S36 | 隔一会儿问一次，直到好了或到期 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x16/S36-poll-until-deadline.md) |
 |  | S36 | 阻塞调用没有超时参数，看门狗到点关连接 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x16/S36-watchdog-for-blocking-call.md) |
@@ -344,6 +353,7 @@
 |  | S37 | 定时巡检，过期就收回 | — | 没有，借 [spring 的例子页](../spring/x16/S37-session-heartbeat.md) |
 |  | S37 | 用到时查过期，顺带清扫 | — | 没有，借 [spring 的例子页](../spring/x16/S37-lazy-expiry.md) |
 |  | S37 | 长连接两头互发心跳 | — | 没有，照规格卡 |
+|  | S56 | 换人或改单后发新号，落账处拒旧号 | — | 没有，照规格卡 |
 | [X17 缓存与失效](x17/README.md) | S38 | 读的时候没有就查，改的时候作废 | — | 没有，借 [spring 的例子页](../spring/x17/S38-load-and-evict.md) |
 |  | S38 | 同一个键只让一个去取，第一次用到才建 | 3 | 写法一样，用 [spring 的例子页](../spring/x17/S38-cache-get-loader.md) |
 |  | S38 | 经过的下游响应抄一份，下次直接回 | 2 | [S38-pass-through-response](x17/S38-pass-through-response.md) |

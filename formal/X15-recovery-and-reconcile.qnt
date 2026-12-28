@@ -1,10 +1,11 @@
 // -*- mode: Bluespec; -*-
-// 构形 X15「恢复与对账」的形式化描述。三个变体各一个模块：
+// 构形 X15「恢复与对账」的形式化描述。四个变体：前三个各一个模块，S53 分八个模块：
 //   IntentLogReplay        S33 意图日志与重放（动手前记意图、做完记完成，重启后按类型重放）
 //   DirtyMarkRedo           S34 待办标记与重做（动手前留记号、做完擦掉，重启后统一重做）
 //   DesiredStateReconcile   S35 期望状态对账（只存期望，回来和现状一比，差什么补什么）
+//   CursorBinding 等        S53 进度位点续做（一长串活只记一个位置，停了从那里接着做）
 //
-// 这份文件和任何编程语言、框架、存储都无关。它说的是同一件事的三种答法：
+// 这份文件和任何编程语言、框架、存储都无关。它说的是同一件事的四种答法：
 // 「进程做到一半没了，回来怎么知道还差什么、怎么补」。
 //
 // 和 X05 步骤链与撤销的关系：X05 管进程还活着时失败了怎么往回退，进度记在内存里就够。
@@ -277,7 +278,8 @@ module DirtyMarkRedo {
   const MARK_BEFORE_ACT: bool
 
   // 重做（或恢复后首次发起动作）时，要不要先向外部系统查证这笔是否已经生效，
-  // 查不到才重发（卡上典型场景「支付单卡在处理中」推荐的做法）。false 表示直接重发。
+  // 查不到才重发（写这个模型时卡上典型场景「支付单卡在处理中」推荐的做法；卡 2026-12-28 改严了：
+  // 对方明确答没做过才重发，查不到记录的转人工，未付的先让对方关单。模型没跟着改）。false 表示直接重发。
   const CHECK_BEFORE_REDO: bool
 
   // 外部系统自己会不会按业务给的单号去重（有的渠道支持，有的不支持）。
@@ -708,6 +710,1422 @@ module S33_bad_table {
     JOURNAL = "intent-first", CRASHES = 0, SILENT_SKIP_UNKNOWN = false).*
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+// 变体 S53：进度位点续做
+//
+// 一长串活分小批做，进度只记一个位置；位置只走到「前面全做完」的地方，停了从那里接着做。
+// 一个模块查一件事，免得状态乘在一起：
+//   CursorBinding       位置和结果的三种绑法，任意时刻进程没了再起来（R1–R5、R8）
+//   CursorFence         两个执行者、提交结果不明、迟到的提交和迟到的重做（R7、R13、R14）
+//   CursorWindow        并发做、位置只推连续前缀、卡住的件、终态（R3、R6、R11、R16）
+//   CursorBadItem       一批里有坏件：两种切法、做到一半进程没了（R12）
+//   CursorSource        续读期间源数据变了（R10）
+//   CursorIdentity      续做前校验、任务换了内容、部件重名（R9、R15、R17）
+//   CursorDedupeWindow  重做量、去重记录的件数和保留期
+//   CursorNumbers       事务时限、卡件时限、跨度和并发数
+// 每个模块的 `any` 里都有一条原地不动，只是为了让做完的状态不算死锁。
+// ═════════════════════════════════════════════════════════════════════════════
+
+module CursorBinding {
+
+  // ───────────── 业务填的、落地时要定的 ─────────────
+
+  // 位置和结果怎么绑：
+  //   "same-tx"        同一事务
+  //   "result-first"   先结果落稳，再推位置
+  //   "cursor-durable" 结果落稳、位置落稳，再做危险动作
+  //   "unset"          没选，落到缺省：位置和结果各写各的，先写位置（先确认再做业务）
+  const BINDING: str
+
+  // 事务管不到的那次写靠什么做到重做无害：
+  //   "atomic"      去重记号和效果一步写成
+  //   "none"        没有保护
+  //   "mark-first"  先写去重记号，再产生效果（两步）
+  //   "mark-after"  先产生效果，再写去重记号（两步）
+  const REDO_GUARD: str
+
+  // 同一事务绑法里，处理动作是否还带一个事务管不到的动作（发短信、调支付）。
+  const HAS_EXTERNAL: bool
+
+  // 提交会不会失败（最多一次）；失败后内存里的位置退不退回。
+  const COMMIT_MAY_FAIL: bool
+  const RESTORE_ON_FAIL: bool
+
+  // 危险动作（删掉源数据）："none" 没有；"after-durable" 位置落稳以后做；"before-durable" 落稳以前做
+  const DANGER: str
+
+  // 回调没做完就崩了，漏掉的危险动作靠什么补：
+  //   "none"          不补
+  //   "with-cursor"   待办和位置同一次提交
+  //   "after-cursor"  位置落稳以后另写一次待办
+  const TODO: str
+
+  const CRASHES: int
+
+  // ───────────── 状态 ─────────────
+
+  pure val N = 4
+  pure val BATCH = 2
+
+  type State = {
+    posD: int,           // 落稳的位置：它前面的都算做完
+    posM: int,           // 内存里的位置
+    phase: str,          // "idle" | "work" | "half" | "commit" | "todo" | "danger"
+    i: int,              // 本批做到第几件
+    tx: Set[int],        // 还没提交的事务里的结果
+    db: Set[int],        // 已经落稳的库内结果
+    ext: Set[int],       // 事务管不到的、已经发生的效果
+    marks: Set[int],     // 去重记号
+    src: Set[int],       // 源数据里还在的件
+    todos: Set[int],     // 待补的危险动作
+    dup: bool,           // 某件的效果做了两次
+    corrupted: bool,     // 拿已经删掉的源数据覆盖了目标
+    failsLeft: int,
+    crashesLeft: int,
+  }
+
+  var s: State
+
+  action init = s' = {
+    posD: 0, posM: 0, phase: "idle", i: 0, tx: Set(), db: Set(), ext: Set(), marks: Set(),
+    src: 0.to(N - 1), todos: Set(), dup: false, corrupted: false,
+    failsLeft: if (COMMIT_MAY_FAIL) 1 else 0, crashesLeft: CRASHES,
+  }
+
+  pure def endOf(p: int): int = if (p + BATCH > N) N else p + BATCH
+  pure def batchFrom(p: int): Set[int] = p.to(endOf(p) - 1)
+
+  // 这件的处理动作有没有事务管不到的那一次写
+  pure val outsideTx = BINDING != "same-tx" or HAS_EXTERNAL
+
+  // ───────────── 框架：固定的流程 ─────────────
+
+  // 领一批。没选绑法时缺省是先写位置再做业务。
+  pure def startBatch(st: State): State =
+    { ...st, phase: "work", i: st.posM,
+      posD: if (BINDING == "unset") endOf(st.posM) else st.posD }
+
+  pure def nextItem(st: State): State = {
+    val j = st.i + 1
+    { ...st, i: j, phase: if (j >= endOf(st.posM)) "commit" else "work" }
+  }
+
+  // 源数据已经删掉还再抄一遍，就是拿空的盖掉归档
+  pure def readSource(st: State): State =
+    { ...st, corrupted: st.corrupted or not(st.src.contains(st.i)) }
+
+  pure def intoTx(st: State): State =
+    if (BINDING == "same-tx") { ...st, tx: st.tx.union(Set(st.i)) } else st
+
+  // 事务外的那次写：产生效果
+  pure def effect(st: State): State =
+    { ...st, ext: st.ext.union(Set(st.i)), dup: st.dup or st.ext.contains(st.i) }
+
+  pure def mark(st: State): State = { ...st, marks: st.marks.union(Set(st.i)) }
+
+  // 做一件
+  pure def workItem(st: State): State = {
+    val a = intoTx(readSource(st))
+    if (not(outsideTx)) nextItem(a)
+    else if (REDO_GUARD != "none" and a.marks.contains(a.i)) nextItem(a)
+    else if (REDO_GUARD == "atomic") nextItem(mark(effect(a)))
+    else if (REDO_GUARD == "none") nextItem(effect(a))
+    else if (REDO_GUARD == "mark-first") { ...mark(a), phase: "half" }
+    else { ...effect(a), phase: "half" }
+  }
+
+  pure def secondHalf(st: State): State =
+    nextItem(if (REDO_GUARD == "mark-first") effect(st) else mark(st))
+
+  pure def afterCommit(st: State, batch: Set[int]): State =
+    if (DANGER == "after-durable") {
+      if (TODO == "with-cursor") { ...st, phase: "danger", todos: st.todos.union(batch) }
+      else if (TODO == "after-cursor") { ...st, phase: "todo" }
+      else { ...st, phase: "danger" }
+    } else { ...st, phase: "idle" }
+
+  // 提交成功。同一事务：结果和位置一起落。
+  pure def commit(st: State): State = {
+    val end = endOf(st.posM)
+    val batch = batchFrom(st.posM)
+    val clash = BINDING == "same-tx" and st.tx.exists(k => st.db.contains(k))
+    afterCommit({ ...st, db: st.db.union(st.tx), tx: Set(), dup: st.dup or clash,
+                  posD: end, posM: end }, batch)
+  }
+
+  // 提交失败：事务回滚。内存里的位置该退回（本来就没动），偷懒的落地让它往前走了。
+  pure def commitFail(st: State): State =
+    { ...st, tx: Set(), phase: "idle", failsLeft: st.failsLeft - 1,
+      posM: if (RESTORE_ON_FAIL) st.posM else endOf(st.posM) }
+
+  // 危险动作。after-durable 时 posM 已经是本批末尾。
+  pure def doDanger(st: State): State = {
+    val done = st.posM - 1
+    val batch = 0.to(done)
+    { ...st, src: st.src.exclude(batch), todos: st.todos.exclude(batch), phase: "idle" }
+  }
+
+  // 进程没了再起来：内存全丢，位置以落稳的为准；有待办的先补。
+  pure def restart(st: State): State =
+    { ...st, phase: "idle", tx: Set(), posM: st.posD, i: 0,
+      src: st.src.exclude(st.todos), todos: Set(), crashesLeft: st.crashesLeft - 1 }
+
+  action step = any {
+    all { s.phase == "idle", s.posM < N, s' = startBatch(s) },
+    all { s.phase == "work", DANGER != "before-durable", s' = workItem(s) },
+    // 落稳以前就做危险动作：每件抄完紧接着删
+    all { s.phase == "work", DANGER == "before-durable",
+          val t = workItem(s)
+          s' = { ...t, src: t.src.exclude(Set(s.i)) } },
+    all { s.phase == "half", s' = secondHalf(s) },
+    all { s.phase == "commit", s' = commit(s) },
+    all { s.phase == "commit", s.failsLeft > 0, s' = commitFail(s) },
+    all { s.phase == "todo",
+          s' = { ...s, todos: s.todos.union(0.to(s.posM - 1).intersect(s.src)), phase: "danger" } },
+    all { s.phase == "danger", s' = doDanger(s) },
+    all { s.crashesLeft > 0, s' = restart(s) },
+    all { s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// R2：绑法显式三选一，没有缺省。
+  val bindingDeclared = Set("same-tx", "result-first", "cursor-durable").contains(BINDING)
+
+  /// R1、R4、R8：落稳的位置前面的件，效果都已经在。位置只许偏旧，不许偏新。
+  val cursorNeverAhead = 0.to(s.posD - 1).forall(k =>
+    (BINDING != "same-tx" or s.db.contains(k)) and (not(outsideTx) or s.ext.contains(k)))
+
+  /// R3：同一事务时，库内结果恰好是位置前面那些件，不多不少。
+  val cursorAtomicWithResult = BINDING == "same-tx" implies (s.db == 0.to(s.posD - 1))
+
+  /// R4：重做无害，任何一件的效果不做两次。
+  val redoHarmless = not(s.dup)
+
+  /// R5：会让旧位置重做出错的动作，等位置落稳才做。
+  val dangerOnlyAfterDurable = not(s.corrupted)
+
+  /// 卡上说回调没做完就崩了不会再来。漏做有害时：整串做完，该做的危险动作都做过了。
+  val dangerNeverMissed =
+    (DANGER != "none" and s.posD == N and s.phase == "idle") implies s.src == Set()
+
+  val allRules = and { bindingDeclared, cursorNeverAhead, cursorAtomicWithResult, redoHarmless,
+                       dangerOnlyAfterDurable }
+}
+
+// 三种绑法的好实例
+module S53_same_tx {
+  import CursorBinding(BINDING = "same-tx", REDO_GUARD = "none", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = true, RESTORE_ON_FAIL = true, DANGER = "none", TODO = "none", CRASHES = 2).*
+}
+module S53_result_first {
+  import CursorBinding(BINDING = "result-first", REDO_GUARD = "atomic", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = true, RESTORE_ON_FAIL = true, DANGER = "none", TODO = "none", CRASHES = 2).*
+}
+module S53_cursor_durable {
+  import CursorBinding(BINDING = "cursor-durable", REDO_GUARD = "atomic", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = true, RESTORE_ON_FAIL = true, DANGER = "after-durable", TODO = "none", CRASHES = 2).*
+}
+// 坏：没选绑法，缺省先写位置再做业务
+module S53_binding_unset {
+  import CursorBinding(BINDING = "unset", REDO_GUARD = "atomic", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "none", TODO = "none", CRASHES = 1).*
+}
+// 坏：先结果后位置，但重做不是无害的
+module S53_result_first_no_guard {
+  import CursorBinding(BINDING = "result-first", REDO_GUARD = "none", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "none", TODO = "none", CRASHES = 1).*
+}
+// 坏：去重记号和效果分两步，记号在前
+module S53_mark_first {
+  import CursorBinding(BINDING = "result-first", REDO_GUARD = "mark-first", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "none", TODO = "none", CRASHES = 1).*
+}
+// 坏：去重记号和效果分两步，记号在后
+module S53_mark_after {
+  import CursorBinding(BINDING = "result-first", REDO_GUARD = "mark-after", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "none", TODO = "none", CRASHES = 1).*
+}
+// 坏：同一事务里夹着发短信，没给去重
+module S53_same_tx_external {
+  import CursorBinding(BINDING = "same-tx", REDO_GUARD = "none", HAS_EXTERNAL = true,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "none", TODO = "none", CRASHES = 1).*
+}
+// 坏：提交失败后内存里的位置不退回
+module S53_memory_not_restored {
+  import CursorBinding(BINDING = "same-tx", REDO_GUARD = "none", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = true, RESTORE_ON_FAIL = false, DANGER = "none", TODO = "none", CRASHES = 0).*
+}
+// 坏：位置落稳以前就删源数据
+module S53_delete_before_durable {
+  import CursorBinding(BINDING = "result-first", REDO_GUARD = "atomic", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "before-durable", TODO = "none", CRASHES = 1).*
+}
+// 补漏做：待办和位置同一次提交
+module S53_todo_with_cursor {
+  import CursorBinding(BINDING = "cursor-durable", REDO_GUARD = "atomic", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "after-durable", TODO = "with-cursor", CRASHES = 2).*
+}
+// 坏：位置落稳以后才另记待办，中间崩了待办也没了
+module S53_todo_after_cursor {
+  import CursorBinding(BINDING = "cursor-durable", REDO_GUARD = "atomic", HAS_EXTERNAL = false,
+    COMMIT_MAY_FAIL = false, RESTORE_ON_FAIL = true, DANGER = "after-durable", TODO = "after-cursor", CRASHES = 1).*
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+module CursorFence {
+
+  // 三件活是同一个键的三个版本（1、2、3），按顺序应用，做完目标应是 3。每批一件。
+
+  const BINDING: str        // "same-tx" | "result-first"
+  // 推位置时带的条件："none" 直接覆盖；"greater" 只要求新值比旧值大；"expected" 要求旧值等于本批起点
+  const POS_GUARD: str
+  const EPOCH_CHECK: bool   // 推位置时核对代次（占任务时代次加一）
+  const RESULT_GUARD: str   // 先结果后位置时写结果的办法："overwrite" 覆盖；"versioned" 只许写更新的版本
+  const ON_UNKNOWN: str     // 提交结果不明："pin" 钉住；"auto" 自动续做
+  const PROBE: str          // 查证："read" 直接读位置；"fence-then-read" 先把代次加一再读
+  const TAKEOVERS: int      // 原执行者还活着就被接手（租约过期）最多几次
+  const UNKNOWNS: int       // 提交结果不明最多几次
+
+  pure val N = 3
+
+  type Ex = { phase: str, epoch: int, start: int }   // phase: "off" | "ready" | "apply" | "commit"
+
+  type State = {
+    pos: int,
+    epoch: int,
+    pinned: bool,
+    ex: List[Ex],
+    limbo: { live: bool, epoch: int, start: int },   // 发出去了、还不知道落没落的那次提交
+    target: int,            // 目标里现在是第几版
+    count: List[int],       // 同一事务里，每件的结果提交过几次（封顶 2）
+    backward: bool,         // 位置往回走过
+    staleMoved: bool,       // 被接手的旧执行者改动了进度行
+    takeoversLeft: int,
+    unknownsLeft: int,
+  }
+
+  var s: State
+
+  action init = s' = {
+    pos: 0, epoch: 0, pinned: false,
+    ex: [{ phase: "off", epoch: 0, start: 0 }, { phase: "off", epoch: 0, start: 0 }],
+    limbo: { live: false, epoch: 0, start: 0 }, target: 0, count: [0, 0, 0],
+    backward: false, staleMoved: false, takeoversLeft: TAKEOVERS, unknownsLeft: UNKNOWNS,
+  }
+
+  pure def passes(st: State, ep: int, start: int): bool = and {
+    not(EPOCH_CHECK) or ep == st.epoch,
+    if (POS_GUARD == "expected") st.pos == start
+    else if (POS_GUARD == "greater") start + 1 > st.pos
+    else true,
+  }
+
+  // 一次提交落下去
+  pure def land(st: State, ep: int, start: int): State = {
+    val v = start + 1
+    val st1 = { ...st, pos: v, backward: st.backward or v < st.pos,
+                staleMoved: st.staleMoved or ep < st.epoch }
+    if (BINDING == "same-tx")
+      { ...st1, target: v,
+        count: st.count.replaceAt(start, if (st.count[start] >= 1) 2 else 1) }
+    else st1
+  }
+
+  action occupy = {
+    nondet e = Set(0, 1).oneOf()
+    val other = s.ex[1 - e]
+    val takeover = other.phase != "off"
+    all {
+      s.ex[e].phase == "off",
+      not(s.pinned),
+      not(takeover) or s.takeoversLeft > 0,
+      s.epoch < 4,
+      s' = { ...s, epoch: s.epoch + 1,
+             takeoversLeft: if (takeover) s.takeoversLeft - 1 else s.takeoversLeft,
+             ex: s.ex.replaceAt(e, { phase: "ready", epoch: s.epoch + 1, start: 0 }) },
+    }
+  }
+
+  action fetch = {
+    nondet e = Set(0, 1).oneOf()
+    all {
+      s.ex[e].phase == "ready", s.pos < N,
+      s' = { ...s, ex: s.ex.replaceAt(e, { ...s.ex[e], start: s.pos,
+             phase: if (BINDING == "same-tx") "commit" else "apply" }) },
+    }
+  }
+
+  action applyResult = {
+    nondet e = Set(0, 1).oneOf()
+    val v = s.ex[e].start + 1
+    all {
+      s.ex[e].phase == "apply",
+      s' = { ...s, target: if (RESULT_GUARD == "versioned" and v < s.target) s.target else v,
+             ex: s.ex.replaceAt(e, { ...s.ex[e], phase: "commit" }) },
+    }
+  }
+
+  action commit = {
+    nondet e = Set(0, 1).oneOf()
+    val x = s.ex[e]
+    all {
+      x.phase == "commit",
+      if (passes(s, x.epoch, x.start))
+        s' = { ...land(s, x.epoch, x.start), ex: s.ex.replaceAt(e, { ...x, phase: "ready" }) }
+      else
+        s' = { ...s, ex: s.ex.replaceAt(e, { ...x, phase: "off" }) },
+    }
+  }
+
+  action commitUnknown = {
+    nondet e = Set(0, 1).oneOf()
+    val x = s.ex[e]
+    all {
+      x.phase == "commit", s.unknownsLeft > 0, not(s.limbo.live),
+      s' = { ...s, unknownsLeft: s.unknownsLeft - 1, pinned: ON_UNKNOWN == "pin",
+             limbo: { live: true, epoch: x.epoch, start: x.start },
+             ex: s.ex.replaceAt(e, { ...x, phase: "off" }) },
+    }
+  }
+
+  // 那次提交后来落了，或者没落
+  action limboLands = all {
+    s.limbo.live,
+    if (passes(s, s.limbo.epoch, s.limbo.start))
+      s' = { ...land(s, s.limbo.epoch, s.limbo.start), limbo: { ...s.limbo, live: false } }
+    else
+      s' = { ...s, limbo: { ...s.limbo, live: false } },
+  }
+  action limboLost = all { s.limbo.live, s' = { ...s, limbo: { ...s.limbo, live: false } } }
+
+  // 查证后解除钉住。先改代次再读，等于让那次提交要么已经落了、要么再也落不了。
+  action probe = all {
+    s.pinned, s.epoch < 4,
+    s' = { ...s, pinned: false,
+           epoch: if (PROBE == "fence-then-read") s.epoch + 1 else s.epoch },
+  }
+
+  action die = {
+    nondet e = Set(0, 1).oneOf()
+    all { s.ex[e].phase != "off",
+          s' = { ...s, ex: s.ex.replaceAt(e, { ...s.ex[e], phase: "off" }) } }
+  }
+
+  action step = any {
+    occupy, fetch, applyResult, commit, commitUnknown, limboLands, limboLost, probe, die,
+    all { s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  /// R7：位置只增不减。
+  val cursorMonotone = not(s.backward)
+
+  /// R14：旧执行者写不进进度行。
+  val staleWriterRejected = not(s.staleMoved)
+
+  /// R13、R3：同一事务里每件的结果只提交一次。
+  val committedOnce = 0.to(N - 1).forall(k => s.count[k] <= 1)
+
+  /// R4：重做无害，包括迟到的重做——位置走到底以后，目标不能停在旧版本上。
+  val targetNotRolledBack = s.pos == N implies s.target == N
+
+  val allRules = and { cursorMonotone, staleWriterRejected, committedOnce, targetNotRolledBack }
+}
+
+module S53_fence_same_tx {
+  import CursorFence(BINDING = "same-tx", POS_GUARD = "expected", EPOCH_CHECK = true,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "pin", PROBE = "fence-then-read",
+    TAKEOVERS = 1, UNKNOWNS = 1).*
+}
+module S53_fence_result_first {
+  import CursorFence(BINDING = "result-first", POS_GUARD = "expected", EPOCH_CHECK = true,
+    RESULT_GUARD = "versioned", ON_UNKNOWN = "pin", PROBE = "fence-then-read",
+    TAKEOVERS = 1, UNKNOWNS = 1).*
+}
+// 对照：同一事务、条件和代次都带着，结果不明时自动续做也不出事
+module S53_unknown_auto_guarded {
+  import CursorFence(BINDING = "same-tx", POS_GUARD = "expected", EPOCH_CHECK = true,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "auto", PROBE = "read", TAKEOVERS = 0, UNKNOWNS = 1).*
+}
+// 坏：结果不明时自动续做，推位置不带条件
+module S53_unknown_auto_blind {
+  import CursorFence(BINDING = "same-tx", POS_GUARD = "none", EPOCH_CHECK = false,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "auto", PROBE = "read", TAKEOVERS = 0, UNKNOWNS = 1).*
+}
+// 坏：钉住了，但查证只是读一下位置，提交时也不核对任何东西
+module S53_probe_plain_read {
+  import CursorFence(BINDING = "same-tx", POS_GUARD = "none", EPOCH_CHECK = false,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "pin", PROBE = "read", TAKEOVERS = 0, UNKNOWNS = 1).*
+}
+// 对照：直接读，但占任务时代次加一、提交时核对
+module S53_probe_read_epoch {
+  import CursorFence(BINDING = "same-tx", POS_GUARD = "expected", EPOCH_CHECK = true,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "pin", PROBE = "read", TAKEOVERS = 0, UNKNOWNS = 1).*
+}
+// 坏：进度行不带代次也不带条件，迟到的旧批次把位置写小
+module S53_no_epoch {
+  import CursorFence(BINDING = "same-tx", POS_GUARD = "none", EPOCH_CHECK = false,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "pin", PROBE = "read", TAKEOVERS = 1, UNKNOWNS = 0).*
+}
+// 坏：只挡「变小」，旧执行者照样能推位置
+module S53_greater_only {
+  import CursorFence(BINDING = "same-tx", POS_GUARD = "greater", EPOCH_CHECK = false,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "pin", PROBE = "read", TAKEOVERS = 1, UNKNOWNS = 0).*
+}
+// 坏：进度行守住了，结果是覆盖写——旧执行者迟到的那次覆盖把目标改回旧版本
+module S53_stale_overwrite {
+  import CursorFence(BINDING = "result-first", POS_GUARD = "expected", EPOCH_CHECK = true,
+    RESULT_GUARD = "overwrite", ON_UNKNOWN = "pin", PROBE = "read", TAKEOVERS = 1, UNKNOWNS = 0).*
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+module CursorWindow {
+
+  // 四件活，每件单独算一批，可以同时在途。
+
+  const BINDING: str       // "same-tx" | "result-first"
+  const ADVANCE: str       // 先结果后位置时位置推到哪："prefix" 最早未完成件之前；"latest" 哪件完成就推到哪
+  // 同一事务时的提交顺序："ordered" 按批顺序；"any-jump" 谁先完谁提交、位置推到自己；
+  // "any-hold" 谁先完谁提交、位置只推到连续前缀
+  const COMMIT_ORDER: str
+  const SPAN: int          // 位置到最远在途件最多几件
+  const STUCK: int         // 第几件卡住不返回；-1 表示没有
+  // 卡件的出口："none" 一直等；"record-first" 先记到别处再让位置过去；
+  // "advance-first" 先推位置再记；"drop" 不记直接过
+  const MOVE: str
+  const DEDUPE: bool       // 件的处理按业务主键去重
+  const DONE_WHEN: str     // 终态什么时候写："exhausted" 源确实读完；"empty-fetch" 这次领到空
+  const LATE_ARRIVAL: bool // 最后一件稍后才到上游
+  const CRASHES: int
+
+  pure val N = 4
+  pure val REDO_BUDGET = 3   // 声明的可接受重做量（件），下面的实例里跨度上限取 3
+
+  type State = {
+    pos: int,
+    next: int,              // 下一件要领的
+    running: Set[int],
+    ready: Set[int],        // 做完了、位置还没越过（同一事务时还没提交）
+    applied: List[int],     // 效果生效几次（封顶 2）
+    moved: Set[int],        // 落盘的卡件记录
+    pendingRetry: Set[int], // 记下了、还没补做
+    zombie: Set[int],       // 挪走以后原线程还在跑
+    owed: int,              // 位置先过去了、记录还没写的那件；-1 表示没有
+    len: int,               // 源里现在有几件
+    done: bool,
+    crashesLeft: int,
+  }
+
+  var s: State
+
+  action init = s' = {
+    pos: 0, next: 0, running: Set(), ready: Set(), applied: [0, 0, 0, 0], moved: Set(),
+    pendingRetry: Set(), zombie: Set(), owed: -1, len: if (LATE_ARRIVAL) N - 1 else N,
+    done: false, crashesLeft: CRASHES,
+  }
+
+  pure def apply(st: State, k: int): State =
+    if (DEDUPE and st.applied[k] >= 1) st
+    else { ...st, applied: st.applied.replaceAt(k, if (st.applied[k] >= 1) 2 else 1) }
+
+  // 从位置起连续有定论的件推到哪
+  pure def prefixOf(p: int, ok: Set[int]): int =
+    range(0, N).foldl(p, (acc, k) => if (k == acc and ok.contains(k)) acc + 1 else acc)
+
+  action claim = all {
+    not(s.done), s.next < s.len, s.next - s.pos < SPAN,
+    if (s.moved.contains(s.next)) s' = { ...s, next: s.next + 1 }
+    else s' = { ...s, running: s.running.union(Set(s.next)), next: s.next + 1 },
+  }
+
+  action complete = {
+    nondet k = 0.to(N - 1).oneOf()
+    all {
+      s.running.contains(k), k != STUCK,
+      val st1 = { ...s, running: s.running.exclude(Set(k)), ready: s.ready.union(Set(k)) }
+      s' = if (BINDING == "result-first") apply(st1, k) else st1,
+    }
+  }
+
+  // 先结果后位置：单独推位置
+  action advance = {
+    val target =
+      if (ADVANCE == "prefix") prefixOf(s.pos, s.ready.union(s.moved))
+      else s.ready.union(s.moved).fold(s.pos, (acc, k) => if (k + 1 > acc) k + 1 else acc)
+    all {
+      BINDING == "result-first", target > s.pos,
+      s' = { ...s, pos: target, ready: s.ready.filter(k => k >= target) },
+    }
+  }
+
+  // 同一事务：结果和位置一起提交
+  action commitTx = {
+    nondet k = 0.to(N - 1).oneOf()
+    val st1 = apply({ ...s, ready: s.ready.exclude(Set(k)) }, k)
+    val newPos =
+      if (COMMIT_ORDER == "any-jump") (if (k + 1 > s.pos) k + 1 else s.pos)
+      else prefixOf(s.pos, st1.moved.union(0.to(N - 1).filter(j => st1.applied[j] >= 1)))
+    all {
+      BINDING == "same-tx", s.ready.contains(k),
+      COMMIT_ORDER == "ordered" implies k == s.pos,
+      s' = { ...st1, pos: newPos },
+    }
+  }
+
+  // 同一事务里挪走的件记下以后，位置单独越过它
+  action stepOverMoved = all {
+    BINDING == "same-tx", s.moved.contains(s.pos), s' = { ...s, pos: s.pos + 1 },
+  }
+
+  // 卡件超时，走出口
+  action moveStuck = all {
+    s.running.contains(STUCK),
+    any {
+      all { MOVE == "record-first",
+            s' = { ...s, running: s.running.exclude(Set(STUCK)), zombie: s.zombie.union(Set(STUCK)),
+                   moved: s.moved.union(Set(STUCK)), pendingRetry: s.pendingRetry.union(Set(STUCK)) } },
+      all { MOVE == "advance-first", s.pos == STUCK,
+            s' = { ...s, running: s.running.exclude(Set(STUCK)), zombie: s.zombie.union(Set(STUCK)),
+                   pos: STUCK + 1, owed: STUCK } },
+      all { MOVE == "drop", s.pos == STUCK,
+            s' = { ...s, running: s.running.exclude(Set(STUCK)), pos: STUCK + 1 } },
+    },
+  }
+
+  action writeOwed = all {
+    s.owed >= 0,
+    s' = { ...s, moved: s.moved.union(Set(s.owed)), pendingRetry: s.pendingRetry.union(Set(s.owed)), owed: -1 },
+  }
+
+  // 接手的那一方补做；原线程也可能后来做完
+  action retryMoved = {
+    nondet k = 0.to(N - 1).oneOf()
+    all { s.pendingRetry.contains(k),
+          s' = apply({ ...s, pendingRetry: s.pendingRetry.exclude(Set(k)) }, k) }
+  }
+  action zombieFinishes = {
+    nondet k = 0.to(N - 1).oneOf()
+    all { s.zombie.contains(k), s' = apply({ ...s, zombie: s.zombie.exclude(Set(k)) }, k) }
+  }
+
+  action arrive = all { s.len < N, s' = { ...s, len: N } }
+
+  action finish = all {
+    not(s.done),
+    if (DONE_WHEN == "exhausted") and { s.len == N, s.pos == N }
+    else s.next == s.len,
+    s' = { ...s, done: true },
+  }
+
+  action crash = all {
+    s.crashesLeft > 0,
+    s' = { ...s, running: Set(), ready: Set(), zombie: Set(), owed: -1, next: s.pos,
+           crashesLeft: s.crashesLeft - 1 },
+  }
+
+  action step = any {
+    claim, complete, advance, commitTx, stepOverMoved, moveStuck, writeOwed, retryMoved,
+    zombieFinishes, arrive, finish, crash,
+    all { s' = s },
+  }
+
+  // ───────────── 规则 ─────────────
+
+  val settled = 0.to(N - 1).filter(k => s.applied[k] >= 1).union(s.moved)
+
+  /// R6：位置前面的件，要么做过了，要么已经记到别处。
+  /// 「先推后记」那两步之间（owed >= 0）不算；中间崩了，记录没了，这条就被推翻。
+  val noItemLost = (s.owed < 0) implies 0.to(s.pos - 1).forall(k => settled.contains(k))
+
+  /// R3：同一事务时，位置之外没有已经提交的结果（挪走后由别处补做的除外）。
+  val noResultBeyondCursor = BINDING == "same-tx" implies
+    s.pos.to(N - 1).forall(k => s.applied[k] == 0 or s.moved.contains(k))
+
+  /// R4：一件的效果只生效一次。
+  val appliedOnce = 0.to(N - 1).forall(k => s.applied[k] <= 1)
+
+  /// R11 前半：卡住的件有出口——不会停在「再也没有动作能让位置前进」的地方。
+  val cursorNotWedged = not(and {
+    MOVE == "none", s.running == Set(STUCK), s.pos == STUCK,
+    s.next == s.len or s.next - s.pos >= SPAN,
+  })
+
+  /// R11 后半：跨度有上限，位置之外已经生效的件不超过声明的可接受重做量。
+  val redoWithinBudget =
+    s.pos.to(N - 1).filter(k => s.applied[k] >= 1 and not(s.moved.contains(k))).size() <= REDO_BUDGET
+
+  /// R16：写了终态，就是源读完了、每件都有定论。
+  val doneMeansDone = s.done implies and { s.len == N, settled == 0.to(N - 1) }
+
+  val allRules = and { noItemLost, noResultBeyondCursor, appliedOnce, cursorNotWedged,
+                       redoWithinBudget, doneMeansDone }
+}
+
+module S53_window_result_first {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = -1, MOVE = "none", DEDUPE = true, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = true, CRASHES = 2).*
+}
+module S53_window_same_tx {
+  import CursorWindow(BINDING = "same-tx", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = -1, MOVE = "none", DEDUPE = false, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 2).*
+}
+module S53_stuck_moved {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = 0, MOVE = "record-first", DEDUPE = true, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 2).*
+}
+// 坏：哪件完成就把位置推到哪
+module S53_latest_wins {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "latest", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = -1, MOVE = "none", DEDUPE = true, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 1).*
+}
+// 坏：同一事务、谁先完谁提交、位置推到自己
+module S53_unordered_jump {
+  import CursorWindow(BINDING = "same-tx", ADVANCE = "prefix", COMMIT_ORDER = "any-jump",
+    SPAN = 3, STUCK = -1, MOVE = "none", DEDUPE = false, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 1).*
+}
+// 坏：同一事务、谁先完谁提交、位置留在前缀
+module S53_unordered_hold {
+  import CursorWindow(BINDING = "same-tx", ADVANCE = "prefix", COMMIT_ORDER = "any-hold",
+    SPAN = 3, STUCK = -1, MOVE = "none", DEDUPE = false, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 1).*
+}
+// 坏：卡住的件没有出口
+module S53_stuck_no_exit {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = 0, MOVE = "none", DEDUPE = true, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 1).*
+}
+// 坏：先推位置再记卡件
+module S53_move_advance_first {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = 0, MOVE = "advance-first", DEDUPE = true, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 1).*
+}
+// 坏：卡件不记直接越过
+module S53_move_drop {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = 0, MOVE = "drop", DEDUPE = true, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 0).*
+}
+// 坏：挪走了、没给去重，原线程和补做各做一遍
+module S53_moved_no_dedupe {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = 0, MOVE = "record-first", DEDUPE = false, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 0).*
+}
+// 坏：跨度不设限
+module S53_span_unlimited {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 100, STUCK = -1, MOVE = "none", DEDUPE = true, DONE_WHEN = "exhausted",
+    LATE_ARRIVAL = false, CRASHES = 0).*
+}
+// 坏：领到空就写终态
+module S53_empty_is_done {
+  import CursorWindow(BINDING = "result-first", ADVANCE = "prefix", COMMIT_ORDER = "ordered",
+    SPAN = 3, STUCK = -1, MOVE = "none", DEDUPE = true, DONE_WHEN = "empty-fetch",
+    LATE_ARRIVAL = true, CRASHES = 0).*
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+module CursorBadItem {
+
+  // 源里按排序键有 1、3、5 三行，批大小 3，同一事务绑法。键 2 是续做期间可能插进来的行。
+
+  const BAD: Set[int]          // 哪些键是坏件
+  const CUT: str               // "none" 不切开；"one-by-one" 逐条重做；"prefix" 提交前缀、从坏条起重投
+  // 逐条重做时「这批里做到哪了」怎么记："count" 已有定论几条；"key" 最后一条的排序键；"none" 不记
+  const DECIDED: str
+  const DECIDED_WITH_RESULT: bool  // 那条记录和这件的结果同一个事务
+  const RECORD_ATOMIC: bool        // 坏件记录、额度、进度同一个事务
+  const QUOTA_DURABLE: bool        // 额度跨重启
+  const LIMIT: int                 // 整步最多跳几件
+  const REPORT_TOO_HIGH: bool      // 提交前缀时处理函数把坏条的序号报大了一位
+  const DELETE_DONE_ROW: bool      // 续做期间做完的行可能被删掉
+  const CRASHES: int
+
+  type State = {
+    rows: Set[int],
+    pos: int,               // 批位置（排序键）
+    mode: str,              // "batch" | "one" | "failed" | "wedged"
+    decidedN: int,
+    decidedKey: int,
+    half: int,              // 效果已提交、「做到哪」还没写的那件；0 表示没有
+    halfBad: int,           // 坏件记录写了、额度和进度还没写的那件
+    end: int,               // 逐条重做时本批的最后一个键
+    applied: Set[int],
+    everBad: Set[int],      // 记下过的坏件
+    quota: int,
+    dup: bool,
+    recordedTwice: bool,
+    deleted: bool,
+    crashesLeft: int,
+  }
+
+  var s: State
+
+  action init = s' = {
+    rows: Set(1, 3, 5), pos: 0, mode: "batch", decidedN: 0, decidedKey: 0, half: 0, halfBad: 0,
+    end: 0, applied: Set(), everBad: Set(), quota: 0, dup: false, recordedTwice: false,
+    deleted: false, crashesLeft: CRASHES,
+  }
+
+  // 排好序的、位置之后的前三个键
+  pure def batchKeys(st: State): List[int] = {
+    val after = range(1, 6).select(k => st.rows.contains(k) and k > st.pos)
+    if (after.length() > 3) after.slice(0, 3) else after
+  }
+
+  pure def lastOf(xs: List[int]): int = xs[xs.length() - 1]
+
+  pure def applyKeys(st: State, ks: Set[int]): State =
+    { ...st, applied: st.applied.union(ks), dup: st.dup or ks.exists(k => st.applied.contains(k)) }
+
+  // 记一个坏件。超额整步失败。
+  pure def recordBad(st: State, k: int): State =
+    { ...st, everBad: st.everBad.union(Set(k)), recordedTwice: st.recordedTwice or st.everBad.contains(k) }
+
+  pure def noteDecided(st: State, k: int): State =
+    { ...st, decidedN: st.decidedN + 1, decidedKey: k }
+
+  // 整批处理
+  pure def runBatch(st: State): State = {
+    val ks = batchKeys(st)
+    val bads = ks.select(k => BAD.contains(k))
+    if (bads.length() == 0)
+      { ...applyKeys(st, ks.foldl(Set(), (a, k) => a.union(Set(k)))), pos: lastOf(ks) }
+    else if (CUT == "none")
+      { ...st, mode: "wedged" }
+    else if (CUT == "one-by-one")
+      { ...st, mode: "one", end: lastOf(ks) }
+    else {
+      // 提交前缀：处理函数报坏在第几个键
+      val b = bads[0]
+      val before = ks.select(k => k < b)
+      if (before.length() > 0 or REPORT_TOO_HIGH) {
+        val st1 = applyKeys(st, before.foldl(Set(), (a, k) => a.union(Set(k))))
+        val upto = if (REPORT_TOO_HIGH) b else lastOf(before)
+        { ...st1, pos: upto }
+      } else if (st.quota + 1 > LIMIT)
+        { ...st, mode: "failed" }
+      else if (RECORD_ATOMIC)
+        { ...recordBad(st, b), quota: st.quota + 1, pos: b }
+      else
+        { ...recordBad(st, b), halfBad: b }
+    }
+  }
+
+  // 这批里还没定论的键
+  pure def remaining(st: State): List[int] = {
+    val ks = range(1, 6).select(k => st.rows.contains(k) and k > st.pos)
+    val inBatch = if (ks.length() > 3) ks.slice(0, 3) else ks
+    if (DECIDED == "count")
+      (if (st.decidedN >= inBatch.length()) [] else inBatch.slice(st.decidedN, inBatch.length()))
+    else if (DECIDED == "key") ks.select(k => k > st.decidedKey and k <= st.end)
+    else inBatch
+  }
+
+  // 逐条重做：一件一个事务
+  pure def runOne(st: State): State = {
+    val rem = remaining(st)
+    if (rem.length() == 0) {
+      val upto = if (DECIDED == "count") lastOf(batchKeys(st)) else st.end
+      { ...st, mode: "batch", pos: upto, decidedN: 0, decidedKey: 0, end: 0 }
+    } else {
+      val k = rem[0]
+      if (not(BAD.contains(k))) {
+        val st1 = applyKeys(st, Set(k))
+        if (DECIDED == "none") {
+          if (rem.length() == 1) { ...st1, mode: "batch", pos: k } else { ...st1, half: -k }
+        } else if (DECIDED_WITH_RESULT) noteDecided(st1, k)
+        else { ...st1, half: k }
+      } else if (st.quota + 1 > LIMIT)
+        { ...st, mode: "failed" }
+      else if (RECORD_ATOMIC) noteDecided({ ...recordBad(st, k), quota: st.quota + 1 }, k)
+      else { ...recordBad(st, k), halfBad: k }
+    }
+  }
+
+  // DECIDED == "none" 时没有「做到哪」可记，进程活着时靠内存往下走
+  pure def runOneInMemory(st: State): State = {
+    val done = -st.half
+    val rem = batchKeys(st).select(k => k > done)
+    if (rem.length() == 0) { ...st, half: 0, mode: "batch", pos: done }
+    else {
+      val k = rem[0]
+      if (not(BAD.contains(k))) { ...applyKeys(st, Set(k)), half: -k }
+      else if (st.quota + 1 > LIMIT) { ...st, mode: "failed" }
+      else { ...recordBad(st, k), quota: st.quota + 1, half: -k }
+    }
+  }
+
+  action work = all {
+    s.mode == "batch" or s.mode == "one",
+    s.half == 0, s.halfBad == 0,
+    s.mode == "batch" implies batchKeys(s).length() > 0,
+    s' = if (s.mode == "batch") runBatch(s) else runOne(s),
+  }
+
+  action finishHalf = any {
+    all { s.half > 0, s' = { ...noteDecided(s, s.half), half: 0 } },
+    all { s.half < 0, s.mode == "one", s' = runOneInMemory(s) },
+    all { s.halfBad > 0, CUT == "one-by-one",
+          s' = { ...noteDecided(s, s.halfBad), quota: s.quota + 1, halfBad: 0 } },
+    all { s.halfBad > 0, CUT == "prefix",
+          s' = { ...s, quota: s.quota + 1, pos: s.halfBad, halfBad: 0 } },
+  }
+
+  // 进程没了再起来。逐条重做到一半的，靠落了盘的「做到哪」决定接着逐条做。
+  action crash = all {
+    s.crashesLeft > 0, s.mode != "wedged",
+    s' = { ...s, half: 0, halfBad: 0, crashesLeft: s.crashesLeft - 1,
+           quota: if (QUOTA_DURABLE) s.quota else 0,
+           mode: if (s.decidedN > 0) "one" else "batch",
+           end: if (s.decidedN > 0) s.end else 0 },
+  }
+
+  // 做完的一行被删掉（按排序键续读时，删行本来无妨）
+  action deleteDone = all {
+    DELETE_DONE_ROW, not(s.deleted), s.rows.contains(1), s.applied.contains(1),
+    s' = { ...s, rows: s.rows.exclude(Set(1)), deleted: true },
+  }
+
+  action step = any { work, finishHalf, crash, deleteDone, all { s' = s } }
+
+  // ───────────── 规则 ─────────────
+
+  /// R12：坏件挑得出来，整步不会永远撞在同一条上。
+  val badItemIsolated = s.mode != "wedged"
+
+  /// R12、R6：位置越过的行，好的做过、坏的记过。
+  val passedRowsSettled = s.rows.forall(k =>
+    k <= s.pos implies (if (BAD.contains(k)) s.everBad.contains(k) else s.applied.contains(k)))
+
+  /// R4、R8：好件只入账一次。
+  val goodAppliedOnce = not(s.dup)
+
+  /// R12：坏件只记一次，额度数等于记下的件数。
+  val badRecordedOnce = not(s.recordedTwice)
+  val quotaMatchesRecords = (s.halfBad == 0 and s.half >= 0) implies s.quota == s.everBad.size()
+
+  /// R12：整步累计不超过额度。
+  val quotaEnforced = s.everBad.size() <= LIMIT
+
+  val allRules = and { badItemIsolated, passedRowsSettled, goodAppliedOnce, badRecordedOnce,
+                       quotaMatchesRecords, quotaEnforced }
+}
+
+module S53_bad_one_by_one {
+  import CursorBadItem(BAD = Set(3), CUT = "one-by-one", DECIDED = "key", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = true, CRASHES = 2).*
+}
+module S53_bad_prefix {
+  import CursorBadItem(BAD = Set(3), CUT = "prefix", DECIDED = "none", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = true, CRASHES = 2).*
+}
+module S53_bad_no_cut {
+  import CursorBadItem(BAD = Set(3), CUT = "none", DECIDED = "none", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = false, CRASHES = 1).*
+}
+// 坏：按「已有定论几条」跳过，做完的行被删掉一条就错位
+module S53_bad_decided_count {
+  import CursorBadItem(BAD = Set(5), CUT = "one-by-one", DECIDED = "count", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = true, CRASHES = 1).*
+}
+// 对照：同样按条数记，没有删行时不出事
+module S53_bad_count_frozen_source {
+  import CursorBadItem(BAD = Set(5), CUT = "one-by-one", DECIDED = "count", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = false, CRASHES = 2).*
+}
+// 坏：逐条重做不记做到哪
+module S53_bad_no_decided {
+  import CursorBadItem(BAD = Set(3), CUT = "one-by-one", DECIDED = "none", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = false, CRASHES = 1).*
+}
+// 坏：「做到哪」和这件的结果分两个事务
+module S53_bad_decided_separate {
+  import CursorBadItem(BAD = Set(3), CUT = "one-by-one", DECIDED = "key", DECIDED_WITH_RESULT = false,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = false, CRASHES = 1).*
+}
+// 坏：坏件记录和额度、进度分开写
+module S53_bad_record_separate {
+  import CursorBadItem(BAD = Set(3), CUT = "one-by-one", DECIDED = "key", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = false, QUOTA_DURABLE = true, LIMIT = 2, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = false, CRASHES = 1).*
+}
+// 坏：额度重启后从 0 起
+module S53_bad_quota_in_memory {
+  import CursorBadItem(BAD = Set(1, 5), CUT = "one-by-one", DECIDED = "key", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = false, LIMIT = 1, REPORT_TOO_HIGH = false,
+    DELETE_DONE_ROW = false, CRASHES = 1).*
+}
+// 坏：提交前缀时序号报大了
+module S53_bad_report_too_high {
+  import CursorBadItem(BAD = Set(3), CUT = "prefix", DECIDED = "none", DECIDED_WITH_RESULT = true,
+    RECORD_ATOMIC = true, QUOTA_DURABLE = true, LIMIT = 1, REPORT_TOO_HIGH = true,
+    DELETE_DONE_ROW = false, CRASHES = 0).*
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+module CursorSource {
+
+  // 源里先有四行（行号 0 到 3），第五行（行号 4）是续读期间可能变出来的。批大小 2。
+  // 每行有一个排序键；定位办法决定「从位置起」是什么意思。
+
+  const BY_COUNT: bool     // true 按条数跳过；false 按排序键续页
+  const KEYS: List[int]    // 四行原有的排序键（可以重复，用来表示键不唯一）
+  // 续读期间源怎么变："none" 不变；"append" 在末尾加一行；"insert-low" 在位置之前插一行
+  // （晚提交的行、按时间或按自增号做排序键时都会出现）；"delete-low" 删掉一行做过的；
+  // "key-raised" 一行做过的键被改大
+  const CHANGE: str
+  const LOOKBACK: int      // 续页时往回看几个键（配合按行号去重）
+  const MAX_LATE: int      // 晚到的行出现时，位置最多已经越过它的键这么远（不含）
+  const DEDUPE: bool
+
+  type State = {
+    key: List[int],
+    present: Set[int],
+    pos: int,              // 按条数时是条数，按键时是键
+    count: List[int],
+    changed: bool,
+    done: bool,
+  }
+
+  var s: State
+
+  action init = s' = {
+    key: KEYS.append(0), present: Set(0, 1, 2, 3), pos: 0, count: [0, 0, 0, 0, 0],
+    changed: false, done: false,
+  }
+
+  // 按 (键, 行号) 排好的行号
+  pure def ordered(st: State): List[int] =
+    range(0, 100).foldl([], (acc, x) => {
+      val id = x % 5
+      val k = x / 5
+      if (st.present.contains(id) and st.key[id] == k) acc.append(id) else acc
+    })
+
+  pure def fetch(st: State): List[int] = {
+    val rows = ordered(st)
+    val rest =
+      if (BY_COUNT) (if (st.pos >= rows.length()) [] else rows.slice(st.pos, rows.length()))
+      else rows.select(id => st.key[id] > st.pos - LOOKBACK and
+                            not(LOOKBACK > 0 and DEDUPE and st.count[id] > 0))
+    if (rest.length() > 2) rest.slice(0, 2) else rest
+  }
+
+  action work = {
+    val b = fetch(s)
+    all {
+      not(s.done), b.length() > 0,
+      val c = b.foldl(s.count, (acc, id) =>
+        if (DEDUPE and acc[id] > 0) acc else acc.replaceAt(id, if (acc[id] >= 1) 2 else 1))
+      val top = s.key[b[b.length() - 1]]
+      s' = { ...s, count: c,
+             pos: if (BY_COUNT) s.pos + b.length() else (if (top > s.pos) top else s.pos) },
+    }
+  }
+
+  // 源只变一次，发生在读过第一批之后
+  action change = all {
+    CHANGE != "none", not(s.changed), not(s.done), s.pos > 0,
+    CHANGE == "insert-low" implies s.pos - 3 < MAX_LATE,
+    val st1 = { ...s, changed: true }
+    s' = if (CHANGE == "append") { ...st1, present: s.present.union(Set(4)), key: s.key.replaceAt(4, 9) }
+         else if (CHANGE == "insert-low") { ...st1, present: s.present.union(Set(4)), key: s.key.replaceAt(4, 3) }
+         else if (CHANGE == "delete-low") { ...st1, present: s.present.exclude(Set(0)) }
+         else { ...st1, key: s.key.replaceAt(0, 9) },
+  }
+
+  // 源读完：没有可领的了，而且上游不会再变
+  action finish = all {
+    not(s.done), fetch(s).length() == 0, CHANGE == "none" or s.changed,
+    s' = { ...s, done: true },
+  }
+
+  action step = any { work, change, finish, all { s' = s } }
+
+  /// R10：做完时源里现有的行都做过。
+  val noRowMissed = s.done implies s.present.forall(id => s.count[id] >= 1)
+  /// R10：没有哪一行做两次。
+  val noRowRepeated = 0.to(4).forall(id => s.count[id] <= 1)
+
+  val allRules = and { noRowMissed, noRowRepeated }
+}
+
+module S53_source_stable {
+  import CursorSource(BY_COUNT = false, KEYS = [2, 4, 6, 8], CHANGE = "append", LOOKBACK = 0, MAX_LATE = 100, DEDUPE = false).*
+}
+module S53_source_sort_key_delete {
+  import CursorSource(BY_COUNT = false, KEYS = [2, 4, 6, 8], CHANGE = "delete-low", LOOKBACK = 0, MAX_LATE = 100, DEDUPE = false).*
+}
+// 坏：按条数跳过，前面插一行就重做一行
+module S53_source_offset_insert {
+  import CursorSource(BY_COUNT = true, KEYS = [2, 4, 6, 8], CHANGE = "insert-low", LOOKBACK = 0, MAX_LATE = 100, DEDUPE = false).*
+}
+// 坏：按条数跳过，前面删一行就漏一行
+module S53_source_offset_delete {
+  import CursorSource(BY_COUNT = true, KEYS = [2, 4, 6, 8], CHANGE = "delete-low", LOOKBACK = 0, MAX_LATE = 100, DEDUPE = false).*
+}
+// 坏：排序键唯一且不变，但新行的键可能小于位置
+module S53_source_late_row {
+  import CursorSource(BY_COUNT = false, KEYS = [2, 4, 6, 8], CHANGE = "insert-low", LOOKBACK = 0, MAX_LATE = 100, DEDUPE = false).*
+}
+// 好：往回看一段、按行去重
+module S53_source_lookback {
+  import CursorSource(BY_COUNT = false, KEYS = [2, 4, 6, 8], CHANGE = "insert-low", LOOKBACK = 2, MAX_LATE = 2, DEDUPE = true).*
+}
+// 坏：回看不够长
+module S53_source_lookback_short {
+  import CursorSource(BY_COUNT = false, KEYS = [2, 4, 6, 8], CHANGE = "insert-low", LOOKBACK = 1, MAX_LATE = 2, DEDUPE = true).*
+}
+// 坏：键不唯一，页边界丢行
+module S53_source_dup_key {
+  import CursorSource(BY_COUNT = false, KEYS = [2, 4, 4, 8], CHANGE = "none", LOOKBACK = 0, MAX_LATE = 100, DEDUPE = false).*
+}
+// 坏：键被改大，做过的又做一次
+module S53_source_key_changed {
+  import CursorSource(BY_COUNT = false, KEYS = [2, 4, 6, 8], CHANGE = "key-raised", LOOKBACK = 0, MAX_LATE = 100, DEDUPE = false).*
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+module CursorIdentity {
+
+  // 两个部件各读一个三行的输入，逐行做。部件 0 的输入在停机期间可能被换掉：
+  // 新内容的第一行是新的，第二、三行和旧内容是同一笔业务（业务主键相同）。
+
+  const REPLACE: str       // "none" 不换；"shorter" 换成更短的；"longer" 换成更长的
+  const KEY_HAS_DIGEST: bool  // 任务键带内容指纹
+  const CHECK_LENGTH: bool    // 续做前查位置没越过末尾
+  const CHECK_DIGEST: bool    // 续做前查内容指纹
+  const SAME_PART_NAME: bool  // 两个部件起了同一个名字
+  const REJECT_SAME_NAME: bool
+  const BIZ_KEY_DEDUPE: bool  // 按件自带的业务主键去重；false 按任务键加排序键
+
+  pure val OLD = [1, 2, 3]
+
+  type State = {
+    content: int,           // 部件 0 现在的内容：0 原来的，1 换过的
+    saved: List[int],       // 进度行里的位置：0、1 是部件 0 的旧键和新键，2 是部件 1
+    doneNew: Set[int],      // 新内容里做过的行（按行号）
+    done1: Set[int],        // 部件 1 做过的行
+    effects: List[int],     // 每笔业务（业务主键 1 到 5）入账几次，封顶 2
+    keys: Set[int],         // 已经用过的「任务键加排序键」
+    resumedForeign: bool,   // 拿旧内容的位置续读了新内容
+    refused: bool,
+    crashed: bool,
+  }
+
+  var s: State
+
+  action init = s' = {
+    content: 0, saved: [0, 0, 0], doneNew: Set(), done1: Set(), effects: [0, 0, 0, 0, 0],
+    keys: Set(), resumedForeign: false, refused: false, crashed: false,
+  }
+
+  pure def rowsOf(c: int): List[int] =
+    if (c == 0) OLD
+    else if (REPLACE == "shorter") [4]
+    else [4, 2, 3, 5]
+
+  pure def slotOf(st: State, part: int): int =
+    if (SAME_PART_NAME) (if (KEY_HAS_DIGEST) st.content else 0)
+    else if (part == 1) 2
+    else if (KEY_HAS_DIGEST) st.content else 0
+
+  pure val startRejected = SAME_PART_NAME and REJECT_SAME_NAME
+
+  pure def post(st: State, biz: int, taskKey: int): State = {
+    val seen = if (BIZ_KEY_DEDUPE) st.effects[biz - 1] > 0 else st.keys.contains(taskKey)
+    if (seen) st
+    else { ...st, keys: st.keys.union(Set(taskKey)),
+           effects: st.effects.replaceAt(biz - 1, if (st.effects[biz - 1] >= 1) 2 else 1) }
+  }
+
+  action work0 = {
+    val slot = slotOf(s, 0)
+    val p = s.saved[slot]
+    val rows = rowsOf(s.content)
+    all {
+      not(startRejected), not(s.refused), p < rows.length(),
+      val st1 = post(s, rows[p], s.content * 10 + p)
+      s' = { ...st1, saved: s.saved.replaceAt(slot, p + 1),
+             doneNew: if (s.content == 1) s.doneNew.union(Set(p)) else s.doneNew },
+    }
+  }
+
+  // 部件 1：输入固定是三笔别的业务，这里只记做过哪些行
+  action work1 = {
+    val slot = slotOf(s, 1)
+    val p = s.saved[slot]
+    all {
+      not(startRejected), p < 3,
+      s' = { ...s, saved: s.saved.replaceAt(slot, p + 1), done1: s.done1.union(Set(p)) },
+    }
+  }
+
+  // 停机一次，期间部件 0 的输入可能被换掉。起来以后先校验再续做。
+  action restart = {
+    val c = if (REPLACE == "none") 0 else 1
+    val st1 = { ...s, content: c, crashed: true }
+    val p = st1.saved[slotOf(st1, 0)]
+    val tooFar = CHECK_LENGTH and p > rowsOf(c).length()
+    val changed = CHECK_DIGEST and not(KEY_HAS_DIGEST) and c == 1 and p > 0
+    all {
+      not(s.crashed),
+      if (tooFar or changed) s' = { ...st1, refused: true }
+      else s' = { ...st1, resumedForeign: c == 1 and not(KEY_HAS_DIGEST) and p > 0 },
+    }
+  }
+
+  action step = any { work0, work1, restart, all { s' = s } }
+
+  /// R9、R17：位置只用在它记录时的那份内容上。
+  val positionBelongsToContent = not(s.resumedForeign)
+
+  /// R17：内容换了、程序没拒绝，走到底时新内容的每一行都做过。
+  val newContentAllDone =
+    (s.content == 1 and not(s.refused) and s.saved[slotOf(s, 0)] >= rowsOf(1).length())
+      implies s.doneNew.size() == rowsOf(1).length()
+
+  /// R17 后半：旧任务写进去的业务，新任务不再写一遍。
+  val noDoubleAcrossTasks = 0.to(4).forall(k => s.effects[k] <= 1)
+
+  /// R15：两个部件各用各的位置：部件 1 的位置到头，它的三行都做过。
+  val partsIndependent =
+    (not(startRejected) and s.saved[slotOf(s, 1)] >= 3) implies s.done1 == Set(0, 1, 2)
+
+  val allRules = and { positionBelongsToContent, newContentAllDone, noDoubleAcrossTasks, partsIndependent }
+}
+
+module S53_identity_good {
+  import CursorIdentity(REPLACE = "longer", KEY_HAS_DIGEST = true, CHECK_LENGTH = true,
+    CHECK_DIGEST = false, SAME_PART_NAME = false, REJECT_SAME_NAME = true, BIZ_KEY_DEDUPE = true).*
+}
+module S53_identity_refuse {
+  import CursorIdentity(REPLACE = "longer", KEY_HAS_DIGEST = false, CHECK_LENGTH = true,
+    CHECK_DIGEST = true, SAME_PART_NAME = false, REJECT_SAME_NAME = true, BIZ_KEY_DEDUPE = true).*
+}
+// 坏：只查长度，换成更长的文件查不出
+module S53_identity_length_only {
+  import CursorIdentity(REPLACE = "longer", KEY_HAS_DIGEST = false, CHECK_LENGTH = true,
+    CHECK_DIGEST = false, SAME_PART_NAME = false, REJECT_SAME_NAME = true, BIZ_KEY_DEDUPE = true).*
+}
+// 坏：换了内容沿用旧位置，新行没人做
+module S53_identity_shorter_unchecked {
+  import CursorIdentity(REPLACE = "shorter", KEY_HAS_DIGEST = false, CHECK_LENGTH = false,
+    CHECK_DIGEST = false, SAME_PART_NAME = false, REJECT_SAME_NAME = true, BIZ_KEY_DEDUPE = true).*
+}
+// 坏：新任务从头做，但去重键是任务键加排序键
+module S53_identity_task_scoped_key {
+  import CursorIdentity(REPLACE = "longer", KEY_HAS_DIGEST = true, CHECK_LENGTH = true,
+    CHECK_DIGEST = false, SAME_PART_NAME = false, REJECT_SAME_NAME = true, BIZ_KEY_DEDUPE = false).*
+}
+// 坏：两个部件重名，没有拒绝启动
+module S53_identity_same_name {
+  import CursorIdentity(REPLACE = "none", KEY_HAS_DIGEST = true, CHECK_LENGTH = true,
+    CHECK_DIGEST = false, SAME_PART_NAME = true, REJECT_SAME_NAME = false, BIZ_KEY_DEDUPE = true).*
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+module CursorDedupeWindow {
+
+  // 先结果后位置，串行，一件一个时间单位。位置每做 INTERVAL 件落一次盘。
+  // 去重记录只留最近 KEEP 件，而且只保留 RETAIN 个时间单位。
+
+  const INTERVAL: int
+  const KEEP: int
+  const RETAIN: int
+  const DOWN: int          // 一次停机最长多久（含续做延迟）
+  const CRASHES: int
+  // 续做前看位置有多旧：超过去重保留期就拒绝续做，转人工
+  const REFUSE_STALE: bool
+
+  pure val N = 4
+
+  type State = {
+    now: int,
+    pos: int,
+    posAt: int,            // 位置最后一次落盘的时刻
+    next: int,
+    at: List[int],         // 每件去重记录写下的时刻，-1 表示没有
+    high: int,             // 做到过的最远一件
+    dup: bool,
+    refused: bool,
+    crashesLeft: int,
+  }
+
+  var s: State
+
+  action init = s' = {
+    now: 0, pos: 0, posAt: 0, next: 0, at: [-1, -1, -1, -1], high: -1, dup: false,
+    refused: false, crashesLeft: CRASHES,
+  }
+
+  // 去重记录还在不在：件数没挤出去，时间没过期
+  pure def remembered(st: State, k: int): bool =
+    st.at[k] >= 0 and k > st.high - KEEP and st.now - st.at[k] < RETAIN
+
+  action work = {
+    val k = s.next
+    all {
+      not(s.refused), k < N, k - s.pos < INTERVAL,
+      val seen = remembered(s, k)
+      val redone = s.at[k] >= 0
+      s' = { ...s, now: s.now + 1, next: k + 1, high: if (k > s.high) k else s.high,
+             dup: s.dup or (redone and not(seen)),
+             at: if (seen) s.at else s.at.replaceAt(k, s.now) },
+    }
+  }
+
+  action flush = all {
+    not(s.refused), s.next > s.pos, s.next - s.pos >= INTERVAL or s.next == N,
+    s' = { ...s, pos: s.next, posAt: s.now },
+  }
+
+  action crash = {
+    nondet d = 1.to(DOWN).oneOf()
+    val t = s.now + d
+    all {
+      s.crashesLeft > 0, not(s.refused),
+      s' = { ...s, now: t, next: s.pos, crashesLeft: s.crashesLeft - 1,
+             refused: REFUSE_STALE and t - s.posAt + INTERVAL > RETAIN },
+    }
+  }
+
+  action step = any { work, flush, crash, all { s' = s } }
+
+  /// R4 加第 2 节的两个式子：重做的每一件，去重记录都还认得。
+  val redoRecognised = not(s.dup)
+
+  val allRules = and { redoRecognised }
+}
+
+// 落盘间隔 2、停机最长 3、保留期 8、保留 2 件，停一次
+module S53_dedupe_fits {
+  import CursorDedupeWindow(INTERVAL = 2, KEEP = 2, RETAIN = 8, DOWN = 3, CRASHES = 1, REFUSE_STALE = false).*
+}
+// 坏：保留件数小于一个落盘间隔的件数
+module S53_dedupe_keep_short {
+  import CursorDedupeWindow(INTERVAL = 3, KEEP = 1, RETAIN = 12, DOWN = 2, CRASHES = 1, REFUSE_STALE = false).*
+}
+// 坏：保留期短于停机
+module S53_dedupe_retain_short {
+  import CursorDedupeWindow(INTERVAL = 2, KEEP = 2, RETAIN = 4, DOWN = 4, CRASHES = 1, REFUSE_STALE = false).*
+}
+// 对照：同样停 4，只停一次
+module S53_dedupe_one_outage {
+  import CursorDedupeWindow(INTERVAL = 2, KEEP = 2, RETAIN = 8, DOWN = 4, CRASHES = 1, REFUSE_STALE = false).*
+}
+// 坏：按卡上的式子算得拢（8 > 2 + 4），但停了两次、中间位置没前进
+module S53_dedupe_two_outages {
+  import CursorDedupeWindow(INTERVAL = 2, KEEP = 2, RETAIN = 8, DOWN = 4, CRASHES = 2, REFUSE_STALE = false).*
+}
+// 好：同样停两次，续做前查位置年龄
+module S53_dedupe_two_outages_refuse {
+  import CursorDedupeWindow(INTERVAL = 2, KEEP = 2, RETAIN = 8, DOWN = 4, CRASHES = 2, REFUSE_STALE = true).*
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+module CursorNumbers {
+
+  // 几个时长之间的约束。每件实际耗时在 1 到 ITEM_WORST 之间任取。
+
+  const BATCH: int
+  const ITEM_WORST: int
+  const COMMIT: int
+  const TX_TIMEOUT: int
+  const CONC: int           // 同时开着事务的批数，按批顺序开工、按批顺序提交
+  const SPAN_LIMIT: int
+  const STUCK_LIMIT: int
+  const CLOCK_FROM_CLAIM: bool  // 卡件时限从领出算起（false 从开始执行算起）
+
+  type State = {
+    batch: int,          // 第几批
+    item: int,           // 本批第几件
+    busy: int,           // 本批处理累计耗时
+    commitEnd: int,      // 上一批提交完的时刻（各批同时开工）
+    timedOut: bool,
+    healthyMoved: bool,
+  }
+
+  var s: State
+
+  action init = s' = { batch: 0, item: 0, busy: 0, commitEnd: 0, timedOut: false, healthyMoved: false }
+
+  action runItem = {
+    nondet d = 1.to(ITEM_WORST).oneOf()
+    val age = if (CLOCK_FROM_CLAIM) s.busy + d else d
+    all {
+      s.batch < CONC, s.item < BATCH,
+      s' = { ...s, item: s.item + 1, busy: s.busy + d,
+             healthyMoved: s.healthyMoved or age > STUCK_LIMIT },
+    }
+  }
+
+  action commitBatch = {
+    val end = (if (s.busy > s.commitEnd) s.busy else s.commitEnd) + COMMIT
+    all {
+      s.batch < CONC, s.item == BATCH,
+      s' = { ...s, batch: s.batch + 1, item: 0, busy: 0, commitEnd: end,
+             timedOut: s.timedOut or end >= TX_TIMEOUT },
+    }
+  }
+
+  action step = any { runItem, commitBatch, all { s' = s } }
+
+  /// 一批（连同等前批提交的时间）要在事务时限内做完。
+  val batchFitsTx = not(s.timedOut)
+  /// 正常执行的件不会被当成卡件挪走。
+  val healthyNotMoved = not(s.healthyMoved)
+  /// 跨度容得下并发：每个工人都领得到批。
+  val spanFitsConcurrency = CONC * BATCH <= SPAN_LIMIT
+
+  val allRules = and { batchFitsTx, healthyNotMoved, spanFitsConcurrency }
+}
+
+// 批 2、单件最长 2、提交 1、并发 3：最长 2×2 + 3×1 = 7 < 8
+module S53_numbers_fit {
+  import CursorNumbers(BATCH = 2, ITEM_WORST = 2, COMMIT = 1, TX_TIMEOUT = 8, CONC = 3,
+    SPAN_LIMIT = 6, STUCK_LIMIT = 4, CLOCK_FROM_CLAIM = true).*
+}
+// 坏：单批算得拢（2×2 + 1 = 5 < 6），没算等前批提交
+module S53_numbers_tx_concurrent {
+  import CursorNumbers(BATCH = 2, ITEM_WORST = 2, COMMIT = 1, TX_TIMEOUT = 6, CONC = 3,
+    SPAN_LIMIT = 6, STUCK_LIMIT = 4, CLOCK_FROM_CLAIM = true).*
+}
+// 坏：卡件时限长过单件最长耗时，但从领出算起、没加排队
+module S53_numbers_stuck_from_claim {
+  import CursorNumbers(BATCH = 2, ITEM_WORST = 2, COMMIT = 1, TX_TIMEOUT = 8, CONC = 3,
+    SPAN_LIMIT = 6, STUCK_LIMIT = 3, CLOCK_FROM_CLAIM = true).*
+}
+// 坏：跨度装不下并发
+module S53_numbers_span_small {
+  import CursorNumbers(BATCH = 2, ITEM_WORST = 2, COMMIT = 1, TX_TIMEOUT = 8, CONC = 3,
+    SPAN_LIMIT = 4, STUCK_LIMIT = 4, CLOCK_FROM_CLAIM = true).*
+}
+
 // ───────────── 检查清单：check.py 读这些行，逐条跑并和预期比对 ─────────────
 // S33 意图日志与重放
 // @check S33_good allRules ok
@@ -738,3 +2156,83 @@ module S33_bad_table {
 // @check S35_not_idempotent_serialized allRules ok
 // @check S35_always_write writeOnlyWhenDiff violation
 // @check S35_not_idempotent_concurrent writeAtMostOncePerChange violation
+// S53 进度位点续做
+// @check S53_same_tx allRules ok
+// @check S53_result_first allRules ok
+// @check S53_cursor_durable allRules ok
+// @check S53_cursor_durable dangerNeverMissed violation
+// @check S53_binding_unset bindingDeclared violation static
+// @check S53_binding_unset cursorNeverAhead violation
+// @check S53_result_first_no_guard redoHarmless violation
+// @check S53_mark_first cursorNeverAhead violation
+// @check S53_mark_after redoHarmless violation
+// @check S53_same_tx_external redoHarmless violation
+// @check S53_same_tx_external cursorAtomicWithResult ok
+// @check S53_memory_not_restored cursorNeverAhead violation
+// @check S53_memory_not_restored cursorAtomicWithResult violation
+// @check S53_delete_before_durable dangerOnlyAfterDurable violation
+// @check S53_todo_with_cursor allRules ok
+// @check S53_todo_with_cursor dangerNeverMissed ok
+// @check S53_todo_after_cursor dangerNeverMissed violation
+// @check S53_fence_same_tx allRules ok
+// @check S53_fence_result_first allRules ok
+// @check S53_unknown_auto_guarded allRules ok
+// @check S53_unknown_auto_blind committedOnce violation
+// @check S53_probe_plain_read committedOnce violation
+// @check S53_probe_read_epoch allRules ok
+// @check S53_no_epoch cursorMonotone violation
+// @check S53_greater_only staleWriterRejected violation
+// @check S53_stale_overwrite targetNotRolledBack violation
+// @check S53_stale_overwrite staleWriterRejected ok
+// @check S53_window_result_first allRules ok
+// @check S53_window_same_tx allRules ok
+// @check S53_stuck_moved allRules ok
+// @check S53_latest_wins noItemLost violation
+// @check S53_unordered_jump noItemLost violation
+// @check S53_unordered_hold noResultBeyondCursor violation
+// @check S53_unordered_hold appliedOnce violation
+// @check S53_unordered_hold noItemLost ok
+// @check S53_stuck_no_exit cursorNotWedged violation
+// @check S53_stuck_no_exit noItemLost ok
+// @check S53_move_advance_first noItemLost violation
+// @check S53_move_drop noItemLost violation
+// @check S53_moved_no_dedupe appliedOnce violation
+// @check S53_span_unlimited redoWithinBudget violation
+// @check S53_empty_is_done doneMeansDone violation
+// @check S53_bad_one_by_one allRules ok
+// @check S53_bad_prefix allRules ok
+// @check S53_bad_no_cut badItemIsolated violation
+// @check S53_bad_decided_count passedRowsSettled violation
+// @check S53_bad_count_frozen_source allRules ok
+// @check S53_bad_no_decided goodAppliedOnce violation
+// @check S53_bad_decided_separate goodAppliedOnce violation
+// @check S53_bad_record_separate badRecordedOnce violation
+// @check S53_bad_record_separate quotaMatchesRecords violation
+// @check S53_bad_quota_in_memory quotaEnforced violation
+// @check S53_bad_quota_in_memory quotaMatchesRecords violation
+// @check S53_bad_report_too_high passedRowsSettled violation
+// @check S53_source_stable allRules ok
+// @check S53_source_sort_key_delete allRules ok
+// @check S53_source_offset_insert noRowRepeated violation
+// @check S53_source_offset_delete noRowMissed violation
+// @check S53_source_late_row noRowMissed violation
+// @check S53_source_lookback allRules ok
+// @check S53_source_lookback_short noRowMissed violation
+// @check S53_source_dup_key noRowMissed violation
+// @check S53_source_key_changed noRowRepeated violation
+// @check S53_identity_good allRules ok
+// @check S53_identity_refuse allRules ok
+// @check S53_identity_length_only positionBelongsToContent violation
+// @check S53_identity_shorter_unchecked newContentAllDone violation
+// @check S53_identity_task_scoped_key noDoubleAcrossTasks violation
+// @check S53_identity_same_name partsIndependent violation
+// @check S53_dedupe_fits allRules ok
+// @check S53_dedupe_keep_short redoRecognised violation
+// @check S53_dedupe_retain_short redoRecognised violation
+// @check S53_dedupe_one_outage allRules ok
+// @check S53_dedupe_two_outages redoRecognised violation
+// @check S53_dedupe_two_outages_refuse allRules ok
+// @check S53_numbers_fit allRules ok
+// @check S53_numbers_tx_concurrent batchFitsTx violation
+// @check S53_numbers_stuck_from_claim healthyNotMoved violation
+// @check S53_numbers_span_small spanFitsConcurrency violation static

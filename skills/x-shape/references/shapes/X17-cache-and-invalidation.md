@@ -138,6 +138,7 @@
 ### 你写什么
 
 - （S38）一个键的比较办法和一个填充函数，几行；填充函数只读取和计算，不自己改状态。
+- （S38）一个填充时限，一行配置，必填。
 - （S38）可选的负结果有效期，一行配置。
 - （S39）登记时声明依赖范围和一个失效回调，回调只删副本，几行，不查库、不重建。
 - （S40）一个版本来源（怎么拿到源头当前的版本号）和一个重新获取函数，各几行；重新获取函数返回数据时要带上取数据之前读到的版本号。
@@ -227,6 +228,7 @@ LoadingCache<SkuId, Price> priceCache = LoadingCache.<SkuId, Price>builder("商�
     .keyBy(ctx -> ctx.sku())
     .loader(ctx -> priceRepo.findBySku(ctx.sku()))   // 没命中时调它，并发只调一次
     .negativeTtl(Duration.ofSeconds(30))
+    .fillTimeout(Duration.ofSeconds(3))              // 必填
     .build();
 
 Price p = priceCache.get(sku);                       // 查价：未命中自动填
@@ -234,6 +236,6 @@ gate.change(Source.PRICE, sku, ctx -> priceRepo.update(sku, newPrice));  // 改�
 ```
 
 - **框架规定死的**：查找只走 `priceCache.get`，未命中并发只触发一次 `loader`；改价只走 `gate.change`，改完按登记逐个调失效回调，回调里只能作废不能重建。
-- **业务自由填的**：键的比较办法、加载函数、负结果有效期、依赖范围、失效回调里具体删哪个键。
-- **build() 会拒绝的**：`LoadingCache` 缺 `loader`；`InvalidationGate` 的登记缺依赖范围或失效回调；负结果有效期填了却小于等于零。
+- **业务自由填的**：键的比较办法、加载函数、填充时限、负结果有效期、依赖范围、失效回调里具体删哪个键。
+- **build() 会拒绝的**：`LoadingCache` 缺 `loader` 或填充时限；`InvalidationGate` 的登记缺依赖范围或失效回调；负结果有效期填了却小于等于零。
 - **和 S40 的分界**：如果价格的使用方分布在很多服务、改价的人找不全所有缓存，就不该用 `InvalidationGate` 去登记通知，而是让 `priceRepo` 对外暴露一个只增的修订号，各服务自己在用价格之前比对一次，那是 S40 用时校验，取用价格的地方要改成带版本号的统一入口。

@@ -1,0 +1,30 @@
+{"unit": "M07",
+ "searches": [
+  {"re": "[Rr]etr[yi]|[Bb]ack[Oo]ff|attempt|compareAndSet|[Rr]ecover|[Rr]econnect|fallback", "uncovered": 19, "looked": 19, "note": "起步式。多是构建器和 XML 解析器转交重试配置，或作业级 recover 操作；MongoSequenceIncrementer 和 JmsMethodInvocationRecoverer 记在 near。"},
+  {"re": "catch\\s*\\(\\s*\\w*(OptimisticLocking|DuplicateKey|Concurrency|DeadlockLoser|TransientData|DataIntegrity)", "uncovered": 0, "looked": 0, "note": "X07 以外没有接住冲突类异常再重做的地方。"},
+  {"re": "synchronizeStatus|upgradeStatus|OptimisticLocking", "uncovered": 14, "looked": 14, "note": "状态只升不降的合并和删除时的版本检查，没有重读重算的循环。"},
+  {"re": "[Cc]ircuit|[Bb]reaker|halfOpen|consecutive|[Ff]ailureCount|errorCount|maxFailures|threshold", "uncovered": 0, "looked": 0, "note": "命中的两个文件都已归在 X07（按累计个数中止），没有打开、半开这类状态。"},
+  {"re": "while\\s*\\(\\s*true|while\\s*\\(!|do\\s*\\{|Thread\\.sleep", "uncovered": 9, "looked": 9, "note": "解析输入的循环、轮询等结果、并发派发循环，没有失败后再发的循环。"},
+  {"re": "[Ss]kip(Limit|Policy|Count|Listener)|[Rr]ollbackClassifier|noRollback", "uncovered": 22, "looked": 22, "note": "计数字段、监听器组合、装配和解析；跳过的处置本身已记（Z07-07、Z07-09、Z06-14）。"},
+  {"re": "[Ee]scalat|fallBack|[Ff]allback|orElseGet|secondary|alternate", "uncovered": 1, "looked": 1, "note": "只有取不到执行上下文时给空对象，与升级或备用通路无关。"},
+  {"re": "catch\\s*\\(\\s*(final\\s+)?(Exception|Throwable|RuntimeException)\\s+\\w+\\)", "uncovered": 55, "looked": 55, "note": "多数是包装后抛出、记日志、置状态、收集关闭异常；分页读取器失败时回退计数后抛出，不在原地重做。"},
+  {"re": "Recover|recover\\(|RecoveryCallback|RetryState|CircuitBreaker|[Ee]xhaust|[Dd]eadline|[Tt]imeout|maxAttempts|maxRetries|retryLimit|maxWait|restart", "uncovered": 51, "looked": 51, "note": "超时参数转交、重启相关的状态检查；没有新的重试或升级流程。"}
+ ],
+ "found": [],
+ "also_add": [
+  {"id": "Z07-08", "shape": "X07", "variant": "S12", "why": "从 X07 看是「部分」的升级阶梯：ChunkOrientedStep.java:1154 先按 RetryPolicy 整块重试，1100-1116 试完且可跳过才进扫描模式，逐条单开事务重做，1209-1222 末了记跳过或整步失败。差在级别写死在步骤里、第二级仍用同一个写出器只缩小粒度、没有总时限。旧实现 FaultTolerantChunkProcessor.java:390-405（Z07-09）同样是试尽后转扫描。"}
+ ],
+ "near": [
+  {"at": ["spring-batch-core/src/main/java/org/springframework/batch/core/repository/dao/mongodb/MongoSequenceIncrementer.java", 47, "retryTemplate"], "why_not": "取序号时遇 DataIntegrityViolationException 按固定策略重试，策略是私有字段，没有留给别人填的位置。"},
+  {"at": ["spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/jms/JmsMethodInvocationRecoverer.java", 53, "recover"], "why_not": "把试尽的条目发到 JMS，像 S46 的存放处；它只是外部接口 MethodInvocationRecoverer 的一个实现，仓库主源码里没有调用它的固定流程，也没有条目状态、重投、放弃。"},
+  {"at": ["spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java", 421, "recover"], "why_not": "人工把停在运行态的执行改记为失败，之后另行重启；不重试也不分级。stop、abandon、recover 是并列操作，由调用者自己选，不算 S12。"},
+  {"at": ["spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/SystemCommandTasklet.java", 148, "timeout"], "why_not": "超时后取消任务并抛错，只有一种手段，不重试也不升级。"},
+  {"at": ["spring-batch-integration/src/main/java/org/springframework/batch/integration/chunk/ChunkMessageChannelItemWriter.java", 224, "maxCount"], "why_not": "限次数地等应答，不重发请求；已记在汇合与续做条目里。"},
+  {"at": ["spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/LimitCheckingItemSkipPolicy.java", 114, "shouldSkip"], "why_not": "累计跳过数超限就让整步失败，看着像熔断；没有打开后不调下游、备用结果、半开试探这几样。"}
+ ],
+ "empty": {
+  "S12": "搜了 escalat、fallback、secondary、alternate、RecoveryCallback、exhaust 和各处超时、catch。没有独立的新条目，也没有可声明级别的阶梯。最像的是 ChunkOrientedStep.java:1100-1116（整块重试试尽后转逐条扫描，末了跳过或失败，已记为 Z07-08，写进 also_add）；差在级别写死、手段不能替换、没有总时限。",
+  "S45": "搜了 circuit、breaker、halfOpen、consecutive、failureCount、maxFailures、threshold、CircuitBreaker，没有。最像的是 LimitCheckingItemSkipPolicy.java:114 和 RethrowOnThresholdExceptionHandler（按累计失败数中止整步或整个循环），差打开后快速返回备用结果、到点半开试探、成功后关闭。"
+ },
+ "out_claim": []
+}

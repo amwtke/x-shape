@@ -1,0 +1,156 @@
+{
+ "unit": "M11",
+ "searches": [
+  {
+   "re": "Future|Callback|DeferredResult|afterCommit|TransactionSynchronization|pending|wakeup|flush\\w*\\(|schedule\\w*\\(",
+   "uncovered": 46,
+   "looked": 10,
+   "note": "多数命中是销毁回调、页眉页脚回调和 JDBC 回调（看命中行即可排除）；打开正文后值得记的只有键值写出器末尾收齐回执"
+  },
+  {
+   "re": "@Scheduled|CronTrigger|TaskScheduler|ScheduledExecutor|ScheduledFuture|scheduleAt|scheduleWith|misfire|[Cc]ron\\b",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "三个模块的 src/main 里没有命中；@Scheduled 只出现在不在范围内的样例程序"
+  },
+  {
+   "re": "BlockingQueue|BlockingDeque|\\.offer\\(|\\.take\\(\\)|\\.poll\\(|drainTo",
+   "uncovered": 7,
+   "looked": 2,
+   "note": "队列读写器只是数据源和去向；StepContextRepeatCallback 的队列是把没做完的块上下文放回去"
+  },
+  {
+   "re": "AtomicBoolean|compareAndSet|getAndSet|AtomicReference|BitSet|EnumSet",
+   "uncovered": 3,
+   "looked": 0,
+   "note": "看命中行：一次性告警标志和反射查方法时的暂存，没有事件位"
+  },
+  {
+   "re": "wait\\(\\)|notify(All)?\\(\\)|Condition\\b|CountDownLatch|Semaphore|LockSupport|\\.await\\(",
+   "uncovered": 0,
+   "looked": 1,
+   "note": "命中文件都已记在 X11；另打开 ThrottleLimitResultQueue（已记在 Z13-09），是主线程收结果，不是置位唤醒"
+  },
+  {
+   "re": "Thread\\.sleep|new Thread|Runnable|\\.execute\\(\\(|\\.submit\\(",
+   "uncovered": 14,
+   "looked": 2,
+   "note": "打开异步启动和 AutomaticJobRegistrar；其余是销毁回调登记和线程局部变量"
+  },
+  {
+   "re": "@EventListener|SmartLifecycle|MessageHandler|onMessage|@ServiceActivator|QueueChannel|PollerMetadata",
+   "uncovered": 3,
+   "looked": 2,
+   "note": "消息启动作业的处理器只是转调 JobOperator.start"
+  },
+  {
+   "re": "volatile ",
+   "uncovered": 6,
+   "looked": 0,
+   "note": "看字段声明：初始化标志、分页游标、停止标志、脏标记，没有一次取走多个待办位的"
+  },
+  {
+   "re": "synchronized[ (]",
+   "uncovered": 14,
+   "looked": 4,
+   "note": "惰性初始化、登记表加锁、作用域内取对象；没有专门的串行消费者"
+  },
+  {
+   "re": "java\\.util\\.Timer|new Timer|TimerTask|Thread\\.sleep|nextRun|nextExecution|interval",
+   "uncovered": 3,
+   "looked": 0,
+   "note": "命中行都是提交间隔配置；仅有的休眠轮询在 DirectPoller 和 SystemCommandTasklet，已记在 X16"
+  },
+  {
+   "re": "\\.flush\\(\\)|void flush|forceSync|\\.force\\(",
+   "uncovered": 11,
+   "looked": 5,
+   "note": "RepositoryItemWriter 的 flush 是单个空钩子，JpaItemWriter、AvroItemWriter 是直接调底层 flush；只有键值写出器一处有固定流程加两个实现"
+  }
+ ],
+ "found": [
+  {
+   "name": "键值写出模板：逐条发出、返回前收齐回执（KeyValueItemWriter / KafkaItemWriter）",
+   "what": "按键写出一块数据时，先逐条交出去，写方法返回前统一等这一批全部有结果，块事务才往下走。",
+   "fixed": "KeyValueItemWriter.write 对块里每一条算出键、调 writeKeyValue，全部发完后调一次 flush。KafkaItemWriter 的 writeKeyValue 把发送返回的 Future 记进清单，flush 先催发再逐个等，任一个失败就抛出；write 结束时清空清单。",
+   "slot": "子类实现 writeKeyValue 和 init，需要攒着发的再覆盖 flush；框架自带 Kafka 和 Redis 两个实现，Redis 那个逐条同步写、不覆盖 flush。",
+   "check": "编译器要求实现 writeKeyValue 和 init；KafkaItemWriter.init 断言模板设了缺省主题；发送失败在 flush 里以异常抛出。",
+   "anchors": [
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/KeyValueItemWriter.java",
+     49,
+     "flush"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/KeyValueItemWriter.java",
+     64,
+     "writeKeyValue"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemWriter.java",
+     88,
+     "completableFutures"
+    ]
+   ],
+   "shape": "X11",
+   "variant": "S18",
+   "fit": "部分",
+   "gap": "没有请求对象和逐条的完成回调，只是发出一批后在同一线程等齐；等待时限缺省不限，要另用 setTimeout 设；一条失败就整批抛出，不给每一条单独的结论，也没有超时记「未知」和接着查单，所以业务代码要按键做到重发无妨。",
+   "also": [],
+   "why": "有固定先后（逐条发出、末尾收齐）和留给子类的位置。账本把两个实现记成 ext:KeyValueItemWriter，KeyValueItemWriter.java 记在读写三接口那一条下，这段模板本身没有条目。",
+   "cite": {
+    "fixed": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/KeyValueItemWriter.java",
+     43,
+     50
+    ],
+    "slot": [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/kafka/KafkaItemWriter.java",
+     75,
+     97
+    ],
+    "check": null
+   }
+  }
+ ],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/TaskExecutorJobLauncher.java",
+    190,
+    "execute"
+   ],
+   "why_not": "提交给线程池后返回执行记录，提交被拒时记为失败；没有单独的请求完成回调，结果靠仓库里的状态查，已记在 X08/S54"
+  },
+  {
+   "at": [
+    "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/data/RepositoryItemWriter.java",
+    117,
+    "flush"
+   ],
+   "why_not": "写完调一个空的 flush 钩子，只有一个钩子，没有步骤可言"
+  },
+  {
+   "at": [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/tasklet/TaskletStep.java",
+    456,
+    "isDirty"
+   ],
+   "why_not": "脏了才在提交前落盘，是检查点保存里的一个 if，已在进度续做那些条目的流程里"
+  },
+  {
+   "at": [
+    "spring-batch-integration/src/main/java/org/springframework/batch/integration/launch/JobLaunchingMessageHandler.java",
+    40,
+    "launch"
+   ],
+   "why_not": "收到启动请求消息后直接转调 JobOperator.start，属于接线"
+  }
+ ],
+ "empty": {
+  "S21": "搜了 AtomicBoolean/BitSet/EnumSet/getAndSet、阻塞队列、wait/notify/Semaphore、volatile 标志、synchronized。没有。最像的是 spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/repeat/support/TaskExecutorRepeatTemplate.java:247（多个线程把结果放进队列、主线程一个个取走），差在没有按种类合并的事件位，也不是置位后叫唯一的工人重读状态；它已记在 Z13-09。停止标志（RepeatContextSupport.java:23）只有一种，归 S55。",
+  "S57": "搜了 @Scheduled、TaskScheduler、ScheduledExecutor、Timer、cron、misfire、sleep 循环。没有：范围内的源码不含按时刻表发起的代码。最像的是 spring-batch-core/src/main/java/org/springframework/batch/core/launch/support/SimpleJobOperator.java:263 的 startNextInstance（由上一次参数推出下一次），差在由调用方发起，没有时刻表、下一次时刻、错过和重叠办法；它已记为 Z04-04。"
+ },
+ "out_claim": []
+}

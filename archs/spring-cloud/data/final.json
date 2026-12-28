@@ -22457,7 +22457,7 @@
    "shape": "X16",
    "variant": "S37",
    "fit": "部分",
-   "gap": "按「主动去探」看：探的是集群给的 Pod 就绪状态，不是直接问对方；本仓库读到一次不就绪就撤或接手，不另数连续次数（R15，连续几次算不就绪在 Kubernetes 的就绪探针上配）；单次查询只受客户端全局请求超时限制，没有按探测另设时限（R14）。",
+   "gap": "按「主动去探」看：探的是集群给的 Pod 就绪状态，不是直接问对方；本仓库读到一次不就绪就撤或接手，不另数连续次数（R15，连续几次算不就绪在 Kubernetes 的就绪探针上配）；单次查询只受客户端全局请求超时限制，没有按探测另设时限（R14）。没有代次隔离：写选主记录时带 resourceVersion（Fabric8LeadershipController.java:187-193）只护这条记录本身，本仓库不发只增的任期号，业务写入处要挡旧领导者得自己做（S56）。",
    "also": [
     "X12/S20"
    ],
@@ -23662,7 +23662,7 @@
    "shape": "X16",
    "variant": "S37",
    "fit": "部分",
-   "gap": "按「自己去续」看：定时续约、本地判过期都在客户端库的 LeaderElector；本仓库只配时限、失去领导权时记日志发事件、结束后重选。",
+   "gap": "按「自己去续」看：定时续约、本地判过期都在客户端库的 LeaderElector；本仓库只配时限、失去领导权时记日志发事件、结束后重选。没有代次隔离：本仓库不把任期号交给业务、业务写入处不比号，旧领导者晚到的写要业务自己挡（S56）。",
    "also": [
     "X02/S14",
     "X07/NEW",
@@ -29023,7 +29023,9 @@
    "variant": "",
    "fit": "",
    "gap": "",
-   "also": [],
+   "also": [
+    "X11/S57"
+   ],
    "refine": "",
    "why": "FunctionConfiguration.java:512 按函数类型分响应式或命令式两支接线，Supplier 另由 184 行的 supplierInitializer 处理，808 行断言拦不支持的签名。使用者只写函数签名和 sendto 头，没有可登记的接法。最接近 X04/S06（同类见 Z11-13），但这里没有各方声明能力再求交集，只是框架内的几支条件分支。",
    "audit": "FunctionConfiguration.java:512 按签名分响应式与命令式两条接线，:416 去掉改投头，:604-607、:717-741 按头改投，:808-821 断言。最接近 X04（抹平各种签名），但两条路分开接线，没有归一成一种表示，使用者除函数本身没有可插的接法。",
@@ -33165,16 +33167,71 @@
      "isAllowSchemaDeletion"
     ]
    ],
-   "shape": "OUT",
-   "variant": "",
-   "fit": "",
-   "gap": "",
+   "shape": "X08",
+   "variant": "S54",
+   "fit": "部分",
+   "gap": "和 S54 比：身份键就是主题、格式加定义内容，没有对方给的编号，也没有过期判法（第 1、2 步）；查和存靠进程内的一把锁串行，不靠唯一约束，多个实例之间一步认领要业务在存储上另做（R1）；没有「在办」和处置表，撞上就回原记录；记录不按期清，只有打开开关后的人工删除。",
    "also": [],
    "refine": "",
    "why": "ServerController.java:81-105 加进程内锁，取同主题同格式的旧记录，内容相同返回旧版本，否则末尾版本加一。最接近 X08/S42（带来的东西只认一次），但第二次来是回上一次的结果，SHAPES 写明那是幂等不是 S42；用锁串行，不是比版本重做（不是 X07/S13）。判相同由各格式校验器的 match 决定（AvroSchemaValidator.java:65，校验器本身归 Z28-12）。",
    "audit": "ServerController.java:81-117 加锁、校验、查旧记录、相同返回否则版本加一，:167 和 :184 查删除开关。X08/S42 第二次要拒绝，这里是返回原结果；X06 没有先备后换的副本；格式校验器只是其中按格式取的一步。",
+   "moved_from": "OUT",
+   "moved_when": "2026-12-28 规格卡加了这个变体，",
+   "notes": [
+    "2026-12-28 规格卡在 X08 下加了 S54 幂等受理，这条改归它。相同内容重复登记拿回原版本：ServerController.java:93-100 按主题、格式取旧记录并用 AvroSchemaValidator.java:65-76 的 match 认出同一份定义，认出就不再保存，:108-114 回原记录和它的地址；:82 与 :117 的锁把查和存串起来。"
+   ],
    "merged_at": [],
-   "notes": [],
+   "flow": {
+    "steps": [
+     {
+      "ring": "键从哪来",
+      "say": "身份就是主题、格式加定义内容：同主题同格式的旧记录里，解析后和本次定义相等的那条算同一份。",
+      "cite": [
+       "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/support/AvroSchemaValidator.java",
+       65,
+       76
+      ]
+     },
+     {
+      "ring": "查有没有并登记成在办（一步）",
+      "say": "进方法先拿进程内的静态锁，查和存都在锁里；没有单独的「在办」状态，这把锁只管本进程。",
+      "cite": [
+       "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+       80,
+       82
+      ]
+     },
+     {
+      "ring": "查有没有并登记成在办（一步）",
+      "say": "取同主题同格式的旧记录：一条都没有存成版本 1；有但没认出相同内容，末尾版本加一保存。",
+      "cite": [
+       "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+       93,
+       104
+      ]
+     },
+     {
+      "ring": "同键再来按上次的状态怎么处置",
+      "say": "认出相同内容时 result 就是旧记录，不再保存；两种情况走同一段回话：201、记录本身和它的版本地址。",
+      "cite": [
+       "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+       108,
+       114
+      ]
+     },
+     {
+      "ring": "记录留多久、结果怎么落",
+      "say": "记录没有保留期，只有打开 allow-schema-deletion 后按版本删；删掉的那份再来登记，会当新内容处理。",
+      "cite": [
+       "spring-cloud-stream/schema-registry/spring-cloud-stream-schema-registry-core/src/main/java/org/springframework/cloud/stream/schema/registry/controllers/ServerController.java",
+       164,
+       180
+      ]
+     }
+    ],
+    "missing": [],
+    "outside": "唯一性只靠本进程的锁和查询；存储读写是 Spring Data 的 SchemaRepository。"
+   },
    "also_why": {}
   },
   {
@@ -33587,7 +33644,7 @@
    "shape": "X13",
    "variant": "S48",
    "fit": "部分",
-   "gap": "和 S48 比：占、续期、到期在 Spring Integration（仓库外）；等竞选结果没有总时限（第 2 步）；占着不还只靠锁有效期，缺省近似不过期。",
+   "gap": "和 S48 比：占、续期、到期在 Spring Integration（仓库外）；等竞选结果没有总时限（第 2 步）；占着不还只靠锁有效期，缺省近似不过期。没有代次隔离：拿到锁的一方不领号，业务写入处要挡旧持有者晚到的写得自己做（S56）。",
    "also": [
     "X12/S22",
     "X16/S37"

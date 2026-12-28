@@ -1,0 +1,571 @@
+[
+ {
+  "id": "Z07-01",
+  "name": "按块读处理写主循环（ChunkOrientedStep）",
+  "what": "大批记录分成小块，每块读满 chunkSize 条、逐条处理、整块写出，一块一个事务。",
+  "fixed": "循环直到读到 null 或被要求停止：开事务 → 读一块 → 逐条处理（返回 null 即过滤掉）→ 整块写 → 记提交数；调完监听器和写出器后检查事务有没有被悄悄标记回滚，是就按失败处理。",
+  "slot": "实现 ItemReader、ItemProcessor、ItemWriter 三个接口，由 ChunkOrientedStepBuilder 装进步骤；旧实现用 ChunkProvider 加 ChunkProcessor。",
+  "check": "编译器查接口类型；启动时断言 chunkSize 大于 0、读写器非空；读到结束要返回 null、处理器用 null 表示过滤，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    445,
+    "moreItems"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    774,
+    "writeChunk"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    878,
+    "doRead"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    201,
+    "setItemProcessor"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/DefaultChunkProcessor.java",
+    77,
+    "itemProcessor"
+   ]
+  ],
+  "shape": "X09",
+  "variant": "P03",
+  "fit": "部分",
+  "gap": "节点固定是读、处理、写三个，没有声明连线的图；节点间没有队列和背压，靠拉取和块大小限量；卡上没有「一批一个事务」这一步。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "固定三段的分批管道：一批一事务"
+ },
+ {
+  "id": "Z07-02",
+  "name": "每块提交时一起存读写位置，重启从上次提交处接着做（ItemStream 检查点）",
+  "what": "一大批活中途停了，下次从最后一次提交的位置继续，不重做已提交的块。",
+  "fixed": "执行前用持久化的 ExecutionContext 打开所有 ItemStream；每块事务里调 update 把当前位置写进上下文，连同步骤计数一起存进作业仓库，和业务写在同一个事务边界里。",
+  "slot": "读写器实现 ItemStream 的 open/update/close；直接传给步骤的读、处理、写组件自动登记，包在别的组件里的要手工 registerItemStream。",
+  "check": "无：没登记的流不会被存位置，也不报错；位置和业务数据是否同事务取决于配的事务管理器，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    393,
+    "compositeItemStream"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    511,
+    "compositeItemStream"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    515,
+    "updateExecutionContext"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    221,
+    "registerItemStream"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    376,
+    "registerItemStream"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S33 记每件要做的事并重放，S34 只留「可能没做完」的记号后整个重做，S35 存期望状态做比对；这里存的是「做到第几个」的游标，和这批业务写同一事务推进，重启后从游标续做、不重做前面的。缺的环节：游标由谁提供（open/update）、游标与业务同事务提交的规则。",
+  "also": [],
+  "refine": "分批进度游标（检查点续做）"
+ },
+ {
+  "id": "Z07-03",
+  "name": "逐条扫描到一半停机时的续做偏移（scan offset；旧实现 ChunkMonitor）",
+  "what": "一块正在逐条重放时只提交了一部分，读位置不能前移，又不能把已提交的条目再做一遍。",
+  "fixed": "扫描中提交时不持久化读流的新状态，只记「自上次检查点起已有定论的读取次数」；重启 open 之后按这个次数空读丢弃（仍走重试和跳过规则），再正常处理；扫描结束的提交才推进检查点并删掉偏移。",
+  "slot": "读取器的 ItemStream.update 是否写状态决定要不要记偏移（saveState=false 的读取器不偏移）。",
+  "check": "运行时：重放读取遇到不可跳过的异常抛 ItemStreamException 让重启失败；要求重启后读出顺序不变，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    410,
+    "positionReaderAfterScannedItems"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    600,
+    "putInt"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    594,
+    "readerItemStream"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkMonitor.java",
+    121,
+    "read"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkMonitor.java",
+    144,
+    "putInt"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "和 Z07-02 同一类游标，但多一层：批内部分提交时游标不动、另记批内偏移，重启靠空读跳过。S33/S34/S35 都没有「批内偏移」这一步。",
+  "also": [],
+  "refine": "分批进度游标里的批内偏移"
+ },
+ {
+  "id": "Z07-04",
+  "name": "事务没提交就把内存里的步骤状态还原（StepExecutionState 快照）",
+  "what": "事务回滚只撤数据库，内存中的版本号、计数和执行上下文会停在已作废的值上。",
+  "fixed": "进事务先拍快照并登记事务同步；事务结束时状态不是已提交，就按快照还原版本、计数和上下文，并把回滚次数加一。",
+  "slot": "没有留给使用者的位置；后来往步骤状态里加字段的人要同时加进快照。",
+  "check": "无，仅约定：快照漏掉的字段回滚后不还原。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    452,
+    "restoreStateIfNotCommitted"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    563,
+    "restore"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1291,
+    "of"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1297,
+    "restore"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "没有扩展点。和 S08、S09 差在撤销动作不是逐步登记的，而是动手前整体拍快照、按事务结局决定是否整体还原；卡上缺「快照要覆盖所有会被改的内存状态」这条规则。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": "快照还原：内存状态跟着事务结局走"
+ },
+ {
+  "id": "Z07-05",
+  "name": "提交结果不明时标记 UNKNOWN 并停下",
+  "what": "提交或回滚本身失败时，不知道这批写没写成，自动重启会重做或漏做。",
+  "fixed": "每个块事务登记同步；结束状态是 STATUS_UNKNOWN 时把步骤标为 UNKNOWN 并要求终止，不再走后续步骤；重启须人工处理。",
+  "slot": "没有扩展点；事务管理器提供结束状态。",
+  "check": "运行时：框架标记状态；是否拒绝重启由作业启动侧判断（不在本分区）。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    451,
+    "markUnknownIfOutcomeIsUnknown"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    531,
+    "STATUS_UNKNOWN"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    534,
+    "UNKNOWN"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "没有扩展点。S33/S34/S35 都假设回来能自己判断或重做；这里是判断不了时明确不自动续做、交给人，卡上缺「结果不明」这条出口。",
+  "also": [],
+  "refine": "结果不明即冻结，等人处理"
+ },
+ {
+  "id": "Z07-06",
+  "name": "块内读、处理、写的重试（RetryTemplate 套在三个操作外）",
+  "what": "读、处理、写遇到暂时性失败时按策略原地重做。",
+  "fixed": "容错开启时每次读、每条处理、整块写各包进一个 Retryable 由 RetryTemplate 执行；试完抛 RetryException，转给跳过策略决定跳过还是整步失败（整块写失败且可跳过时，下一个事务逐条重写找出坏条）；写在重试后事务已是 rollback-only 时不算成功。",
+  "slot": "给 RetryPolicy（或 retryLimit 加可重试异常）和 RetryListener；默认策略一次都不重试。",
+  "check": "无，仅约定：重试和跳过的设置要和 faultTolerant() 写在一起；被重做的读、处理、写须可重复执行。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    926,
+    "retryTemplate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1027,
+    "retryTemplate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1154,
+    "retryTemplate"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    336,
+    "setRetryPolicy"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    386,
+    "setRetryPolicy"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S44",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "事务内原地重试"
+ },
+ {
+  "id": "Z07-07",
+  "name": "失败容忍额度：跳过策略（SkipPolicy）",
+  "what": "允许坏掉若干条不算步骤失败，超过额度才失败。",
+  "fixed": "某条读、处理、写最终失败时，带着当前累计跳过数问 SkipPolicy：true 就记跳过数并通知监听器继续，false 包成 NonSkippable 异常让步骤失败，超额抛 SkipLimitExceededException；skipCount 传负数只探测异常类别。",
+  "slot": "实现 SkipPolicy.shouldSkip；自带总是、从不、组合、按异常类分派、按异常层级加上限几种；用 builder 的 skip、skipLimit 或 skipPolicy 接入。",
+  "check": "启动时：层级策略断言上限大于 0；运行时超额抛异常；自定义策略要能处理负的 skipCount，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/SkipPolicy.java",
+    30,
+    "shouldSkip"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1036,
+    "shouldSkip"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/LimitCheckingExceptionHierarchySkipPolicy.java",
+    50,
+    "SkipLimitExceededException"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/skip/CompositeSkipPolicy.java",
+    31,
+    "shouldSkip"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    935,
+    "shouldSkip"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "最接近 S46 和 S49：S46 要把原件和原因存下并有人重投，这里不存、只通知监听器；S49 限单次操作的大小，这里数的是整个步骤里累计失败的条数（含重启前的父计数），没超时照常往下走。缺的扩展点是「这种失败算不算可容忍」的判定加累计额度。",
+  "also": [
+   "X13/S49",
+   "X01/S03"
+  ],
+  "refine": "失败预算：按条丢弃，超额整体失败"
+ },
+ {
+  "id": "Z07-08",
+  "name": "整块写失败后回滚、逐条重放找出坏条（chunk scan）",
+  "what": "批量写抛了可跳过的异常但不知道是哪一条，要定位它、只丢它。",
+  "fixed": "整块事务回滚并把已处理条目排进扫描队列；之后每个事务只重放一条（默认重新处理再写）：成功就提交，可跳过的失败就通知监听器、回滚这条，再用另一个事务把跳过计数落库；不可跳过就整步失败；队列空了退出扫描。",
+  "slot": "SkipPolicy 决定是否进扫描；processorTransactional 决定重放时重新调处理器还是复用缓存结果。",
+  "check": "运行时：不可跳过抛 NonSkippableWriteException；处理器可重复调用、写出器能接受单条的块，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1116,
+    "enterScanMode"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1175,
+    "processorTransactional"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1213,
+    "setRollbackOnly"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    480,
+    "executeWithoutResult"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    313,
+    "setProcessorTransactional"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+    403,
+    "scan"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S44 原样再发、S12 换更重手段、S13 整段重做；这里失败后改用更细的粒度（一批拆成单条，各自一个事务）重做，用来找出坏的那条。缺的步骤是「拆细重放」和「每条单独提交」。",
+  "also": [],
+  "refine": "降粒度定位：批失败后逐条重放"
+ },
+ {
+  "id": "Z07-09",
+  "name": "旧实现：跨事务回滚的带状态重试（FaultTolerantChunkProcessor + BatchRetryTemplate）",
+  "what": "失败后事务整个回滚、同一批输入下一次再进来时，要认出是上次那条、接着数重试次数。",
+  "fixed": "输入块缓存在步骤上下文里；按条目钥匙（或整批钥匙）开 RetryState，异常需回滚就抛出去，下次执行按钥匙取回次数；批量时任一钥匙不能再试就整批不试；试尽走 recovery（跳过或扫描）。",
+  "slot": "RetryPolicy、区分回滚与否的 rollbackClassifier、可选 KeyGenerator（默认拿条目本身当钥匙）。",
+  "check": "无，仅约定：钥匙的 equals/hashCode 在回滚重读后要保持稳定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+    288,
+    "DefaultRetryState"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+    497,
+    "getKey"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/BatchRetryTemplate.java",
+    95,
+    "canRetry"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/KeyGenerator.java",
+    23,
+    "getKey"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedTasklet.java",
+    69,
+    "setAttribute"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "固定流程、扩展点都在，但整套类已标弃用。和 S44 差在重试不在原地循环：每次失败都退出事务，靠钥匙在下一次调用里接上次数。缺「怎么认出同一件事」这个扩展点和「回滚与否按异常分」这条规则。",
+  "also": [],
+  "refine": "回滚后重入的重试：按钥匙记次数"
+ },
+ {
+  "id": "Z07-10",
+  "name": "步骤内各环节的监听回调点（读、处理、写、块、跳过）",
+  "what": "别的模块在每个环节前后和出错时得到通知。",
+  "fixed": "固定位置按固定顺序调组合监听器：before、after、onError；ChunkListener 在并发步骤里不调；调完块和写监听器后检查 rollback-only，监听器可借此让本块回滚。组合与排序在 core/listener（另一分区）。",
+  "slot": "实现各 Listener 接口，用 builder.listener 登记；读写处理组件本身实现了监听接口会自动登记。",
+  "check": "编译器查接口；登记空值启动时断言；要独立提交的动作须用 REQUIRES_NEW，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    877,
+    "beforeRead"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    1058,
+    "beforeWrite"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    772,
+    "beforeChunk"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    263,
+    "registerChunkListener"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/SimpleChunkProcessor.java",
+    143,
+    "beforeProcess"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "事务内的通知点"
+ },
+ {
+  "id": "Z07-11",
+  "name": "旧实现：跳过通知延后到块的固定点统一发",
+  "what": "块可能回滚重来，跳过通知若当场发会重复发。",
+  "fixed": "跳过的条目和异常先记在 Chunk 上；处理与写的跳过在写完成后统一回调并清空，读的跳过在 postProcess 回调；监听器抛错包成 SkipListenerFailedException。",
+  "slot": "SkipListener。",
+  "check": "运行时：监听器异常使步骤失败。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+    428,
+    "callSkipListeners"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProcessor.java",
+    446,
+    "onSkipInWrite"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProvider.java",
+    90,
+    "skip"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/FaultTolerantChunkProvider.java",
+    113,
+    "onSkipInRead"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z07-12",
+  "name": "块内并发处理、按读取顺序收齐后在步骤线程写",
+  "what": "处理环节慢时把一块里的条目分给线程池，读写仍在步骤线程和同一事务里。",
+  "fixed": "步骤线程串行读；每条提交一个任务并在工作线程挂上步骤与作业上下文；按提交顺序 get 收结果，过滤掉 null 后整块写；中断时取消任务、回滚并终止；写失败后的扫描串行进行。",
+  "slot": "给 AsyncTaskExecutor；处理器须线程安全。",
+  "check": "启动时只断言非空；线程安全仅约定；并发上限全看线程池。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    606,
+    "isConcurrent"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    656,
+    "submit"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    678,
+    "get"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    659,
+    "register"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkOrientedStep.java",
+    327,
+    "setTaskExecutor"
+   ]
+  ],
+  "shape": "X09",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "P03 说节点并行归框架，但这里只有一个节点扇出、没有图和队列；差的是「一批分头做、按原序收齐、一个失败整批回滚」这几步和线程上下文传递规则。",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": "批内扇出收齐"
+ },
+ {
+  "id": "Z07-13",
+  "name": "异步处理器与写出器成对包装（AsyncItemProcessor / AsyncItemWriter）",
+  "what": "不改步骤，把慢处理挪到别的线程。",
+  "fixed": "处理器包装立即返回 Future（任务内挂步骤上下文）；写出器包装逐个 get、去掉 null、拆出异常原因抛出，再交给真正的写出器。",
+  "slot": "各包一个委托 ItemProcessor、ItemWriter，再给 TaskExecutor。",
+  "check": "编译器：处理器输出 Future，写出器只收 Future；过滤计数和处理错误监听失效，仅文档说明。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemProcessor.java",
+    83,
+    "FutureTask"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemProcessor.java",
+    98,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemWriter.java",
+    74,
+    "get"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/AsyncItemWriter.java",
+    94,
+    "delegate"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "没有完成回调，后一环节阻塞地拉结果；两个包装必须成对用；缺「恰好回调一次」这一步。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": "成对包装：前段发出、后段兑现"
+ },
+ {
+  "id": "Z07-14",
+  "name": "整块分派给本地工人、步骤结束时汇总裁定（ChunkTaskExecutorItemWriter）",
+  "what": "一份活按块切给线程池分头做完，最后合成一个步骤结论。",
+  "fixed": "每次 write 建一份 StepContribution、提交一个 FutureTask 后立即返回；afterStep 等全部结果，累加写数和跳过数，成功记提交、失败记回滚并把步骤置为 FAILED。",
+  "slot": "给一个 ChunkProcessor（自己管事务和容错）和 TaskExecutor，并作为步骤监听器登记。",
+  "check": "无：没登记成监听器时 stepExecution 为空、运行时才失败；块事务与容错由委托负责，仅约定。",
+  "anchors": [
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+    99,
+    "execute"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+    130,
+    "afterStep"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+    182,
+    "get"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/ChunkTaskExecutorItemWriter.java",
+    105,
+    "chunkProcessor"
+   ],
+   [
+    "spring-batch-core/src/main/java/org/springframework/batch/core/step/item/DefaultChunkProcessor.java",
+    71,
+    "process"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "贴合",
+  "gap": "S18 是一个请求一次回调，S19 是自己记下稍后自己做；这里派给多个工人、在步骤末尾这一个点收齐并按「任一失败即失败」下结论。缺「汇总与总裁定」这一步。",
+  "also": [
+   "X09/P03"
+  ],
+  "refine": "分头派发、末尾汇总"
+ }
+]

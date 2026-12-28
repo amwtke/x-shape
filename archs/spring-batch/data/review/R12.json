@@ -1,0 +1,158 @@
+{
+ "shape": "X12",
+ "verdicts": [
+  {
+   "id": "Z01-02",
+   "verdict": "keep",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "JdbcDefaultBatchConfiguration.java:76-103 先把各项缺省值灌进工厂 bean，98 行 afterPropertiesSet 统一校验；改法只是子类覆盖 115-292 行的取值方法。",
+   "gap": "只有继承出来的那一个子类能改，没有多方回调按固定次序改同一个对象；覆盖的是取值方法，不是改框架备好的对象。缺省值和交出前校验两样有。"
+  },
+  {
+   "id": "Z03-03",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "AbstractJob.java:280 调 beforeJob；334-341 行在 finally 里先落库、再调 afterJob 并吞掉异常记日志、再落库；CompositeJobExecutionListener.java 正序进、倒序出。登记、次序、出错处置三样齐。"
+  },
+  {
+   "id": "Z07-10",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ChunkOrientedStep.java:877-891、974-984、1058-1091 固定调 before/after/onError，772-778 调 ChunkListener 后查 rollback-only；登记口 236-265 行断言非空。并发分支不调 ChunkListener（632 行注释）。"
+  },
+  {
+   "id": "Z08-06",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "OrderedComposite.java:49-87 定次序和倒序，CompositeStepExecutionListener.java:49-58 按固定规则合并 afterStep 返回的退出状态。返回值是协议规定的结果，一个抛错后面不调也由代码定死；AbstractStep.java:305-311 把 afterStep 的异常只记日志（清点说向主流程传播，对 afterStep 不成立）。和 Z07-10 同按贴合判。"
+  },
+  {
+   "id": "Z09-05",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "CompositeItemStream.java:53-59 去重登记，166-171 按序 open、125-130 按序 update 遇错即停，139-156 close 全关完再汇总抛出；ChunkOrientedStep.java:373-383 自动登记读、写、处理部件。"
+  },
+  {
+   "id": "Z09-10",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "SingleItemPeekableItemReader.java:35 实现和被包对象同一读取接口，67-97 只拦 read/peek，132-148 有缓存时交出预读前的进度，open/close 转发。套不套由使用者装配决定。"
+  },
+  {
+   "id": "Z10-08",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "ExtendedConnectionDataSourceProxy.java:257-292 的连接代理只拦 close/equals/hashCode/getTargetConnection，其余原样转发；187-204 行把压住的连接借回一次；AbstractCursorItemReader.java:426-433 不是本代理就打开即抛错。"
+  },
+  {
+   "id": "Z05-09",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "AbstractJobRepositoryFactoryBean.java:185-204 用 ProxyFactory 在 SimpleJobRepository 外套同一接口的事务层；156 行只能整套换按名字的属性表，加不了层（JobExplorer、JobOperator 工厂同样写法）。",
+   "gap": "层由工厂固定装好，使用者不能插层或定顺序，只能换事务属性表；拦截器本身来自 spring-tx。"
+  },
+  {
+   "id": "Z12-06",
+   "verdict": "keep",
+   "variant": "NEW",
+   "fit": "部分",
+   "why": "StaxEventItemWriter.java:413-420 只在起始位置为 0 时调页眉回调并记下没闭合的元素，821-827 关闭时调页脚回调、重启过则换成补结束标签的写出器。每个点只有一个回调。",
+   "gap": "和 S20 比：每个点一个槽位，没有多方登记和次序，回调不是被告知事件而是往框架给的写出器里写内容；和 S43 比：不是改框架备好的对象再收口校验。"
+  },
+  {
+   "id": "Z12-07",
+   "verdict": "keep",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "StaxEventItemReader.java:246、274-282 固定套 DefaultFragmentEventReader，finally 里 markFragmentProcessed；写端在 StaxEventItemWriter.java:416、748、824 套包装；AbstractEventWriterWrapper.java:20 是包内可见类。",
+   "gap": "层由读写器内部装配，使用者不能插层、不能定顺序，基类框架外用不了。"
+  },
+  {
+   "id": "Z13-05",
+   "verdict": "keep",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "RepeatTemplate.java 的 executeInternal 固定在 159-163、185-190、245-248 行调 open/before/close，onError 倒序（268-276），回调无返回值；出错处置由这段代码定死。"
+  }
+ ],
+ "added": [
+  {
+   "name": "平面文件页眉页脚写出回调（FlatFileHeaderCallback / FlatFileFooterCallback）",
+   "what": "在文件开头和结尾写业务自己的内容。",
+   "fixed": "打开时只在位点为 0 且非追加时调页眉回调并补换行；关闭时调页脚回调、flush，之后才关流和按需删空文件。续写重启不会重复写页眉。",
+   "slot": "实现 writeHeader / writeFooter，经 setHeaderCallback、setFooterCallback 设置，各一个。",
+   "check": "运行时：回调抛 IOException 包成 ItemStreamException；写的内容不校验。",
+   "anchors": [
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+     307,
+     "writeHeader"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/support/AbstractFileItemWriter.java",
+     253,
+     "writeFooter"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileHeaderCallback.java",
+     25,
+     "writeHeader"
+    ],
+    [
+     "spring-batch-infrastructure/src/main/java/org/springframework/batch/infrastructure/item/file/FlatFileFooterCallback.java",
+     24,
+     "writeFooter"
+    ]
+   ],
+   "variant": "NEW",
+   "fit": "部分",
+   "gap": "和 Z12-06 同一类写法但代码独立：每个点一个槽位，没有多方登记和次序，回调产出内容而不是接收通知。账本里这两个接口记成 none:MARK。"
+  }
+ ],
+ "searches": [
+  "public interface *(Listener|Callback|Interceptor|Handler|Customizer|Configurer|Hook|PostProcessor)：23 个接口，逐个对照账本和清单；漏的只有 FlatFileHeader/FooterCallback。LineCallbackHandler 只是读端跳过行的单个回调（FlatFileItemReader.java:352-357），按单个函数参数不立条；RecordCallbackHandler 已在 Z12-05。",
+  "implements *(Listener|Interceptor|BeanPostProcessor|BeanFactoryPostProcessor|Customizer)：约 40 个文件，对照账本；打开 MessageSourcePollerInterceptor、StepExecutionInterceptor 正文，各是 ChannelInterceptor 的单个接入点（ext），不立条。",
+  "ProxyFactory|MethodInterceptor|addAdvice|Proxy.newProxyInstance：10 个文件。打开 RepeatOperationsInterceptor（已在 Z13-01）、两个仓库工厂（Z05-09）、JobOperatorFactoryBean:184-195（同一种事务代理，已作为 Z05-09 的旁证）；TransactionAwareProxyFactory 已在 Z13-12。",
+  "private 字段 *(Reader|Writer|Processor|DataSource|...) delegate 的包装类：14 个文件，AsyncItem*（Z07-13）、Synchronized*（Z09-11）、Peekable（Z09-10），无遗漏；Customizer<|Consumer<*Builder> 参数 0 命中。",
+  "Header/Footer/LineCallbackHandler 在账本里记 none:MARK，打开 AbstractFileItemWriter 和 FlatFileItemReader 调用点看过。"
+ ],
+ "refinements": [
+  {
+   "variant": "S20",
+   "name": "进出成对的监听链（出口倒序）",
+   "rule": "通知点是否分进入和离开两头，离开时按进入的相反顺序调？",
+   "ids": [
+    "Z03-03",
+    "Z07-10",
+    "Z08-06",
+    "Z13-05"
+   ]
+  },
+  {
+   "variant": "S41",
+   "name": "现成的一层，使用者决定套不套",
+   "rule": "套层由使用者在装配时决定（否则是框架内部写死）？",
+   "ids": [
+    "Z09-10",
+    "Z10-08"
+   ]
+  },
+  {
+   "variant": "S41",
+   "name": "框架内部固定套好的层",
+   "rule": "层由工厂或读写器自己装上，使用者插不进去？",
+   "ids": [
+    "Z05-09",
+    "Z12-07"
+   ]
+  }
+ ]
+}
