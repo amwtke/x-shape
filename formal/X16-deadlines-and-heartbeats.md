@@ -80,6 +80,7 @@
 | S56 R14 针对更早号的拒绝不动当前状态 | `currentNotStopped` | 部分 | 坏实例是把开关翻成结果，只证明这句话能写下来 |
 | S56 R15 不认号下游列出并选兜底 | `paidOnce`、`legitNotReversed`、`effectIsCurrent` | 部分 | 一个都没配（`S56D_no_fallback`）和各兜底的前提查了；「`build()` 时报错」是静态检查，没建模 |
 | S56 R16 到 R18（回写时加的） | `staleTaskNoEffect`、`dueTaskNotLost`、`noOldResultAfterFenced`、`noOldAfterEffective`、`newOwnerNotUsurped` | 写进来了 | 这三条是本文件查出来再写回卡上的：换代时重排延后动作、号在定活时绑定、先推号后交活和领号前确认 |
+| S56 R19 收回本身就是换代 | `fencingRejectsStale`（在 `HeartbeatLease` 里） | 部分写进来 | 那里收回当下纪元号就加一，之后迟到的续约被拒（那个模块没有接手者，正是还没人接手的情形）；但拒不拒是开关 `FENCING` 定的，没有真的比号，坏实例 `S37_no_fencing` 只是把开关翻成结果。收回了还没人接手时旧持有者的业务写没有建 |
 
 ## 检查结果
 

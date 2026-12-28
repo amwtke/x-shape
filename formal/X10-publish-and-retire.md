@@ -45,19 +45,19 @@
 | S55 R6 子动作逐个声明取法，晚派出的带停 | `lateChildCarriesStop`、`stoppedMeansChildSettled`、`noOverlappingChild` | 是 | 三种取法各有实例；模型只有一个子动作 |
 | S55 R7 清理补偿不被打断，但有时限 | `nothingLeftAfterStopped`、`windDownResolves`、`deadStoppedRunCleaned` | 是 | `S55W_cleanup_interrupted`、`S55W_wind_down_waits`、`S55W_dead_no_cleanup` |
 | S55 R8 请停和已停是两个状态，退出后才写已停 | `stoppedMeansExited` | 是 | `S55_stopper_writes_stopped` |
-| S55 R9 已停、做完、失败、结果不明分开 | `unresolvedNotStopped`、`stoppedImpliesRequested` | 是 | `S55_kill_marks_stopped`、`S55_readfail_marks_stopped` |
-| S55 R10 进度只推到做完处，和结果同一事务 | `progressNotAhead`、`noUnitDoneTwice` | 部分 | `S55_progress_first`。单元是对外调用，进不了同一事务，模型按「调用、记进度两步」建 |
+| S55 R9 已停、做完、失败、结果不明分开；没人叫停而停下的另记中断待续 | `unresolvedNotStopped`、`stoppedImpliesRequested` | 部分 | `S55_kill_marks_stopped`、`S55_readfail_marks_stopped`。「线程被中断记中断待续」那一半 2026-12-28 新加，没写进来；模型里调用超时一律记结果不明，重做保护成立记中断待续那一支没建 |
+| S55 R10 进度只推到做完处，和结果的绑法照 S53 三选一 | `progressNotAhead`、`noUnitDoneTwice` | 部分 | `S55_progress_first`。单元是对外调用，进不了同一事务，模型按「调用、记进度两步」建；另两种绑法没建 |
 | S55 R11 停止方有时限，到点列名单并升级 | `stopWaitResolves`、`compliantNotEscalated` | 部分 | `S55T_wait_forever`；名单内容没建 |
 | S55 R12 停下和不许自动重起分开定 | `noAutoRestartAfterStop` | 是 | `S55_retry_after_failed`、`S55_flag_only_in_status`、`S55_memory_flag_restart`；「定义里显式写了才自动重起」那一支没建 |
 | S55 R13 同时到认谁写死，条件更新裁决 | `tieFollowsDefinition`、`finishedProductKept`、`noFollowUpAfterStop` | 是 | `S55_unconditional_finish`、`S55_stopped_wins_deletes`、`S55_completed_wins_follow_up` |
 | S55 R14 停止请求可重复发，没在跑的明确回答 | `endedNotOverwritten` | 部分 | `S55_request_on_ended`；重复发靠动作前提挡住，「不支持停」没建 |
-| S55 R15 读记号连续失败按请停处理 | `lostContactStops`、`aliveNotDeclaredDead` | 是 | `S55T_no_read_limit`、`S55T_dead_before_self_stop` |
+| S55 R15 读记号连续失败按请停处理；单次读有时限，挂住也算失败 | `lostContactStops`、`aliveNotDeclaredDead` | 部分 | `S55T_no_read_limit`、`S55T_dead_before_self_stop`。单次读时限和读挂住没写进来 |
 | S55 R16 「请停」单独落库，请过停的任何终态都不自动拉起 | `noAutoRestartAfterStop`、`requestStaysOnRecord` | 是 | `S55_flag_only_in_status`、`S55_retry_after_failed`。检查器先查出，2026-12-28 写回卡 |
 | S55 R17 清理按进度，下一道工序看请停字段 | `finishedProductKept`、`noFollowUpAfterStop` | 是 | `S55_stopped_wins_deletes`、`S55_completed_wins_follow_up`。同上 |
-| S55 R18 死在单元中间记结果不明；叫停后死了由恢复流程补清理 | `noUnitDoneTwice`、`deadStoppedRunCleaned` | 是 | `S55_kill_mid_call_interrupted`、`S55W_dead_no_cleanup`。同上 |
+| S55 R18 在途调用没拿到结果（含死在单元中间）记结果不明，对外调用带幂等键、对方认、保留期够的记中断待续续做；叫停后死了由恢复流程补清理 | `noUnitDoneTwice`、`deadStoppedRunCleaned` | 是 | `S55_kill_mid_call_interrupted`、`S55W_dead_no_cleanup`。同上。例外那一支对应 `S55_kill_mid_call_idempotent`（按单号去重）；保留期、活着时被中断或超时的那两种没建 |
 | S55 R19 放任只许用于不用撤、重派无害的子动作 | `nothingLeftAfterStopped`、`noOverlappingChild` | 是 | `S55W_abandon_needs_undo`、`S55W_abandon_resume`。同上 |
 | S55 记号落库（落地时要定的事） | `requestStaysOnRecord`、`noUnitAfterAcceptedStop` | 是 | `S55_memory_flag_remote`、`S55_memory_flag_restart` |
-| S55 几个数之间要算得拢 | `compliantNotEscalated`、`seenWithinBound`、`shutdownFitsGrace`、`aliveNotDeclaredDead` | 是 | 五条式子各有坏实例。`shutdownFitsGrace` 只看业务填的数，是静态求值 |
+| S55 几个数之间要算得拢 | `compliantNotEscalated`、`seenWithinBound`、`shutdownFitsGrace`、`aliveNotDeclaredDead` | 是 | 五条式子各有坏实例。`shutdownFitsGrace` 只看业务填的数，是静态求值。判死那条模型里按 `D > 心跳最大间隔` 建，卡上已换成 S37 R8 的式子，丢心跳没建；失联式子里的单次读时限、和 S16 的合账、和 S36 的再等没写进来 |
 
 ## 检查结果
 

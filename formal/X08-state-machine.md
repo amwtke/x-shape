@@ -91,7 +91,7 @@ X08 没有编号的 R1、R2，这里按它页面上「写错了谁来拦」表�
 | R12 时间戳、追踪号不进键和指纹 | `onceOnly`、`legitNotRefused` | 是 | `trace_in_key`、`trace_in_print`。规范化没建模 |
 | R13 重发不换键 | `onceOnly` | 是 | `new_number`：是对对方的假设，受理方挡不住 |
 | R14 记不下来就不办 | `noBlindRun`、`onceOnly` | 是 | `store_down_run`；记录满了见 `ReceiptCapacity` |
-| R15 「在办」有放开的路，接手带代次 | `noStuck`、`staleCannotWrite`、`noOverlap` | 是 | `claim_then_die`、`takeover_no_fence`、`takeover_early` |
+| R15 「在办」有放开的路，接手带代次 | `noStuck`、`staleCannotWrite`、`noOverlap` | 是 | `claim_then_die`、`takeover_no_fence`、`takeover_early`。2026-12-28 查重补的那半句（放开后可能重做、原持有者没证明停了的，业务写也和核对代次同一事务）没单独建实例：代次只挡结论那一行的反例只在自动接手上查过（`fence_record_only`），人工放开那一路没查 |
 | R16 到 R18（回写时加的） | 见上面各行 | 是 | 这三条就是本文件查出来再写回卡上的：R16 对应 `already_any`、`alreadyMeansDone`；R17 对应人工放开改成失败的坏实例和 `staleCannotWrite`；R18 对应 `first_sent_*` 里判断和插入分两步的坏实例、`delete_loses_print`、`same_tx_throw` |
 | 处置表「失败过」 | `noEffectFailureNotFinal` | 是 | `failed_replay`。卡允许这一格填「拒」（要人先改参数的），这里查的是没产生效果的临时失败被当成最终结论 |
 | 几个数要算得拢（五条） | 各模块的 `wellFormed` 加运行时规则 | 是 | 保留期和可接受窗口：`first_sent_wide`、`first_sent_narrow`、`short_keep_*`；容量：`full_refuse_ok`；接手：`takeover_early`；等待：`wait_too_long`；窗口：`window_small` |
@@ -290,6 +290,8 @@ X08 没有编号的规格卡，以下是建议补进 X08 页面本身的内容�
 - S42 只存摘要（R8）、拒绝只有一种说法（R10）：是存什么、回什么，和执行顺序无关。
 - S42「重新申请」只是一个记号，没有把新凭据再走一遍。
 - S42 只有两个请求、一张凭据，进程最多死一次。
+- S54 2026-12-28 试写回写改的硬规则 5、6：分批提交、这一批确认回滚的记成失败走续做；指纹只用请求带来的字段。模型里没有分批提交，指纹从哪取也没建。
+- S54 第 2 节处置表后面发起方怎么归类几种拒绝（2026-12-28 查重回写）：模型只建受理方。
 - S54 处置表「在办」的「等它办完」「丢弃不回」两种处置，「失败过」的「续做」（位点见 S53）和「拒」。
 - S54 结果里敏感信息的加密、脱敏、大小上限，指纹不一致的告警，键的规范化：是存什么、回什么。
 - S54 多个受理实例之间的时钟差、进程内缓存：模型里记录库只有一份，过期只按一个钟判。

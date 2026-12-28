@@ -38,7 +38,7 @@ X05 管进程**还活着**时某一步失败了怎么往回退，进度记在内
 | R5 重放可重复执行；R9 外部调用带幂等键，键只在对方保留期内管用 | `noDuplicateEffect` | 两条卡上规则共用一条不变式。模型里带了幂等键的操作重放多少次都不重复生效，等于对方永远记得键；超龄先查证或转人工这一半没写进来 |
 | 卡上没有 | `replayAtMostOnce`（探针） | 问「重放只会被调一次」能不能假设 |
 
-**S34**（[规格卡](../shapes/S34-dirty-mark-redo.md) 第 3 节）。R3（重启先扫标记）、R4（统一重做不分派）、R6（重做只看现状）、R8（标记只放键）由模型结构保证；R7（标记范围）、R9（不碰可能还在做的动作）没有建模。
+**S34**（[规格卡](../shapes/S34-dirty-mark-redo.md) 第 3 节）。R3（重启先扫标记）、R4（统一重做不分派）、R6（重做只看现状）、R8（标记只放键）由模型结构保证；R7（标记范围）、R9（不碰可能还在做的动作）、R10（只清自己看到的那一次）、R11（数据同步时的标记）没有建模。
 
 | 卡上的规则 | 描述里的名字 | 说明 |
 |---|---|---|
@@ -47,6 +47,8 @@ X05 管进程**还活着**时某一步失败了怎么往回退，进度记在内
 | R5 重做可重复 | `dispatchAtMostOnce`（探针） | 模型没有「总开关」，按对象各自收尾 |
 | 迁移新增 | `noDuplicatePayout` | 恢复时查证优先于直接重发，见下节 |
 | R9 扫描不碰可能还在做的动作；对方结果没定死时不下收不回的结论 | 没写进来 | 2026-12-28 新加的参数约束。模型里没有时间，只有进程没了以后才重做，也没有关单这一步 |
+| R10 清标记只清自己看到的那一次 | 没写进来 | 2026-12-28 试写回写加的。模型里没有标记序号，也没有重做期间再打标记 |
+| R11 标记用来做数据同步时每条写入路径都打标记，删除记成盖不掉的记号 | 没写进来 | 同上。模型里没有数据同步这个场景 |
 
 **S35**（[规格卡](../shapes/S35-desired-state-reconcile.md) 第 3 节）。R1（只改期望）、R2（统一走一个同步函数）、R4（成功才更新现状）、R5（失败不回退期望）、R7（不存进度）由模型结构保证；R8（周期兜底）、R9（按没对齐时长告警）没有建模。
 
@@ -73,15 +75,18 @@ X05 管进程**还活着**时某一步失败了怎么往回退，进度记在内
 | R9 续做前校验 | `positionBelongsToContent` | 只建了内容指纹和长度；偏移被源端清掉没建 |
 | R10 源顺序稳定 | `noRowMissed`、`noRowRepeated` | |
 | R11 卡件有出口、跨度有上限 | `cursorNotWedged`、`redoWithinBudget` | |
-| R12 坏件挑出、记下、整步额度 | `badItemIsolated`、`badRecordedOnce`、`quotaMatchesRecords`、`quotaEnforced` | 暂时和确定的区分没建 |
-| R13 结果不明就钉住 | `committedOnce` | 见下节第 1 条 |
-| R14 单执行者、带代次 | `staleWriterRejected` | 租约本身归 S37 |
+| R12 坏件挑出、记下；有明确批次的计整步额度 | `badItemIsolated`、`badRecordedOnce`、`quotaMatchesRecords`、`quotaEnforced` | 暂时和确定的区分没建。模型里额度是一个单独落盘的计数，卡上现在是从记录里数；持续消费没有额度这一半没写进来 |
+| R13 结果不明就钉住，查清了才续；同一事务绑法前提齐的换代次后读回位置 | `committedOnce` | 见下节第 1 条。自己续对应 `unknown_auto_guarded`、`probe_read_epoch`；主备切换丢已提交事务没建 |
+| R14 单执行者、带代次，结果写也带 | `staleWriterRejected` | 租约本身归 S37。被拒以后停手、不当坏件（硬规则 12）没写进来 |
 | R15 进度键带部件名、重名即拒 | `partsIndependent` | |
 | R16 领到空和做完分开 | `doneMeansDone` | |
 | R17 内容换了不沿用旧位置 | `newContentAllDone`、`noDoubleAcrossTasks` | |
-| R18 逐条重做按键记定论，四样同一事务 | `badItemIsolated`、`badRecordedOnce`、`quotaMatchesRecords` | 检查器先查出，2026-12-28 写回卡（见下节第 6、7 条） |
+| R18 逐条重做按键记定论，件结果、定论到哪、坏件记录同一事务，额度从记录里数 | `badItemIsolated`、`badRecordedOnce`、`quotaMatchesRecords` | 检查器先查出，2026-12-28 写回卡（见下节第 6、7 条）。模型里额度仍是单独落盘的计数 |
 | R19 第三种绑法的待办和位置同一次提交 | `dangerNeverMissed`（探查用，不在 `allRules` 里） | 同上（第 5 条）。结果不明查清后危险动作补不补没建 |
 | R20 结果不明先换代次再查；位置年龄超过保留期转人工 | `committedOnce`、`redoRecognised` | 同上（第 1、9 条）。位置年龄只在串行的窗口模块里核过一组小整数 |
+| R21 两路写同一份目标要分先后 | 没写进来 | 2026-12-28 试写回写加的。模型里只有一路写 |
+| R22 范围和每件的输入在开跑前定死 | 没写进来 | 同上 |
+| R23 死在一批中间能不能自动续 | 没写进来 | 2026-12-28 查重回写加的 |
 
 第 2 节「几个数之间要算得拢」：事务时限 `batchFitsTx`；重做量和去重件数 `redoWithinBudget`、`S53_dedupe_keep_short`；保留期 `redoRecognised`；跨度和并发 `spanFitsConcurrency`（只是算式，没有行为）；卡件时限 `healthyNotMoved`。
 

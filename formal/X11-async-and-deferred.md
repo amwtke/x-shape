@@ -46,7 +46,7 @@
 | S57 R3 错过次数不许无声吞掉 | `allAccounted`；`S57_outage_silent_drop` | ✅ | 走过的每个计划时刻都要有去处。没有查「次数和第一个漏掉的时刻交给业务」的入参 |
 | S57 R4 四项显式声明，没有缺省 | — | 否 | 构建期缺项检查。每个选项的后果由各实例给出 |
 | S57 R5 逐次补有上限，补出来的过重叠 | `burstBounded`、`catchUpNotThinned`、`noPeriodLost` | ✅ | 见下面第 19 条 |
-| S57 R6 不并发，待跑有上限 | `queueBounded`、`noConcurrentRun` | ✅ | 活着的持有者被接手时「不并发」保不住（`S57_run_takeover_fenced`） |
+| S57 R6 不并发，待跑有上限 | `queueBounded`、`noConcurrentRun` | ✅ | 活着的持有者被接手时「不并发」保不住（`S57_run_takeover_fenced`）。卡上 2026-12-28 加的例外「顶掉不等」：模型里的 `replace` 就是顶掉当下开新的；缺省的「先请停、等旧的退出再开」没写进来 |
 | S57 R7 顶掉的有结果，晚到的写入被拒 | `replacedWriteRejected`、`allAccounted`、`staleResultRejected` | ✅ | 「被顶掉」记成一个计数 |
 | S57 R8 改期后旧的不生效，发射前再核 | `newNextKept`、`staleNeverStarts`、`periodRuns` | ✅ | 只建了改期；停用在 `ScheduleRearm`，删除同改期 |
 | S57 R9 停任务要等在跑的结束、挡住再排 | `stoppedStays`、`stopMeansDone`、`neverStalls` | ✅ | `neverStalls` 对应第 2 节第 7 步「漏一条出口任务就停」 |
@@ -56,7 +56,7 @@
 | S57 R13 时区显式写，墙钟改动有处置 | — | 否 | 模型里只有一个只往前走的钟，没有日历、时区、夏令时、回拨 |
 | S57 数值表第 1、2、9 行（阈值） | `healthyNotDropped`、`burstBounded` | ✅ | `S57_threshold_under_scan`、`S57_threshold_over_period`、`S57_takeover_judged_missed` |
 | S57 数值表第 3、4、8 行（时限、耗时、重叠配法） | `skipsWithinTolerance`、`queueBounded`、`catchUpNotThinned` | ✅ 部分 | 第 4 行「常见耗时 < 单次时限」没建 |
-| S57 数值表第 5、7 行（运行租期、追平期限） | `noLiveTakeover`、`caughtUpInTime` | ✅ 部分 | 续约间隔那条式子和「租期过长占着不放」没建 |
+| S57 数值表第 5、7 行（运行租期、追平期限） | `noLiveTakeover`、`caughtUpInTime` | ✅ 部分 | 续约间隔那条式子和「租期过长占着不放」没建。卡上 2026-12-28 去掉了「不续约、靠配长租期」这条路，`S57_run_lease_long`、`S57_run_lease_short` 查的仍是不续约时租期和耗时的关系 |
 | S57 数值表第 6、10 行（认领租期对预取、同时派发量） | — | 否 | 模型里没有预取和时钟偏差，只有一个任务 |
 | S57「宁可漏的只能配 `ABANDON` 或 `CHECK`」 | `atMostOnce`（`S57_advance_first_rerun`） | ✅ | 见下面第 10 到 12 条 |
 
@@ -193,4 +193,5 @@ S57 的九行已在 2026-12-28 写回卡里：第 2 节第 3、4 步，扩展点
 - S57 的时区、夏令时、墙钟被改（R13）：模型里只有一个往前走的钟。
 - S57 的认领预取与时钟偏差、续约间隔的式子、全局派发名额（数值表第 6、10 行和第 5 行的一半）：没有预取、没有续约、只有一个任务。
 - S57 的必答项缺省和构建期抛异常（R4）、不自己起定时器（R1）：和运行过程无关。
+- S57 在 2026-12-28 查重后加的几处没写进来：请停过的运行不自动拉起；时限到和顶掉先发请停、旧的退出前不开新的（模型里时限一到运行就算结束）；运行记录保留期（模型里记录从不清理）；时限式里扣掉停下耗时（数值表第 3 行，`skipsWithinTolerance` 查的是时限一到就结束）。
 - S57 的四个模块彼此独立：次序和进程崩溃在单机上查，两台机器的认领和改期不含进程重启，停机和重叠用离散时间、不含认领竞争（只建了认领的机器死掉这一种）。

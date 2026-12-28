@@ -159,6 +159,7 @@ DRM 的文档明确写了为什么不采用「先试着提交、失败再回滚�
 - S13 乐观重试环：`STALE` 与 nf_tables 的 `-EAGAIN` 整批重放配合，引擎把整个单元重做。
 - S16 关闸排空：dm 换表前必须先挂起设备（`drivers/md/dm.c:2867`），挂起是 S16，换表是 S11。提交后通知由 S19 承接。
 - S08 可逆步骤梯：nf_tables 的放弃是逆序撤销，更接近 S08，不是严格的 S11；见第 8 节。
+- [S56 代次隔离](S56-generation-fencing.md)：R10 的「按基线版本提交，对不上就拒」管的是没换负责人、这一轮也没作废，只是手里的版本旧了；换了负责人，或者撤回重提、改期让上一轮整个作废的，用 S56。
 
 ## 7. 给 coding agent 的约束
 **选型判据**
@@ -194,3 +195,4 @@ DRM 的文档明确写了为什么不采用「先试着提交、失败再回滚�
 - R11（校验只读）、R10 的业务版本令牌没有内核对应物或只有 nf_tables 一例。
 
 **独立核对（2026-12-14）**：引用共 127 条（含本记录自身引用）；改写为完整路径 62 条；行号修正 2 条（`nf_tables_core.c` 258 改 259；`mm/vma.c` 的 `__mmap_complete` 改 2768）；说法按源码改写 4 条（nf_tables 放弃路径不再说 `genmask` 在 abort 里而是 `nft_genmask_next` 加 `list_for_each_entry_safe_reverse` 与 `nft_use_dec_restore`；`mmap_prepare` 只保留 `call_action_complete` 的后置失败；R4「类型标注」限定为凭证的 `__rcu`、nf_tables 为仅约定；DRM 提交点说明补上 `swap_state` 仍可经 `wait_for_completion_interruptible` 失败）；删除证据 1 条（原引 `mmap_prepare` 一节的第 2759 行，它在 `__mmap_complete` 之前，不支持「提交之后仍可能失败」）；补标识符约 25 条；计数抽查 6 个、修正 1 个（`queue_limits_commit_update` 精确名 14 个 .c 文件，含 `_frozen` 变体 19 个；其余 `.atomic_duplicate_state =` 266 文件 350 处、`queue_limits_start_update` 19/20、`commit_creds` 20、`prepare_creds` 25、`abort_creds` 15 均在 5% 内）。DRM 两点已亲自核实：只校验模式在 `drivers/gpu/drm/drm_atomic_uapi.c:1713-1714`；「提交点之后不失败」只是 `drivers/gpu/drm/drm_atomic_helper.c:2279-2282` 的注释（`point of no return`）；其后的 `drm_atomic_helper_swap_state` 在 `stall` 时经 `wait_for_completion_interruptible` 仍可返回错误（`drivers/gpu/drm/drm_atomic_helper.c:3285-3287`）；函数级保证是 `atomic_commit` 钩子文档里的封闭错误集（`include/drm/drm_mode_config.h:240-266`，`This list is exhaustive`）。未能核实：`appletbdrm.c` 的笔记引用只核对了行内容；ethtool「16 个文件」计数未重跑。
+- **2026-12-28 查重回写**：第 6 节加一条指向 [S56 代次隔离](S56-generation-fencing.md)，写明两张卡的分界。别的没有动。
