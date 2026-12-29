@@ -1,0 +1,592 @@
+{
+ "unit": "V05",
+ "results": [
+  {
+   "id": "Z15-05",
+   "verdict": "fix",
+   "shape": "X07",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "ExecutionEntityImpl.java:665 置 forcedUpdate，:288-289 使持久状态变化；GatewayActivityBehavior.java:29-44 对最近的父作用域调用，而 SetExecutionVariablesCmd.java:68 对被改的执行、SaveTaskCmd.java:139 对父任务调用，扩展点那句只说对父作用域调不成立。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+     279,
+     292
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/GatewayActivityBehavior.java",
+     29,
+     45
+    ],
+    "check": null
+   },
+   "fix": {
+    "slot": "并行汇合、包容汇合、并行多实例离开子实例时对最近的父作用域执行调 forceUpdate；设变量和维护子任务计数的命令对被改的那个执行、任务或父任务调。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z22-08",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S13",
+   "fit": "贴合",
+   "why": "RetryInterceptor.java:38-57 是循环本体（3 次、50ms 起乘 5，用完抛错）；CrDbRetryInterceptor.java:52-63 只认 40001 或 retry txn；AbstractEngineConfiguration.java:549-555 允许把自定义拦截器放在默认链之前，:568-570 只自动装 CrDb 版。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/RetryInterceptor.java",
+     35,
+     57
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     549,
+     561
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CrDbRetryInterceptor.java",
+     80,
+     93
+    ]
+   }
+  },
+  {
+   "id": "Z23-03",
+   "verdict": "fix",
+   "shape": "X07",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "DbSqlSession.java:621-624 更新 0 行抛乐观锁异常、:628 内存版本号进一，:687-690 删除同理；Job.xml:530 条件带 REV_。本段没有重做循环。说明里的分区字样要去掉。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+     613,
+     630
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/Job.xml",
+     515,
+     531
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+     679,
+     695
+    ]
+   },
+   "fix": {
+    "fixed": "插入后版本号为 0 的置成下一号；更新和删除的 SQL 带 REV_ 条件，影响 0 行抛 FlowableOptimisticLockingException；更新成功后内存版本号进一。重做整条命令由命令拦截器 RetryInterceptor 负责。"
+   }
+  },
+  {
+   "id": "Z26-06",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "ExternalWorkerJobAcquireBuilderImpl.java:114-123 撞乐观锁就减一马上重来、用完返回空列表，ExternalWorkerJobAcquireBuilder.java:70 默认 5 次；AcquireExternalWorkerJobsCmd.java:76-85 写持有者和过期时刻。重做的是框架固定的取作业命令。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/ExternalWorkerJobAcquireBuilderImpl.java",
+     112,
+     123
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/ExternalWorkerJobAcquireBuilderImpl.java",
+     50,
+     62
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AbstractExternalWorkerJobCmd.java",
+     56,
+     78
+    ]
+   }
+  },
+  {
+   "id": "Z14-02",
+   "verdict": "fix",
+   "shape": "X07",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "JobRetryCmd.java:98-145 按有无周期串分两路扣次数、定时间或进死信；DefaultAsyncRunnableExecutionExceptionHandler.java:60-64 和 FailedJobListener.closeFailure 都用 transactionRequiresNew 执行工厂给的命令，固定流程漏了记账另起事务。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+     97,
+     132
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/DefaultFailedJobCommandFactory.java",
+     22,
+     29
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+     134,
+     145
+    ]
+   },
+   "fix": {
+    "fixed": "作业执行失败后另起新事务做记账（原事务回滚不影响记账）。重新读作业，没了就返回；取节点上配的重试周期表达式。没配：次数减一，剩余不超过一次或异常不可恢复就移到死信，否则移成定时作业，按配置的固定秒数推迟。配了周期：第一次失败从周期串取总次数，之后递减，间隔取周期串给的时间。最后记下异常信息和堆栈，发事件。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z27-17",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "DefaultJobManager.java:398-437 复制成新行、次数大于 0 减一插回、否则转死信、删旧行，没有设延时；UnacquireAsyncHistoryJobExceptionHandler.java:28-39 按历史处理器类型认领并另起事务。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     402,
+     437
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/UnacquireAsyncHistoryJobExceptionHandler.java",
+     27,
+     44
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     415,
+     435
+    ]
+   }
+  },
+  {
+   "id": "Z28-06",
+   "verdict": "ok",
+   "shape": "X07",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "ExternalWorkerJobFailCmd.java:51-68 取调用者给的次数（负数则减一）、清持有者、锁过期时间设成现在加间隔，否则进死信；AbstractExternalWorkerJobCmd.java:73-74 只认持锁者；ExternalWorkerJob.xml:102 只取过期时间为空的行。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExternalWorkerJobFailCmd.java",
+     49,
+     68
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/ExternalWorkerJobFailureBuilderImpl.java",
+     47,
+     75
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AbstractExternalWorkerJobCmd.java",
+     65,
+     78
+    ]
+   }
+  },
+  {
+   "id": "Z27-18",
+   "verdict": "move",
+   "shape": "X07",
+   "variant": "S46",
+   "fit": "部分",
+   "why": "DefaultJobManager.java:237-292 有移入、按类型移回、删旧行；但 DeleteDeadLetterJobCmd.java:49-55 只发事件就删除，不记谁、为什么放弃，条目没有处理状态，也没有容量和堆积告警，和规格卡第 2 节第 5、6 步明显不同。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     263,
+     292
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/BulkMoveDeadLetterJobsCmd.java",
+     47,
+     71
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     236,
+     252
+    ]
+   },
+   "fix": {
+    "gap": "死信条目没有待处理、重投中、已放弃这类状态；放弃就是删行，不记操作人和原因；没有容量上限和堆积告警，只有移入事件。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z01-09",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "ClaimTaskCmd.java:56-61 被别人认领就抛错，DelegateTaskCmd.java:37-41 置 PENDING，TaskHelper.java:73-74 拒绝办结 PENDING 任务，ResolveTaskCmd.java:53-54 置 RESOLVED 交回 owner；TaskServiceImpl.java:156 的 setAssignee 走另一条命令，不做认领检查。守卫是分散的 if。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveTaskCmd.java",
+     43,
+     65
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DelegateTaskCmd.java",
+     35,
+     48
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+     52,
+     63
+    ]
+   },
+   "merged_ok": [
+    "Z12-09 里的 ActivateTaskCmd（:54-73）是挂起到激活的切换，自己判断后直接写状态，不经认领、委派这条的 NeedsActiveTaskCmd 守卫，该归挂起/激活那条（Z16-01）；DelegateTaskCmd 部分并得对。"
+   ]
+  },
+  {
+   "id": "Z06-03",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "贴合",
+   "why": "TakeOutgoingSequenceFlowsOperation.java:98 先 cleanupExecutions，:105 才进 handleFlowNode 跑结束监听器，原文顺序写反；ContinueProcessOperation.java:162-176 是先建边界事件子执行、调节点行为、再执行边界事件行为。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+     212,
+     241
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/FlowNodeActivityBehavior.java",
+     37,
+     51
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+     244,
+     253
+    ]
+   },
+   "fix": {
+    "fixed": "进入节点：开始监听器→为边界事件建子执行→调节点行为（无行为则直接离开）→执行边界事件的行为（登记订阅或定时）；异步节点先落一个作业。离开节点：先清理（作用域执行排销毁操作，否则删边界事件子执行）→结束监听器→按顺序对每条出线求条件（默认线除外），全部为真的都走，多条就分叉出子执行；一条都不真走默认线；有出线却选不出就抛错；没有出线则结束执行。走到连线上再排一次继续操作。",
+    "check": "运行时：有出线但没有一条可走时抛 FlowableException；当前元素既不是节点也不是连线时抛错。"
+   }
+  },
+  {
+   "id": "Z06-05",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "TriggerExecutionOperation.java:56-75 按接口判断后调 trigger；FlowNodeActivityBehavior.java:28、:53-56 使多数行为都实现了该接口，实际拦下不在等待的节点的是基类 trigger 抛错，原文没提。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TriggerExecutionOperation.java",
+     51,
+     69
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveTaskActivityBehavior.java",
+     42,
+     55
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TriggerExecutionOperation.java",
+     71,
+     87
+    ]
+   },
+   "fix": {
+    "check": "运行时：没有当前节点、或行为没实现 TriggerableActivityBehavior 时抛 FlowableException；继承 FlowNodeActivityBehavior 的行为都实现了该接口，没覆盖 trigger 的由基类抛「不在等触发」。"
+   }
+  },
+  {
+   "id": "Z07-01",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "BoundaryEventActivityBehavior.java:56-60 按 interrupting 分两路；:88-111 调 interrupted、删子执行、挂到父作用域后走出线；:144-154 不打断时另建执行；BoundaryMessageEventActivityBehavior.java:78-98 子类清订阅后交回父类。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+     88,
+     111
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryMessageEventActivityBehavior.java",
+     77,
+     99
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+     74,
+     86
+    ]
+   }
+  },
+  {
+   "id": "Z07-05",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "IntermediateCatchEventActivityBehavior.java:49-55 发现前驱是事件网关就撤销其余等待，:107-116 逐个调 eventCancelledByEventGateway；定时版 :54-63 先删作业。原文扩展点的说法与调用处不符，另有分区字样。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchEventActivityBehavior.java",
+     84,
+     120
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchTimerEventActivityBehavior.java",
+     53,
+     64
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "网关本身只沿出线走到各捕获事件，各自登记订阅或定时作业；任一被触发时 leaveIntermediateCatchEvent 发现前驱是事件网关，查出同父的其余等待执行，调 eventCancelledByEventGateway 删掉它们，然后胜出者沿出线走。",
+    "slot": "eventCancelledByEventGateway 是可覆盖的清理方法：默认删执行及其关联数据，定时版先删作业。",
+    "check": "运行时：无专门检查；两个事件并发到达靠乐观锁冲突让一方回滚。"
+   }
+  },
+  {
+   "id": "Z07-11",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "EventSubProcessMessageStartEventActivityBehavior.java:79-99 打断时清执行并删订阅；EventSubProcessTimerStartEventActivityBehavior.java:72-82 只删执行、没有删订阅的步骤，原文写成各型都删订阅。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/EventSubProcessTimerStartEventActivityBehavior.java",
+     72,
+     100
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/EventSubProcessConditionalStartEventActivityBehavior.java",
+     42,
+     51
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "trigger：若 interrupting，删掉同一父下除已结束和自己以外的执行（消息、信号、事件注册表、变量型还删自己的订阅）；建子流程作用域执行和起始执行，记活动开始、跑监听器、沿出线走。条件型先算表达式为真才走；错误和升级型只记活动开始后沿出线走。"
+   }
+  },
+  {
+   "id": "Z12-01",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractSetProcessInstanceStateCmd.java:63-68 查实例，:79-96 改实例、子执行、任务，:101-124 搬作业，:131 只留 getNewState；挂起版 SuspendProcessInstanceCmd.java 就在同目录，原文的分区字样要去掉。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+     79,
+     112
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+     101,
+     131
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+     59,
+     68
+    ]
+   },
+   "fix": {
+    "slot": "子类只实现 getNewState() 返回目标状态（ActivateProcessInstanceCmd、SuspendProcessInstanceCmd）。"
+   }
+  },
+  {
+   "id": "Z12-02",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractSetProcessDefinitionStateCmd.java:94-98 分到点与立即两路，:181-201 改状态、删缓存、分页级联，:223-233 三个抽象方法；原文扩展点里的分区字样要去掉。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+     174,
+     204
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ActivateProcessDefinitionCmd.java",
+     41,
+     49
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+     112,
+     140
+    ]
+   },
+   "fix": {
+    "slot": "子类实现三个抽象方法：目标状态、到点用的作业处理器类型、实例级命令（ActivateProcessDefinitionCmd、SuspendProcessDefinitionCmd）。"
+   }
+  },
+  {
+   "id": "Z12-10",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "ExecuteActivityForAdhocSubProcessCmd.java:50-73、CompleteAdhocSubProcessCmd.java:54-56 的守卫属实；但 TakeOutgoingSequenceFlowsOperation.java:296-324 在完成条件为真时会自动结束该子流程，原文说只能手工收尾。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteAdhocSubProcessCmd.java",
+     42,
+     66
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+     295,
+     310
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExecuteActivityForAdhocSubProcessCmd.java",
+     57,
+     73
+    ]
+   },
+   "fix": {
+    "what": "办理顺序事先不定的一组活动，由人决定做哪个；什么时候算做完，由人手工收尾或由模型上的完成条件判定。",
+    "fixed": "点活动：当前节点必须是 ad-hoc 子流程；声明顺序执行时已有在跑的就拒；只能点没有入线的节点，再建子执行。手工收尾：还有子执行就拒，否则建接续执行、删掉子流程执行、走出线。子流程配了完成条件的，每个活动离开时求值，为真（且取消剩余实例或已无其他子执行）就结束子流程。"
+   }
+  },
+  {
+   "id": "Z14-01",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "NeedsActiveExecutionCmd.java:45-55、NeedsActiveTaskCmd.java:50-64、NeedsActiveProcessDefinitionCmd.java:39-45 依次取对象、查挂起、调抽象 execute；TriggerCmd.java:31、SuspendTaskCmd.java:26 靠继承接入。只挡一种状态。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveExecutionCmd.java",
+     40,
+     56
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SuspendTaskCmd.java",
+     37,
+     56
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveTaskCmd.java",
+     52,
+     62
+    ]
+   }
+  },
+  {
+   "id": "Z16-01",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "SuspensionStateUtil.java:39-64 是三个重载的同态报错；但单个任务的 SuspendTaskCmd.java:45、ActivateTaskCmd.java:73 直接调 setSuspensionState，不走这个工具类，原文说三类对象走同一个入口不成立。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+     47,
+     64
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+     79,
+     96
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+     39,
+     49
+    ]
+   },
+   "fix": {
+    "what": "流程定义、执行、任务在“激活/挂起”两态之间切换时，定义级和实例级的命令走同一个工具类，重复切到当前状态直接报错。",
+    "check": "运行时：已在目标状态时抛异常。实体的 setSuspensionState 是公开的，绕过这个工具类直接改没有人拦；单个任务的挂起、激活命令就是自己判断后直接写状态。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z26-07",
+   "verdict": "fix",
+   "shape": "X08",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "JobServiceImpl.java:129-132 父挂起拒绝激活，DefaultJobManager.java:217-233 按类型回表、:240-249 进死信限三种来源；另有 MoveTimerToExecutableJobCmd.java:61 和死信移回（:263）这些挪法，原文列的固定挪法不全。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/JobServiceImpl.java",
+     127,
+     143
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/DefaultProcessJobParentStateResolver.java",
+     32,
+     39
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     236,
+     252
+    ]
+   },
+   "fix": {
+    "fixed": "挪法都是固定的方法：移成定时、挂起、死信作业，激活挂起作业，定时转可执行，死信移回；实现都在 JobManager（DefaultJobManager）。激活挂起作业前先问父状态解析器，父实例挂起就拒绝；激活按 jobType 决定回定时表、外部工作者表还是可执行表。进死信只接受定时、可执行、外部工作者作业。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z12-06",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "S54",
+   "fit": "部分",
+   "why": "DeployCmd.java:79-108 按部署名取最新一次、比字节相同就返回旧部署，:158-184 跳过生成资源；该命令里没有唯一约束或锁，也没有在办、失败的处置。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+     79,
+     109
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/repository/DeploymentBuilderImpl.java",
+     183,
+     192
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z19-09",
+   "verdict": "ok",
+   "shape": "X08",
+   "variant": "S54",
+   "fit": "部分",
+   "why": "BpmnEventRegistryEventConsumer.java:132-138 先数，:162-185 按键加锁后再数、启动、释放，:187-191 拿不到锁丢弃，:196-198 开关关掉时直接启动；实例结束后同键可再启动。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+     162,
+     193
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+     122,
+     131
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+     132,
+     139
+    ]
+   }
+  }
+ ]
+}

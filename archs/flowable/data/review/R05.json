@@ -1,0 +1,211 @@
+{
+ "shape": "X03",
+ "verdicts": [
+  {
+   "id": "Z01-07",
+   "verdict": "merge",
+   "into": "Z04-02",
+   "why": "同一份覆盖文档的写入 API 面：DynamicBpmnServiceImpl.java 的 setElementProperty 与 SaveProcessDefinitionInfoCmd 存库，Z04-02 已含写入和读取两头。"
+  },
+  {
+   "id": "Z04-02",
+   "verdict": "keep",
+   "variant": "S50",
+   "fit": "部分",
+   "why": "DynamicBpmnServiceImpl.java:481 写「节点→属性→值」，读取时 ConditionUtil.java:36-46、68 在开关打开后按「键不在用模型值、键为 null 清空、否则用覆盖」取值；UserTaskActivityBehavior.java:494-520 对名称、到期等项再加最优先的迁移给值一层。本地化（BpmnOverrideContext.java 的语言候选链）读的是同一份文档。",
+   "gap": "层次多为模型值、定义级覆盖两层（用户任务部分项另有迁移给值第三层）；次序和取值代码重复写在多处（ConditionUtil、DynamicPropertyUtil、UserTaskActivityBehavior 各一份），每个读取点自己判开关；查不出某项是哪层定的；写入不校验节点号、项名和值。"
+  },
+  {
+   "id": "Z06-13",
+   "verdict": "merge",
+   "into": "Z04-02",
+   "why": "BpmnOverrideContext.getBpmnOverrideElementProperties 就是上面那份覆盖文档的读取入口（线程内缓存），ConditionUtil.java:38 从它取值。"
+  },
+  {
+   "id": "Z08-14",
+   "verdict": "merge",
+   "into": "Z04-02",
+   "why": "同一套读取：UserTaskActivityBehavior.java:112 判开关、494-520 调 DynamicPropertyUtil.getActiveValue；多出的迁移给值一层已写进 Z04-02 的 why 和 gap。"
+  },
+  {
+   "id": "Z09-05",
+   "verdict": "merge",
+   "into": "Z04-02",
+   "why": "DynamicPropertyUtil.getActiveValue 是这份覆盖文档的取值函数，不是另一段流程。"
+  },
+  {
+   "id": "Z06-11",
+   "verdict": "keep",
+   "variant": "S23",
+   "fit": "部分",
+   "why": "EvaluateConditionalEventsOperation.java:48-93 由引擎固定遍历顶层事件子流程和全部子执行，条件是模型里声明的数据，经 ConditionUtil.hasTrueCondition 求值，为真就触发或启动事件子流程。",
+   "gap": "只在应用显式调用时求值；没有优先级和首条命中，也没有缺省结论，为真的都触发；规则挂在流程图各处，不是一张可整体替换的表。"
+  },
+  {
+   "id": "Z07-08",
+   "verdict": "keep",
+   "variant": "S23",
+   "fit": "贴合",
+   "why": "ExclusiveGatewayActivityBehavior.java:80-113：按出线声明顺序求值，首条非默认且为真者胜，否则走默认线，再没有就抛错；部署期 ExclusiveGatewayValidator.java:40-68 另查默认线不得带条件，无条件的非默认线只告警。"
+  },
+  {
+   "id": "Z07-13",
+   "verdict": "keep",
+   "variant": "S50",
+   "fit": "部分",
+   "why": "CallActivityBehavior.java:292-333 自己写了一遍「本部署→本租户最新→默认租户或无租户」的回退，和启动实例的代码各是一份，故不并入 Z14-06。",
+   "gap": "分层取的是按租户存放的流程定义，不是设置项；次序写死在一段判断里并在多处各写一份；不记录命中的是哪一层。"
+  },
+  {
+   "id": "Z09-02",
+   "verdict": "keep",
+   "variant": "S23",
+   "fit": "贴合",
+   "why": "ErrorPropagation.java:394-445 逐行按类名、rootCause、andChildren 匹配，首个命中返回错误码，否则用无类名的默认行；359-392 本节点不中再查调用活动的表，引擎持有次序，节点只填行。"
+  },
+  {
+   "id": "Z09-06",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "SkipExpressionUtil.java:30-101 是单个节点上的一个条件表达式加一道开启闸，没有按键查的表、没有一批同类行，也不是在几层里取同一项设置；覆盖跳过表达式那部分已归 Z04-02。"
+  },
+  {
+   "id": "Z11-10",
+   "verdict": "keep",
+   "variant": "S30",
+   "fit": "部分",
+   "why": "EntityDependencyOrder.java:84 起只手写删除顺序，224-225 复制并反转得插入顺序，DbSqlSession.java:502 刷新时按它遍历。",
+   "gap": "一份清单只派生出两个顺序；漏登记的实体走兜底循环而不报错，清单和实体类之间没有覆盖检查。"
+  },
+  {
+   "id": "Z11-15",
+   "verdict": "keep",
+   "variant": "S50",
+   "fit": "部分",
+   "why": "ProcessEngineConfigurationImpl.java 的 initMailClients 按租户号建客户端，FlowableMailClientCreator.java:79-113 对发件人、字符集、强制收件人做「租户没给取默认」的逐项回落。",
+   "gap": "只有租户、默认两层且只有三项回落，主机、端口、账号不回落；查不出值来自哪层。"
+  },
+  {
+   "id": "Z22-19",
+   "verdict": "merge",
+   "into": "Z11-15",
+   "why": "同一段回落代码：FlowableMailClientCreator.getDefaultValue / getForceTo，Z11-15 的锚点已指到它并带上按租户装表的调用处。"
+  },
+  {
+   "id": "Z14-06",
+   "verdict": "keep",
+   "variant": "S50",
+   "fit": "部分",
+   "why": "StartProcessInstanceCmd.java:278-325：先在父部署里找，再取本租户最新版，开了回退才问 DefaultTenantProvider，拿到空串则查无租户定义，都没有抛错；DefaultTenantProvider 在别的十几个命令和流程类里另有调用。",
+   "gap": "分层取的是按租户存放的流程定义，不是设置项；次序写死在判断里、别处另写；命中默认租户时只改实例租户号，不提供查是哪层命中的办法。"
+  },
+  {
+   "id": "Z21-14",
+   "verdict": "merge",
+   "into": "Z14-06",
+   "why": "它的固定流程和锚点就是 StartProcessInstanceCmd.java:305-306 这段回退，接口本身只有一个取默认租户名的方法。"
+  },
+  {
+   "id": "Z18-04",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "贴合",
+   "why": "ProcessInstanceMigrationManagerImpl.java:640-650 把在跑节点分成表里有的和没有的，没有的按同名自动映射，848 行对剩下没用掉的抛缺映射；ProcessInstanceMigrationDocumentImpl.java:185-215 拒绝同一来源节点映射两次。"
+  },
+  {
+   "id": "Z19-05",
+   "verdict": "keep",
+   "variant": "S50",
+   "fit": "部分",
+   "why": "DefaultHistoryConfigurationSettings.java:59-86 流程定义的 historyLevel 盖引擎级别，198 行起节点 includeInHistory 在低级别下加记；每类记录要求的最低级别写死在本类。",
+   "gap": "节点层只能加记、不是后层盖前层；定义里级别写错或读定义出错被吞掉、当成没给（76、86 行），和 S50「出错与没给分开」不符；查不出最后是哪层定的；三层次序在几个判断方法里各写一遍。"
+  },
+  {
+   "id": "Z20-02",
+   "verdict": "keep",
+   "variant": "S28",
+   "fit": "部分",
+   "why": "DefaultFormHandler.java:52 起按声明建字段行，FormPropertyHandler.java:78-105 逐字段查可写、必填、按类型转换后写变量。",
+   "gap": "提交里没有声明的键不拒绝，直接按变量写入（DefaultFormHandler.java:97），缺 S28 的「未知字段拒绝」；除类型外没有范围一类约束。"
+  },
+  {
+   "id": "Z20-15",
+   "verdict": "keep",
+   "variant": "S28",
+   "fit": "部分",
+   "why": "IOParameterUtil.java:63-110 按声明行取来源、深拷贝、定目标名、写临时或持久变量，引擎一份代码解释所有行。",
+   "gap": "一行是一条搬运映射，不做类型、必填、范围校验；目标名求不出只记警告。"
+  },
+  {
+   "id": "Z21-12",
+   "verdict": "keep",
+   "variant": "S52",
+   "fit": "部分",
+   "why": "AbstractEngineConfiguration.java:818-828 先放缺省占位值，再载入按库类型命名的属性文件覆盖；src/main/resources 下 8 种库各有一份文件，缺文件就装配失败，属于「没有行接不进来」，不是少数对象的例外。",
+   "gap": "通用代码仍按库名分支（AbstractEngineConfiguration.java:907），加一种库还要配建表脚本和类型映射；对整行没有校验。"
+  },
+  {
+   "id": "Z21-13",
+   "verdict": "keep",
+   "variant": "S30",
+   "fit": "部分",
+   "why": "FlowableVersions.java 的版本清单决定起点下标，AbstractSqlScriptBasedDbSchemaManager.java:75-111 由清单里相邻版本号拼出升级脚本名依次执行；未知版本号抛错。",
+   "gap": "脚本按可选资源执行（AbstractSqlScriptBasedDbSchemaManager.java:229），清单与脚本对不上不报错；当前版本号 CURRENT_VERSION（FlowableVersions.java:26）另写一处。"
+  },
+  {
+   "id": "Z22-15",
+   "verdict": "keep",
+   "variant": "S30",
+   "fit": "部分",
+   "why": "SimulateChangeTenantIdCmd 与 ExecuteChangeTenantIdCmd 遍历同一个实体类型集合，分别按「countChangeTenantId/changeTenantId+类型名」取语句；本引擎的集合写在 BpmnChangeTenantIdEntityTypes.java。",
+   "gap": "清单只决定范围和语句名，语句手写在映射文件里，缺语句到运行时才由 MyBatis 报错。"
+  },
+  {
+   "id": "Z23-09",
+   "verdict": "keep",
+   "variant": "S05",
+   "fit": "部分",
+   "why": "DbSqlSessionFactory.java:158 执行前按逻辑语句名查当前库类型的替换表，没有就原样用；149 行和 233 行给了登记入口。",
+   "gap": "本次范围内五个模块没有登记任何行，只有查表机制。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围同 zones.json：flowable-engine、flowable-engine-common、flowable-engine-common-api、flowable-job-service、flowable-job-service-api 的 src/main/java。账本记 none:UTIL/GLUE/BASE/ALG 的 101 个文件在正文里搜静态 Map/Set/List、static 块、.put(常量)、switch、fallback、override、DEFAULT_ 等，逐个看了命中行，都是局部变量 Map、日志字段、XML 命名空间或接口声明，没有表驱动机制。",
+  "static (final )?(Map|Set|List)< 命中 70 处 46 个文件；static { 16 处。名字可疑的打开看正文：EntityToTableMap（实体类到表名，只有 GetTableNameCmd 一处用，是单点查找表）、ProcessDefinitionQueryProperty 等 10 个排序字段常量类（findByName 在本范围内无调用方）、DefaultListenerFactory.ENTITY_MAPPING（已在 Z10-02/03）、BpmnChangeTenantIdEntityTypes（即 Z22-15 的清单）。",
+  "[Qq]uirk|SpecialCase 0 处；fallback|Fallback 173 处 39 个文件，归到默认租户回退、本地化回退、邮件回落、v5 兼容处理，前三类已在条目里。",
+  "FieldDeclaration|FieldExtension 158 处 22 个文件：ClassDelegateUtil 按声明行注入字段（查缺字段和类型），已在 Z09-04（X01/S02），不另立。",
+  "implements QueryProperty、Properties.load/.properties、按租户的 Map、ALLOWED_/SUPPORTED_/_MAPPING、enum：分别 10、8、1、12、21 处，除上述外没有新的分发表或规则表；没有找到带权限和参数规格的操作定义表（S24）。",
+  "HTTP、邮件任务的单任务字段盖引擎默认只有两层常量式缺省，按 S50 第 1 节不立。"
+ ],
+ "refinements": [
+  {
+   "variant": "S50",
+   "name": "按租户回退取整份定义",
+   "rule": "分层取的是设置项的值，还是按租户存放的整份对象（本租户没有就退到默认租户的那一份）？",
+   "ids": [
+    "Z07-13",
+    "Z14-06"
+   ]
+  },
+  {
+   "variant": "S23",
+   "name": "首条命中加缺省",
+   "rule": "按行顺序求值时首条命中即停并有缺省结论，还是为真的全部触发？",
+   "ids": [
+    "Z07-08",
+    "Z09-02"
+   ]
+  },
+  {
+   "variant": "S30",
+   "name": "清单只定范围与次序",
+   "rule": "清单是否只给名字和次序、每项的内容另行手写（语句、脚本、实体类），缺了一项不在装载时报？",
+   "ids": [
+    "Z11-10",
+    "Z21-13",
+    "Z22-15"
+   ]
+  }
+ ]
+}

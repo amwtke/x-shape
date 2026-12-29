@@ -1,0 +1,1157 @@
+{
+ "unit": "W06",
+ "results": [
+  {
+   "id": "Z15-05",
+   "steps": [
+    {
+     "ring": "记下凭据",
+     "say": "汇合节点进来时，沿父链往上找到最近的作用域执行并读出它（带着当时的版本号），再对它调 forceUpdate。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/GatewayActivityBehavior.java",
+      29,
+      45
+     ]
+    },
+    {
+     "ring": "记下凭据",
+     "say": "forceUpdate 本身只置一个内存标志，不立即访问数据库。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+      664,
+      667
+     ]
+    },
+    {
+     "ring": "记下凭据",
+     "say": "取持久状态时，置了标志就多出一项 forcedUpdate，与读入时的快照不同，这一行就会被当作改过。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+      288,
+      290
+     ]
+    },
+    {
+     "ring": "做",
+     "say": "汇合的正事（数到齐之后这一段）：删掉其余停在网关上的执行，再排出离开操作。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java",
+      101,
+      116
+     ]
+    },
+    {
+     "ring": "校验凭据",
+     "say": "命令收尾落库时按版本号更新；更新到 0 行说明别人先改了父执行，抛乐观锁异常。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      610,
+      629
+     ]
+    },
+    {
+     "ring": "冲突后重来，以及上限",
+     "say": "异步作业里撞上乐观锁，按作业失败处理交给失败处理器（处理器自己抛的异常被吞掉）；再试几次看作业的剩余重试次数。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+      150,
+      154
+     ]
+    }
+   ],
+   "outside": "这一段没有自带的重做循环：同步调用时异常原样抛给调用方。重试拦截器 RetryInterceptor 默认不在命令链里（见实例 Z22-08）。",
+   "missing": [],
+   "wrong": "「你填什么」说并行多实例离开子实例时调 forceUpdate 不全成立：parallelMultiInstanceAsyncLeave 默认 true，且计数变量是 ParallelMultiInstanceLoopVariable 时，除异步且无等待状态的情形外走异步离开作业、跳过 lockFirstParentScope。依据 ParallelMultiInstanceBehavior.java:75-76、:218-225，ProcessEngineConfigurationImpl.java:733"
+  },
+  {
+   "id": "Z22-08",
+   "steps": [
+    {
+     "ring": "记下凭据",
+     "say": "每次执行命令到这一层：没有可复用的上下文，或旧上下文已记了异常，就新建一个，实体和版本号随之重新读。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextInterceptor.java",
+      80,
+      94
+     ]
+    },
+    {
+     "ring": "做",
+     "say": "链的最末端只做一件事：执行命令本身。整段重做时，这里会被再走一遍。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/DefaultCommandInvoker.java",
+      19,
+      24
+     ]
+    },
+    {
+     "ring": "校验凭据",
+     "say": "命令没出异常时，关上下文前才把改动刷进数据库，版本号对不对在这一步见分晓。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      74,
+      77
+     ]
+    },
+    {
+     "ring": "冲突后重来，以及上限",
+     "say": "只接住乐观锁异常；首次之外最多再试 3 次，等 50ms 起每次乘 5；用完抛 FlowableException 放弃。等待被中断只记日志。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/RetryInterceptor.java",
+      33,
+      58
+     ]
+    },
+    {
+     "ring": "冲突后重来，以及上限",
+     "say": "CockroachDB 版只认要求重试事务的 SQL 异常，其余原样抛出；次数用完抛的是原异常。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CrDbRetryInterceptor.java",
+      35,
+      70
+     ]
+    },
+    {
+     "ring": "冲突后重来，以及上限",
+     "say": "JTA 版发现调用时已经处在外层事务里，就跳过重试，直接往下执行。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/JtaRetryInterceptor.java",
+      38,
+      46
+     ]
+    }
+   ],
+   "outside": "RetryInterceptor 默认链里没有，要使用者自己登记到事务拦截器之前；真正的提交和回滚由事务管理器完成。",
+   "missing": []
+  },
+  {
+   "id": "Z23-03",
+   "steps": [
+    {
+     "ring": "记下凭据",
+     "say": "插入之后，版本号还是 0 的实体在内存里置成下一号；以后读出来的行自带版本号，这就是凭据。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      583,
+      588
+     ]
+    },
+    {
+     "ring": "做",
+     "say": "命令里改实体只改内存；落库前框架逐个比对缓存快照，只有变了、且不是本次新插或待删的才进更新列表。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      412,
+      442
+     ]
+    },
+    {
+     "ring": "校验凭据",
+     "say": "更新影响 0 行就抛乐观锁异常；成功后内存版本号进一，同一命令内再改还对得上。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      610,
+      629
+     ]
+    },
+    {
+     "ring": "校验凭据",
+     "say": "删除带版本号的实体同样看影响行数；没有版本号的实体直接删。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      687,
+      694
+     ]
+    },
+    {
+     "ring": "冲突后重来，以及上限",
+     "say": "重做整条命令靠这个拦截器：等一等、再执行，次数用完抛错。它要另外登记才在链上。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/RetryInterceptor.java",
+      38,
+      57
+     ]
+    }
+   ],
+   "outside": "版本条件写在各实体的 MyBatis 映射语句里（例如 Job.xml 的 REV_ 条件）；事务回滚由事务管理器完成。",
+   "missing": []
+  },
+  {
+   "id": "Z26-06",
+   "steps": [
+    {
+     "ring": "记下凭据",
+     "say": "每一轮先查出可取的作业行（连同当时的版本号），再算出锁时长毫秒数。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireExternalWorkerJobsCmd.java",
+      68,
+      73
+     ]
+    },
+    {
+     "ring": "做",
+     "say": "逐个写持有者和过期时刻，取变量；排他作业再锁住它所在的实例。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireExternalWorkerJobsCmd.java",
+      76,
+      90
+     ]
+    },
+    {
+     "ring": "做",
+     "say": "加锁只是改实体字段：持有者是工作者编号，过期时刻是现在加锁时长。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireExternalWorkerJobsCmd.java",
+      93,
+      99
+     ]
+    },
+    {
+     "ring": "校验凭据",
+     "say": "命令收尾时按版本号更新这些行；别的工作者抢先改过就更新到 0 行，抛乐观锁异常。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      620,
+      623
+     ]
+    },
+    {
+     "ring": "冲突后重来，以及上限",
+     "say": "接住乐观锁异常，次数减一，不等待马上重取；异常本身被忽略，用完返回空列表，和没活可取时的返回值一样。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/ExternalWorkerJobAcquireBuilderImpl.java",
+      112,
+      124
+     ]
+    }
+   ],
+   "outside": "取到作业之后的实际工作在进程外的工作者里。",
+   "missing": []
+  },
+  {
+   "id": "Z14-02",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "异步执行器跑作业时抛出任何异常，都算这次失败，交给失败处理器。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+      166,
+      170
+     ]
+    },
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "另起一个新事务执行「失败记账」命令，原事务回滚不影响记账；命令由可替换的工厂给出。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultAsyncRunnableExecutionExceptionHandler.java",
+      54,
+      59
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "节点没配重试周期：剩余次数不超过 1，或异常链里有 FlowableUnrecoverableJobException，就进死信，否则转成定时作业。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+      102,
+      106
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "配了周期：作业上还没有异常信息时当作第一次失败，总次数取自周期串；随后同样决定进死信还是定时。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+      119,
+      130
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "没配周期时次数减一；到期时刻是固定秒数之后，消息作业从现在起算，已有到期时间的其他作业从原到期时间起算。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+      108,
+      115
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "配了周期时下次时刻由周期串给出，次数记为减一后的值。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+      132,
+      141
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "试到头时复制到死信表、删掉原行；只认定时、异步和外部工作者三类作业。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      237,
+      252
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z27-17",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "历史作业执行抛错后，依次问异常处理器，第一个说处理了的为止。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+      294,
+      302
+     ]
+    },
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "这个处理器只认历史作业类型，认领后另起新事务做扣次数重排。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/UnacquireAsyncHistoryJobExceptionHandler.java",
+      27,
+      44
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "唯一的判断是剩余次数大于 0：减一后插回新行；否则转成死信并带上异常堆栈。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      415,
+      435
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "用完次数时造一条类型为历史作业的死信记录，接上原配置数据，并发进死信事件。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      744,
+      759
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "隔多久",
+     "why": "没有退避：复制出的新行清掉持有者和锁过期时间，没有设到期时刻，下一轮取数即可再取（DefaultJobManager.java:402-417）。"
+    }
+   ]
+  },
+  {
+   "id": "Z28-06",
+   "steps": [
+    {
+     "ring": "第一次执行和失败判定",
+     "say": "成败由进程外的工作者判定，判失败就调 fail()，带上次数、间隔和错误信息发一条命令；次数默认 -1。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/ExternalWorkerJobFailureBuilderImpl.java",
+      70,
+      74
+     ]
+    },
+    {
+     "ring": "该不该再来",
+     "say": "新次数优先用工作者给的值；给负数才在现值上减一。大于 0 就还会再试。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExternalWorkerJobFailCmd.java",
+      49,
+      55
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "清掉持有者；给了间隔就把锁过期时间设成现在加间隔，没给则置空，马上可再取。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExternalWorkerJobFailCmd.java",
+      58,
+      65
+     ]
+    },
+    {
+     "ring": "隔多久",
+     "say": "取作业只取锁过期时间为空的行；延后的行靠异步执行器的复位线程查出过期锁再清掉。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ResetExpiredJobsRunnable.java",
+      109,
+      120
+     ]
+    },
+    {
+     "ring": "次数或时间用完的结局",
+     "say": "新次数不大于 0 时走这里：复制到死信表，删掉外部工作者表里的原行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      237,
+      252
+     ]
+    }
+   ],
+   "outside": "作业的实际执行和失败判定在进程外的工作者里。",
+   "missing": []
+  },
+  {
+   "id": "Z27-18",
+   "steps": [
+    {
+     "ring": "什么时候判定做不成",
+     "say": "失败记账时发现剩余次数不超过 1，或异常声明不可恢复，就判定做不成。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+      102,
+      106
+     ]
+    },
+    {
+     "ring": "转存到哪、带上什么",
+     "say": "新建死信实体、拷贝原作业信息，并在这时发出「进入死信」事件（此刻尚未插库）。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      736,
+      741
+     ]
+    },
+    {
+     "ring": "转存到哪、带上什么",
+     "say": "带走的内容：沿用原 id，以及归属、处理器配置、异常信息与堆栈、次数、版本号、租户等字段。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      769,
+      803
+     ]
+    },
+    {
+     "ring": "转存成了才处理掉原件",
+     "say": "同一事务里先插死信行，再按原作业的类型删原行；类型认不出就抛错。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      237,
+      252
+     ]
+    },
+    {
+     "ring": "转存之后谁来管",
+     "say": "人工批量放回：历史作业回历史表，其余回可执行表或外部工作者表，次数由调用者给。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/BulkMoveDeadLetterJobsCmd.java",
+      57,
+      69
+     ]
+    },
+    {
+     "ring": "转存之后谁来管",
+     "say": "放回时重设次数，插入成功才删死信行；插入不成功返回 null，死信保留。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      272,
+      291
+     ]
+    },
+    {
+     "ring": "转存之后谁来管",
+     "say": "放弃就是发一个取消事件后直接删行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/DeleteDeadLetterJobCmd.java",
+      49,
+      56
+     ]
+    }
+   ],
+   "outside": "查询、挪回、删除由运维经 ManagementService 调用；事务回滚由事务管理器完成。",
+   "missing": [
+    {
+     "ring": "转存不成怎么办",
+     "why": "移入死信没有单独的失败分支：插入与删原行在同一事务里，抛异常靠事务回滚保住原行，这段代码不接异常。"
+    }
+   ]
+  },
+  {
+   "id": "Z01-09",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "任务状态是任务上的一个字段，由各命令直接赋值：这里按时间戳推回进行中、已认领或已创建。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ActivateTaskCmd.java",
+      66,
+      72
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "已有办理人且不是自己就抛错，是自己则只记变更；没人认领才把办理人设成自己。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+      56,
+      70
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "委派：置 PENDING，没有 owner 就把原办理人记成 owner，再换办理人。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DelegateTaskCmd.java",
+      37,
+      41
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "交还：置 RESOLVED，办理人换回 owner；这里不检查原来是否处于 PENDING。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ResolveTaskCmd.java",
+      53,
+      54
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "认领、委派、交还都先过这道基类检查：任务不存在、已删除或已挂起就抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveTaskCmd.java",
+      52,
+      62
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "办结时发现任务还在委派中（PENDING）就拒绝，要求先 resolve。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+      73,
+      75
+     ]
+    }
+   ],
+   "outside": "DelegationState 枚举和任务状态常量定义在任务服务的接口模块里。",
+   "missing": [
+    {
+     "ring": "唯一的转移入口",
+     "why": "没有统一的转移方法：认领、委派、交还各是一个命令各自赋值，setAssignee 走的是另一条命令。"
+    }
+   ]
+  },
+  {
+   "id": "Z06-03",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "状态就是执行当前指着的图元素：节点或连线，两种各走一条路，其他一律抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+      86,
+      93
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "离开节点时逐条看出线：条件为真且不是默认线的都选中；启用了跳过表达式的线另行判断。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+      212,
+      229
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "一条都没选中才轮到默认线。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+      232,
+      242
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "第一条线复用当前执行，其余各建一个子执行，每个都排一次「继续」操作。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+      260,
+      289
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "走在连线上的执行在这里把当前元素换成目标节点，再排「继续」。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+      347,
+      353
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "最终没有可走的线：节点本就没有出线则结束执行，有出线却选不出就抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+      245,
+      252
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-05",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "进入接收任务时，除非被跳过表达式跳过，否则什么也不做就返回，执行停在节点上等唤醒。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveTaskActivityBehavior.java",
+      41,
+      50
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "外部唤醒从命令进来：同步的排唤醒操作，异步的排异步唤醒操作。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/TriggerCmd.java",
+      67,
+      82
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "当前节点的行为实现了可唤醒接口才调 trigger（异步时先落独占作业）；没有节点或没实现接口就抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TriggerExecutionOperation.java",
+      51,
+      88
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "多数行为都继承了这个接口实现；没覆盖 trigger 的节点在这里抛「没在等触发」。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/FlowNodeActivityBehavior.java",
+      53,
+      57
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-01",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "进入宿主活动时，给每个边界事件建一个子执行挂在宿主执行下，表示「正在等」。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+      371,
+      377
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "事件到来统一进 trigger，按 interrupting 分打断和不打断两路；子类先做清理或判断再交回这里。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+      50,
+      61
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "打断路径先往上找父作用域执行，找不到就当程序错误抛出。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+      74,
+      86
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "打断：通知宿主行为被打断，删掉宿主及其子执行，把边界执行挂到父作用域后沿出线走。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+      88,
+      111
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "不打断：在父作用域下另建一个执行沿出线走，原来的边界执行留着继续等。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+      142,
+      154
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z07-05",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "网关分出的每个捕获事件各有一个执行在等；定时的这一种在进入时排一个定时作业。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchTimerEventActivityBehavior.java",
+      41,
+      51
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "某个事件到来：先删自己的订阅，再走公共的离开方法。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchMessageEventActivityBehavior.java",
+      74,
+      77
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "离开前看前驱是不是事件网关，是就先撤销其余等待，再沿出线走。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchEventActivityBehavior.java",
+      49,
+      56
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "按网关出线找到同父下其他事件的执行逐个撤销；撤销方法是经胜出事件的行为对象调用的。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchEventActivityBehavior.java",
+      84,
+      120
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "定时版的撤销方法：先删执行上的作业，再删执行及关联数据。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchTimerEventActivityBehavior.java",
+      54,
+      64
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "非法转移怎么拦",
+     "why": "没有专门的认定或拦截代码：撤销靠删除兄弟执行，并发到达只能靠落库时的版本号冲突。"
+    }
+   ]
+  },
+  {
+   "id": "Z07-11",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "事件子流程的起始事件所在执行被设为作用域并放好数据对象，留着等事件。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/EventSubProcessMessageStartEventActivityBehavior.java",
+      59,
+      68
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "打断型：删掉同一父下除已结束和自己以外的执行，再删自己的同名消息订阅。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/EventSubProcessMessageStartEventActivityBehavior.java",
+      79,
+      102
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "建子流程作用域执行和起始执行，记活动开始、跑开始监听器，沿出线走。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/EventSubProcessMessageStartEventActivityBehavior.java",
+      104,
+      119
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "条件型只在表达式结果是布尔真时才往下走，否则什么也不做，不报错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/EventSubProcessConditionalStartEventActivityBehavior.java",
+      45,
+      50
+     ]
+    }
+   ],
+   "outside": "消息、信号等事件怎么匹配到订阅，在事件订阅服务里。",
+   "missing": [
+    {
+     "ring": "唯一的转移入口",
+     "why": "各事件子类各自写一份 trigger 完成切换，没有公共模板方法作为唯一入口。"
+    }
+   ]
+  },
+  {
+   "id": "Z12-01",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "只有激活和挂起两个状态。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SuspensionState.java",
+      22,
+      23
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "挂起和激活共用基类的 execute，子类只回答目标状态是哪个。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SuspendProcessInstanceCmd.java",
+      27,
+      30
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "实例查不到，或给的执行不是流程实例根，直接抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+      63,
+      68
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "已经是目标状态就抛错；否则写入新状态并发事件。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+      47,
+      53
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "固定顺序：先改实例，再改全部子执行，再改全部任务。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+      79,
+      96
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "最后搬作业：激活时把挂起表里的逐个搬回，挂起时把定时、可执行、外部工作者三类搬进挂起表。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+      101,
+      126
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z12-02",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "流程定义同样只有激活和挂起两个状态。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SuspensionState.java",
+      22,
+      23
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "两个命令都从基类 execute 进来：给了执行时间就只排定时器，否则立即改。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+      94,
+      100
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "定义已处于目标状态就抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+      39,
+      45
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "改定义状态、从定义缓存里删掉；要带实例时按批量大小分页查出，逐个执行实例级命令，全在当前命令里。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+      181,
+      202
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "延后执行的那一路：定时作业记下到期时间、处理器类型和是否带实例。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+      167,
+      170
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z12-10",
+   "steps": [
+    {
+     "ring": "非法转移怎么拦",
+     "say": "点活动前先查：当前节点得是 ad-hoc 子流程；声明顺序执行时已有在跑的就拒绝。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExecuteActivityForAdhocSubProcessCmd.java",
+      50,
+      61
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "只有子流程里没有入线的节点能被点，找不到就抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExecuteActivityForAdhocSubProcessCmd.java",
+      63,
+      73
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "手工收尾时还有子执行没结束就拒绝。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteAdhocSubProcessCmd.java",
+      53,
+      56
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "通过检查后建一个子执行指向该节点，排「继续」操作。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExecuteActivityForAdhocSubProcessCmd.java",
+      75,
+      79
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "收尾：建接续执行，删掉子流程执行，沿子流程出线走。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteAdhocSubProcessCmd.java",
+      58,
+      63
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "每个活动离开时还会算完成条件；为真且取消剩余实例或已无其他子执行，就自动结束子流程。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+      296,
+      325
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "有哪些状态",
+     "why": "活动之间没有声明状态：只看子流程下有没有在跑的子执行、各停在哪个节点。"
+    },
+    {
+     "ring": "唯一的转移入口",
+     "why": "没有唯一入口：点活动、手工收尾是两个命令，另有完成条件触发的自动结束。"
+    }
+   ]
+  },
+  {
+   "id": "Z14-01",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "这几个守卫关心的状态只有激活和挂起（任务另查是否已删除）。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SuspensionState.java",
+      22,
+      23
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "基类固定顺序：取执行、不存在抛错、挂起抛错，全过了才调子类的同名方法。只有继承它的命令经过这里。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveExecutionCmd.java",
+      39,
+      56
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "任务版多查一步是否已删除，再查挂起；报错前缀可由子类改。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveTaskCmd.java",
+      52,
+      64
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "流程定义版从数据库取定义，挂起就抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveProcessDefinitionCmd.java",
+      38,
+      46
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "允许的转移和条件",
+     "why": "基类不规定任何状态转移，只规定调子类之前对象要存在且没挂起。"
+    }
+   ]
+  },
+  {
+   "id": "Z16-01",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "状态只有两个：激活和挂起。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SuspensionState.java",
+      22,
+      23
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "实例级命令改执行和任务状态都经这个工具类，再各自更新实体。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+      79,
+      96
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "单个任务的挂起命令不走工具类，直接写任务的状态字段。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SuspendTaskCmd.java",
+      44,
+      45
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "重复切到当前状态直接抛错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+      47,
+      53
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "状态不同才写入；任务版还记一条历史任务日志（开关打开时），再按目标状态发激活或挂起事件。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+      55,
+      64
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z26-07",
+   "steps": [
+    {
+     "ring": "有哪些状态",
+     "say": "状态就是作业所在的表：按目标状态造对应类型的实体，字段整份拷过去。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      721,
+      741
+     ]
+    },
+    {
+     "ring": "唯一的转移入口",
+     "say": "挪表经作业服务的固定方法转给 JobManager。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/JobServiceImpl.java",
+      135,
+      143
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "激活挂起作业按 jobType 决定回定时表、外部工作者表还是可执行表，插新行后删挂起行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      215,
+      234
+     ]
+    },
+    {
+     "ring": "允许的转移和条件",
+     "say": "定时转可执行：新行插入成功才删定时行，否则返回 null。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "激活前先问父状态解析器，父实例挂起就拒绝。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/JobServiceImpl.java",
+      128,
+      133
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "流程引擎的解析器：作业没有流程实例号也抛错，否则查实例是否挂起。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/DefaultProcessJobParentStateResolver.java",
+      33,
+      39
+     ]
+    },
+    {
+     "ring": "非法转移怎么拦",
+     "say": "进死信只接受定时、可执行、外部工作者作业，别的类型抛错。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      240,
+      249
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

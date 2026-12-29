@@ -1,0 +1,184 @@
+{
+ "shape": "X11",
+ "verdicts": [
+  {
+   "id": "Z02-04",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "ListenerNotificationHelper.java:94-101 先取变量快照和自定义属性再登记，:201-211 按 onTransaction 挂到 COMMITTING/COMMITTED/ROLLED_BACK；兑现点归事务上下文，回滚时 COMMITTED 那批不执行（StandaloneMybatisTransactionContext.java:65-73、139）。三样齐。"
+  },
+  {
+   "id": "Z06-01",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "CommandInvoker.java:71-80 把命令排成第一个操作，:124 循环到议程空，做的过程中可继续 planOperation（AbstractAgenda.java:73 进队尾），:182 跳过已结束执行，:62 嵌套命令不另起循环。记账者和兑现者是同一条流、边界归引擎、循环到空都成立，卡上一句话也列了「调用栈很深」，所以算 S19；但它是命令主体本身的工作队列，不是攒到另一个时点，且没有预算。",
+   "gap": "边界只是「当前操作返回之后」，没有放宽的处理上下文；议程可以无限增长（流程里无等待态的环），没有预算；「下一步要排队、不直接递归」只靠约定。"
+  },
+  {
+   "id": "Z06-06",
+   "verdict": "move",
+   "to": "X15/S33",
+   "why": "ContinueProcessOperation.java:188-191 只建并调度持久化作业，和状态改动同一事务；兑现在另一个线程、另一个事务里按 JobHandler 类型进行，还有重试。这不是同一条流走到自己的边界；S19 卡第 5 节说记在表里的做法就是 S33，与本框架作业执行一条（归 X15/S33）同一尺度。"
+  },
+  {
+   "id": "Z06-09",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "DefaultFlowableEngineAgenda.java:57 排操作时记涉及的执行，CommandInvoker.java:83-87 议程清空后仅最外层命令补判一次。记账、引擎边界、同一条流都有；但 :86 清空记录后只跑一轮，这一轮里新记下的执行不再回头补判。",
+   "gap": "不是循环到清空：补判那一轮里新涉及的执行不再复查（CommandInvoker.java:83-87 只排一次）。"
+  },
+  {
+   "id": "Z06-10",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "部分",
+   "why": "变量写入点记账（ExecutionEntityImpl.java:869、903），CommandInvoker.java:89-112 议程清空后按实例排评估操作，评估操作按元素去重（EvaluateVariableListenerEventDefinitionsOperation.java:109）。但 CommandInvoker 只读一遍记录，被唤醒路径新改的变量不会再扫。消费方靠模型声明，没有登记回调的接口。",
+   "gap": "不是循环到清空：记录只扫一轮（CommandInvoker.java:89-112），唤醒后新产生的变更不保证在本命令内评估。"
+  },
+  {
+   "id": "Z08-05",
+   "verdict": "move",
+   "to": "X15/S33",
+   "why": "ParallelMultiInstanceBehavior.java:235-240 没到齐就建一个排他的持久化作业，提交后由执行器另起事务调 leaveAsync（:269）复查；是落库的待办，不是同一条流在边界兑现。与其它「建作业续做」同一尺度。"
+  },
+  {
+   "id": "Z08-11",
+   "verdict": "move",
+   "to": "X15/S33",
+   "why": "SendEventTaskActivityBehavior.java:91-98 未设同步发送就只建 AsyncSendEventJobHandler 作业，:110 在作业里才发出。这是记在表里的发件箱（S19 卡第 5 节明说这一半是 S33），兑现者是异步执行器。"
+  },
+  {
+   "id": "Z09-08",
+   "verdict": "merge",
+   "into": "Z02-04",
+   "why": "同一段代码：两条都指 ListenerNotificationHelper.planTransactionDependentExecutionListener 与 ExecuteExecutionListenerTransactionListener。"
+  },
+  {
+   "id": "Z14-07",
+   "verdict": "move",
+   "to": "X15/S33",
+   "why": "SetAsyncExecutionVariablesCmd.java:84-91 写暂存行并建独占作业，SetAsyncVariablesJobHandler.java:44-53 写回后删除：落库的待办由执行器另起事务做，不是同流边界。和 Z19-15 是同一段流程，裁定去处时两条并成一条。"
+  },
+  {
+   "id": "Z19-03",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "EventLogger.java:100-118 首个事件时建写出器并登记收尾监听，DatabaseEventFlusher.java:33 出过异常整批不写、:41 在 closing 阶段插入，随会话刷新同事务落库；固定边界、扩展点（createEventFlusher）齐。单条失败只记警告（:43），卡上的重试是迁移新增，不扣分。"
+  },
+  {
+   "id": "Z19-15",
+   "verdict": "move",
+   "to": "X15/S33",
+   "why": "ExternalWorkerTaskCompleteJobHandler.java:48 与 SetAsyncVariablesJobHandler.java:53 都是作业执行时读暂存行、写回、删除；待办落在库里，由执行器另起事务做，是持久意图加重放，不是 S19 的同流边界。"
+  },
+  {
+   "id": "Z20-06",
+   "verdict": "move",
+   "to": "X15/S33",
+   "why": "EventSubscriptionUtil.java:93-112 异步分支建 message 作业并 scheduleAsyncJob，投递在提交之后的另一个事务里由执行器做；同步分支当场调处理器。延后那一半就是持久化作业，与其它建作业的条目同判。"
+  },
+  {
+   "id": "Z22-04",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "CommandContext.java:73-95 固定顺序 closing、flush、afterSessionsFlush、closeFailure 或 closed；:151-161 登记时按类去重并按 order 排序；监听四个回调是扩展点，提交和回滚也走它（TransactionCommandContextCloseListener）。"
+  },
+  {
+   "id": "Z22-06",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "StandaloneMybatisTransactionContext.java:52 按状态分列表登记，:68-73 提交前后固定点执行，:98 提交后开 REQUIRES_NEW 命令（放宽上下文），回滚走 ROLLINGBACK、ROLLED_BACK；JTA 版注册 Synchronization。"
+  },
+  {
+   "id": "Z22-09",
+   "verdict": "merge",
+   "into": "Z06-01",
+   "why": "同一个议程：AbstractAgenda 是队列，循环在 CommandInvoker.java:124，Z06-01 的锚点指到固定流程。"
+  },
+  {
+   "id": "Z23-01",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "DbSqlSession.java:367-377 固定次序：算脏对象、抵消无用操作、插入、更新、删除；:502、:643 按登记的依赖顺序；由 CommandContext.java:76 在收尾时调用，出过异常不刷。扩展点是顺序登记和映射语句，缺语句当场抛错。"
+  },
+  {
+   "id": "Z23-06",
+   "verdict": "merge",
+   "into": "Z23-01",
+   "why": "同一个 flush 流程：DbSqlSession.java:130 只是把批量语句排进队列，执行点在 flushUpdates/flushDeletes 内（:598、:648）。"
+  },
+  {
+   "id": "Z25-02",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "FlowableEventSupport.java:134-154 按监听器声明的阶段包成 TransactionListener 挂到事务上下文，ExecuteEventListenerTransactionListener 到点调用并按 isFailOnException 处理。登记代码是事件派发器自己的一段，扩展点和 Z22-06 不同，不并。"
+  },
+  {
+   "id": "Z25-06",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "LoggingSession.java:47-50 第一条日志时登记收尾监听，之后只追加编号；LoggingSessionCommandContextCloseListener 在 closed 与 closeFailure 都整批交给 LoggingListener，是「请求结束」类边界，失败时照发。"
+  },
+  {
+   "id": "Z25-07",
+   "verdict": "merge",
+   "into": "Z06-10",
+   "why": "同一段流程的记账端：VariableListenerSession.addVariableData，兑现在 CommandInvoker.java:89-112。"
+  },
+  {
+   "id": "Z27-09",
+   "verdict": "keep",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "DefaultJobManager.java:606-615 挂 COMMITTED 事务监听，无事务上下文则挂命令收尾监听；JobAddedTransactionListener.java:49 同事务删掉的作业跳过、:59 才投给执行器；回滚不触发。丢了提示还有轮询兜底。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "rg 式（五个在范围模块 src/main 及全 modules）implements (Session|CommandContextCloseListener|TransactionListener|Synchronization|TransactionSynchronization)、addCloseListener(、addTransactionListener(、registerSynchronization(：约 80 行命中，逐类对照；范围内的收尾监听和事务监听都已有条目（含别的单元的 FailedJobListener），范围外的 TraceableVariables、JPA EntityManagerSession、Spring 事务上下文、flowable5 不记。",
+  "addAttribute(、addInvolvedExecution：范围内 6 处，看了 EventLogger、SendEventTaskActivityBehavior、AsyncSendEventJobHandler、CommandContextUtil，均属已有条目。",
+  "defer|postpone|pending[A-Z]|AfterCommit|onCommit|flushLater|at the end of the (command|transaction)：48 行，看了 ProcessInstanceChangeState 的 pendingEventSubProcessesStartEvents（一个方法内的局部分批）、BpmnParse 的 deferred 元素（解析次序）、JUEL 的 deferred 表达式，都不是边界兑现。",
+  "账本里 none:UTIL/GLUE/BASE/ALG 共 101 个文件，按 addCloseListener、addTransactionListener、TransactionState、Session、planXxxOperation、flush、defer、pending 等搜正文并看可疑文件名，命中 6 个（DelegateHelper、BpmnActivityBehavior、CommandContextUtil、BpmnLoggingSessionUtil、VariableListenerUtil、IoUtil），只是排操作、存属性或工具方法，没有漏项。"
+ ],
+ "refinements": [
+  {
+   "variant": "S19",
+   "name": "挂到事务阶段、回滚即不发",
+   "rule": "兑现点是不是数据库事务的提交或回滚（提交后那批在回滚时不执行）？",
+   "ids": [
+    "Z22-06",
+    "Z02-04",
+    "Z25-02",
+    "Z27-09"
+   ]
+  },
+  {
+   "variant": "S19",
+   "name": "命令收尾攒批、提交前同事务落库",
+   "rule": "攒下的是不是要和业务改动在同一个事务里一次写下去？",
+   "ids": [
+    "Z23-01",
+    "Z19-03"
+   ]
+  },
+  {
+   "variant": "S19",
+   "name": "命令内工作队列清空后兑现",
+   "rule": "兑现点是不是在事务收尾之前、本次处理的主队列排空时（兑现动作还能继续推进业务）？",
+   "ids": [
+    "Z06-01",
+    "Z06-09",
+    "Z06-10"
+   ]
+  }
+ ]
+}

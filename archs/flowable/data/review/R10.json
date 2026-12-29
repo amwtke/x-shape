@@ -1,0 +1,126 @@
+{
+ "shape": "X07",
+ "verdicts": [
+  {
+   "id": "Z07-07",
+   "verdict": "merge",
+   "into": "Z15-05",
+   "why": "GatewayActivityBehavior.java:29-44 只是沿父链找作用域执行再调 forceUpdate，落点就是 ExecutionEntityImpl.java:665 的同一个标记；Inclusive 网关在 :67 调的也是它。"
+  },
+  {
+   "id": "Z08-04",
+   "verdict": "merge",
+   "into": "Z15-05",
+   "why": "ParallelMultiInstanceBehavior.java:383-398 抄了一份 lockFirstParentScope（:224 异步离开时不调），ParallelGatewayActivityBehavior.java:72 用基类的，撞版本的流程和 Z15-05 是同一段。"
+  },
+  {
+   "id": "Z15-05",
+   "verdict": "keep",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "ExecutionEntityImpl.java:665 置 forcedUpdate，:289-290 让持久状态多一项从而发 update，DbSqlSession.java:621-623 更新 0 行抛乐观锁。撞车后没有专门的重做：异步作业里被 ExecuteAsyncRunnable.java:148 接住，走失败作业命令（JobRetryCmd.java 扣一次次数、转定时作业延后再跑）；直接调接口的异常抛给调用方；RetryInterceptor 默认链不装（AbstractEngineConfiguration.java:565-574 只在 CockroachDB 装 CrDb 版）。",
+   "gap": "只有制造冲突点和检测，没有自带重做循环：异步路径靠失败作业重试（会消耗次数、要等一段时间），同步调用默认没人重做；要不要调 forceUpdate 仅靠约定。"
+  },
+  {
+   "id": "Z19-13",
+   "verdict": "merge",
+   "into": "Z03-03",
+   "why": "ProcessInstanceMigrationJobHandler.java:58-83 就是批量迁移里单个分片的执行段：记分片结果后删作业（ExecuteAsyncRunnable.java:276），没有重投或作废，够不上死信；和 Z03-03 是同一段固定流程。"
+  },
+  {
+   "id": "Z22-08",
+   "verdict": "keep",
+   "variant": "S13",
+   "fit": "贴合",
+   "why": "RetryInterceptor.java:37-59 持有循环，只接 FlowableOptimisticLockingException，有次数上限和倍增等待，用完抛错；CrDbRetryInterceptor 在 AbstractEngineConfiguration.java:568-569 装在事务拦截器之前，整条命令连事务重做。业务填的是可重做的 Command。注意通用版 RetryInterceptor 主代码里没有任何地方装它，要使用者自己登记。"
+  },
+  {
+   "id": "Z23-03",
+   "verdict": "keep",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "DbSqlSession.java:621-623、:689-691 更新或删除 0 行即抛 FlowableOptimisticLockingException，成功后版本进一；这里只有凭据和冲突判定，循环在拦截器里且默认不装。",
+   "gap": "只有版本凭据和冲突检测，重做循环不在这一段；通用重试拦截器默认不装，映射语句漏写版本条件没人拦。"
+  },
+  {
+   "id": "Z26-06",
+   "verdict": "keep",
+   "variant": "S13",
+   "fit": "部分",
+   "why": "ExternalWorkerJobAcquireBuilderImpl.java:113-123 循环执行整个取数加锁命令，撞版本次数减一立刻重来（默认 5，见 ExternalWorkerJobAcquireBuilder.java 的 default acquireAndLock），用完返回空列表。循环、冲突判定、上限都在，但循环体是框架写死的 AcquireExternalWorkerJobsCmd。",
+   "gap": "使用者只填主题、锁时长等查询参数和次数，不能把自己的一段工作接进重试环；两次之间不等待。"
+  },
+  {
+   "id": "Z14-02",
+   "verdict": "keep",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "JobRetryCmd.java:98-113 无周期配置时扣一次次数、按固定秒数推迟，:118-134 有周期串时次数和间隔取自它；次数到 1 或 FlowableUnrecoverableJobException（:193）转死信；由 DefaultAsyncRunnableExecutionExceptionHandler.java:54-59 另起事务调用。",
+   "gap": "间隔固定或按周期串给定，不递增、无抖动、无总时限；可否重试只靠一个专用异常区分。"
+  },
+  {
+   "id": "Z27-16",
+   "verdict": "merge",
+   "into": "Z14-02",
+   "why": "DefaultAsyncRunnableExecutionExceptionHandler.java:54-59 和 FailedJobListener.java:72-78 只是另起事务执行 FailedJobCommandFactory 给的命令，默认就是 JobRetryCmd（DefaultFailedJobCommandFactory.java:26），是同一条记账链的调用点和接口。"
+  },
+  {
+   "id": "Z27-17",
+   "verdict": "keep",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "DefaultJobManager.java:398-433 有自己的代码：复制历史作业行、清锁、次数减一插回，次数到 0 转死信；不设下次时间，下一轮取数即可再取。由 UnacquireAsyncHistoryJobExceptionHandler.java:32-38 另起事务调用。",
+   "gap": "只有次数上限，没有间隔、总时限和可否重试的归类。"
+  },
+  {
+   "id": "Z27-18",
+   "verdict": "keep",
+   "variant": "S46",
+   "fit": "贴合",
+   "why": "DefaultJobManager.java:237-252 先插死信行（带异常信息）再删原行，:263-301 带新次数放回原来的执行表、插成功才删死信，历史类走 moveDeadLetterJobToHistoryJob；死信行带版本号，两人同时挪回只有一个删得掉（DbSqlSession.java:689-691）。查、删、批量挪回有命令。没有容量上限和放弃原因的记录。"
+  },
+  {
+   "id": "Z28-09",
+   "verdict": "merge",
+   "into": "Z27-18",
+   "why": "MoveDeadLetterJobToExecutableJobCmd、BulkMoveDeadLetterJobsCmd、MoveJobToDeadLetterJobCmd 只做取行和参数检查后调 DefaultJobManager 的同几个方法，是 Z27-18 的调用入口。"
+  },
+  {
+   "id": "Z28-06",
+   "verdict": "keep",
+   "variant": "S44",
+   "fit": "部分",
+   "why": "ExternalWorkerJobFailCmd.java:47-68 次数取调用者给的值（负数则减一），大于 0 时清持有者并把锁过期时间设成现在加 retryTimeout 当下次可取时间，否则转死信；持锁者校验在 AbstractExternalWorkerJobCmd.java:73。和 JobRetryCmd 是两套代码。",
+   "gap": "次数和间隔由外部工作者每次给，框架不递增、不设总时限和上限，也不区分能否重试。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "catch/instanceof FlowableOptimisticLockingException（全模块 src/main，除 flowable5）：14 处，逐处对过：拦截器、外部工作者取数、取数/复位线程、作业执行、锁管理器、启动期定时清理、测试支撑；均已有条目或不是机制",
+  "五个范围内模块 src/main 搜 retry|retries|deadletter|sleep|attempt|OptimisticLock|forceUpdate|backoff：205 个文件；与账本 none:UTIL/GLUE/BASE/ALG 的 101 个文件取交集只有 job-service 的 ServiceImpl.java，命中行是死信实体管理器的取值方法，不是机制",
+  "sleep(：除测试辅助外只有 LockManagerImpl.java:76（定间隔轮询抢锁，已在 Z22-12）、两个重试拦截器、两个取数线程（已有条目）",
+  "forceUpdate()/lockFirstParentScope 调用点：网关、并行多实例、SetExecutionVariablesCmd.java:68、SetTaskVariablesCmd.java:68、SaveTaskCmd.java:139-166，同一种撞版本手法，归在 Z15-05/Z23-03",
+  "事件注册表的 Kafka 通道有按通道配置的重试主题和死信主题（KafkaChannelDefinitionProcessor），CMMN 另有一份 JobRetryCmd：两者都在 zones.json 划定的五个模块之外，未列入"
+ ],
+ "refinements": [
+  {
+   "variant": "S13",
+   "name": "只让撞车被发现，重做交给外层",
+   "rule": "这段代码自己带重做循环，还是只负责让冲突暴露、由外层决定要不要重做？",
+   "ids": [
+    "Z15-05",
+    "Z23-03"
+   ]
+  },
+  {
+   "variant": "S44",
+   "name": "次数和下次时间记在任务行上",
+   "rule": "失败后是原地睡了再做，还是另起事务改任务行、让取数循环以后再取？",
+   "ids": [
+    "Z14-02",
+    "Z27-17",
+    "Z28-06"
+   ]
+  }
+ ]
+}

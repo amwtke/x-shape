@@ -1,0 +1,93 @@
+{
+ "shape": "X05",
+ "verdicts": [
+  {
+   "id": "Z06-07",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "进入时 ContinueProcessOperation.java:356-388 给边界事件建子执行；离开时走 TakeOutgoingSequenceFlowsOperation.java:364-397 删子执行，或 DestroyScopeOperation.java:41-56 删掉整个作用域，正常离开和打断都收。拆除本体是 ExecutionEntityManagerImpl.java:672-693，收全后代后倒序删。",
+   "gap": "没有逐个登记归还动作的清单：要收什么由执行树现查现算，归还动作是统一的删执行和关联数据（打断时的特殊清理靠 InterruptibleActivityBehaviour，见 ExecutionEntityManagerImpl.java:498-503）。"
+  },
+  {
+   "id": "Z15-01",
+   "verdict": "merge",
+   "into": "Z06-07",
+   "why": "讲的是同一段拆除：DestroyScopeOperation.java:50 调的 deleteChildExecutions 就是 ExecutionEntityManagerImpl.java:665-694 的收集加倒序删；进程实例级联删除 (:492-548) 是它的另一个入口，并入后一并交代。"
+  },
+  {
+   "id": "Z07-09",
+   "verdict": "keep",
+   "variant": "S08",
+   "fit": "部分",
+   "why": "活动离开时 AbstractBpmnActivityBehavior.java:54 起的 executeCompensateBoundaryEvents 让 BoundaryCompensateEventActivityBehavior.java:100-109 写订阅；撤销时 ScopeUtil.java:47-75 按创建时间倒序逐条触发，EventSubscriptionUtil.java:72-75 先删订阅再调 CompensationEventHandler。成功收场时不归还任何东西，所以不是 S09。",
+   "gap": "和 S08 差四处：没有静态的线性步骤表（做与撤销在模型里成对声明，实际撤哪些、几条由运行时做完了什么决定）；进度不是「走到第几步」，是一行行落库的补偿订阅；不是某步失败自动掉头，要模型显式抛补偿或走到事务取消结束事件；撤销顺序按完成时间倒排，不是表的反序。"
+  },
+  {
+   "id": "Z07-10",
+   "verdict": "merge",
+   "into": "Z07-09",
+   "why": "撤销用的是同一套：CancelEndEventActivityBehavior.java:103 调 ScopeUtil.createCopyOfSubProcessExecutionForCompensation，BoundaryCancelEventActivityBehavior.java:64-71 查订阅后调 ScopeUtil.throwCompensationEvent。事务取消只是补偿的另一个触发口（外加删子执行、走取消出线）。"
+  },
+  {
+   "id": "Z09-03",
+   "verdict": "merge",
+   "into": "Z07-09",
+   "why": "同一个 ScopeUtil.java:43-76 的倒序触发和 :81-139 的订阅搬移（子流程结束时由 EndExecutionOperation.java:345-346 调），是补偿机制的中段，不是作用域资源。"
+  },
+  {
+   "id": "Z19-02",
+   "verdict": "merge",
+   "into": "Z07-09",
+   "why": "CompensationEventHandler.java:49-117 是 ScopeUtil.java:74 那一下投递的落点（子流程则递归回 throwCompensationEvent），同一条固定流程的末段。"
+  },
+  {
+   "id": "Z11-13",
+   "verdict": "move",
+   "to": "X10/S15",
+   "why": "ProcessEngineImpl.java:115-138 是引擎下线的固定次序：注销、停执行器、跑关闭任务、configuration.close()；ProcessEngineConfigurationImpl.java:2589-2607 只是按三个写死的布尔值关自建线程池，没有边拿边登记的清单。长期被多方共享的东西按 X05 页的分界归 X10。与 Z04-01 是同一段关闭流程，建议并过去。"
+  },
+  {
+   "id": "Z22-02",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "贴合",
+   "why": "作用域是一次最外层命令：CommandContextInterceptor.java:80-122 只有创建者 close()；会话在 CommandContext.java:275-286 打开时就记进 sessions，:102-105 和 :222-230 不论成败逐个关，单个关失败记下后接着关其余。扩展点是 SessionFactory 与 Session，归还点由框架定。会话之间互不依赖，关闭不按打开的逆序。"
+  },
+  {
+   "id": "Z22-07",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "JtaTransactionInterceptor.java:55-80：按传播方式挂起、开始，下层抛错则回滚或标 rollback-only，自己开的才提交，finally 里恢复挂起的事务。业务只在 CommandConfig 里声明传播方式。",
+   "gap": "只管事务这一样资源的开、收、挂起与恢复，不是边拿边登记任意归还动作的清单。"
+  },
+  {
+   "id": "Z27-23",
+   "verdict": "keep",
+   "variant": "S09",
+   "fit": "部分",
+   "why": "临时换上作业所属租户、跑完清掉：ExecuteAsyncRunnable.java:91-100 用 try/finally 包住执行；多租户执行器的各子类（如 TenantAwareExecuteAsyncRunnable.java:39-44、TenantAwareAcquireTimerJobsRunnable.java:52-66）在自己覆盖的方法里手写设和清。",
+   "gap": "固定流程只是一对设清，由每个子类自己写；没有获取入口顺带登记归还的框架，也没有检查漏写的；清掉后不恢复成进入前的值。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围限 zones.json 的五个模块。finally { 在五个模块 src/main 里命中的文件逐名过一遍：命令与事务拦截器、CommandContext、LockManagerImpl、取作业的几个任务、BpmnOverrideContextInterceptor、ExecuteAsyncRunnable 均已有条目（Z22-02/05/07、Z22-12、Z27-05、Z06-13、Z27-23）；其余是测试支撑、JUEL 内嵌实现、关流关连接或清一个临时字段，不成机制。",
+  "compensat（不分大小写）三十多个文件：MultiInstanceActivityBehavior、ParallelMultiInstanceBehavior:291-346、EndExecutionOperation:322-418 是补偿订阅的登记和搬移，属 Z07-09；其余是解析、模型、日志。",
+  "CommandContextCloseListener 实现、closeFailure、TransactionState.ROLLED_BACK/ROLLINGBACK 监听：回滚时的动作归 Z22-05、Z22-04、Z22-06、Z09-08、Z27-16，没有另外的撤销清单。",
+  "implements AutoCloseable/Closeable、try-with-resources 式作用域、set…Enabled 恢复原值、previous/original/old 变量：范围内没有「换上再换回」的通用入口。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 101 个文件，正文搜 finally、compensat、undo、rollback、revert、restore、release、unlock、pop、cleanup、Closeable、addCloseListener、addTransactionListener，5 个文件命中（两个遍历栈、DbSchemaDrop 关数据源、日志里的一处类型判断、IoUtil），看命中行都不是机制。"
+ ],
+ "refinements": [
+  {
+   "variant": "S09",
+   "name": "挂在一次命令上、只由最外层收尾",
+   "rule": "归还点是不是固定在一次命令的进出上（拦截器里 try/finally 包住，嵌套的命令复用、不收尾），而不是跟着某个持久化对象的离开？",
+   "ids": [
+    "Z22-02",
+    "Z22-07"
+   ]
+  }
+ ]
+}

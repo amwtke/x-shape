@@ -1,0 +1,54 @@
+{
+ "shape": "X14",
+ "verdicts": [
+  {
+   "id": "Z28-02",
+   "verdict": "keep",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AcquireTimerJobsRunnable.java:165-167 在 lockManager.waitForLockRunAndRelease 里执行批量版取作业命令，JobInfoEntityManager.java:55-63 先查后批量写锁不比版本号（Job.xml:295）。前提只写在类名、方法名和注释里（AcquireJobsWithGlobalAcquireLockCmd 的 execute 内注释、JobManager.java:84-85 对批量挪定时作业同样如此），没有声明或断言。",
+   "gap": "框架建立场合的固定流程有（开全局锁时走批量版命令），但调用前提没有声明，也没有断言或工具检查。"
+  }
+ ],
+ "added": [
+  {
+   "name": "取实体关联数据、流程模型前要求身在命令上下文内",
+   "what": "惰性加载依赖当前命令的会话和缓存，在命令之外调用实体方法或取流程模型会拿不到。",
+   "fixed": "命令拦截器在执行命令前把命令上下文压到线程上、结束后弹出；几个惰性加载入口先查 Context.getCommandContext()，为空就抛带说明的异常。",
+   "slot": "监听器、委托等业务代码只能在引擎调用它们的线程和命令里使用拿到的实体；框架里新增惰性加载点要自己写同样的检查。",
+   "check": "运行时：少数入口抛 FlowableException（lazy loading outside command context 等）；其余仅约定。",
+   "anchors": [
+    [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextInterceptor.java",
+     103,
+     "setCommandContext"
+    ],
+    [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+     938,
+     "outside command context"
+    ],
+    [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessDefinitionUtil.java",
+     83,
+     "no current command context"
+    ],
+    [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/context/Context.java",
+     31,
+     "getCommandContext"
+    ]
+   ],
+   "variant": "S31",
+   "fit": "部分",
+   "gap": "场合由框架建立、部分入口做运行期断言，但没有成文的声明，检查只散落在个别方法里，不能由工具在编译期或启动时核对。"
+  }
+ ],
+ "searches": [
+  "五个模块正文搜 assert 语句|GuardedBy|Thread.holdsLock|isHeldByCurrentThread：0 命中。",
+  "搜 must/should be called|invoked、caller must、assumes、can only be called、no current command context、outside command context、CommandContext() == null、TransactionActive、STATUS_NO_TRANSACTION：打开 ExecutionEntityImpl.java:930-965、ProcessDefinitionUtil.java:80-95、JobManager.java:80-90、DefaultJobManager.java:142-163、ByteArrayRef 相关行、JTA 两个拦截器；endOr/signal/completing 一类是参数或对象类型检查，JTA 一类归事务传播条目（Z22-07），只补命令上下文断言一条。",
+  "搜 WithoutRevisionCheck|NoRevisionCheck|global lock：字节数组的不比版本删除是普通实现；作业的批量版已在 Z28-02。账本记 none:* 的文件包含在上述整模块搜索里，没有另外命中。",
+  "also 提到 X14 的 3 条（Z02-02、Z15-06、Z27-23）主归属在别处，不重复记。"
+ ],
+ "refinements": []
+}

@@ -1,0 +1,606 @@
+[
+ {
+  "id": "Z23-01",
+  "name": "会话攒改动、刷新时按依赖顺序落库（DbSqlSession.flush）",
+  "what": "一次命令里的增、改、删先记在内存里，命令收尾时统一发 SQL，避免外键顺序错和中途落半份。",
+  "fixed": "命令上下文收尾时刷新各会话；DbSqlSession 依次：算出改过的对象、去掉重复删除和「本次新增又删除」的一对、先插入（按插入顺序表，同类多条每批最多 100 条批量插）、再更新（先批量语句后逐个实体）、最后删除（按删除顺序表，同类里先逐个删再跑批量删语句）。",
+  "slot": "各引擎用 defaultInitDbSqlSessionFactoryEntitySettings 登记插入顺序、删除顺序、只插不改的实体类（流程引擎的插入顺序是删除顺序倒过来）；MyBatis 映射文件按「insert/update/delete/select + 实体简单名」提供语句。",
+  "check": "运行时：缺插入、更新、删除语句时抛 FlowableException；实体没登记顺序不拦，排在登记过的之后按 HashMap 顺序执行，只能靠数据库外键报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    367,
+    "flush"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    502,
+    "getInsertionOrder"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    643,
+    "getDeletionOrder"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    765,
+    "defaultInitDbSqlSessionFactoryEntitySettings"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/EntityDependencyOrder.java",
+    225,
+    "reverse"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "边界兑现里「攒下的写操作按依赖顺序一次落库」这一写法"
+ },
+ {
+  "id": "Z23-02",
+  "name": "脏检查：装载时留快照，刷新时比对出要更新的对象（getPersistentState）",
+  "what": "业务只改对象的字段，不用自己调更新；框架在刷新时找出哪些变了。",
+  "fixed": "从库里读出放进缓存时记下 getPersistentState 的返回值；刷新前遍历缓存，跳过只插不改的类、本次新增的、要删除的，快照不相等的进更新列表。",
+  "slot": "每个实体实现 Entity.getPersistentState，列出参与比较的字段；AlwaysUpdatedPersistentObject 标记的对象即使要删也照样更新（本框架主模块没有实现者）。",
+  "check": "无，仅约定：漏放进快照的字段改了不会落库；只用 update 放进缓存（不存快照）的对象，原始状态为空，一定会被当作改过。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    412,
+    "determineUpdatedObjects"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/cache/CachedEntity.java",
+    61,
+    "hasChanged"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/Entity.java",
+    43,
+    "getPersistentState"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/ByteArrayEntityImpl.java",
+    48,
+    "getPersistentState"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「内存对象哪些字段改过、要不要写回」，不是缓存失效，也不是等边界再做的请求登记；17 个构形回答的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-03",
+  "name": "版本号乐观锁（HasRevision）",
+  "what": "多台机器改同一行时，后写的一方要能发现自己读到的是旧数据。",
+  "fixed": "插入后版本号为 0 的置成下一号；更新和删除的 SQL 带 REV_ 条件，影响 0 行抛 FlowableOptimisticLockingException；更新成功后内存版本号进一。重做整条命令由命令拦截器 RetryInterceptor 负责（另一分区）。",
+  "slot": "实体实现 HasRevision（或继承 AbstractEntity），映射文件的 update 写 REV_ = revisionNext 且条件带 REV_ = revision，delete 条件带 REV_。",
+  "check": "运行时：版本不符时影响行数为 0，刷新抛异常、事务回滚。映射里漏写 REV_ 条件无人检查。批量删改语句和 NoRevisionCheck 删除不查版本。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/HasRevision.java",
+    26,
+    "getRevisionNext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    621,
+    "updatedRecords"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    689,
+    "nrOfRowsDeleted"
+   ],
+   [
+    "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/Job.xml",
+    530,
+    "REV_"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/RetryInterceptor.java",
+    50,
+    "FlowableOptimisticLockingException"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S13",
+  "fit": "部分",
+  "gap": "本分区只有冲突检测和版本进号；重做循环（3 次、等待倍增）在 interceptor/RetryInterceptor.java，是否装上这个拦截器由引擎配置决定。",
+  "also": [
+   "X16/S56"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-04",
+  "name": "命令内的实体一级缓存（EntityCache）",
+  "what": "同一命令里按编号反复取同一行只查一次库，且拿到同一个对象，未落库的修改互相看得见。",
+  "fixed": "按编号取先查缓存（找不到本类缓存时看子类），没有才按「select+实体名」语句查库并连快照放入；任何查询结果里已在缓存的行都换成缓存中的那个对象；缓存随命令结束丢弃。",
+  "slot": "实体实现 Entity；查询对象实现 CacheAwareQuery（按编号查时直接命中缓存，enhanceCachedValue 补查询要带的附加数据）。",
+  "check": "无，仅约定：缓存中的对象永远盖过库里新读到的行；用 NoCacheLoadAndStore 的查询绕过缓存。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    306,
+    "selectById"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    351,
+    "cacheLoadOrStore"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/cache/EntityCacheImpl.java",
+    45,
+    "findInCache"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/cache/EntityCache.java",
+    44,
+    "put"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ExecutionQueryImpl.java",
+    44,
+    "CacheAwareQuery"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只在一条命令、一个线程里有效，没有「同一键只填一次」的并发问题，不记「没有」，没有失效通知，靠命令结束整体丢弃。",
+  "also": [],
+  "refine": "工作单元内的同一对象表（随单元结束丢弃）"
+ },
+ {
+  "id": "Z23-05",
+  "name": "库里结果叠加未落库改动（CachedEntityMatcher）",
+  "what": "写操作延后落库，条件查询会漏掉本命令新增的行、带出已删的行；用匹配器在内存里重算一遍条件。",
+  "fixed": "AbstractDataManager 先查库，再把缓存中匹配器认可的对象（含子类实体）按编号并进结果，最后滤掉待删除的；getListFromCache 只查缓存；单个结果的 getEntity 先扫缓存再按需查库。",
+  "slot": "每条查询写一个 CachedEntityMatcher（或继承 CachedEntityMatcherAdapter、实现 SingleCachedEntityMatcher）传给 getList；有子类实体的数据管理器覆盖 getManagedEntitySubClasses。",
+  "check": "无，仅约定：匹配条件必须和 SQL 的 where 一致，没有任何检查；不传匹配器就看不到未落库的改动。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    159,
+    "getList"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    181,
+    "isRetained"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    211,
+    "isEntityToBeDeleted"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/cache/CachedEntityMatcher.java",
+    33,
+    "isRetained"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/data/impl/cachematcher/SuspendedJobsByExecutionIdMatcher.java",
+    21,
+    "CachedEntityMatcherAdapter"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是「查询结果怎样反映还没落库的写」，是延后写的配套合并算法；虽有固定流程和扩展点，17 个构形的问题都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-06",
+  "name": "批量删改语句排队、缓存同步标删（bulkDelete / BulkUpdateOperation）",
+  "what": "一次删改很多行时不逐个装载，只发一条带条件的语句，同时让缓存里匹配的对象也算已删。",
+  "fixed": "语句和参数包成 BulkDeleteOperation / BulkUpdateOperation 排队，刷新时执行；bulkDelete 同时用匹配器把缓存中命中的对象标为已删（本次新增的再走一次实体删除，与插入抵消）；实体列表按每 1000 个切分进 in 子句。",
+  "slot": "数据管理器调 bulkDelete(语句, 匹配器, 参数)、bulkDeleteEntities、bulkUpdateEntities；映射文件写对应语句。",
+  "check": "无，仅约定：批量语句不比版本号、不看影响行数；匹配器与语句条件不一致无人发现。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    263,
+    "bulkDelete"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    297,
+    "setDeleted"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    130,
+    "delete"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    672,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/BulkDeleteOperation.java",
+    33,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    39,
+    "MAX_ENTRIES_IN_CLAUSE"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "登记与到边界执行齐全；缓存标删是登记时立即做的，只登记语句，没有按键去重或合并。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-07",
+  "name": "数据管理器接口与可换实现（DataManager / AbstractDataManager）",
+  "what": "业务层只经接口存取实体，存储实现可整个换掉。",
+  "fixed": "AbstractDataManager 固定了按编号查（先缓存）、增改删（记入会话）；引擎初始化时只在使用者没设过的情况下装默认的 Mybatis 实现。",
+  "slot": "继承 AbstractDataManager 实现 getManagedEntityClass、getIdGenerator、create；或在引擎配置上 setXxxDataManager 换掉。",
+  "check": "编译器：接口和抽象方法缺了编译不过。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/data/DataManager.java",
+    20,
+    "DataManager"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    41,
+    "getManagedEntityClass"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    659,
+    "propertyDataManager"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/data/impl/MybatisPropertyDataManager.java",
+    27,
+    "MybatisPropertyDataManager"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-08",
+  "name": "实体管理器：写数据之后发实体事件（AbstractEntityManager）",
+  "what": "所有实体的增改删走同一模板，订阅方能知道发生了什么。",
+  "fixed": "先调数据管理器记下写操作，再在事件分发器启用时发 ENTITY_CREATED 与 INITIALIZED、UPDATED、DELETED；可用参数关掉。此时 SQL 尚未执行。",
+  "slot": "子类提供 getEventDispatcher 和数据管理器；订阅方向事件分发器登记监听器（分发器在另一分区）。",
+  "check": "编译器：缺 getEventDispatcher 编译不过。绕过管理器直接调数据管理器不发事件，无人检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/AbstractEntityManager.java",
+    56,
+    "insert"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/AbstractEntityManager.java",
+    66,
+    "dispatchEvent"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/AbstractEntityManager.java",
+    132,
+    "getEventDispatcher"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/AbstractEngineEntityManager.java",
+    40,
+    "getEventDispatcher"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "本分区只有发布点；监听器登记、次序和出错处置在事件分发器（别的分区）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-09",
+  "name": "按数据库方言替换语句名（DbSqlSessionFactory.mapStatement）",
+  "what": "个别数据库要用不同的 SQL 时，只换语句名，调用处不改。",
+  "fixed": "每次执行前用「逻辑语句名」查当前数据库类型的替换表，有就换，没有原样用。",
+  "slot": "向 databaseSpecificStatements 按数据库类型登记「原名→专用名」，并在映射文件里写专用语句。",
+  "check": "运行时：替换到不存在的语句时 MyBatis 报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSessionFactory.java",
+    158,
+    "mapStatement"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSessionFactory.java",
+    149,
+    "addDatabaseSpecificStatement"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSessionFactory.java",
+    171,
+    "databaseSpecificStatements"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    283,
+    "mapStatement"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "机制在，但本版本主模块没有登记任何行。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-10",
+  "name": "查询对象即命令（AbstractQuery / AbstractNativeQuery）",
+  "what": "链式拼条件，终结方法一调就自己作为命令执行，事务和会话由命令执行器管。",
+  "fixed": "list / listPage / count / singleResult 记下结果类型，有执行器就把自己交给它，执行时先 checkQueryOk（排序字段必须跟 asc/desc），再分派到 executeList / executeCount；单结果多于一条抛错；分页、排序、空值排序按数据库类型拼。",
+  "slot": "子类实现 executeCount、executeList，条件方法只改自身字段；原生查询另由 sql 和 parameter 给语句。",
+  "check": "运行时：orderBy 后没写 asc/desc、singleResult 返回多条都抛异常；缺抽象方法编译不过。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/query/AbstractQuery.java",
+    166,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/query/AbstractQuery.java",
+    184,
+    "executeList"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/query/AbstractQuery.java",
+    99,
+    "FlowableIllegalArgumentException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/query/AbstractNativeQuery.java",
+    126,
+    "executeList"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/ListQueryParameterObject.java",
+    154,
+    "buildOrderBy"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是只有两个钩子的模板方法加链式构造器，没有可数的步骤，也不按规则选实现；命令执行本身由命令机制记。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z23-11",
+  "name": "库表管理器清单与启动时的建、查、升（SchemaManager / SchemaOperationsEngineBuild）",
+  "what": "多个组件各管各的表，启动时按配置统一建、校验版本或升级。",
+  "fixed": "按固定次序收集公共、引擎、附加的 SchemaManager；按 databaseSchemaUpdate 取值：drop-create 先倒序删、create 类顺序建、false 逐个比版本（不符抛 FlowableWrongDbException，启动失败）、true 逐个升级。",
+  "slot": "实现 SchemaManager（多继承 Service 或 Engine 版基类给出版本属性名、资源目录、表名、锁名），用 addAdditionalSchemaManager 按 context 登记。",
+  "check": "启动时：版本不符或缺表抛异常；删表失败被吞掉。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SchemaOperationsEngineBuild.java",
+    73,
+    "executeSchemaUpdate"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SchemaOperationsEngineBuild.java",
+    95,
+    "schemaCheckVersion"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SchemaManager.java",
+    19,
+    "SchemaManager"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/CommonDbSchemaManager.java",
+    18,
+    "CommonDbSchemaManager"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    1189,
+    "additionalSchemaManagers"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤是一份管理器清单挨个调同一个方法，没有共享上下文，中途失败不撤销。",
+  "also": [
+   "X02/S32"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-12",
+  "name": "库表升级阶梯：按版本表逐级执行脚本和 Java 步骤",
+  "what": "老库要沿版本链一级级升到当前版本。",
+  "fixed": "读出库里版本号在版本表里定位，从下一版起逐级找 upgradestep 脚本（本库类型和 all，缺了跳过）；脚本末尾改版本属性；脚本解释器支持 force-commit、execute java，单条语句失败先记下、跑完全脚本再抛第一个。版本认不出直接报错。",
+  "slot": "按命名规则放 SQL 脚本；需要代码时实现 DbUpgradeStep，在脚本里写 execute java 类名；版本表加一行。",
+  "check": "启动时：未知版本、类实例化失败、SQL 失败都抛异常；漏放某级脚本不报错（可选资源）。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+    84,
+    "dbSchemaUpgrade"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+    288,
+    "execute java"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+    342,
+    "exception"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbUpgradeStep.java",
+    21,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/upgrade/DbUpgradeStep52To53InsertPropertyHistoryLevel.java",
+    21,
+    "DbUpgradeStep"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/EngineSqlScriptBasedDbSchemaManager.java",
+    149,
+    "getFlowableVersionIndexForDbVersion"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤由版本表和脚本命名决定而非登记成清单，只前进不撤销；中途失败后从库里记的版本接着做，语句级是否可重跑没有保证。",
+  "also": [
+   "X15/S53"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-13",
+  "name": "建表升级前抢数据库锁（useLockForDatabaseSchemaUpdate）",
+  "what": "多台机器同时启动时只让一台建表或升级。",
+  "fixed": "开关打开时按引擎的锁名取 LockManager，在限定时间内等锁、拿到后执行、释放；拿到锁后再看表在不在、版本对不对，先到的做完后到的就不重做。",
+  "slot": "子类给 getDbSchemaLockName；SchemaManagerLockConfiguration 给开关（默认关）、LockManager、等待时长（默认 5 分钟）。",
+  "check": "运行时：等锁超时由 LockManager 抛错；不开开关并发建表无人拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/EngineSqlScriptBasedDbSchemaManager.java",
+    86,
+    "waitForLockRunAndRelease"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/EngineSqlScriptBasedDbSchemaManager.java",
+    96,
+    "isEngineTablePresent"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/SchemaManagerLockConfiguration.java",
+    24,
+    "isUseLockForDatabaseSchemaUpdate"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/EngineSchemaManagerLockConfiguration.java",
+    43,
+    "getLockManager"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "锁的实现（占锁、过期、释放）在 lock/LockManagerImpl.java；本分区只有用法。",
+  "also": [
+   "X16/S37"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-14",
+  "name": "部署缓存：可限量的定义缓存（DeploymentCache）",
+  "what": "解析好的流程、决策等定义留在内存里复用，避免反复解析。",
+  "fixed": "接口只有取、放、删、清；给了正数上限用访问序 LinkedHashMap 超限淘汰最久未用的，没给上限则不淘汰；FullDeploymentCache 专用于要全量常驻的。",
+  "slot": "引擎配置给 xxxCacheLimit 或直接设置自己的 DeploymentCache 实现；填充和删除部署时的清除由 DeploymentManager 做（另一分区）。",
+  "check": "无：默认上限为 -1 即不限。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/deploy/DeploymentCache.java",
+    22,
+    "DeploymentCache"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/deploy/DefaultDeploymentCache.java",
+    50,
+    "removeEldestEntry"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/deploy/FullDeploymentCache.java",
+    23,
+    "FullDeploymentCache"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1640,
+    "processDefinitionCacheLimit"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    72,
+    "processDefinitionCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "只是容器，填充函数和同键只填一次不在接口里；多台机器之间没有失效通知。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z23-15",
+  "name": "子引擎向共享 MyBatis 配置补类型别名和处理器（MybatisTypeAlias/HandlerConfigurator）",
+  "what": "多个引擎共用一套 MyBatis 配置时，各自把自己的类型登记进去。",
+  "fixed": "引擎解析完默认 MyBatis 配置后、解析映射文件前，按次序回调所有别名配置器和类型处理器配置器。",
+  "slot": "实现这两个接口之一，由 EngineConfigurator 交给宿主引擎配置。",
+  "check": "启动时：别名或处理器缺失时解析映射文件报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/MybatisTypeAliasConfigurator.java",
+    25,
+    "configure"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    972,
+    "configure"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfigurator.java",
+    132,
+    "MybatisTypeHandlerConfigurator"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "没有改完后的统一校验，错误要到解析映射文件时才暴露。",
+  "also": [],
+  "refine": ""
+ }
+]

@@ -1,0 +1,542 @@
+[
+ {
+  "id": "Z28-01",
+  "name": "取作业并记下持有者和锁过期时间（AcquireJobsCmd / AcquireTimerJobsCmd / AcquireExternalWorkerJobsCmd）",
+  "what": "多台机器抢同一批作业：谁取到了，就在行上记下是谁、锁到什么时候。",
+  "fixed": "一个命令里：查没人锁的作业（异步、外部工作者看锁过期时间为空，定时器看到点且持有者为空），一次最多取几个，逐个写持有者和过期时间；事务提交时带版本号更新，两台同时取到同一行时后提交的撞版本号失败。",
+  "slot": "异步和历史作业经 JobInfoEntityManager 接口取；执行器配置给持有者名、锁时长、每次取几个、启用的类别；外部工作者给 topic、锁时长、个数。",
+  "check": "运行时：撞版本号抛乐观锁异常（由取作业的循环处理，在别的分区）；外部工作者缺 topic、workerId 或个数小于 1 抛参数异常。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java",
+    52,
+    "findJobsToExecute"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java",
+    63,
+    "setLockOwner"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+    59,
+    "setLockOwner"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireExternalWorkerJobsCmd.java",
+    71,
+    "findExternalJobsToExecute"
+   ],
+   [
+    "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/TimerJob.xml",
+    187,
+    "LOCK_OWNER_"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/JobInfoEntity.java",
+    29,
+    "setLockExpirationTime"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "只有认领和锁期限，持有者在执行中不续约；到期收回见 Z28-03。",
+  "also": [
+   "X07/S13",
+   "X13/S48"
+  ],
+  "refine": "带期限的认领：一次性锁期限、不续约"
+ },
+ {
+  "id": "Z28-02",
+  "name": "全局取作业锁下的批量写锁、不比版本号（Acquire*WithGlobalAcquireLockCmd，bulkUpdateJobLockWithoutRevisionCheck）",
+  "what": "已经用全局锁保证同一时刻只有一台在取作业时，逐行比版本号是白费，改成一条语句批量写锁。",
+  "fixed": "查出作业后用一条 ID in (...) 的更新写持有者和过期时间，不带版本号条件。前提是调用者已经拿到全局取作业锁（拿锁的代码在取作业线程里，别的分区）。",
+  "slot": "取作业线程按是否开全局锁决定用哪个命令；各作业实体管理器提供 bulkUpdateJobLockWithoutRevisionCheck。",
+  "check": "无，仅约定：前提只写在类名、方法名和注释里。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsWithGlobalAcquireLockCmd.java",
+    53,
+    "bulkUpdateJobLockWithoutRevisionCheck"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsWithGlobalAcquireLockCmd.java",
+    54,
+    "findJobsToExecuteAndLockInBulk"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/JobInfoEntityManager.java",
+    61,
+    "bulkUpdateJobLockWithoutRevisionCheck"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireTimerJobsRunnable.java",
+    166,
+    "AcquireTimerJobsWithGlobalAcquireLockCmd"
+   ],
+   [
+    "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/Job.xml",
+    295,
+    "updateJobLocks"
+   ]
+  ],
+  "shape": "X14",
+  "variant": "S31",
+  "fit": "部分",
+  "gap": "调用前提（必须持有全局锁）没有声明，也没有断言或工具检查。",
+  "also": [
+   "X13/S48"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-03",
+  "name": "锁过期的作业查出来并清锁（findExpiredJobs / resetExpiredJob）",
+  "what": "持锁的机器死了或卡住，锁到期后把作业放回可取状态。",
+  "fixed": "按“锁过期时间非空且早于现在”分页查；复位是一条按 ID 的更新：清持有者和过期时间（异步、定时器、外部工作者还把创建时间改成现在）。",
+  "slot": "每张可锁的作业表各实现一份查询和复位语句；定期扫描和调用在 ResetExpiredJobsRunnable、FindExpiredJobsCmd、ResetExpiredJobsCmd（asyncexecutor 包，别的分区）。",
+  "check": "无：复位语句只按 ID，不比版本号和持有者。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/JobInfoEntityManager.java",
+    44,
+    "findExpiredJobs"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/data/impl/MybatisJobDataManager.java",
+    146,
+    "resetExpiredJob"
+   ],
+   [
+    "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/Job.xml",
+    86,
+    "LOCK_EXP_TIME_"
+   ],
+   [
+    "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/Job.xml",
+    535,
+    "LOCK_OWNER_"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/FindExpiredJobsCmd.java",
+    44,
+    "findExpiredJobs"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "持锁者不续约，锁期限一次给定；本分区只有查询和复位，周期线程在别的分区。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-04",
+  "name": "持有者主动归还作业锁（UnacquireOwnedJobsCmd、UnacquireExternalWorkerJobCmd、UnacquireAll…、UnlockTimerJobsCmd）",
+  "what": "执行器停机、取到的定时器没处理成、外部工作者不做了时，不等锁过期就放回去。",
+  "fixed": "按持有者或给定清单找到作业，清持有者和过期时间；排他作业同时放掉范围锁。停机归还逐个进行，单个出错忽略。",
+  "slot": "执行器关闭时传自己的持有者名和租户；外部工作者传 workerId。",
+  "check": "运行时：外部工作者归还单个时持有者对不上抛异常；全部归还时带租户而作业属别的租户抛异常。停机归还的异常被吞掉。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/UnacquireOwnedJobsCmd.java",
+    57,
+    "unacquire"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AbstractAsyncExecutor.java",
+    82,
+    "UnacquireOwnedJobsCmd"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/UnacquireExternalWorkerJobCmd.java",
+    53,
+    "getLockOwner"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/UnacquireAllExternalWorkerJobsForWorkerCmd.java",
+    62,
+    "bulkUpdateJobLockWithoutRevisionCheck"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/UnlockTimerJobsCmd.java",
+    42,
+    "setLockOwner"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "是租约的主动退还，不含续约和到点发现。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-05",
+  "name": "外部工作者回报命令模板（AbstractExternalWorkerJobCmd）",
+  "what": "外部工作者做完、报错、报失败时，先认定它还是持锁人再落账。",
+  "fixed": "execute 固定为：按 ID 取作业并核对 workerId 等于锁持有者 → runJobLogic → 排他作业在同一事务里放范围锁。",
+  "slot": "子类实现 runJobLogic：本分区的 ExternalWorkerJobFailCmd，引擎和 CMMN 里的 Complete、BpmnError、Terminate。",
+  "check": "运行时：ID 或 workerId 为空、作业不存在、持有者对不上都抛异常；编译器要求实现 runJobLogic。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    44,
+    "runJobLogic"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    54,
+    "abstract"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    73,
+    "getLockOwner"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExternalWorkerJobCompleteCmd.java",
+    39,
+    "AbstractExternalWorkerJobCmd"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S56",
+  "fit": "部分",
+  "gap": "比的是工作者名字，不是只增不减的号：同名重新取到后旧请求仍能通过；不看锁是否已过期。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "按持有者名比对的落账守卫"
+ },
+ {
+  "id": "Z28-06",
+  "name": "外部工作者报失败：扣重试次数、定下次可取时间、用完进死信（ExternalWorkerJobFailCmd）",
+  "what": "外部任务失败后决定还试不试、多久以后试。",
+  "fixed": "记错误信息；新次数取调用者给的值（负数则现值减一）；大于 0 就清持有者，把锁过期时间设成现在加间隔（到期由复位放回），否则搬进死信表。",
+  "slot": "工作者给 retries、retryTimeout、错误信息。",
+  "check": "运行时：只有持锁者能报（Z28-05）；次数和间隔不设上限。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExternalWorkerJobFailCmd.java",
+    54,
+    "getRetries"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExternalWorkerJobFailCmd.java",
+    64,
+    "setLockExpirationTime"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExternalWorkerJobFailCmd.java",
+    67,
+    "moveJobToDeadLetterJob"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S44",
+  "fit": "部分",
+  "gap": "间隔由调用者每次给，框架不做递增、不限总时限。",
+  "also": [
+   "X07/S46"
+  ],
+  "refine": "用锁过期时间当“下次可试时间”"
+ },
+ {
+  "id": "Z28-07",
+  "name": "排他作业的范围锁（LockExclusiveJobCmd / UnlockExclusiveJobCmd，InternalJobManager.lockJobScope）",
+  "what": "同一个流程或案例实例的排他作业不并行执行。",
+  "fixed": "作业标了排他且属于某实例时：执行前给实例加锁；执行成功后在同一事务里清锁。",
+  "slot": "引擎实现 InternalJobManager 的 lockJobScope、clearJobScopeLock（按范围类型登记，别的分区）；作业设 exclusive。",
+  "check": "运行时：锁被占时由引擎实现抛异常（别的分区）；没有 InternalJobManager 时静默不加锁。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/LockExclusiveJobCmd.java",
+    59,
+    "lockJobScope"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/UnlockExclusiveJobCmd.java",
+    59,
+    "clearJobScopeLock"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/InternalJobManager.java",
+    39,
+    "lockJobScope"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+    242,
+    "LockExclusiveJobCmd"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireExternalWorkerJobsCmd.java",
+    83,
+    "lockJobScope"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "本分区只发起加解锁；占不到怎么办、锁过期怎么收回在引擎实现和执行线程里。",
+  "also": [],
+  "refine": "按业务实例的单名额"
+ },
+ {
+  "id": "Z28-08",
+  "name": "执行已认领作业的命令（ExecuteAsyncRunnableJobCmd、ExecuteAsyncJobCmd、ExecuteJobCmd）",
+  "what": "排队期间作业可能已被别的路径删掉；执行前要重读，做完和解锁要同生共死。",
+  "fixed": "按 ID 重读作业，不在就跳过（手工执行则报找不到）→ JobManager.execute → 发成功事件 → 需要时同一事务里放范围锁。手工执行另挂命令关闭监听器处理失败。",
+  "slot": "传作业 ID 和对应表的实体管理器；处理逻辑由 JobHandler 提供（别的分区）。",
+  "check": "运行时：缺 ID 抛异常；作业已删只记调试日志。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExecuteAsyncRunnableJobCmd.java",
+    73,
+    "findById"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExecuteAsyncRunnableJobCmd.java",
+    88,
+    "execute"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExecuteAsyncRunnableJobCmd.java",
+    100,
+    "UnlockExclusiveJobCmd"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExecuteJobCmd.java",
+    69,
+    "FailedJobListener"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+    177,
+    "ExecuteAsyncRunnableJobCmd"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S33",
+  "fit": "部分",
+  "gap": "作业行就是意图记录，但“做完删行”和处理器分派在 DefaultJobManager，失败记账在别的分区；本分区只有重读、执行、解锁的顺序。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-09",
+  "name": "死信作业：进死信、查原因、重投、作废（MoveJobToDeadLetterJobCmd、MoveDeadLetter*、BulkMoveDeadLetter*、DeleteDeadLetterJobCmd）",
+  "what": "试到头的作业存到单独的表，等人处理。",
+  "fixed": "进死信是先插死信行再删原行；重投要求给新的重试次数，按作业类型回到异步表、外部工作者表或历史作业表；可单条、批量、删除、读异常堆栈。",
+  "slot": "运维经管理接口给作业 ID 和重试次数；搬表实现在 DefaultJobManager（别的分区）。",
+  "check": "运行时：ID 不存在抛异常；历史类作业只能回历史表、其它不能回历史表；同一事务内插删。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/MoveJobToDeadLetterJobCmd.java",
+    64,
+    "moveJobToDeadLetterJob"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/MoveDeadLetterJobToExecutableJobCmd.java",
+    63,
+    "moveDeadLetterJobToExecutableJob"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/BulkMoveDeadLetterJobsCmd.java",
+    58,
+    "HISTORY_JOB_TYPE"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/DeleteDeadLetterJobCmd.java",
+    54,
+    "delete"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    239,
+    "insert"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/DeadLetterJobEntityManagerImpl.java",
+    96,
+    "ByteArrayRef"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S46",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z28-10",
+  "name": "作业在定时器表、挂起表、可执行表之间迁移（Move*ToExecutableJobCmd）",
+  "what": "作业处在哪张表就是什么状态；到点、激活时换表。",
+  "fixed": "从指定源表按 ID 取，取不到就报错；建目标行、插入成功后删源行，需要时通知执行器。批量版在全局取作业锁模式下用，源行一条语句删掉、不比版本号。",
+  "slot": "到点线程和管理接口发起；复制字段和插删由 JobManager 实现。",
+  "check": "运行时：源表里没有这个 ID 抛 JobNotFoundException；InternalJobManager 可以拒绝插入，被拒的不搬。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/MoveTimerToExecutableJobCmd.java",
+    51,
+    "findById"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/MoveSuspendedJobToExecutableJobCmd.java",
+    51,
+    "activateSuspendedJob"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/BulkMoveTimerJobsToExecutableJobsCmd.java",
+    38,
+    "bulkMoveTimerJobsToExecutableJobs"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    133,
+    "insertJobEntity"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    161,
+    "bulkDeleteTimerJobsWithoutRevisionCheck"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+    194,
+    "bulkDeleteWithoutRevision"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "状态用分表表示，没有声明状态图；允许的走法就是有哪些命令，守卫是“源表里查得到”。",
+  "also": [],
+  "refine": "用分表表示状态"
+ },
+ {
+  "id": "Z28-11",
+  "name": "周期定时器排下一次（TimerJobEntityManager.createAndCalculateNextTimer）",
+  "what": "重复定时器触发一次后，算出下一次并建新的定时器行。",
+  "fixed": "读 repeat 串里剩余次数并减一（用完即止）→ 业务日历算下次时间 → 校验结束时间和最大次数 → 复制原作业字段建新定时器。",
+  "slot": "repeat 表达式、endDate、maxIterations 由建定时器的一方给；BusinessCalendar 决定算法（接口在公共层）。",
+  "check": "运行时：超过结束时间或次数返回 null，不再排。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+    49,
+    "calculateRepeatValue"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+    55,
+    "isValidTime"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+    247,
+    "resolveDuedate"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/BusinessCalendar.java",
+    24,
+    "resolveDuedate"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/TimerJobSchedulerImpl.java",
+    43,
+    "createAndCalculateNextTimer"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S57",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "下一次在本次执行后才生成，天然不重叠"
+ },
+ {
+  "id": "Z28-12",
+  "name": "已被认领的作业不许删（DeleteJobCmd、DeleteTimerJobCmd）",
+  "what": "作业已被取走排队时，删掉会和执行撞车。",
+  "fixed": "删除前取作业，锁持有者非空就拒绝，让调用者稍后再试；通过后发取消事件再删。",
+  "slot": "管理接口给作业 ID。",
+  "check": "运行时：抛 FlowableException；外部工作者、死信、挂起、历史作业的删除命令没有这道检查。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/DeleteJobCmd.java",
+    91,
+    "getLockOwner"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/DeleteTimerJobCmd.java",
+    82,
+    "getLockOwner"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/DeleteJobCmd.java",
+    63,
+    "delete"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "只有一条“认领中不许删”的守卫，没有状态图。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z28-13",
+  "name": "作业实体管理器增删的固定步骤和引擎钩子（handleJobInsert / handleJobDelete）",
+  "what": "作业服务被多个引擎共用，各引擎要在作业落库和删除时插手。",
+  "fixed": "插入：先问 InternalJobManager（异步、定时器、外部工作者可否决）→ 填创建时间和关联号 → 插入。删除：调删除钩子、删行、级联删异常堆栈和自定义值大字段、发删除事件。",
+  "slot": "引擎按范围类型登记 InternalJobManager。",
+  "check": "运行时：handleJobInsert 返回 false 时不插入；挂起和死信的插入忽略返回值。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/JobEntityManagerImpl.java",
+    51,
+    "handleJobInsert"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+    163,
+    "handleJobDelete"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/ExternalWorkerJobEntityManagerImpl.java",
+    98,
+    "deleteByteArrayRef"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/InternalJobManager.java",
+    35,
+    "handleJobInsert"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/InternalJobManager.java",
+    37,
+    "handleJobDelete"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "只有按范围类型选中的一个实现表决，不是一串检查者挨个过。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ }
+]

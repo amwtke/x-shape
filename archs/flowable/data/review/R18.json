@@ -1,0 +1,173 @@
+{
+ "shape": "X13",
+ "verdicts": [
+  {
+   "id": "Z27-14",
+   "verdict": "keep",
+   "variant": "S48",
+   "fit": "贴合",
+   "why": "独占锁归 S48（名额 1）：ExecuteAsyncRunnable:115-121 先锁后做，238-257 占不到就退回认领、不执行；ExecuteAsyncRunnableJobCmd 在执行事务里解锁，失败路径在 298 行调 unlockJobIfNeeded。占位是一条条件更新（Execution.xml:287 锁时间空或过期才写，改 0 行抛错），扩展点是 InternalJobManager（流程与案例实例各一份实现）。过期只在下一个来抢时比一次，没有巡检也不续约，所以不是 S37（租约）。"
+  },
+  {
+   "id": "Z11-06",
+   "verdict": "merge",
+   "into": "Z27-14",
+   "why": "同一段流程：DefaultInternalJobManager:184-226 就是 LockExclusiveJobCmd:59、UnlockExclusiveJobCmd:59 调到的引擎实现（案例实例另有 DefaultInternalCmmnJobManager:111，同一扩展点）。"
+  },
+  {
+   "id": "Z15-04",
+   "verdict": "merge",
+   "into": "Z27-14",
+   "why": "同一段流程的数据层一头：ExecutionEntityManagerImpl:1085-1095 只被 DefaultInternalJobManager 的加解锁和关引擎清锁调用。"
+  },
+  {
+   "id": "Z17-01",
+   "verdict": "merge",
+   "into": "Z27-14",
+   "why": "同一段流程的 SQL 一头：MybatisExecutionDataManager:302-312 是占位那条条件更新。"
+  },
+  {
+   "id": "Z28-07",
+   "verdict": "merge",
+   "into": "Z27-14",
+   "why": "锚点同为 LockExclusiveJobCmd:59、UnlockExclusiveJobCmd:59，同一对命令。"
+  },
+  {
+   "id": "Z22-12",
+   "verdict": "keep",
+   "variant": "S48",
+   "fit": "贴合",
+   "why": "命名锁归 S48（名额 1）：LockCmd:72-101 判空和占上在一个 REQUIRES_NEW 事务里，插入撞键或版本冲突算没占到（LockManagerImpl:104-124）；waitForLock 70-90 限时轮询、超时带持有者抛错，144-151 在 finally 里释放；扩展点是锁名、时限和 Supplier。强占时限只在下一个来抢时比较（LockCmd:89），持有者不续约、没有检查者，按 S37 第 1 节不是租约。"
+  },
+  {
+   "id": "Z21-08",
+   "verdict": "merge",
+   "into": "Z22-12",
+   "why": "同一个 LockManagerImpl 和 LockCmd，只是另从接口一侧记了一次。"
+  },
+  {
+   "id": "Z11-09",
+   "verdict": "merge",
+   "into": "Z22-12",
+   "why": "只是调用点：ProcessDbSchemaManager:91-95、165-167、235 调同一个 LockManager，没有自己的占还流程。"
+  },
+  {
+   "id": "Z23-13",
+   "verdict": "merge",
+   "into": "Z22-12",
+   "why": "只是调用点：EngineSqlScriptBasedDbSchemaManager:84-90、124-128 用 waitForLockRunAndRelease 包住建表升级。"
+  },
+  {
+   "id": "Z27-05",
+   "verdict": "merge",
+   "into": "Z22-12",
+   "why": "取作业的全局锁就是同一个 LockManagerImpl（AcquireAsyncJobsDueRunnable:117、147 调 waitForLockRunAndRelease，另给 10 分钟强占）；锁内批量认领已由别处的 Z28-02 记。"
+  },
+  {
+   "id": "Z27-08",
+   "verdict": "keep",
+   "variant": "S48",
+   "fit": "部分",
+   "why": "DefaultAsyncJobExecutor:68-80 投递被拒就发事件、另起事务退回认领（90-108）并返回 false：名额是线程池加有界队列，满了当场拒。当场拒本身符合 S48，少的是自己的占还流程。",
+   "gap": "占与还由 JDK 线程池完成，框架只写了「拒了以后退回认领」；使用者换了不抛异常的拒绝策略时这段走不到，无人检查。"
+  },
+  {
+   "id": "Z22-17",
+   "verdict": "keep",
+   "variant": "S48",
+   "fit": "部分",
+   "why": "DefaultAsyncTaskInvoker:36-50 捕获拒绝后在调用线程直接执行；缺省装配还给线程池设了 CallerRunsPolicy（ProcessEngineConfigurationImpl:2018），缺省下退回由线程池做。队列限长在 DefaultAsyncTaskExecutor:133。",
+   "gap": "占不到既不拒也不等，调用线程照做，同时在跑的个数会超过线程数；没有显式占、还名额，上限只管住线程池内部。"
+  },
+  {
+   "id": "Z27-03",
+   "verdict": "keep",
+   "variant": "S27",
+   "fit": "部分",
+   "why": "AcquireAsyncJobsDueRunnable:151-168 看队列剩余容量（积压量），为 0 就睡，否则按 min(余量,每批上限) 取（AcquireJobsCmd:50）；看的是积压、让取数方停下，按 S48 第 1 节应归 S27。",
+   "gap": "只有一条线（余量为 0 停、大于 0 就取），停下后靠定时醒来轮询，没有消费者叫醒，也没有水位配置与顺序校验。"
+  },
+  {
+   "id": "Z12-08",
+   "verdict": "keep",
+   "variant": "S48",
+   "fit": "部分",
+   "why": "ClaimTaskCmd:57-61 办理人非空且不是本人就抛专用异常，空才写入（64 行），传 null 归还（75-101 行）：是「一个任务同时只许一人」。不是 S42（认领可退回、同一人重复认领放行，不是发给某人的一次性凭据），也不是 S54（没有请求键和结果记录）。",
+   "gap": "占住的是长期归属，归还靠人手退回或任务结束，没有「不管成败一定归还」，也没有期限；判断和写入之间靠任务行版本号在落库时兜底，冲突后本命令不重试。"
+  },
+  {
+   "id": "Z25-10",
+   "verdict": "keep",
+   "variant": "S49",
+   "fit": "部分",
+   "why": "MaxAllowedLengthVariableVerifier:28-33 校验上限大于 0，超限抛错并指出变量（36-56 行）；StringType:59、LongStringType:49、ByteArrayType:62（SerializableType 经它）、JsonType:130 调用。但 AbstractEngineConfiguration:409 缺省是什么都不查的实现。",
+   "gap": "缺省不限、没有写死的天花板；计数点在各变量类型里自己调，不是绕不过去的必经点，自定义类型可以不调。"
+  }
+ ],
+ "added": [
+  {
+   "name": "超过库的单句上限就分批：in 列表按 1000、批量插入按条数切段",
+   "what": "一次要处理的主键或待插行数可能超过数据库一条语句能承受的量。",
+   "fixed": "in 子句的值先按 MAX_ENTRIES_IN_CLAUSE=1000 切成若干段再交给映射语句；批量插入按 maxNrOfStatementsInBulkInsert（缺省 100）一段段发，全在同一事务里做完。属 S49「超了就拆开分几次」的处理，不报错。",
+   "slot": "数据管理器调 createSafeInValuesList、查询对象调 getSafeList 再在映射文件里逐段遍历；批量插入条数在引擎配置里改，SQL Server 另取专门的值。",
+   "check": "无，仅约定：新写的 in 查询漏了切段，要到值超过库的上限时数据库才报错。",
+   "anchors": [
+    [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+     39,
+     "MAX_ENTRIES_IN_CLAUSE"
+    ],
+    [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+     303,
+     "createSafeInValuesList"
+    ],
+    [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/query/AbstractQuery.java",
+     103,
+     "getSafeList"
+    ],
+    [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+     562,
+     "getMaxNrOfStatementsInBulkInsert"
+    ],
+    [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     480,
+     "DEFAULT_MAX_NR_OF_STATEMENTS_BULK_INSERT_SQL_SERVER"
+    ]
+   ],
+   "variant": "S49",
+   "fit": "部分",
+   "gap": "超了是切段接着做而不是拒绝，没有错误和超限记录；切段靠每个调用处自己记得做。"
+  }
+ ],
+ "refinements": [
+  {
+   "variant": "S48",
+   "name": "进程内线程池加有界队列当名额",
+   "rule": "名额是不是本进程线程池和队列本身（满了由投递方处置：退回认领，或在调用线程做），而不是另记的占位？",
+   "ids": [
+    "Z27-08",
+    "Z22-17"
+   ]
+  },
+  {
+   "variant": "S48",
+   "name": "名额占在业务对象自己那一行",
+   "rule": "占位是不是写在被处理对象的行上（每个对象各一个名额，占不到当场拒），而不是通用的命名锁表？",
+   "ids": [
+    "Z27-14",
+    "Z12-08"
+   ]
+  }
+ ],
+ "searches": [
+  "排他与锁：src/main 全部模块搜 lockJobScope、getLockManager(、LockTime、implements InternalJobManager/extends ScopeAwareInternalJobManager：实现两处（流程、案例实例）已归 Z27-14；getLockManager 的其余调用在自动部署策略和事件注册消费者（不在本批五个模块或已由 Z19-09 记），都是同一 LockManager 的调用点，不另记。",
+  "名额与线程池：搜 Semaphore|ReentrantLock|ReadWriteLock（4 处，仅表达式工厂）、BlockingQueue|ThreadPoolExecutor|RejectedExecution（36 处）、synchronized(（25 处）、getRemainingCapacity|executeAsyncJob(。打开看了 AcquireTimerJobsRunnable:145（队列 1 加 CallerRunsPolicy，属定时器挪表 Z27-06）、DefaultJobManager:851（提交时看余量决定是否直接投递，同一队列容量判断，不另记）、SpringAsyncExecutor:64（范围外模块）。",
+  "上限类：搜 max[A-Z]…(Size|Length|Count|Depth|Results|…)（175 处）、exceed|too long|MAX_…LENGTH|MAX_ENTRIES_IN_CLAUSE、partition(、maxNrOfStatementsInBulkInsert；打开看了 AbstractDataManager、AbstractQuery、DbSqlSession、CollectionUtil（补充 1）、LockManagerImpl 锁名截断、JobInfo 异常信息截断（都不是超限即拒）。SecureScriptContextFactory 的脚本时长、内存、栈深上限在范围外模块，未记。",
+  "限速与配额：搜 [Tt]hrottl|RateLimit|[Ww]atermark|[Qq]uota|[Bb]ackpressure|[Pp]ermits|[Bb]ulkhead（2 处，均为无关用词）。",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的 101 个文件按上述痕迹在正文里搜，命中 4 个：CollectionUtil（补充 1 的切段函数）、TableDataManager(Impl)（查表分页参数）、Identity（单例的 synchronized），后三者不是限额机制。"
+ ]
+}

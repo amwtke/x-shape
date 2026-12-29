@@ -1,0 +1,448 @@
+[
+ {
+  "id": "Z18-01",
+  "name": "运行中实例改节点的固定流程（AbstractDynamicStateManager）",
+  "what": "把一个正在跑的流程实例从当前节点挪到指定节点：删掉旧执行，补齐目标节点外层的子流程执行，再建新执行接着跑。",
+  "fixed": "resolveMoveExecutionEntityContainers 先按执行号或节点号收集要挪的执行（按多实例父执行分组）；doMoveExecutionState 写流程变量，逐个容器：找目标节点、按需删子实例、删旧执行和用不着的父范围、按由外到内建子流程执行和边界事件、建新执行、写局部变量、把续跑排进 agenda；最后补事件子流程的订阅。全在一条命令里。",
+  "slot": "子类实现 resolveActiveEmbeddedSubProcesses 和 isDirectFlowElementExecutionMigration（改节点与迁移各一个子类），可覆盖判断子流程归属的方法；使用者经 ChangeActivityStateBuilder 给出从哪到哪，整个实现可用 setDynamicStateManager 替换。",
+  "check": "运行时：找不到执行、节点、父执行，或子实例里有执行没被挪走时抛 FlowableException，命令的事务整体回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    456,
+    "doMoveExecutionState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    556,
+    "deleteChildExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    577,
+    "createEmbeddedSubProcessAndExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    705,
+    "resolveActiveEmbeddedSubProcesses"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/DefaultDynamicStateManager.java",
+    74,
+    "isDirectFlowElementExecutionMigration"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个长方法里，子类只换其中几处判断，步骤不是登记进来的；没有逐步撤销，靠事务回滚。",
+  "also": [],
+  "refine": "固定步骤加少量可覆盖判断的模板方法"
+ },
+ {
+  "id": "Z18-02",
+  "name": "换模型时执行与挂件原地保留还是重建（migrateExecutionEntity）",
+  "what": "迁移到新定义时，能原样沿用的执行、任务、作业、边界事件订阅就改引用留下，不能沿用的才删掉重建，免得丢掉已经在等的东西。",
+  "fixed": "容器里只有一对一时，按节点类型判断能否原地迁；能则改执行的父、定义号、节点号，改任务字段或作业的定义号；边界事件节点号相同且事件定义一致、订阅还在的保留，其余新建。事件子流程的启动订阅也是查不到才建。",
+  "slot": "子类用 isDirectFlowElementExecutionMigration 决定哪些节点类型可原地迁（改节点的实现恒为 false，迁移的实现列了调用活动、用户任务、异步服务任务、接收任务、外部工作者任务）。",
+  "check": "无，仅约定：新增可等待的节点类型没列进判断时不报错，按删掉重建处理。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    513,
+    "isDirectFlowElementExecutionMigration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    1153,
+    "migrateExecutionEntity"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    1256,
+    "sameBoundaryEventDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    1300,
+    "handleServiceTaskJobUpdate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/DefaultDynamicStateManager.java",
+    74,
+    "isDirectFlowElementExecutionMigration"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是一次模型切换里新旧结构的比对与搬运，回答的不是任何一个构形的问题（不是崩溃恢复的对账，也不是发布下线）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-03",
+  "name": "单个实例迁移到新定义（doMigrateProcessInstance）",
+  "what": "把一个在跑的实例搬到另一版流程定义上，前后各留一个位置让使用者改数据，历史里的定义引用一起改。",
+  "fixed": "前置脚本或委托 → 按映射生成改节点指令（覆盖不全即抛错）→ 改根执行的定义号 → 走改节点流程 → 改活动实例和历史里的定义号 → 后置脚本或委托 → 通知迁移回调。整个过程在调用者的一条命令里。",
+  "slot": "ProcessInstanceMigrationDocument 里填目标定义、节点映射、变量、前置和后置处理；前后处理各在脚本、类名、表达式三者里选一个。",
+  "check": "启动时（组文档时）：三选一由 DocumentImpl 的 setter 抛 IllegalArgumentException，缺目标定义由 build 抛错；运行时：租户不符、映射缺失抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    416,
+    "doMigrateProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    420,
+    "getPreUpgradeScript"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    466,
+    "doMoveExecutionState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    472,
+    "changeProcessDefinitionReferenceOfHistory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationDocumentImpl.java",
+    73,
+    "setPreUpgradeScript"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，只有前后两个位置可填；不撤销，失败靠事务回滚。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-04",
+  "name": "节点映射表：默认同名自动对应，其余按表，必须全覆盖",
+  "what": "新旧两版节点对不齐时，只写改了的那几行，其余按节点号自动对上，任何一个在跑节点没有去处就整个不迁。",
+  "fixed": "收集在跑节点；不在映射表里的按同名自动映射（调用活动要求被调流程相同、多实例内部要求循环配置和子节点没变）；在表里的按一对一、一对多、多对一生成指令；表里没用掉的在跑节点视为缺映射，抛错。",
+  "slot": "往文档里加 ActivityMigrationMapping 行（可指向父流程或调用活动里的子流程，可带局部变量和任务新属性）。",
+  "check": "启动时（组文档时）：同一个来源节点映射两次，setActivityMigrationMappings 抛错；运行时：缺映射、多实例容器内乱迁，抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    610,
+    "prepareChangeStateBuilders"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    647,
+    "partitioningBy"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    847,
+    "executionActivityIdsToMapExplicitly"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationDocumentImpl.java",
+    196,
+    "findDuplicatedFromActivityIds"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "例外表加全覆盖校验：没有默认去处也没有例外行就拒绝"
+ },
+ {
+  "id": "Z18-05",
+  "name": "迁移预检（validateMigrateProcessInstance）",
+  "what": "不改任何东西，先回答这次迁移行不行，把所有问题一次列出来。",
+  "fixed": "解析目标定义和模型 → 对单个实例或某定义下的全部实例逐个查在跑节点是否都有去处、目标节点是否存在、是否落进多实例内部 → 问题累加进 ProcessInstanceMigrationValidationResult 返回，不抛错。",
+  "slot": "与迁移用同一份迁移文档。",
+  "check": "无，仅约定：migrate 和批量迁移不会自动先调预检，真正迁移时另有一套检查靠抛错拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    138,
+    "validateMigrateProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    170,
+    "doValidateActivityMappings"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    257,
+    "addValidationMessage"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationBuilderImpl.java",
+    149,
+    "validateMigration"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "检查和生效是两个独立调用，预检过了不保证提交时仍成立，两边的检查代码也是各写一份。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-06",
+  "name": "批量迁移：一个实例一份分片一个作业，结果逐份记",
+  "what": "一个定义下的大量实例不能在一个事务里迁完，提交时把清单落库，之后各迁各的，失败的那份单独记原因，不拖累别的。",
+  "fixed": "提交时一条命令里查出全部实例，建批次（文档存进批次），每个实例建一个分片（记实例号）和一个异步作业（重试次数置 0），再建周期汇总定时作业。作业里迁一个实例，成功在同一事务记成功；失败另开新事务记失败结果和堆栈，再抛出标了忽略失败作业的异常。汇总作业见分片全部完成就结束批次（分片在另一半：impl/jobexecutor/ProcessInstanceMigrationJobHandler.java 与 StatusJobHandler）。",
+  "slot": "使用者给迁移文档和源定义；作业经 JobHandler 接入。",
+  "check": "运行时：单份失败记进分片结果；失败的份不自动重试。清单在提交时定死，之后新起的实例不在内。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    326,
+    "batchMigrateProcessInstancesOfProcessDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    348,
+    "createBatchPart"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    357,
+    "setRetries"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationJobHandler.java",
+    69,
+    "completeBatchPart"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationJobHandler.java",
+    78,
+    "setIgnoreFailedJob"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S33",
+  "fit": "部分",
+  "gap": "每件事先落一条意图并记完成，重启后靠持久作业接着做；但失败的份只记结果不重放，也没有重投入口。",
+  "also": [
+   "X07/S46",
+   "X11/S18"
+  ],
+  "refine": "清单提交时定死、逐项记结果的批量作业"
+ },
+ {
+  "id": "Z18-07",
+  "name": "周期定时作业数分片，汇合出整批结局",
+  "what": "并行分片谁最后做完不知道，由一个周期作业定时数完成数，全部完成才给批次下结论并撤掉自己。",
+  "fixed": "数某类分片总数和已完成数；批次已停则撤定时；全部完成后按失败数定批次成败（删除阶段另把失败数写进批次文档），job.setRepeat(null) 撤掉定时；并行删除的计算阶段汇合成功后由它放出全部删除作业并再挂一个同类定时。",
+  "slot": "各阶段写自己的 JobHandler；周期由引擎配置的 batchStatusTimeCycleConfig 定。",
+  "check": "无，仅约定：分片永远不完成（作业进死信）时批次一直停在进行中，这里没有总时限。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceStatusJobHandler.java",
+    68,
+    "totalBatchParts"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceStatusJobHandler.java",
+    107,
+    "setRepeat"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstanceIdsStatusJobHandler.java",
+    76,
+    "completeBatchFail"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesUsingBatchesCmd.java",
+    153,
+    "setRepeat"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体没有等一批并行的活全部做完再继续的写法：S57 只管到点触发，S14 管的是部件启动。缺总时限和处置。",
+  "also": [
+   "X11/S57"
+  ],
+  "refine": "落库分片的计数汇合（轮询式扇入）"
+ },
+ {
+  "id": "Z18-08",
+  "name": "批量删除历史实例：先并行算齐清单，全部算成才开删",
+  "what": "删几万条历史不能一个事务做完，先分页把要删的编号固定进分片结果，全部固定下来以后才动手删。",
+  "fixed": "提交时只存查询条件并数总数，按总数切页，每页一个计算分片和作业；计算作业按页号取编号写进分片结果并建一个待删分片；汇合作业见计算全部成功才放出删除作业，有一页失败就整批失败、一条不删；删除作业只删分片里记下的编号，失败记进结果。compute 作业另有一条串行接力分支，本版提交命令不走它。",
+  "slot": "使用者给历史实例查询和每批大小。",
+  "check": "启动时：查询为空或批大小不大于 0 抛错；运行时：配置缺项或查询还原失败记为分片失败。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesUsingBatchesCmd.java",
+    122,
+    "createBatchPartsForParallelExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceIdsJobHandler.java",
+    71,
+    "listPage"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceIdsJobHandler.java",
+    80,
+    "createBatchPartBuilder"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceStatusJobHandler.java",
+    72,
+    "totalFailed"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstanceIdsJobHandler.java",
+    94,
+    "bulkDeleteHistoricProcessInstances"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S33",
+  "fit": "部分",
+  "gap": "清单分两段定下（提交时定条件和页数，计算作业定编号）；失败的删除分片不重试也不重投。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": "两阶段批量：先固定清单，全部固定成功才执行破坏性动作"
+ },
+ {
+  "id": "Z18-09",
+  "name": "批量删除历史实例：串行接力，每次删查询剩下的第一页",
+  "what": "不想并发压库时，一批删完再排下一批，直到按条件查不出东西为止。",
+  "fixed": "作业里还原查询取第一页编号；空则完成分片和批次；否则整页删，成功后在同一事务建下一个分片和作业；失败则分片和批次一起记失败，链到此停止。",
+  "slot": "使用者给查询、批大小，调串行删除入口。",
+  "check": "运行时：删除抛 FlowableException 时整批置失败，不再往下排。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+    72,
+    "listPage"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+    104,
+    "STATUS_FAILED"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+    111,
+    "searchKey"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesUsingBatchesCmd.java",
+    158,
+    "createBatchPartsForSequentialExecution"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S35",
+  "fit": "部分",
+  "gap": "靠删掉的自然不再查到来续做，不存清单也不存位置；但期望只由一个批次作业链推进，执行期间新符合条件的也会删，失败后不再自动跑。",
+  "also": [
+   "X15/S53"
+  ],
+  "refine": "集合清空型对账：反复取第一页直到空"
+ },
+ {
+  "id": "Z18-10",
+  "name": "查询条件落库再还原（populateQueryNode 与 populateQuery）",
+  "what": "批量作业在别的时间别的机器上跑，提交时把查询对象写成 JSON，执行时照着重建查询。",
+  "fixed": "提交命令逐个属性写进 JSON（含 or 子查询和变量条件）；作业里按属性名分支调回查询方法，不认识的属性名抛错。",
+  "slot": "查询对象新增条件时，写出和读回两张手写清单都要各加一行。",
+  "check": "运行时：读回端遇到不认识的属性或运算符抛错，分片记失败；写出端漏写无人拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesUsingBatchesCmd.java",
+    176,
+    "populateQueryNode"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/BatchDeleteProcessConfig.java",
+    141,
+    "populateQuery"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/BatchDeleteProcessConfig.java",
+    318,
+    "property"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "只是一个对象的存盘与还原（两张手写对照清单），不涉及选实现、提交或恢复的流程，没有对得上的构形问题。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-11",
+  "name": "批次停止记号：每个分片作业开工前看一眼批次状态",
+  "what": "让还没做的批量删除作业不再干活。",
+  "fixed": "删除类作业开工时读批次状态，是 stopped 就把自己的分片记为 stopped 后返回；汇总定时作业看到 stopped 就撤掉定时。已开工的分片做完为止。",
+  "slot": "停的一方把批次状态置为 stopped；本分区只有检查端，引擎主代码里没看到置位的地方。",
+  "check": "无，仅约定：靠每个作业处理器自己记得检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceIdsJobHandler.java",
+    59,
+    "STATUS_STOPPED"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+    64,
+    "completeBatchPart"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceStatusJobHandler.java",
+    61,
+    "setRepeat"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S55",
+  "fit": "部分",
+  "gap": "只有读记号这一半，没有停止入口，停在哪只记到分片状态，也没有到时限升级。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z18-12",
+  "name": "迁移完成回调（ProcessInstanceMigrationCallback）",
+  "what": "别的模块要在实例迁完后跟着改自己的数据。",
+  "fixed": "迁移最后一步按列表次序逐个调 processInstanceMigrated，异常不拦，随迁移事务一起回滚。",
+  "slot": "实现接口后经引擎配置 setProcessInstanceMigrationCallbacks 登记。",
+  "check": "运行时：回调抛异常使整个迁移失败。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    489,
+    "getProcessInstanceMigrationCallbacks"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    492,
+    "processInstanceMigrated"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

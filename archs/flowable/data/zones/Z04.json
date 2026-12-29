@@ -1,0 +1,139 @@
+[
+ {
+  "id": "Z04-01",
+  "name": "流程引擎的启动与关闭次序（ProcessEngineImpl）",
+  "what": "引擎由配置对象建好后，按固定次序对外可见、拉起后台执行器，关闭时反过来收：多机共用一套库表时，关机要交还本机占着的东西。",
+  "fixed": "构造：取齐各服务→有库表管理命令就先执行→最后登记到 ProcessEngines。启动执行器是单独一步 startExecutors：只启动标了自动激活的作业与历史执行器；开了历史清理就建清理定时作业，别的实例同时建造成的乐观锁异常只记警告。关闭 close：先从 ProcessEngines 注销→关两个执行器→跑关闭钩子（缺省实现按本机锁持有者清流程实例上的锁，再按 create-drop 删表）→关配置→通知生命周期监听器→发 ENGINE_CLOSED 事件。",
+  "slot": "使用方经配置给出库表管理命令、执行器是否自动激活、是否清理历史、EngineLifecycleListener；关闭钩子是配置子类覆盖 getProcessEngineCloseRunnable 返回的一个 Runnable（多租户配置另有实现）。何时调 startExecutors 由 ProcessEnginePostEngineBuildConsumer 按配置决定。",
+  "check": "无，仅约定。次序写死在方法里；close 各步没有逐步兜错，前一步抛异常后面的不再执行。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessEngineImpl.java",
+    83,
+    "commandExecutor.execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessEngineImpl.java",
+    92,
+    "registerProcessEngine"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessEngineImpl.java",
+    116,
+    "unregister"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessEngineImpl.java",
+    125,
+    "closeRunnable"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2616,
+    "ClearProcessInstanceLockTimesCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/SchemaOperationProcessEngineClose.java",
+    33,
+    "SchemaOperationsEngineDropDbCmd"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "有「建好最后才登记、关闭先注销」的两段次序；但注销后不等正在经服务接口执行的调用做完，也没有引用计数和唯一释放出口，等待在途只发生在执行器自己的关闭里（别的分区）。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-02",
+  "name": "按流程定义覆盖节点属性（DynamicBpmnService 的定义信息文档）",
+  "what": "不重新部署模型，就能改某个流程定义里某个节点的处理人、条件、脚本、调用目标、多语言名称等。",
+  "fixed": "改动写成一份 JSON 文档（节点 id→属性名→值，另有语言→节点→名称和描述），经 SaveProcessDefinitionInfoCmd 按流程定义存库；执行时打开了定义信息缓存才查：文档里有这一项就用它（显式 null 表示清空），没有才用模型里写的值。",
+  "slot": "使用方调 changeXxx 往 ObjectNode 里填要改的项，再调 saveProcessDefinitionInfo；可改的属性名由 DynamicBpmnConstants 列出。读的一方是各节点行为和本地化管理器，经 BpmnOverrideContext 取、用 getActiveValue 合。",
+  "check": "无。写入只校验定义 id 和文档非空，节点 id、属性名、值写错都不报，执行时当作没覆盖或在求值时才抛。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/DynamicBpmnServiceImpl.java",
+    481,
+    "put(propertyName"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/DynamicBpmnServiceImpl.java",
+    76,
+    "SaveProcessDefinitionInfoCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/condition/ConditionUtil.java",
+    39,
+    "getActiveValue"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/condition/ConditionUtil.java",
+    69,
+    "isNull"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/context/BpmnOverrideContext.java",
+    74,
+    "getDeploymentManager"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/DefaultProcessLocalizationManager.java",
+    48,
+    "getLocalizationElementProperties"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "只有两层（覆盖文档盖模型），合并不在一处：每个读属性的地方自己判开关、自己调取值函数，漏调就不生效；写入不校验项名和值。",
+  "also": [
+   "X17"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z04-03",
+  "name": "流程条件求值接口（Condition）",
+  "what": "顺序流、条件事件上的条件可以用表达式写，也可以用某种脚本语言写，判定的地方只认一个返回布尔的接口。",
+  "fixed": "ConditionUtil 取条件文本（可被覆盖文档改掉），没写语言就建 UelExpressionCondition，写了语言就建 ScriptCondition，再调 evaluate；两种实现都把返回空或非布尔当错误抛出；空条件视为成立。",
+  "slot": "模型作者填条件表达式和可选的 conditionLanguage；脚本语言经脚本引擎接入。接口实现本身不能登记，选哪个写死在 ConditionUtil。",
+  "check": "运行时：evaluate 里结果为 null 或不是 Boolean 时抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/Condition.java",
+    25,
+    "evaluate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/condition/ConditionUtil.java",
+    57,
+    "UelExpressionCondition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/condition/ConditionUtil.java",
+    61,
+    "condition.evaluate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/el/UelExpressionCondition.java",
+    39,
+    "result == null"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/scripting/ScriptCondition.java",
+    25,
+    "implements Condition"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "接口只有一个方法、两种实现，没有登记表，第三方不能新增实现，按语言字段有无二选一写死在代码里。",
+  "also": [],
+  "refine": ""
+ }
+]

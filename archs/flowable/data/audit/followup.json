@@ -1,0 +1,385 @@
+[
+ {
+  "name": "决策结果写回流程变量的可换写法 DecisionTableVariableManager",
+  "what": "决策节点跑完决策表后，结果怎样落成流程变量各家要求不同；使用者可以换成自己的写法，不换就用内置写法。",
+  "fixed": "节点求出决策键、执行决策、处理失败和无命中之后，看配置里有没有放这个管理器：有就按结果是决策服务还是单张决策表调它对应的方法，没有就走节点自带的两个写变量方法；之后照常离开节点。",
+  "slot": "实现 DecisionTableVariableManager 的两个方法，经 setDecisionTableVariableManager 放进引擎配置；主代码里没有自带实现。",
+  "check": "只靠编译器：接口的两个方法都要实现；没放时走内置写法。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/DmnActivityBehavior.java",
+    143,
+    "getDecisionTableVariableManager"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/DecisionTableVariableManager.java",
+    22,
+    "DecisionTableVariableManager"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/DecisionTableVariableManager.java",
+    24,
+    "setVariablesOnExecution"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个可换位置，主代码不带第二个实现，也没有按键挑选和登记时校验；空位的含义是走节点内置写法。",
+  "also": [],
+  "why": "节点固定流程里留了可空的位置，空则回落内置做法，对得上 S01 的选填回调；账本把接口记成 GLUE，它不像其它可换部件那样在装配时装默认实现，所以 Z21-11 盖不到。拿不准的是单个位置够不够单独成条。",
+  "cite": {
+   "fixed": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/DmnActivityBehavior.java",
+    143,
+    164
+   ],
+   "slot": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/DecisionTableVariableManager.java",
+    22,
+    27
+   ],
+   "check": null
+  },
+  "id": "M01+1",
+  "kind": "found",
+  "question": "M01 说这是一个只在配置了才用的可换位置，主代码里不带实现，它自己拿不准够不够单独成条。先用 who 查 DecisionTableVariableManager、DmnActivityBehavior 有没有人记过；再回源码看：有没有一段不随实现变的固定流程、位置是不是明确留给使用者填的。按 S01 卡判断够不够立条；只是一个可空的回调位置、够不上机制就写 drop。",
+  "from": "M01"
+ },
+ {
+  "name": "表达式管理器的定制回调（addExpressionManagerConfigurer）",
+  "what": "引擎自己建好默认的表达式管理器后，让使用方登记的回调接着改它（例如补解析器、换设置），不必整个换掉。",
+  "fixed": "initExpressionManager：使用方没有自带管理器时，先建 ProcessExpressionManager，按开关设缓存，依次挂上三组自定义解析器，再按登记次序逐个调用回调；之后框架统一设入函数代理和解析期函数创建器，这两项盖过回调里对它们的设置。",
+  "slot": "Consumer<ExpressionManager>，用 addExpressionManagerConfigurer 登记，可登记多个。",
+  "check": "无，仅约定：回调抛出的异常直接让引擎初始化失败；自带 expressionManager 时这些回调不会被调用。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2334,
+    "expressionManagerConfigurers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    3330,
+    "addExpressionManagerConfigurer"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/HasExpressionManagerEngineConfiguration.java",
+    28,
+    "addExpressionManagerConfigurer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "先填缺省、再按次序让回调改同一个对象这一段有；回调之间只按登记次序、没有优先级；回调跑完没有统一校验；本仓库主代码里没有自带的回调实现。",
+  "also": [],
+  "why": "固定调用点加可登记多个的列表，是 S43 的形状；账本把声明它的接口记成 none:MARK，装配条目 Z11-01 归在 X05，没有单独记过这一步。",
+  "cite": {
+   "fixed": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2314,
+    2340
+   ],
+   "slot": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    3329,
+    3336
+   ],
+   "check": null
+  },
+  "id": "M12+1",
+  "kind": "found",
+  "question": "M12 说引擎建好默认表达式管理器后按登记次序调用各回调，使用者自带表达式管理器时不调用。先用 who 查 ExpressionManagerConfigurer、addExpressionManagerConfigurer 有没有人记过（Z24 一带的表达式条目、Z21-04 的服务级扩展器）；再对着 S43 卡看「缺省值、定制回调、读回并补齐校验」三步在不在。够不上就写 drop。",
+  "from": "M12"
+ },
+ {
+  "name": "消息按订阅表关联到接收者（MessageEventReceivedCmd / StartProcessInstanceByMessageCmd）",
+  "what": "一条具名消息要交给一个确定的接收方：某个正在等它的执行，或某个以它启动的流程定义。",
+  "fixed": "给执行的消息：先过挂起守卫，按消息名加执行查订阅，没有就报错，取第一条交给订阅处理（可异步）。启动消息：按消息名加租户查启动订阅，订阅的配置里就是流程定义编号，取到定义后建实例并启动。",
+  "slot": "流程定义里声明消息名（部署时落成启动订阅），运行到等待节点时落成执行上的订阅；调用方给消息名和变量。",
+  "check": "运行时：没有订阅、订阅不是启动事件、定义找不到都抛异常。同一条消息重复送达在这里没有去重。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/MessageEventReceivedCmd.java",
+    79,
+    "findEventSubscriptionsByNameAndExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/MessageEventReceivedCmd.java",
+    87,
+    "eventReceived"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceByMessageCmd.java",
+    89,
+    "findMessageStartEventSubscriptionByName"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceByMessageCmd.java",
+    95,
+    "getConfiguration"
+   ]
+  ],
+  "gap": "",
+  "id": "Z14-04",
+  "kind": "claim",
+  "current": "X01/S02 贴合",
+  "proposed": "X12/S20 部分",
+  "question": "第一遍复核判它是具名注册表「贴合」：启动消息在部署时查重（EventSubscriptionManager.java:202-206），运行时按消息名查、查不到抛异常。V01 认为它是在消费等外部事件的订阅记录，该和信号广播一样归通知链「部分」，但 V01 自己写明「一条消息只交给一个接收者，不广播」。请回源码看两半：按消息启动流程（消息名对应唯一一个流程定义）、把消息交给点名的那个执行。它是「按钥匙找到唯一一家」（S02），还是「登记在册的几方挨个通知」（S20），还是两头都够不上？restore 时写你认定的归类（可以就是原来的 X01/S02，贴合度按卡判）；认为哪个都不是也用 restore 写 OUT 并在 fix.gap 说明。",
+  "from": "V01"
+ },
+ {
+  "name": "部署新版本时撤换启动入口（定时启动、消息、信号、事件注册表订阅）",
+  "what": "定时启动和按消息、信号、事件启动的入口只应指向最新版本，否则旧版本还会被触发。",
+  "fixed": "新部署时对每个定义依次：删掉上一版本的消息和信号订阅；事件注册表订阅按类型删掉，手工关联的改指到新定义；为顶层开始事件插新订阅；按 key 和租户取消定时启动作业，再按开始事件重排。重建缓存和派生部署不做这一步。",
+  "slot": "流程设计者在开始事件上声明定时器、消息、信号或 eventType；相关管理器对象可在配置里换。",
+  "check": "部署时：同租户下同名消息已有另一条启动订阅就抛异常，部署回滚。信号订阅不查重。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeploymentHelper.java",
+    172,
+    "removeObsoleteMessageEventSubscriptions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeploymentHelper.java",
+    178,
+    "scheduleTimers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/EventSubscriptionManager.java",
+    205,
+    "Cannot deploy process definition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/TimerManager.java",
+    41,
+    "removeObsoleteTimers"
+   ]
+  ],
+  "gap": "BpmnDeploymentHelper.java:163-178 在部署事务里删上一版的订阅和定时器、插新版的，换的是触发入口的指向；旧版本本身不下线，仍可按 ID 启动，没有排空和释放，步骤写死、没有实现者填的回调。新旧切换的原子性来自数据库事务，同名消息查重失败就整体回滚（EventSubscriptionManager.java:200-207）。",
+  "id": "Z10-07",
+  "kind": "claim",
+  "current": "OUT",
+  "proposed": "X10/S15 部分",
+  "question": "第一遍把它判成哪个都对不上：部署新版本时先摘上一版的启动入口（定时启动、消息、信号、事件注册表订阅），再挂新版的，步骤写死，没有排空和释放。M10 和 V11 都指出它和 Z17-04（删部署时摘掉入口、接回上一版，现记 X10/S15 部分）是一正一反的一对，尺度应当一致。请把两处源码都看了（BpmnDeploymentHelper.java:172-178 一带和 Z17-04 的锚点），对着 S15 卡第 1、2 节判：两条该同为 S15「部分」，还是 Z10-07 确实差得更多该维持 OUT。restore = 改归（写你认定的归类）；drop = 维持 OUT，why 里写清它比 Z17-04 少了哪一样。",
+  "from": "M10"
+ },
+ {
+  "name": "运行中实例改节点的固定流程（AbstractDynamicStateManager）",
+  "what": "把一个正在跑的流程实例从当前节点挪到指定节点：删掉旧执行，补齐目标节点外层的子流程执行，再建新执行接着跑。",
+  "fixed": "resolveMoveExecutionEntityContainers 先按执行号或节点号收集要挪的执行（按多实例父执行分组）；doMoveExecutionState 写流程变量，逐个容器：找目标节点、按需删子实例、删旧执行和用不着的父范围、按由外到内建子流程执行和边界事件、建新执行、写局部变量、把续跑排进 agenda；最后补事件子流程的订阅。全在一条命令里。",
+  "slot": "子类实现 resolveActiveEmbeddedSubProcesses 和 isDirectFlowElementExecutionMigration（改节点与迁移各一个子类），可覆盖判断子流程归属的方法；使用者经 ChangeActivityStateBuilder 给出从哪到哪，整个实现可用 setDynamicStateManager 替换。",
+  "check": "运行时：找不到执行、节点、父执行，或子实例里有执行没被挪走时抛 FlowableException，命令的事务整体回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    456,
+    "doMoveExecutionState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    556,
+    "deleteChildExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    577,
+    "createEmbeddedSubProcessAndExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+    705,
+    "resolveActiveEmbeddedSubProcesses"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/DefaultDynamicStateManager.java",
+    74,
+    "isDirectFlowElementExecutionMigration"
+   ]
+  ],
+  "gap": "步骤写死在一个长方法里，子类只换其中几处判断，步骤不是登记进来的；没有逐步撤销，靠事务回滚。",
+  "id": "Z18-01",
+  "kind": "unmerge",
+  "target": "Z18-03",
+  "current": "并入 Z18-03（X05/P01 部分）",
+  "proposed": "X05/P01 部分",
+  "question": "第一遍复核把它并进了单个实例迁移（Z18-03），同一位复核者也说过「也可判删」。V04 认为不该并：AbstractDynamicStateManager.doMoveExecutionState（:456）有自己的整套流程，除迁移外 DefaultDynamicStateManager.java:58 的改节点接口也调它。请回源码看这段「运行中实例改节点」的固定流程：有没有留给别人填的步骤（抽象方法、回调、登记清单）？有，拆出来单独成条（restore，写归类、gap、cite）；只是一个写死的长方法、没有别人填的地方，就维持并入（drop）。",
+  "from": "V04"
+ },
+ {
+  "name": "参与人关系策略 IdentityLinkInterceptor",
+  "what": "起实例、分派、完成任务时顺带记下谁参与过，这套记法可以整个换掉。",
+  "fixed": "引擎在六个固定位置调当前装上的那一个；配置里没给时用 DefaultIdentityLinkInterceptor（记发起人和参与人；分派、加关联时记参与人前先查重）。",
+  "slot": "实现接口，在引擎配置里 setIdentityLinkInterceptor 换掉缺省实现；换掉后缺省的记录行为整套不再发生。",
+  "check": "编译器要求六个方法都实现；语义漏做没有检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1262,
+    "DefaultIdentityLinkInterceptor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    126,
+    "handleCompleteTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/IdentityLinkInterceptor.java",
+    21,
+    "handleCompleteTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/DefaultIdentityLinkInterceptor.java",
+    25,
+    "DefaultIdentityLinkInterceptor"
+   ]
+  ],
+  "gap": "启动或装配时定一次：缺按名登记表和运行中切换（S03 卡的归类口径记部分）；只有一个位置、一个自带实现。",
+  "id": "Z02-09",
+  "kind": "claim",
+  "current": "X01/S03 部分",
+  "proposed": "X01/S01 部分",
+  "question": "S03 规格卡第 1 节末尾写着：「只有一个位置、框架只带一个实现、也没有『挑』的规则，那只是 S01 接口表加一个可替换的位置，不必套本卡。」这条在本批按前几批的习惯记成了 S03「部分」，V02 标了拿不准。请回源码数清楚：这个位置在划定的五个模块主代码里有几个自带实现、有没有按配置或条件在几家里挑的规则。只有一个实现且没有挑的规则：改归 X01/S01（restore），贴合度按 S01 卡判（接口表、固定调用点、有人检查三样在代码里都找得到才是贴合，少一样是部分并在 fix.gap 写差在哪）。有两个以上自带实现或有挑的规则：维持 S03 部分（drop），why 里写出是哪几个实现。",
+  "from": "V02"
+ },
+ {
+  "name": "行为与监听器工厂整体可换（ActivityBehaviorFactory / ListenerFactory）",
+  "what": "解析时创建的所有节点行为和监听器都经过两个工厂接口，使用者（如测试时打桩）可以整套换掉而不改解析处理器。",
+  "fixed": "解析处理器只通过 BpmnParse 拿到的工厂接口创建对象；启动时没给就建缺省工厂，给了的若继承 AbstractBehaviorFactory 且缺表达式管理器则由引擎补上。WSDL 导入器工厂 XMLImporterFactory 同样可换。",
+  "slot": "实现 ActivityBehaviorFactory、ListenerFactory（通常继承缺省实现覆盖个别方法），配到 activityBehaviorFactory、listenerFactory；XMLImporterFactory 配到 wsWsdlImporterFactory。",
+  "check": "编译器：接口方法必须齐全。启动时缺省值兜底，不另校验工厂造出来的对象。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1786,
+    "activityBehaviorFactory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/factory/ActivityBehaviorFactory.java",
+    135,
+    "ActivityBehaviorFactory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/factory/ListenerFactory.java",
+    39,
+    "ListenerFactory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/factory/DefaultActivityBehaviorFactory.java",
+    140,
+    "DefaultActivityBehaviorFactory"
+   ]
+  ],
+  "gap": "启动或装配时定一次：缺按名登记表和运行中切换（S03 卡的归类口径记部分）。",
+  "id": "Z10-03",
+  "kind": "claim",
+  "current": "X01/S03 部分",
+  "proposed": "X01/S01 部分",
+  "question": "S03 规格卡第 1 节末尾写着：「只有一个位置、框架只带一个实现、也没有『挑』的规则，那只是 S01 接口表加一个可替换的位置，不必套本卡。」这条在本批按前几批的习惯记成了 S03「部分」，V02 标了拿不准。请回源码数清楚：这个位置在划定的五个模块主代码里有几个自带实现、有没有按配置或条件在几家里挑的规则。只有一个实现且没有挑的规则：改归 X01/S01（restore），贴合度按 S01 卡判（接口表、固定调用点、有人检查三样在代码里都找得到才是贴合，少一样是部分并在 fix.gap 写差在哪）。有两个以上自带实现或有挑的规则：维持 S03 部分（drop），why 里写出是哪几个实现。",
+  "from": "V02"
+ },
+ {
+  "name": "当前租户的全局可换持有点：CurrentTenant + TenantContext",
+  "what": "不分库时也要知道当前执行属于哪个租户（作业执行、表达式取 tenantId），统一从一处取。",
+  "fixed": "静态持有一个 TenantContext，默认线程本地实现；整个进程同一时刻只有一个生效，可替换。",
+  "slot": "实现 TenantContext 后 setTenantContext；使用方自己成对设置、清除租户值。",
+  "check": "运行时：设成 null 抛 FlowableException；设了不清无人检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/CurrentTenant.java",
+    23,
+    "ThreadLocalTenantContext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/CurrentTenant.java",
+    29,
+    "setTenantContext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/CurrentTenant.java",
+    31,
+    "Cannot set tenant context to null"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/ThreadLocalTenantContext.java",
+    37,
+    "tenantId.remove"
+   ]
+  ],
+  "gap": "只有一个静态替换位：没有按名登记表，随时可换但没有切换协议；其它入口的设与清靠调用方。",
+  "id": "Z22-14",
+  "kind": "claim",
+  "current": "X01/S03 部分",
+  "proposed": "X01/S01 部分",
+  "question": "S03 规格卡第 1 节末尾写着：「只有一个位置、框架只带一个实现、也没有『挑』的规则，那只是 S01 接口表加一个可替换的位置，不必套本卡。」这条在本批按前几批的习惯记成了 S03「部分」，V02 标了拿不准。请回源码数清楚：这个位置在划定的五个模块主代码里有几个自带实现、有没有按配置或条件在几家里挑的规则。只有一个实现且没有挑的规则：改归 X01/S01（restore），贴合度按 S01 卡判（接口表、固定调用点、有人检查三样在代码里都找得到才是贴合，少一样是部分并在 fix.gap 写差在哪）。有两个以上自带实现或有挑的规则：维持 S03 部分（drop），why 里写出是哪几个实现。",
+  "from": "V02"
+ },
+ {
+  "name": "数据管理器接口与可换实现（DataManager / AbstractDataManager）",
+  "what": "业务层只经接口存取实体，存储实现可整个换掉。",
+  "fixed": "AbstractDataManager 固定了按编号查（先缓存）、增改删（记入会话）；引擎初始化时只在使用者没设过的情况下装默认的 Mybatis 实现。",
+  "slot": "继承 AbstractDataManager 实现 getManagedEntityClass、getIdGenerator、create；或在引擎配置上 setXxxDataManager 换掉。",
+  "check": "编译器：接口和抽象方法缺了编译不过。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/data/DataManager.java",
+    20,
+    "DataManager"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+    41,
+    "getManagedEntityClass"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    659,
+    "propertyDataManager"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/data/impl/MybatisPropertyDataManager.java",
+    27,
+    "MybatisPropertyDataManager"
+   ]
+  ],
+  "gap": "启动或装配时定一次：缺按名登记表和运行中切换（S03 卡的归类口径记部分）；每个实体一个位置、框架只带一套实现。",
+  "id": "Z23-07",
+  "kind": "claim",
+  "current": "X01/S03 部分",
+  "proposed": "X01/S01 部分",
+  "question": "S03 规格卡第 1 节末尾写着：「只有一个位置、框架只带一个实现、也没有『挑』的规则，那只是 S01 接口表加一个可替换的位置，不必套本卡。」这条在本批按前几批的习惯记成了 S03「部分」，V02 标了拿不准。请回源码数清楚：这个位置在划定的五个模块主代码里有几个自带实现、有没有按配置或条件在几家里挑的规则。只有一个实现且没有挑的规则：改归 X01/S01（restore），贴合度按 S01 卡判（接口表、固定调用点、有人检查三样在代码里都找得到才是贴合，少一样是部分并在 fix.gap 写差在哪）。有两个以上自带实现或有挑的规则：维持 S03 部分（drop），why 里写出是哪几个实现。",
+  "from": "V02"
+ },
+ {
+  "name": "当前用户上下文（Authentication / UserIdAuthenticationContext）",
+  "what": "引擎各处要知道当前操作人，但不在每个方法里传参。",
+  "fixed": "静态入口把设置和读取转给一个全局的 AuthenticationContext；缺省实现按线程保存 Principal。",
+  "slot": "调用方在进引擎前 setAuthenticatedUserId；要换存法实现 AuthenticationContext 并 setAuthenticationContext。",
+  "check": "无：不清理、不查是否已设置。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/identity/Authentication.java",
+    26,
+    "setPrincipal"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/identity/Authentication.java",
+    37,
+    "setAuthenticationContext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/identity/UserIdAuthenticationContext.java",
+    26,
+    "ThreadLocal"
+   ]
+  ],
+  "gap": "只有一个静态替换位：没有登记和切换协议，设与清的配对靠调用方。",
+  "id": "Z25-12",
+  "kind": "claim",
+  "current": "X01/S03 部分",
+  "proposed": "X01/S01 部分",
+  "question": "S03 规格卡第 1 节末尾写着：「只有一个位置、框架只带一个实现、也没有『挑』的规则，那只是 S01 接口表加一个可替换的位置，不必套本卡。」这条在本批按前几批的习惯记成了 S03「部分」，V02 标了拿不准。请回源码数清楚：这个位置在划定的五个模块主代码里有几个自带实现、有没有按配置或条件在几家里挑的规则。只有一个实现且没有挑的规则：改归 X01/S01（restore），贴合度按 S01 卡判（接口表、固定调用点、有人检查三样在代码里都找得到才是贴合，少一样是部分并在 fix.gap 写差在哪）。有两个以上自带实现或有挑的规则：维持 S03 部分（drop），why 里写出是哪几个实现。",
+  "from": "V02"
+ }
+]

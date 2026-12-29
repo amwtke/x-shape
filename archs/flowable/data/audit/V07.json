@@ -1,0 +1,345 @@
+{
+ "unit": "V07",
+ "results": [
+  {
+   "id": "Z19-03",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "EventLogger.java:105-116 每条命令建一个写出器并挂收尾监听器，DatabaseEventFlusher.java:33-45 在 closing 阶段插入。这里的 insert 只进会话缓存（DbSqlSession.java:93），SQL 到 flushSessions 才发，:42 的 catch 兜不住数据库写失败。",
+   "fix": {
+    "fixed": "收到第一个要记的事件时，在命令上下文里建一个写出器并登记成收尾监听器；之后的事件只追加。closing 阶段若命令已有异常就整批不写，否则逐条生成日志实体并放进会话，单条生成失败只记警告；实体随后和业务改动一起在会话刷新时落库。命令关闭成功后通知 EventLoggerListener。监听器声明 isFailOnException 为 false。",
+    "check": "运行时：单条日志生成失败只记警告；会话刷新时日志的插入语句失败，和业务改动一样让整条命令失败。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+     105,
+     143
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/DatabaseEventFlusher.java",
+     31,
+     46
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+     203,
+     224
+    ]
+   }
+  },
+  {
+   "id": "Z22-04",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "CommandContext.java:71-97 固定走 closing、flushSessions、afterSessionsFlush，再按有无异常走 closeFailure 或 closed；:151-161 做同类去重和按 order 排序；TransactionCommandContextCloseListener 在 afterSessionsFlush 里 commit。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+     71,
+     98
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AsyncJobAddedNotification.java",
+     36,
+     65
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z22-06",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "StandaloneMybatisTransactionContext.java:65-74、96-108、119-140 与说明一致：提交后和回滚后的监听开 REQUIRES_NEW 命令；JtaTransactionContext.java:76 注册 Synchronization，:99-111 按阶段和状态执行。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+     87,
+     110
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/JobAddedTransactionListener.java",
+     42,
+     59
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/jta/JtaTransactionContext.java",
+     73,
+     83
+    ]
+   }
+  },
+  {
+   "id": "Z23-01",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "DbSqlSession.java:367-377 依次求改过的对象、消去多余操作、插入、更新、删除；:502-514、:643-657 按登记顺序走，没登记的按 HashMap 顺序；:536、:615、:682 缺语句抛异常。并进来的 bulkDelete（AbstractDataManager.java:267，DbSqlSession.java:130-134）只排队，在同一个 flushDeletes 里执行。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+     367,
+     378
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     765,
+     785
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+     531,
+     546
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z25-02",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "FlowableEventSupport.java:140-155 把监听器包成 TransactionListener，按 getOnTransaction 挂到四个阶段之一，不认识的阶段名只告警；ExecuteEventListenerTransactionListener.java:36-45 按 isFailOnException 处理异常。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+     134,
+     156
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/ExecuteEventListenerTransactionListener.java",
+     34,
+     47
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+     147,
+     155
+    ]
+   }
+  },
+  {
+   "id": "Z25-06",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "LoggingSession.java:47-50 第一条日志时挂关闭监听器，:53-62 编事务号和序号；LoggingSessionCommandContextCloseListener.java:47-59 在 closed 和 closeFailure 各补一条后整批交出；AbstractEngineConfiguration.java:707 配了 loggingListener 才注册会话工厂。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSession.java",
+     46,
+     63
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSessionCommandContextCloseListener.java",
+     46,
+     60
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     707,
+     714
+    ]
+   }
+  },
+  {
+   "id": "Z27-09",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S19",
+   "fit": "贴合",
+   "why": "DefaultJobManager.java:598-617 预加锁后挂 COMMITTED 监听或关闭监听。但 :101-103 执行器没启动时根本不登记提示；临时队列只在提示触发时执行器已不在运行才用（AbstractAsyncExecutor.java:69-73）；历史作业 :669-673 没有事务上下文时不挂任何监听。",
+   "fix": {
+    "fixed": "建作业时执行器在运行且类别匹配就预先加锁，并登记事务 COMMITTED 监听（没有事务上下文则登记命令上下文关闭监听）；提交后投给执行器，走事务监听时同一事务里又删掉的作业跳过。执行器没启动时不登记提示，作业留在表里等取数；提示触发时执行器已不在运行则放进临时队列。历史作业同样在提交后提示历史执行器，但只走事务监听这一条。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     598,
+     618
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultAsyncJobExecutor.java",
+     67,
+     80
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/JobAddedTransactionListener.java",
+     42,
+     59
+    ]
+   }
+  },
+  {
+   "id": "Z01-08",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "对卡第 2 节：第 1 步部分对得上（HandleHistoryCleanupTimerJobCmd.java:41-64 查定时作业表决定建不建，不是唯一键约束），第 6 步对得上（BpmnHistoryCleanupJobHandler.java:40-47 跳过），第 7 步部分（删除交给批次）；第 2 到 5、8 步由作业引擎承担或没有。ProcessEngineImpl.java:105-110 只是捕获乐观锁异常。并入的 Z19-11 就是这个处理器本身。",
+   "fix": {
+    "fixed": "startExecutors 时若开了清理，HandleHistoryCleanupTimerJobCmd 按定时作业表里的清理作业对齐：没有就建，周期配置变了就删旧建新，多于一条就删掉多余的（这一段另记在 Z13-01）；启动时捕获到乐观锁异常只记日志。到点 BpmnHistoryCleanupJobHandler 先数进行中的删除批次，有就跳过本次，否则向管理器要查询、按批量大小分批删历史，再删过期的批记录。",
+    "gap": "错过与重叠办法不可声明（跳过写死且不记数）；上一批没有时限，一直进行中就一直跳过；运行情况只有删除批次记录，没有运行键。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+     37,
+     58
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/DefaultHistoryCleaningManager.java",
+     32,
+     50
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z19-10",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "对卡第 2 节：第 3 步部分对得上（TimerStartEventJobHandler.java:54 到点再查定义是否挂起），第 7 步对得上（:70-72 启动实例）；第 1 步在部署器里（TimerManager.java:77-81），第 5 步归 Z27-07；第 4、6、8 步和运行键没有。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerStartEventJobHandler.java",
+     53,
+     79
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/TimerManager.java",
+     70,
+     86
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerStartEventJobHandler.java",
+     45,
+     52
+    ]
+   }
+  },
+  {
+   "id": "Z20-04",
+   "verdict": "ok",
+   "shape": "X11",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "对卡第 2 节只有第 1 步：TimerUtil.java:130-157 选日历、:193-207 算出到期时间填作业、:224-236 决定是否记 repeat；没有任务名唯一，其余各步在作业引擎里。一次性的 date、duration 定时器按卡第 1 节归 S36，已在 also 里（定时边界事件另记 Z07-02）。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+     157,
+     195
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+     130,
+     150
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+     183,
+     191
+    ]
+   }
+  },
+  {
+   "id": "Z20-05",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "对卡第 2 节：只对得上第 1 步的重新登记和「改期后旧的不生效」（TimerUtil.java:272-273 删旧插新）；其余各步没有，也没有时刻表版本号。RescheduleTimerJobCmd.java:39-52 在入参处就拦下缺 id、三种时间不是恰好一个、非周期带结束时间，原 check 没写。",
+   "fix": {
+    "check": "运行时：命令构造时缺作业 id、timeDate / timeDuration / timeCycle 不是恰好给了一个、没给周期却给结束时间都抛 FlowableIllegalArgumentException；旧作业不存在返回 null；新定义算不出到期时间时生成步骤抛异常，事务回滚。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+     258,
+     285
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RescheduleTimerJobCmd.java",
+     63,
+     72
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RescheduleTimerJobCmd.java",
+     39,
+     52
+    ]
+   }
+  },
+  {
+   "id": "Z27-06",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "对卡第 2 节：第 2 步部分（AcquireTimerJobsCmd.java:42-46 取到点的并加锁，查询不排序），第 5 步只有派发（DefaultJobManager.java:132-136 挪成作业）；第 3、4、6 步和运行键没有。slot 里「返回 false 则保留定时器行」只在逐个挪表的路径成立（:134-135），批量路径不按插入结果区分。",
+   "fix": {
+    "slot": "使用者填每次上限、挪表线程数、等待时长；InternalJobManager 在插入作业时可返回 false 拒收。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireTimerJobsRunnable.java",
+     177,
+     207
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+     129,
+     143
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireTimerJobsRunnable.java",
+     223,
+     240
+    ]
+   }
+  },
+  {
+   "id": "Z27-07",
+   "verdict": "fix",
+   "shape": "X11",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "对卡第 2 节：第 5 步部分（DefaultJobManager.java:535 执行后同一事务插下一条），第 3 步只查结束时间（:520-525）；第 2、6、8 步不在这里。限次数的 R 表达式不是并成一次：DefaultInternalJobManager.java:269-277 设 maxIterations，DurationHelper.java:155-164 从起点只走「已触发次数加一」步，仍落在过去就返回当前时间。并入的 Z24-02、Z28-11 都在 createAndCalculateNextTimer 这条调用链上。",
+   "fix": {
+    "gap": "错过、重叠、推进次序、运行键都不可声明；cron 和不限次数的周期错过后并成一次且不记数，限次数的 R 表达式停机后会按剩下的次数接连补触发；没有运行记录；进死信后没有下一次。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     516,
+     536
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/TimerJobSchedulerImpl.java",
+     39,
+     52
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/TimerJobSchedulerImpl.java",
+     60,
+     67
+    ]
+   },
+   "merged_ok": true
+  }
+ ]
+}

@@ -1,0 +1,853 @@
+[
+ {
+  "id": "Z22-01",
+  "name": "命令与拦截器链：Command + CommandExecutorImpl + CommandInterceptor",
+  "what": "引擎的每个操作包成一个 Command 交给唯一的 CommandExecutor，事务、上下文、日志等横切的事按一层套一层的拦截器做，命令本身只写业务。",
+  "fixed": "execute(config, command) 从链头进入；每层自己决定何时调 next；链在启动时按「自定义前置、默认层、自定义后置、调用器」拼好，调用器固定在末尾并直接调 command.execute。不传 config 时用默认 CommandConfig（可复用上下文、REQUIRED）。默认层依次是日志、（CockroachDB 时）重试、事务、命令上下文、事务上下文。",
+  "slot": "写一个 Command<T> 实现；要插层就继承 AbstractCommandInterceptor，用 customPre/PostCommandInterceptors 登记，或整串换掉 commandInterceptors；调用器可换（流程引擎换成带议程循环的 CommandInvoker）。",
+  "check": "启动时：链为空抛 FlowableException；给末尾调用器接下一层抛 UnsupportedOperationException。层的先后、整串换掉后少了事务层等，无人检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandInterceptor.java",
+    21,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/CommandExecutorImpl.java",
+    56,
+    "first.execute"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    555,
+    "getDefaultCommandInterceptors"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    621,
+    "setNext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/DefaultCommandInvoker.java",
+    33,
+    "UnsupportedOperationException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-02",
+  "name": "命令上下文的创建、复用与收尾范围：CommandContextInterceptor + Context",
+  "what": "一次最外层命令对应一个 CommandContext；命令里再发命令时复用同一个，会话和事务只由最外层收尾。",
+  "fixed": "线程本地栈取当前上下文；不允许复用、没有上下文或上下文已带异常时新建，否则复用并标 reused。执行中异常记进上下文；finally 里只有创建者 close()，然后弹出引擎键栈和上下文栈。复用的内层有异常时当场抛给外层并清掉记录。多个引擎共用一个上下文，按引擎键入栈区分。",
+  "slot": "调用方用 CommandConfig（contextReusePossible、propagation）声明这次要不要并进外层；引擎装配时给 CommandContextFactory、引擎键和各引擎配置。",
+  "check": "运行时：无专门检查；不在命令里取 Context.getCommandContext() 得到 null，由后续调用自己出错。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextInterceptor.java",
+    80,
+    "isContextReusePossible"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextInterceptor.java",
+    114,
+    "commandContext.close"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/context/Context.java",
+    29,
+    "commandContextThreadLocal"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandConfig.java",
+    69,
+    "transactionRequiresNew"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-03",
+  "name": "会话按需打开、统一刷写关闭：SessionFactory 注册表 + CommandContext.getSession",
+  "what": "一次命令里用到的资源（数据库会话、缓存、议程、各实体管理器等）按类型登记工厂，第一次要用时才打开，命令结束统一刷写和关闭。",
+  "fixed": "getSession(类型)：本上下文已有就给同一个；没有就按类型查 sessionFactories，调 openSession 并记下；收尾时对已打开的逐个 flush()，最后逐个 close()，某个 close 出错也继续关下一个。",
+  "slot": "实现 SessionFactory（getSessionType + openSession）和 Session（flush + close），放进引擎配置的会话工厂表。",
+  "check": "运行时：没有登记工厂的类型抛 FlowableException \"no session factory configured\"。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    278,
+    "sessionFactories.get"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    280,
+    "no session factory"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/SessionFactory.java",
+    26,
+    "openSession"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/Session.java",
+    20,
+    "flush"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    225,
+    "session.close"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-04",
+  "name": "命令收尾的固定顺序与关闭监听：CommandContext.close + CommandContextCloseListener",
+  "what": "有些事要等命令做完、数据刷进库、或事务定了结局才能做；执行途中只登记监听，收尾时框架在固定阶段调用。",
+  "fixed": "没有异常时依次：closing → 各会话 flush → afterSessionsFlush（此处提交事务）；任何一步出错记下首个异常、跳过后续正向步骤。最后有异常调 closeFailure、否则调 closed，再关会话，最后把首个异常重新抛出（后来的异常只记日志）。监听按 order() 排序，multipleAllowed 为 false 的同类只登记一次。",
+  "slot": "实现 CommandContextCloseListener 的四个回调、order()、multipleAllowed()，执行中用 addCloseListener 登记（事务提交、作业失败处理、异步作业通知等）。",
+  "check": "编译器要求实现全部方法；order 取值合不合适无人检查（事务提交监听取 10000，仅约定）。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    75,
+    "executeCloseListenersClosing"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    93,
+    "executeCloseListenersCloseFailure"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    161,
+    "closeListeners.sort"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextCloseListener.java",
+    38,
+    "afterSessionsFlush"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    238,
+    "this.exception == null"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20",
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-05",
+  "name": "刷写后提交、失败回滚的事务上下文：TransactionContextInterceptor + TransactionContext",
+  "what": "一次命令攒下的改动要么全部提交要么全部回滚，并且提交要排在会话刷写和其它收尾之后。",
+  "fixed": "最外层命令（非复用、非 NOT_SUPPORTED）由 TransactionContextFactory 开事务上下文、压进线程栈，并登记一个 order=10000 的关闭监听：afterSessionsFlush 时 commit，closeFailure 时 rollback；离开时弹栈。JTA 实现里 commit 是空的，rollback 只标记 rollback-only。",
+  "slot": "实现 TransactionContextFactory / TransactionContext（自带 MyBatis 独立版、JTA 版，Spring 版在别的模块），由引擎配置选定。",
+  "check": "运行时：flush 或提交抛异常会走 closeFailure 回滚；工厂给空则不开事务上下文，不报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/TransactionContextInterceptor.java",
+    40,
+    "openTransaction"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/TransactionCommandContextCloseListener.java",
+    36,
+    "transactionContext.commit"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/TransactionCommandContextCloseListener.java",
+    46,
+    "rollback"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/TransactionCommandContextCloseListener.java",
+    51,
+    "10000"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/TransactionContextFactory.java",
+    22,
+    "openTransactionContext"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-06",
+  "name": "事务结局监听：TransactionContext.addTransactionListener + TransactionState",
+  "what": "有些动作要在提交前、提交后、回滚前或回滚后做，执行中先挂上，事务走到那一步再执行。",
+  "fixed": "按 COMMITTING / COMMITTED / ROLLINGBACK / ROLLED_BACK 分列表。独立版：提交前的在原上下文跑，提交或回滚后的开一个 REQUIRES_NEW 的新命令跑；回滚时即使出错也要回滚会话并触发 ROLLED_BACK。JTA 版注册成 Synchronization，按事务状态决定执行哪一类。",
+  "slot": "实现 TransactionListener.execute(commandContext)，按状态登记。",
+  "check": "无：提交后监听抛错时数据已提交，框架不补偿，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+    73,
+    "COMMITTED"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+    98,
+    "REQUIRES_NEW"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/TransactionListener.java",
+    22,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/jta/JtaTransactionContext.java",
+    76,
+    "registerSynchronization"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-07",
+  "name": "按声明的传播方式开、挂起、提交事务：JtaTransactionInterceptor",
+  "what": "调用方只声明 REQUIRED / REQUIRES_NEW / NOT_SUPPORTED，事务的开始、挂起、提交、回滚、恢复由这一层做。",
+  "fixed": "NOT_SUPPORTED 直接放行；REQUIRES_NEW 且已有事务先挂起；没有旧事务或要新开时 begin；下层抛错时自己开的回滚、别人开的标 rollback-only；正常且自己开的才 commit；finally 恢复挂起的事务。",
+  "slot": "命令调用方传 CommandConfig；装配时给 JTA TransactionManager。流程引擎的同位置实现按环境选（独立版不加这层，Spring 版在别的模块）。",
+  "check": "运行时：begin、commit、suspend、resume 失败包成 TransactionException 抛出。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/JtaTransactionInterceptor.java",
+    59,
+    "doSuspend"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/JtaTransactionInterceptor.java",
+    68,
+    "doRollback"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/JtaTransactionInterceptor.java",
+    79,
+    "doResume"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/JtaTransactionInterceptor.java",
+    134,
+    "setRollbackOnly"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/TransactionPropagation.java",
+    22,
+    "REQUIRES_NEW"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "只管事务这一样资源的开与还（挂起与恢复成对），不是边拿边登记任意归还动作的清单。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-08",
+  "name": "并发冲突整段重做的拦截层：RetryInterceptor / CrDbRetryInterceptor / JtaRetryInterceptor",
+  "what": "乐观锁冲突（或 CockroachDB 要求重试事务）时，把整条命令连同它的事务从头再执行一遍。",
+  "fixed": "循环调 next；只接住冲突类异常；默认最多重试 3 次，等待从 50ms 起每次乘 5；用完抛「放弃」（CrDb 版抛原异常）。JTA 版发现已经在外层事务里就不重试。CrDb 版在数据库类型是 CockroachDB 时自动装上，RetryInterceptor 默认链里没有，要自己登记。",
+  "slot": "Command.execute 要能重做；要重试就把 RetryInterceptor 登记到事务层外面，可改次数、间隔、倍数。",
+  "check": "运行时只认异常类型（或错误码 40001 / 消息含 \"retry txn\"）；层放在事务里面、命令不可重做都无人检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/RetryInterceptor.java",
+    50,
+    "FlowableOptimisticLockingException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/RetryInterceptor.java",
+    55,
+    "numOfRetries"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/JtaRetryInterceptor.java",
+    40,
+    "calledInsideTransaction"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CrDbRetryInterceptor.java",
+    80,
+    "isTransactionRetryException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    569,
+    "CrDbRetryInterceptor"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S13",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X07/S44",
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-09",
+  "name": "议程：把后续步骤排队而不是递归调用：Agenda / AbstractAgenda",
+  "what": "一步做完引出的下一步不当场递归调用，先排进当前命令的队列，由命令调用器循环取出执行。",
+  "fixed": "议程是命令上下文里的一个会话；planOperation 进队尾，调用器循环 getNextOperation 直到 isEmpty；普通队列空而还有未完成的 future 时，换成一个等待操作。循环本身在流程引擎的 CommandInvoker。",
+  "slot": "步骤写成 Runnable 用 planOperation 登记；子类给出 future 的最长等待提供者；执行单个操作的方式由 AgendaOperationRunner 替换。",
+  "check": "运行时：队列和 future 都空时取下一个会抛 \"Unable to peek empty agenda\"。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/AbstractAgenda.java",
+    73,
+    "operations.add"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/AbstractAgenda.java",
+    52,
+    "operations.poll"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/AbstractAgenda.java",
+    63,
+    "futureOperations.isEmpty"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/Agenda.java",
+    40,
+    "planOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    124,
+    "agenda.isEmpty"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-10",
+  "name": "命令内等异步结果：planFutureOperation + WaitForAnyFutureToFinishOperation",
+  "what": "步骤可以交出一个 CompletableFuture，让别的线程做慢调用；结果回到命令线程上处理，命令在结果齐之前不结束。",
+  "fixed": "已完成的插队到队首；未完成的另存。没有别的可做时等任意一个完成；超过最长等待就取消未完成的并抛错；完成的重新排进队列，其余继续等。每个动作在命令线程上按 (值, 异常) 调一次，取消和执行异常也走同一回调。",
+  "slot": "给 future 和 BiConsumer 完成动作；用 AgendaFutureMaxWaitTimeoutProvider 给最长等待（可为空，即一直等）。",
+  "check": "运行时：超时值为零或负抛 FlowableException；超时抛错。不给提供者则无限等，无人提醒。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/AbstractAgenda.java",
+    80,
+    "planFutureOperation"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/WaitForAnyFutureToFinishOperation.java",
+    61,
+    "anyOfFuture.get"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/WaitForAnyFutureToFinishOperation.java",
+    67,
+    "cancel"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/ExecuteFutureActionOperation.java",
+    39,
+    "action.accept"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/AgendaFutureMaxWaitTimeoutProvider.java",
+    25,
+    "getMaxWaitTimeout"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S36"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-11",
+  "name": "议程操作监听：AgendaOperationExecutionListener",
+  "what": "让外部在命令的所有操作前后、每个操作前后和出错时得到通知（调试、打印执行树）。",
+  "fixed": "调用器在 beforeAll / beforeExecute / afterExecute / afterExecuteException / afterAll 五个点按集合顺序逐个调用（调用点在流程引擎的 CommandInvoker）。",
+  "slot": "实现接口的五个方法，配到引擎的 agendaOperationExecutionListeners。",
+  "check": "编译器要求实现全部方法；监听抛错无隔离，直接让命令失败。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/AgendaOperationExecutionListener.java",
+    25,
+    "beforeExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    156,
+    "listener.beforeExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    172,
+    "afterExecuteException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "接收方出错没有统一处置，异常直接抛出中断命令；先后只是配置集合的顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-12",
+  "name": "库里一行当全局锁：LockManagerImpl + LockCmd / ReleaseLockCmd",
+  "what": "多台机器要保证同一时刻只有一台做某件事（建表升级、自动部署、全局抢作业），用属性表里按锁名的一行当锁。",
+  "fixed": "取锁开独立的 REQUIRES_NEW 命令：没有行就插入、值为空就写入「时间+主机」即抢到；设了强占时限且持有时间超过它可以抢过来；插入撞主键或版本冲突算没抢到。waitForLock 按轮询间隔重试到最长等待，超时带当前持有者抛错。waitForLockRunAndRelease 在 finally 里释放；释放是把值清空或删行。",
+  "slot": "给锁名（超过 64 字符截断）、轮询间隔、可选强占时限、引擎类型，用 waitForLockRunAndRelease 包住要独占做的事。",
+  "check": "运行时：等不到抛 FlowableException；释放不存在的锁抛 FlowableObjectNotFoundException。忘了释放且没设强占时限，别人一直拿不到。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cmd/LockCmd.java",
+    79,
+    "property.getValue() == null"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cmd/LockCmd.java",
+    89,
+    "isBefore"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/lock/LockManagerImpl.java",
+    72,
+    "timeToGiveUp"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/lock/LockManagerImpl.java",
+    149,
+    "releaseLock"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/lock/LockManagerImpl.java",
+    64,
+    "REQUIRES_NEW"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S37",
+   "X07/S13"
+  ],
+  "refine": "名额为 1 且跨机器：用库里一行加强占时限"
+ },
+ {
+  "id": "Z22-13",
+  "name": "按租户路由数据源：TenantAwareDataSource + TenantInfoHolder",
+  "what": "每个租户一套库时，引擎仍只拿一个 DataSource，取连接时按当前租户挑真正的那个。",
+  "fixed": "getConnection 问 TenantInfoHolder 当前租户，按键查 ConcurrentHashMap；查不到抛错，不落到默认库。运行中可 addDataSource / removeDataSource。",
+  "slot": "实现 TenantInfoHolder（列出全部租户、设、取、清当前租户），按租户 addDataSource。",
+  "check": "运行时：没有该租户的数据源抛 FlowableException。忘了清当前租户无人检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/multitenant/TenantAwareDataSource.java",
+    66,
+    "dataSources.get"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/multitenant/TenantAwareDataSource.java",
+    68,
+    "Could not find a dataSource"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/multitenant/TenantAwareDataSource.java",
+    46,
+    "addDataSource"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/multitenant/TenantInfoHolder.java",
+    41,
+    "getCurrentTenantId"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X02/S17"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-14",
+  "name": "当前租户的全局可换持有点：CurrentTenant + TenantContext",
+  "what": "不分库时也要知道当前执行属于哪个租户（作业执行、表达式取 tenantId），统一从一处取。",
+  "fixed": "静态持有一个 TenantContext，默认线程本地实现；整个进程同一时刻只有一个生效，可替换。",
+  "slot": "实现 TenantContext 后 setTenantContext；使用方自己成对设置、清除租户值。",
+  "check": "运行时：设成 null 抛 FlowableException；设了不清无人检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/CurrentTenant.java",
+    23,
+    "ThreadLocalTenantContext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/CurrentTenant.java",
+    29,
+    "setTenantContext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/CurrentTenant.java",
+    31,
+    "Cannot set tenant context to null"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/ThreadLocalTenantContext.java",
+    37,
+    "tenantId.remove"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有取和换，框架在这里没有包住调用的固定流程，设、清成对靠调用方。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-15",
+  "name": "批量改租户号（先模拟后执行）：ChangeTenantIdManager + BaseChangeTenantIdCmd",
+  "what": "把一个租户名下各类运行和历史数据改到另一个租户，改之前能先看会动多少行。",
+  "fixed": "构造器检查源和目标非空且不同；simulate 和 complete 走同一模板：组参数 → 对引擎登记的每个实体类型执行按名字约定的语句（countChangeTenantId* 或 changeTenantId*）→ 汇总行数；complete 在同一条命令里做完，之后发一个事件。",
+  "slot": "引擎给出实体类型集合和引擎类型；每个类型在映射文件里写 count 和 update 两条语句；调用方可限定定义所属租户。",
+  "check": "启动时不查；运行时缺语句由 MyBatis 报错，参数为空或相同抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/SimulateChangeTenantIdCmd.java",
+    50,
+    "countChangeTenantId"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/ExecuteChangeTenantIdCmd.java",
+    60,
+    "changeTenantId"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/BaseChangeTenantIdCmd.java",
+    60,
+    "executeOperation"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/ChangeTenantIdBuilderImpl.java",
+    39,
+    "sourceTenantId.equals"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "一份实体类型清单同时驱动统计和更新，但语句本身手写在映射文件里，不是从清单生成。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-16",
+  "name": "异步任务线程池的启动与停机排空：DefaultAsyncTaskExecutor",
+  "what": "引擎自己的后台线程池：按配置建起来，停机时不再接新任务，等在途的做完。",
+  "fixed": "start 只在没有线程池时建并标记归自己关；shutdown 只关自己建的：停止接收 → 限时等待（默认 60 秒）→ 超时只记警告 → 置空。",
+  "slot": "AsyncTaskExecutorConfiguration 给线程数、队列、存活时间、等待时长、线程名；可换队列、线程工厂、拒绝处理器。",
+  "check": "运行时：超时未停只记警告；start 之前提交任务会空指针。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskExecutor.java",
+    100,
+    "executorService == null"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskExecutor.java",
+    110,
+    "executorService.shutdown"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskExecutor.java",
+    115,
+    "awaitTermination"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/AsyncTaskExecutorConfiguration.java",
+    56,
+    "awaitTerminationPeriod"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "停机只有停收和限时等两步，超时不升级、不处置剩下的任务；扩展点只是线程池参数。",
+  "also": [
+   "X10/S16"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-17",
+  "name": "有界线程池满了由调用线程自己做：DefaultAsyncTaskInvoker",
+  "what": "异步调用的线程和排队长度都有上限；满了不丢任务也不报错，退回在当前线程同步执行。",
+  "fixed": "submit 交给线程池；抛 RejectedExecutionException 就当场调用，把结果或异常装进已完成的 future，调用方看到的形状一样。线程池用 ArrayBlockingQueue（默认 2048）限长，并可报剩余容量。",
+  "slot": "调用方只给 Callable；线程数和队列长度在 AsyncTaskExecutorConfiguration 里配。",
+  "check": "无：换了静默丢弃类的拒绝处理器时拿不到拒绝异常，退回就不生效，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskInvoker.java",
+    41,
+    "RejectedExecutionException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskInvoker.java",
+    45,
+    "task.call"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskExecutor.java",
+    133,
+    "ArrayBlockingQueue"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/AsyncTaskExecutorConfiguration.java",
+    45,
+    "queueSize"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "上限靠线程池加有界队列，没有显式占、还名额；满了既不拒也不等，而是让调用方自己做。",
+  "also": [
+   "X13/S27"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-18",
+  "name": "按回调类型通知实例状态变化：RuntimeInstanceStateChangeCallback + CallbackData",
+  "what": "流程实例是别的引擎（如案例）发起的时，状态一变要通知发起方。",
+  "fixed": "实例带 callbackId 和 callbackType；状态变化处按类型取回调列表，在同一命令里逐个 stateChanged(旧、新状态)（调用点在流程引擎 ProcessInstanceHelper）。",
+  "slot": "实现接口，按回调类型放进引擎配置的回调表（CMMN 引擎装配时放入）。",
+  "check": "无：类型没登记就什么都不做；回调抛错让整条命令回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/callback/RuntimeInstanceStateChangeCallback.java",
+    20,
+    "stateChanged"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/callback/CallbackData.java",
+    23,
+    "callbackType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    556,
+    "caseInstanceCallback"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    558,
+    "stateChanged"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "先按类型挑接收方再同步调用；没有独立的出错处置，靠所在事务整体回滚。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-19",
+  "name": "邮件参数本级缺了退回默认：FlowableMailClientCreator + MailServerInfo",
+  "what": "可以给某个范围（如租户）单独配发件参数，没配的项沿用全局默认。",
+  "fixed": "默认发件人、字符集、强制收件人三项：本级有值用本级，为空取 fallback；强制收件人按逗号拆。主机或 JNDI 会话来自本级。",
+  "slot": "填 MailServerInfo（本级和兜底各一份），调 createHostClient 或 createSessionClient。",
+  "check": "无：兜底对象为空且本级缺项会空指针。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/mail/FlowableMailClientCreator.java",
+    91,
+    "value == null"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/mail/FlowableMailClientCreator.java",
+    104,
+    "fallbackServerInfo"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/mail/MailServerInfo.java",
+    23,
+    "mailServerDefaultFrom"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/mail/FlowableMailClientCreator.java",
+    48,
+    "createHostClient"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "只有两层、三项参与回退，次序写在代码里，查不出值来自哪层。",
+  "also": [
+   "X03/S52"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z22-20",
+  "name": "主键生成策略：IdGenerator",
+  "what": "实体和作业关联号的主键怎么生成可以替换。",
+  "fixed": "框架插入实体时只调 getNextId()；没配置时用 StrongUuidGenerator。",
+  "slot": "实现 getNextId（自带 UUID 版和流程引擎的库内分段版 DbIdGenerator），启动时设到引擎配置。",
+  "check": "编译器检查签名；是否唯一仅约定，撞了由数据库主键约束报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/IdGenerator.java",
+    27,
+    "getNextId"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    640,
+    "StrongUuidGenerator"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/StrongUuidGenerator.java",
+    27,
+    "implements IdGenerator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-21",
+  "name": "可替换的引擎时钟：Clock / ClockReader",
+  "what": "引擎取当前时间走一个可换的时钟，便于测试拨时间和指定时区。",
+  "fixed": "命令上下文带着时钟，读方只依赖 ClockReader；Clock 另可设定和复位当前时间。",
+  "slot": "实现 Clock 并设到引擎配置。",
+  "check": "无：直接取系统时间不会被发现，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/runtime/ClockReader.java",
+    25,
+    "getCurrentTime"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/runtime/Clock.java",
+    24,
+    "setCurrentTime"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextInterceptor.java",
+    86,
+    "setClock"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只是可替换的时间来源，没有按配置在多套算法间挑选的固定流程。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z22-22",
+  "name": "从 Spring XML 装出引擎配置：BeansConfigurationHelper",
+  "what": "不在 Spring 应用里也能用一份 XML 声明用哪种引擎配置、填哪些参数。",
+  "fixed": "读 XML → 应用 BeanFactoryPostProcessor（没有就用占位符处理器）→ 按 bean 名取出引擎配置 → 把整个工厂包成只能按名取的只读 Map 挂给引擎。",
+  "slot": "写 XML：声明配置类 bean 和依赖 bean。",
+  "check": "启动时：XSD 校验、bean 缺失由 Spring 报错；只读 Map 的写和遍历操作抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/BeansConfigurationHelper.java",
+    47,
+    "postProcessBeanFactory"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/BeansConfigurationHelper.java",
+    50,
+    "beanFactory.getBean"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/BeansConfigurationHelper.java",
+    51,
+    "SpringBeanFactoryProxyMap"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/SpringBeanFactoryProxyMap.java",
+    80,
+    "unsupported operation"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "用哪种实现启动时由 XML 挑定，但没有框架自己的选择规则，靠 Spring 容器按名取。",
+  "also": [],
+  "refine": ""
+ }
+]

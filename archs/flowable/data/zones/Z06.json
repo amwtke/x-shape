@@ -1,0 +1,498 @@
+[
+ {
+  "id": "Z06-01",
+  "name": "议程：操作排队、命令内循环取出执行（CommandInvoker / FlowableEngineAgenda / AbstractOperation）",
+  "what": "推进流程如果一节点直接递归调下一节点，栈会越来越深、顺序难控。引擎把每一步做成操作对象排进本次命令的议程，由一个循环逐个取出执行。",
+  "fixed": "命令拦截器链末端的 CommandInvoker 把命令本身排成第一个操作，循环 getNextOperation 直到议程空；目标执行已结束的操作直接跳过；队列清空后再依次补做「未激活节点」和「变量监听」两轮。同一命令上下文里嵌套执行的命令发现循环已在跑，就直接执行，不另起循环。操作抛错即中断循环并原样抛出。",
+  "slot": "加一种步骤就继承 AbstractOperation，经 agenda.planXxx 排队；整套议程可经 FlowableEngineAgendaFactory 换实现（自带默认版和断点调试版），单个操作的执行方式可换 AgendaOperationRunner。",
+  "check": "编译器管接口方法；「下一步要排进议程、不直接递归调用」没有检查，仅约定。把 CommandInvoker 设成不是链尾时 setNext 抛 UnsupportedOperationException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    71,
+    "planOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    124,
+    "isEmpty"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    182,
+    "isEnded"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DefaultFlowableEngineAgenda.java",
+    70,
+    "ContinueProcessOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DefaultFlowableEngineAgendaFactory.java",
+    22,
+    "createAgenda"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "不是等到事务提交、请求返回这类边界才做，而是命令内部的先进先出工作队列，用来把递归改成循环。",
+  "also": [],
+  "refine": "命令内工作队列（蹦床）"
+ },
+ {
+  "id": "Z06-02",
+  "name": "议程操作执行监听（AgendaOperationExecutionListener）",
+  "what": "让调试、日志等模块在每个议程操作前后知情，而不改执行循环。",
+  "fixed": "CommandInvoker 持有一组监听器：整批开始前调 beforeAll，每个操作前调 beforeExecute，成功后调 afterExecute，抛错时调 afterExecuteException 后原样再抛；接口另有整批之后的 afterAll。按集合次序挨个调。",
+  "slot": "实现接口并登记到引擎配置的 agendaOperationExecutionListeners（自带打印执行树的实现）。接口定义在公共层 common/engine/impl/agenda/AgendaOperationExecutionListener.java。",
+  "check": "编译器管方法签名；监听器自己抛错没有隔离，会打断命令。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    156,
+    "beforeExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    172,
+    "afterExecuteException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/LoggingExecutionTreeAgendaOperationExecutionListener.java",
+    36,
+    "beforeExecute"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "没有接收方出错时的统一处置，次序只取集合遍历顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-03",
+  "name": "按流程图推进：继续流程与离开节点（ContinueProcessOperation / TakeOutgoingSequenceFlowsOperation）",
+  "what": "流程实例按 BPMN 图上的节点和连线流转，走法由图决定，业务代码不写「下一步去哪」。",
+  "fixed": "进入节点：开始监听器→挂边界事件→调节点行为（无行为则直接离开）。离开节点：结束监听器→清理边界事件或作用域→按顺序对每条出线求条件（默认线除外），全部为真的都走，多条就分叉出子执行；一条都不真走默认线；有出线却选不出就抛错；没有出线则结束执行。走到连线上再排一次继续操作。",
+  "slot": "在流程模型里声明节点、连线、条件表达式、默认线、跳过表达式、监听器；节点的实际动作由 ActivityBehavior 提供。",
+  "check": "运行时：有出线但没有一条可走时抛 FlowableException；当前元素既不是节点也不是连线时抛错。模型层面的静态校验不在本分区。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+    85,
+    "run"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+    353,
+    "planContinueProcessOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+    219,
+    "hasTrueCondition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+    250,
+    "FlowableException"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X03/S23"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-04",
+  "name": "节点行为接口与可选能力接口（ActivityBehavior 及其扩展接口）",
+  "what": "每种节点做什么各不相同，引擎只通过一组接口调用：必做的进入动作，加上按需实现的可唤醒、可中断、可补判、子流程回收、带迁移上下文等能力。",
+  "fixed": "引擎从当前节点取 behavior 调 execute；能力靠 instanceof 判断后调用：带迁移上下文时改调 ActivityWithMigrationContextBehavior.execute，子流程结束时调 completing / completed，被边界事件打断时调 interrupted。离不离开节点由行为自己决定（排离开操作或原地停下等待）。",
+  "slot": "实现 ActivityBehavior（按需再实现 TriggerableActivityBehavior、InterruptibleActivityBehaviour、InactiveActivityBehavior、SubProcessActivityBehavior、ActivityWithMigrationContextBehavior），由解析处理器挂到节点上，或由使用者在服务任务里指定委托类。",
+  "check": "编译器管接口方法；节点没有行为时按直接离开处理；多实例节点缺行为时运行时抛错；「execute 里要么离开要么进入等待」仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/ActivityBehavior.java",
+    25,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+    297,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+    294,
+    "ActivityWithMigrationContextBehavior"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/SubProcessActivityBehavior.java",
+    28,
+    "completing"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "必填方法加按 instanceof 识别的可选能力接口"
+ },
+ {
+  "id": "Z06-05",
+  "name": "唤醒停在节点上的执行（TriggerExecutionOperation / TriggerableActivityBehavior / TriggerableJavaDelegate）",
+  "what": "等外部事件的节点停下后，由信号、任务完成、定时器等统一经一个操作唤醒继续。",
+  "fixed": "唤醒操作取执行的当前节点，行为实现了 TriggerableActivityBehavior 才调 trigger，否则拒绝；异步唤醒先落一个独占作业。用户的 TriggerableJavaDelegate 可在回调里调 doNotLeave 让执行继续停着。",
+  "slot": "节点行为实现 trigger；用户代码实现 TriggerableJavaDelegate.trigger。",
+  "check": "运行时：没有当前节点、或行为不可唤醒时抛 FlowableException，消息里说明原因。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TriggerExecutionOperation.java",
+    56,
+    "TriggerableActivityBehavior"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TriggerExecutionOperation.java",
+    72,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/TriggerableJavaDelegate.java",
+    28,
+    "doNotLeave"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/TriggerableJavaDelegateContextImpl.java",
+    64,
+    "shouldLeave"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "只按节点行为的类型守卫，没有显式的状态与事件表；本身不比对事件是否对得上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-06",
+  "name": "异步边界：节点前、离开后、唤醒与调用活动收尾改由作业续做",
+  "what": "模型标了异步的地方不在当前线程和事务里接着走，而是落一个作业，稍后由异步执行器续做。",
+  "fixed": "继续流程操作遇到异步节点只建作业不执行；离开操作遇到异步离开时把「是否求条件」或指定连线写进作业配置；异步唤醒、异步完成调用活动同样只建作业。作业按类型交给对应处理器，处理器再往议程排同步版本的操作；节点声明的独占标记随作业带走。",
+  "slot": "在模型里标 asynchronous、asynchronousLeave、exclusive、completeAsync；处理器按 JobHandler 类型登记（接口在作业服务，执行与重试由那边记）。",
+  "check": "编译器和启动时不检查；作业与当前状态改动同一事务写入，由数据库事务保证一起成败。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+    191,
+    "scheduleAsyncJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+    141,
+    "setJobHandlerConfiguration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueMultiInstanceOperation.java",
+    125,
+    "scheduleAsyncJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EndExecutionOperation.java",
+    176,
+    "AsyncCompleteCallActivityJobHandler"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X15/S33"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-07",
+  "name": "进出活动时挂上与拆除附属执行、按作用域连带清除（边界事件执行 / DestroyScopeOperation）",
+  "what": "进入活动时为它的边界事件建子执行开始监听，离开或打断时要把这些以及作用域内的一切一并收掉，不能留下孤儿。",
+  "fixed": "进入活动：逐个边界事件建子执行并执行其行为（补偿类跳过）。离开：执行是作用域就排销毁作用域操作，否则删掉边界事件子执行（取消类保留）。销毁作用域：找到最近的作用域执行，先删全部子执行及其数据，再删自身并记活动结束。",
+  "slot": "在模型里给活动挂边界事件；事件行为实现 ActivityBehavior。终止结束事件、错误传播等处调 planDestroyScopeOperation。",
+  "check": "运行时：找不到父作用域时抛 FlowableException；其余靠操作代码保证，无额外检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+    371,
+    "createChildExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/TakeOutgoingSequenceFlowsOperation.java",
+    392,
+    "deleteExecutionAndRelatedData"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DestroyScopeOperation.java",
+    50,
+    "deleteChildExecutions"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作不是逐个登记再倒序执行，而是按执行树从作用域根整体删除。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-08",
+  "name": "结束执行与逐级向上收尾（EndExecutionOperation）",
+  "what": "一条分支走完后要判断父作用域、子流程、多实例、流程实例是否也该结束，并让父流程接着走。",
+  "fixed": "非实例执行：删自身及相关数据→按多实例子流程、非中断事件子流程、普通子流程分别处理→同父下没有其它非边界子执行时让父继续或继续结束父级；含补偿的子流程先复制一份事件作用域快照。实例执行：调用活动子实例先 completing（子实例还在时取出数据），无活动子执行才删实例，执行结束监听器，再 completed 让父流程离开节点。",
+  "slot": "调用活动类行为实现 SubProcessActivityBehavior 的 completing / completed；可登记 EndProcessInstanceInterceptor 与流程结束监听器。",
+  "check": "运行时：回调抛出的受检异常包成 FlowableException 抛出；「同级是否还有活动分支」由代码计数，没有外部检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EndExecutionOperation.java",
+    105,
+    "completing"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EndExecutionOperation.java",
+    137,
+    "completed"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EndExecutionOperation.java",
+    273,
+    "getNumberOfActiveChildExecutionsForExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EndExecutionOperation.java",
+    346,
+    "createCopyOfSubProcessExecutionForCompensation"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "问题是树形结构里怎样判定整体完成并向父级传播，17 个构形里没有回答这个问题的；子实例回父的两步回调只是其中一段。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-09",
+  "name": "命令收尾时补判停着的汇合节点（ExecuteInactiveBehaviorsOperation / InactiveActivityBehavior）",
+  "what": "包容网关这类汇合要等「再也没有分支会到达」，单个分支到达时判不出来，得在本次命令全部走完后再看一遍。",
+  "fixed": "排操作时记下涉及到的执行；议程清空后仅最外层命令对每个涉及的流程实例查一次停在相应节点上的非活动执行，逐个调 executeInactive，然后再清一遍议程。",
+  "slot": "节点行为实现 InactiveActivityBehavior（本框架由包容网关实现，在行为分区）。",
+  "check": "编译器管方法；漏实现则汇合永远不会被补判，无检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DefaultFlowableEngineAgenda.java",
+    57,
+    "addInvolvedExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    85,
+    "planExecuteInactiveBehaviorsOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ExecuteInactiveBehaviorsOperation.java",
+    87,
+    "executeInactive"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/InactiveActivityBehavior.java",
+    26,
+    "executeInactive"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z06-10",
+  "name": "变量变化攒到命令末尾再求值（变量监听事件）",
+  "what": "一次命令里变量可能改很多次，监听它的事件在全部走完后统一判一次，每个元素只触发一次。",
+  "fixed": "变量增改删时记进会话；议程清空后按流程实例排求值操作；操作查该实例的 variable 类订阅，比对变量名和变化类型，未处理过的元素才排唤醒，并记进 processedElementId。",
+  "slot": "模型里声明变量监听事件（变量名、变化类型）。记录变化的会话不在本分区。",
+  "check": "运行时：订阅配置解析失败只记错误日志，按默认「任何变化」处理。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    105,
+    "planEvaluateVariableListenerEventsOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateVariableListenerEventDefinitionsOperation.java",
+    68,
+    "findEventSubscriptionsByProcessInstanceAndType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateVariableListenerEventDefinitionsOperation.java",
+    109,
+    "containsProcessedElementId"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-11",
+  "name": "按需求值条件事件（EvaluateConditionalEventsOperation）",
+  "what": "外部数据变了以后，应用调一次接口，引擎把实例里所有条件事件重新判一遍，为真的触发。",
+  "fixed": "先看顶层事件子流程，再遍历实例的全部子执行：停在条件事件上的直接 trigger，停在子流程上的再看其事件子流程；事件子流程条件为真时，中断型先删父下子执行，再建子执行启动。",
+  "slot": "模型里给事件写条件表达式和语言；应用调 evaluateConditionalEvents 发起。",
+  "check": "运行时表达式求值出错才发现；不调接口就永远不判，无提示。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateConditionalEventsOperation.java",
+    56,
+    "evaluateEventSubProcesses"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateConditionalEventsOperation.java",
+    93,
+    "hasTrueCondition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateConditionalEventsOperation.java",
+    101,
+    "isInterrupting"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "部分",
+  "gap": "规则嵌在流程图里，只在显式调用时求值，没有优先级，也不能整表替换。",
+  "also": [
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-12",
+  "name": "用户代码的统一调用包装（DelegateInvocation / DelegateInterceptor）",
+  "what": "监听器、委托类、表达式这些用户代码都经同一个入口调用，使用者可以在一处插入审计、权限、计时等处理。",
+  "fixed": "调用点把目标和参数包成 DelegateInvocation 子类，交给配置里唯一的 DelegateInterceptor；拦截器调 proceed 才真正执行，结果从对象上取。默认实现直接放行。",
+  "slot": "实现 DelegateInterceptor.handleInvocation 并设到引擎配置；新增一类用户回调时加一个 DelegateInvocation 子类实现 invoke 和 getTarget。",
+  "check": "编译器管子类方法；调用点是否经过拦截器没有检查，仅约定；自定义拦截器不调 proceed 则用户代码不执行。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/DelegateInterceptor.java",
+    33,
+    "handleInvocation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/invocation/DelegateInvocation.java",
+    31,
+    "proceed"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/invocation/DefaultDelegateInterceptor.java",
+    26,
+    "proceed"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/invocation/JavaDelegateInvocation.java",
+    35,
+    "execute"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S41",
+  "fit": "部分",
+  "gap": "只有一个可替换的拦截器，不是同接口层层套；接口是统一的调用对象，不是被包对象的接口。",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-13",
+  "name": "不重新部署就覆盖流程定义属性（BpmnOverrideContext）",
+  "what": "办理人、条件、子流程键等想在运行中改而不发新版本：存一份覆盖数据，节点执行时覆盖值优先于模型里的原值。",
+  "fixed": "按流程定义号从定义信息缓存取覆盖节点，放进线程本地表供本次命令复用；本地化按语言候选链回退；命令拦截器在 finally 里清掉线程本地表。",
+  "slot": "经 DynamicBpmnService 写覆盖项；节点行为在用属性前按元素号取覆盖值（取用处在行为与工具类分区），需开启定义信息缓存开关。",
+  "check": "无，仅约定：取属性时不问覆盖值，改动就不生效。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/context/BpmnOverrideContext.java",
+    35,
+    "getBpmnOverrideElementProperties"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/context/BpmnOverrideContext.java",
+    78,
+    "addBpmnOverrideElement"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/BpmnOverrideContextInterceptor.java",
+    28,
+    "removeBpmnOverrideContext"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/condition/ConditionUtil.java",
+    38,
+    "getBpmnOverrideElementProperties"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "只有「覆盖值、模型原值」两层，没有查出是哪层定的办法。",
+  "also": [
+   "X05/S09"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z06-14",
+  "name": "多实例集合的自定义解析器（FlowableCollectionHandler）",
+  "what": "多实例要遍历的集合来源各异，使用者可以插一段代码把模型里给的值变成集合。",
+  "fixed": "多实例行为先解析出原始值，模型配了处理器就按类名或委托表达式建出处理器并交给它转成集合，否则按集合、可迭代、变量名等默认规则处理。",
+  "slot": "实现 resolveCollection，在模型里用类名或委托表达式指定。调用方在行为分区的 MultiInstanceActivityBehavior。",
+  "check": "运行时：委托表达式解析出的对象不是 FlowableCollectionHandler 时抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/FlowableCollectionHandler.java",
+    27,
+    "resolveCollection"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    486,
+    "resolveCollection"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    652,
+    "FlowableCollectionHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "只有一个方法，按节点配置的类名或表达式直接指定，没有登记册。",
+  "also": [],
+  "refine": ""
+ }
+]

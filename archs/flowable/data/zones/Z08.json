@@ -1,0 +1,607 @@
+[
+ {
+  "id": "Z08-01",
+  "name": "多实例外壳 MultiInstanceActivityBehavior（串行、并行两种展开）",
+  "what": "同一个活动要按次数或按集合做多遍：外壳包住原来的节点行为，负责开实例、传元素、收尾离开。",
+  "fixed": "execute 先看有没有序号变量：没有就是首次进入，准备聚合变量后调 createInstances，0 个直接收尾；有就调内层行为做这一个实例。收尾时先跑结束监听器，再删掉多实例根下的全部子执行和根本身，新建一个执行走出口。并行版一次建齐所有子执行再逐个启动；串行版只启动第 0 个，每完成一个序号加一再启动下一个。",
+  "slot": "子类实现 createInstances、覆盖 leave；内层是任意节点行为，构造时互相接上；流程定义里填 loopCardinality 或集合（可用 CollectionHandler 指定类或表达式解析）、元素变量、completionCondition。",
+  "check": "运行时：实例数为负、既无次数又无集合、集合变量不存在或不是集合、completionCondition 不是布尔值，都抛 FlowableIllegalArgumentException；处理器表达式解析出的类型不对也抛同样异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    131,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    167,
+    "createInstances"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    268,
+    "deleteChildExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    64,
+    "createInstances"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SequentialMultiInstanceBehavior.java",
+    102,
+    "continueSequentialMultiInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    738,
+    "setMultiInstanceActivityBehavior"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在模板方法里、子类只换展开和离开两步，步骤不是登记进来的；要解决的主要是一个活动做多遍，不是一串不同步骤；不撤销。",
+  "also": [
+   "X12/S41",
+   "X15/S53"
+  ],
+  "refine": "串行展开只靠持久化的已完成个数决定下一个；并行展开一次建齐"
+ },
+ {
+  "id": "Z08-02",
+  "name": "多实例汇合与完成条件（已完成数达到总数，或 completionCondition 为真）",
+  "what": "多个实例各自结束时，决定是继续等还是整个活动现在就离开。",
+  "fixed": "每个实例结束：已完成数加一、在跑数减一，失活自己，做变量聚合，再算完成条件；已完成数不小于总数或条件为真就离开。因条件提前离开时，把剩下的子执行整棵失活后删掉（调用子流程的连子流程实例一起删），发带条件的完成事件；否则只停在原地。并行版遇到含补偿边界的子流程或事务子流程，离开前先留一份执行副本。并行版的两个计数可以用按执行查询现算的变量类型。",
+  "slot": "流程定义里写 completionCondition 表达式（开了定义信息缓存时可被运行期覆盖）；监听 MULTI_INSTANCE_ACTIVITY_COMPLETED 和 COMPLETED_WITH_CONDITION 事件。",
+  "check": "运行时：条件求值不是布尔值就抛异常；条件写得永远不真时靠总数兜底。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    232,
+    "isCompletionConditionSatisfied"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    374,
+    "completionConditionSatisfied"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    273,
+    "nrOfCompletedInstances >= nrOfInstances"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    302,
+    "isCompletionConditionSatisfied"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SequentialMultiInstanceBehavior.java",
+    91,
+    "completeConditionSatisfied"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    372,
+    "deleteProcessInstanceExecutionEntity"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是一件事扇出成多份后什么时候算齐、够了以后剩下的怎么收掉；17 个构形里没有扇出汇合与法定数提前结束。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-03",
+  "name": "并行网关汇合 ParallelGatewayActivityBehavior",
+  "what": "多条并发分支到同一个网关，全部到齐才继续往下走。",
+  "fixed": "到达的执行先失活，锁住上层作用域，按节点号和流程实例号查出已到达（失活）的执行，网关在多实例里时只算同一个实例下的；个数等于入线条数就删掉其余到达者，让当前执行沿所有出线走；不够就停着。到达记录落库，跨事务累计。",
+  "slot": "流程定义里画入线和出线，条数就是汇合与分叉的数目；没有另外的代码扩展点。",
+  "check": "运行时：行为用在别的节点上抛异常；某条入线永远到不了时无人拦，实例一直停着。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java",
+    56,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java",
+    72,
+    "lockFirstParentScope"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java",
+    80,
+    "findInactiveExecutionsByActivityIdAndProcessInstanceId"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java",
+    93,
+    "nbrOfExecutionsToJoin"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java",
+    85,
+    "getIncomingFlows"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "分支汇合的到齐计数：不是步骤链（分支并发、无撤销），不是先验后提交（到达者不表决、不取消），也不是数据流图（一次只有一个实例的控制流，没有缓冲和批）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-04",
+  "name": "汇合前给上层作用域执行强制改版本号（lockFirstParentScope + forceUpdate）",
+  "what": "两台机器同时让最后两个分支到达时，避免各自都数到“还没齐”或都放行。",
+  "fixed": "汇合判断之前沿父链找到第一个作用域执行，调 forceUpdate 让它即使没改字段也进更新清单；提交时靠版本号比对，后提交的一方失败，整个事务重来。并行网关用基类方法（GatewayActivityBehavior，别的分区），并行多实例自带一份，走异步离开时跳过。",
+  "slot": "新写汇合类节点时在计数之前调用它；重做由外层的作业重试或调用方完成。",
+  "check": "运行时：版本冲突抛乐观锁异常（在持久化层，别的分区）；忘了调用没有任何检查，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    224,
+    "lockFirstParentScope"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    398,
+    "forceUpdate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java",
+    72,
+    "lockFirstParentScope"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+    665,
+    "forceUpdate"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S13",
+  "fit": "部分",
+  "gap": "本处只负责制造冲突点，重做循环不在这里，也没有次数上限由它掌握；目的是让并发汇合串行化而不是保护某个被改的值。",
+  "also": [],
+  "refine": "没改任何字段、只为制造版本冲突的哨兵行"
+ },
+ {
+  "id": "Z08-05",
+  "name": "并行多实例的异步离开：汇合判断交给排他作业",
+  "what": "大量实例并发完成时不去抢父作用域版本号，把“是否该离开”推迟到提交后的作业里判断。",
+  "fixed": "开启异步离开且计数用查询型变量时，实例完成后不锁父作用域，没到齐就建一个排他的 parallel-multi-instance-complete 作业，作业里再调 leaveAsync 复查。内层没有等待态的另一种开法：展开时只建一个作业，作业处理器发现还有活跃实例就再建一个自己，直到齐了才离开。处理器在作业分区。",
+  "slot": "引擎配置 parallelMultiInstanceAsyncLeave；定义里活动设异步，可再设 noWaitStatesAsyncLeave。",
+  "check": "无：开关组合不成立时静默走同步离开。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    218,
+    "asyncLeave"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    237,
+    "ParallelMultiInstanceActivityCompletionJobHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    269,
+    "leaveAsync"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    131,
+    "isAsyncWithoutWaitStates"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    122,
+    "ParallelMultiInstanceWithNoWaitStatesAsyncLeaveJobHandler"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "只为这一种汇合判断服务，不是任意登记的延后动作；兑现点是提交后的作业执行器，每个完成者各记一笔、不合并。",
+  "also": [
+   "X07/S13"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-06",
+  "name": "多实例变量聚合（各实例先写自己的一份，结束时合并；VariableAggregator）",
+  "what": "各实例的结果要汇成一个变量，又不能让并发实例同时改同一个变量。",
+  "fixed": "首次进入时给总览变量放占位；每个实例结束时调聚合器算单份值，写成挂在多实例根名下的独立变量，另记序号；整个活动收尾时按目标名分组、按序号排序，调聚合器合并后写到父执行（可设为瞬时）。被打断时删掉总览占位。运行中读总览值由 BpmnAggregation（别的分区）现算。",
+  "slot": "定义里声明聚合项：目标名、来源，聚合器用缺省实现或指定类、委托表达式；实现 VariableAggregator 的单份与合并两个方法。",
+  "check": "编译器管接口方法；解析不出聚合器在运行时抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    200,
+    "aggregateComplete"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    237,
+    "resolveVariableAggregator"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    243,
+    "aggregateMultiVariables"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    241,
+    "sortVariablesByCounter"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/variable/VariableAggregator.java",
+    25,
+    "VariableAggregator"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/variable/BpmnAggregation.java",
+    245,
+    "resolveVariableAggregator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "用哪个聚合器写在每个活动的定义里，不是全局一处配置、运行中切换；也没有登记查重。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-07",
+  "name": "终止结束事件 TerminateEndEventActivityBehavior（按范围强制结束）",
+  "what": "走到终止结束事件时，把一个范围内还在跑的分支、子实例全部强制结束。",
+  "fixed": "先删掉到达终点的执行，再按两个开关选范围：整个根实例、当前多实例根、或最近的作用域（顶层实例、内嵌子流程、被调子流程三种分别处理）。删子树前给每个子实例跑结束监听器并发终止事件，补写未结束的历史活动，最后按范围继续走出线或结束实例。",
+  "slot": "定义里设 terminateAll、terminateMultiInstance；挂 end 执行监听器、监听终止事件。",
+  "check": "无：开关按定义取值，两个都开时 terminateAll 优先。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/TerminateEndEventActivityBehavior.java",
+    61,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/TerminateEndEventActivityBehavior.java",
+    70,
+    "terminateAll"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/TerminateEndEventActivityBehavior.java",
+    209,
+    "deleteExecutionEntities"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/TerminateEndEventActivityBehavior.java",
+    221,
+    "deleteChildExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/TerminateEndEventActivityBehavior.java",
+    229,
+    "executeExecutionListeners"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是流程控制里的整片取消：不等在途的做完、不留续做位置，不是协作式停止；没有按登记逐个归还的清单，不是作用域资源；也不是业务自定义的状态图。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-08",
+  "name": "服务任务执行固定流程（跳过判断→解析委托→按接口类型调用→离开或错误映射）",
+  "what": "业务代码接进流程节点，跳过、离开节点、异常转成流程错误这些事由引擎统一做。",
+  "fixed": "先算跳过表达式，跳过则直接走；否则解析委托（开了定义信息缓存时表达式可被覆盖），按对象实现的接口分三路：ActivityBehavior 自己决定何时离开，JavaDelegate 返回后不可触发就离开，FutureJavaDelegate 异步；其他类型报错。调用都经 DelegateInterceptor。委托表达式和表达式两种写法的异常交给 ErrorPropagation 按 mapExceptions 映射成流程错误；直接持有 JavaDelegate 实例的行为类同步执行时原样抛出。",
+  "slot": "实现 JavaDelegate、FutureJavaDelegate 或 ActivityBehavior，在定义里写类名、委托表达式或表达式；声明 mapExceptions、字段注入、结果变量。",
+  "check": "运行时：解析出的对象三种接口都不是就抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    129,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    161,
+    "ActivityBehavior"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    175,
+    "JavaDelegate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    205,
+    "FlowableIllegalArgumentException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    228,
+    "handleException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskJavaDelegateActivityBehavior.java",
+    116,
+    "JavaDelegateInvocation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskExpressionActivityBehavior.java",
+    93,
+    "getValue"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "可实现的接口有三张而不是一张，引擎靠 instanceof 分路；用哪一家由每个节点的定义直接指名，没有登记册。",
+  "also": [
+   "X12/S41"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-09",
+  "name": "异步委托 FutureJavaDelegate：线程池上做，结果回命令线程收",
+  "what": "一个事务里多个耗时调用要并行，又要在原线程上改流程变量。",
+  "fixed": "节点执行时经 DelegateInterceptor 发起调用拿到 CompletableFuture，登记到议程的 future 操作；完成后成功走 afterExecution 再按是否可触发决定离开，失败走错误传播与异常映射。表达式返回 CompletableFuture 时同样处理。",
+  "slot": "实现 FutureJavaDelegate 的执行与 afterExecution；执行线程由配置的 AsyncTaskInvoker 决定。",
+  "check": "运行时：调用结果不是 CompletableFuture 抛 FlowableIllegalStateException；本层不设超时。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskFutureJavaDelegateActivityBehavior.java",
+    139,
+    "planFutureOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskFutureJavaDelegateActivityBehavior.java",
+    239,
+    "accept"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskFutureJavaDelegateActivityBehavior.java",
+    242,
+    "afterExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    197,
+    "planFutureOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskExpressionActivityBehavior.java",
+    97,
+    "planFutureOperation"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-10",
+  "name": "等待态与 trigger：节点停住，外部触发后才离开",
+  "what": "要等外部回音的节点（接收任务、可触发服务任务、用户任务）执行后停在原地，状态落库。",
+  "fixed": "执行时发起动作后不离开；之后引擎按执行号调 trigger。接收任务直接离开；可触发服务任务把信号交给业务的 trigger，新式接口可用 shouldLeave 决定继续等；用户任务在任务还没删掉时拒绝触发。",
+  "slot": "服务任务设 triggerable，并实现 TriggerableActivityBehavior 或 TriggerableJavaDelegate。",
+  "check": "运行时：用户任务被提前触发抛异常；服务任务没实现接口或未设可触发时只记日志（什么都不做）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveTaskActivityBehavior.java",
+    53,
+    "trigger"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskJavaDelegateActivityBehavior.java",
+    70,
+    "TriggerableJavaDelegate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    120,
+    "shouldLeave"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    334,
+    "UserTask should not be signalled"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskJavaDelegateActivityBehavior.java",
+    139,
+    "triggerable"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "部分",
+  "gap": "请求与回音分在两个事务里，靠执行号找回；本层没有“恰好回调一次”的标记，重复触发靠执行是否还在和版本号挡，也没有期限（要另挂定时边界事件）。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-11",
+  "name": "发送事件任务默认转成异步作业再真正发出",
+  "what": "发外部事件不能在流程事务提交前就发，免得事务回滚后消息已经出去。",
+  "fixed": "未设同步发送时只建 AsyncSendEventJobHandler 作业就返回；作业重新进入本节点（用命令属性认出），拼负载、按通道键发出，再决定离开；可触发的在首次进入时就登记回复事件订阅。",
+  "slot": "定义里设事件类型、通道键（表达式，可多个）、sendSynchronously、triggerable 与回复事件类型。",
+  "check": "运行时：找不到事件定义、没配通道键且不走系统通道，抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+    92,
+    "sendSynchronously"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+    95,
+    "AsyncSendEventJobHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+    110,
+    "sendEventOutbound"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+    164,
+    "No event definition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+    210,
+    "No channel keys"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "只服务发事件这一种延后动作，可用开关改成当场发；兑现靠持久化作业，可能重发，去重由对方负责。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-12",
+  "name": "事件等待登记：带关联键的事件订阅，事件到后撤销并离开",
+  "what": "流程实例停在节点上等某类外部事件，只让关联键对得上的那一个继续。",
+  "fixed": "进入时按事件类型、执行、租户建订阅，关联键由节点上的关联参数算出存进订阅；事件到来经 trigger：回填输出参数、删掉同类型订阅、离开。匹配事件与订阅的另一半在事件消费方（别的分区）。",
+  "slot": "定义里写事件键（可为表达式）、关联参数、输出参数。",
+  "check": "运行时：事件键算不出来抛异常；关联参数写错只会收不到，无检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveEventTaskActivityBehavior.java",
+    69,
+    "createEventSubscriptionBuilder"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveEventTaskActivityBehavior.java",
+    77,
+    "getCorrelationKey"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveEventTaskActivityBehavior.java",
+    101,
+    "deleteEventSubscription"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+    132,
+    "createEventSubscriptionBuilder"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "本分区只有登记与撤销一侧；登记的是等待中的执行而不是实现者，同一键可有多个订阅，不查重。",
+  "also": [
+   "X11/S18"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z08-13",
+  "name": "用户任务创建固定流程与 CreateUserTaskInterceptor",
+  "what": "建人工任务时各项属性、指派、候选人、到期日按固定次序算出，允许使用方在落库前改。",
+  "fixed": "从定义取出各项文本→装进 BeforeContext→调拦截器 before→逐项求表达式写入任务（到期日字符串交给按名取的业务日历）→判跳过→插入任务→指派与候选人→拦截器 after→create 任务监听器→发 TASK_CREATED→写任务号变量；跳过则删任务直接离开。",
+  "slot": "引擎配置 createUserTaskInterceptor，改 BeforeContext 里的字段；定义里写指派、候选、到期、优先级、业务日历名；挂任务监听器。",
+  "check": "运行时：到期日、优先级求值类型不对抛异常；名称、描述等表达式求值失败只记警告，用原文。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    149,
+    "getCreateUserTaskInterceptor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    150,
+    "beforeCreateUserTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    163,
+    "insertTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    172,
+    "handleAssignments"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    181,
+    "executeTaskListeners"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    256,
+    "businessCalendar"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "拦截器只有一个配置位，不是多个回调按次序改同一对象；改完没有整体统一校验，只在逐项求值时查类型。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z08-14",
+  "name": "节点属性分层取值：迁移时给的新值 > 运行期覆盖 > 流程定义",
+  "what": "不重新部署定义也能改某个节点的指派、到期、脚本、委托表达式等。",
+  "fixed": "开了定义信息缓存时按节点号取覆盖属性；用户任务各项按迁移上下文、覆盖、定义三层取第一个有的；脚本任务、服务任务、多实例完成条件只有覆盖和定义两层；覆盖值为 null 或空列表表示清空。",
+  "slot": "经动态 BPMN 接口写覆盖属性；迁移实例时在 ActivityOptions 里给新值。",
+  "check": "无：覆盖值错了到求表达式或执行脚本时才报；定义信息缓存没开时覆盖不生效。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    494,
+    "getWithNewName"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    498,
+    "getActiveValue"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    112,
+    "isEnableProcessDefinitionInfoCache"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/TaskActivityBehavior.java",
+    32,
+    "getActiveValueList"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ScriptTaskActivityBehavior.java",
+    89,
+    "overrideScript"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "层次与次序写在各个取值方法里，逐项重复；查不出某个值是哪一层定的。",
+  "also": [],
+  "refine": ""
+ }
+]

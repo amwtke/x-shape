@@ -1,0 +1,406 @@
+[
+ {
+  "id": "Z09-01",
+  "name": "错误与升级向外层作用域找捕获者（ErrorPropagation、EscalationPropagation）",
+  "what": "流程里抛出业务错误或升级时，按编码在本层、外层子流程和调用它的父流程里找边界事件或事件子流程来接手。",
+  "fixed": "先沿父执行和上级流程实例收集所有匹配编码的捕获者；当前节点上挂的优先，否则由内向外逐层找，同层里指明编码的胜过不指明的；越过调用活动时记下子流程实例。错误：删掉越过的子流程实例、派发事件、写入错误变量后触发边界事件或启动事件子流程；一个都没有就抛 BpmnError。升级：走同一套查找，没人接就什么都不做，也不在这里删子实例。错误来自监听器时不认当前节点自己的边界事件。",
+  "slot": "流程模型里在边界事件或事件子流程开始事件上声明 errorCode/escalationCode（不写即兜底），可配错误变量名和入参映射；业务代码抛 BpmnError。",
+  "check": "运行时：错误无人捕获时抛 BpmnError；找到捕获者但对不上父执行时抛 FlowableException；升级的边界执行已挂起时抛异常；升级无人捕获不报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+    82,
+    "propagateError"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+    150,
+    "matchingEvent == null"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+    312,
+    "findCatchingEventsForProcess"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+    459,
+    "selectedEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/EscalationPropagation.java",
+    60,
+    "propagateEscalation"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙是错误码，但登记表就是流程模型本身，每次现扫；同一个码要按作用域由内向外分层找，没有查重；升级无人认领时静默放过，不是统一报错。",
+  "also": [],
+  "refine": "按作用域层级就近匹配的查表：内层盖外层，指明的盖兜底的"
+ },
+ {
+  "id": "Z09-02",
+  "name": "异常到业务错误码的映射表（ErrorPropagation.mapException）",
+  "what": "把 Java 异常翻成流程能捕获的业务错误码，不用改业务代码。",
+  "fixed": "handleException 沿 cause 链找：遇到 BpmnError 直接传播；否则按行匹配类名、可选根因、是否含子类，命中的行给出错误码，没有命中用默认行；本节点的表不中，再查外层调用活动的表；都不中原异常照抛。",
+  "slot": "节点和调用活动上声明 MapExceptionEntry 行：异常类名、错误码、rootCause、andChildren；不写类名的一行是默认值。",
+  "check": "运行时：andChildren 的行类名加载不到时抛异常；没匹配上就抛原异常；类名写错且不含子类时只是永远不命中。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+    359,
+    "mapException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+    394,
+    "findMatchingExceptionMapping"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+    488,
+    "handleException"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S23",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-03",
+  "name": "补偿订阅的登记、搬移与倒序执行（ScopeUtil）",
+  "what": "已完成的活动要能事后撤销：哪些能撤记成订阅落库，抛补偿事件时倒着执行。",
+  "fixed": "子流程结束时把它名下的补偿订阅搬到一个事件作用域执行上，同时拷一份局部变量快照，并在流程实例上登记一条指向它的订阅；抛补偿时先给每条订阅备好补偿执行，再按订阅创建时间从新到旧逐个触发。",
+  "slot": "模型里给活动挂补偿边界事件和补偿处理节点；订阅随活动完成产生（产生和匹配在事件订阅一侧）。",
+  "check": "无：撤销动作写得对不对、能否重做由建模者负责。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ScopeUtil.java",
+    43,
+    "throwCompensationEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ScopeUtil.java",
+    69,
+    "getCreated"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ScopeUtil.java",
+    81,
+    "createCopyOfSubProcessExecutionForCompensation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ScopeUtil.java",
+    99,
+    "setEventScope"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "不是离开作用域时自动归还，而是显式抛补偿事件才执行；撤销清单和当时的变量快照落库，作用域结束后仍在。",
+  "also": [
+   "X15"
+  ],
+  "refine": "落库的撤销清单加现场变量快照，显式触发"
+ },
+ {
+  "id": "Z09-04",
+  "name": "按类名或委托表达式装配实现并注入字段（ClassDelegate、DelegateExpressionUtil）",
+  "what": "模型里只写类名或表达式，引擎建出或取到对象、注入配置字段、按接口类型接到节点、监听器、集合处理器上。",
+  "fixed": "类名：反射建对象，按声明用 setter 或字段注入，查类型接口；节点实现是 ActivityBehavior、JavaDelegate、FutureJavaDelegate 三种之一，分别包装，多实例节点再套一层；执行时 BpmnError 走错误传播、其它异常走映射表。表达式：求值得对象，按全局注入模式决定缺字段时报错、忽略还是不注入，再查接口。",
+  "slot": "实现任一约定接口；模型里写 class 或 delegateExpression 和字段；ClassDelegateFactory 可整个换掉。",
+  "check": "运行时：类型不对抛 FlowableIllegalArgumentException；注入的字段不存在时抛异常（委托表达式在 MIXED 模式下忽略缺字段）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ClassDelegate.java",
+    273,
+    "getActivityBehaviorInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ClassDelegate.java",
+    283,
+    "throw"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/AbstractClassDelegate.java",
+    64,
+    "instantiate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/DelegateExpressionUtil.java",
+    42,
+    "injectionMode"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ClassDelegateFactory.java",
+    22,
+    "ClassDelegateFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "类名直接反射、没有登记表也不查重；表达式那条路靠表达式求值找对象；拿到对象后按它实现的接口决定怎么用。委托表达式拿到的对象可能是共享的，实现里不要把每次不同的东西存在字段上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-05",
+  "name": "运行时覆盖优先于模型值（DynamicPropertyUtil）",
+  "what": "不重新部署就改某个节点的属性：读属性时先看运行时覆盖，没有才用模型里写的。",
+  "fixed": "覆盖里没有这个键用原值；键存在且为 null 表示清掉；否则用覆盖值。跳过表达式、服务任务类名等在读取时走这个次序。",
+  "slot": "运维通过动态修改接口写入按节点的覆盖 JSON（存取和缓存在别处）；行为类读属性时调 getActiveValue。",
+  "check": "无：覆盖值写错要到执行该节点时才暴露；功能要先开 enableProcessDefinitionInfoCache。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/DynamicPropertyUtil.java",
+    20,
+    "getActiveValue"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/DynamicPropertyUtil.java",
+    25,
+    "isNull"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/SkipExpressionUtil.java",
+    109,
+    "getActiveValue"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "只有模型值和覆盖值两层，查不出当前值是哪层定的；是否读覆盖由每个读取点自己调用。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-06",
+  "name": "节点跳过表达式与开启闸（SkipExpressionUtil）",
+  "what": "个别节点可按条件跳过，而且必须显式开启才生效。",
+  "fixed": "节点有跳过表达式或有覆盖值时，先查是否开启（覆盖里的全局开关或约定的流程变量），开启了才求值表达式；结果必须是布尔。",
+  "slot": "模型里给节点写 skipExpression；发起方设 _FLOWABLE_SKIP_EXPRESSION_ENABLED 变量；节点行为在执行前调这两个方法。",
+  "check": "运行时：开关变量或表达式结果不是布尔抛 FlowableIllegalArgumentException；没开启时静默照常执行。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/SkipExpressionUtil.java",
+    30,
+    "isSkipExpressionEnabled"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/SkipExpressionUtil.java",
+    78,
+    "shouldSkipFlowElement"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/SkipExpressionUtil.java",
+    74,
+    "throw"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S05",
+  "fit": "部分",
+  "gap": "特例是挂在节点上的一个表达式，不是按钥匙查的表。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-07",
+  "name": "执行监听器与任务监听器的挂载和通知（ListenerNotificationHelper）",
+  "what": "流程走到节点开始、结束、连线经过、任务创建完成等点时调用户挂的代码。",
+  "fixed": "按事件名过滤节点上声明的监听器，按声明顺序逐个造出实例（类、表达式、委托表达式、现成实例、脚本五种），调用前设上事件名；带 onTransaction 的不当场调，转给事务监听；监听器抛错不捕获，整个命令失败。",
+  "slot": "模型里挂 executionListener/taskListener，实现对应接口或写表达式、脚本；ListenerFactory 决定怎么造。",
+  "check": "运行时：类型不对或任务监听器的实现类型不认识时抛异常；任务监听器没写事件名抛 FlowableIllegalStateException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    49,
+    "executeExecutionListeners"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    115,
+    "executeTaskListeners"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    119,
+    "throw"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/DelegateExpressionTaskListener.java",
+    42,
+    "TaskListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-08",
+  "name": "跟着事务走的监听器（TransactionDependent*Listener）",
+  "what": "有些监听动作要等事务快提交、提交后或回滚后才做。",
+  "fixed": "走到节点时先把变量、自定义属性、节点信息拍成快照，按 before-commit、committed、rolled-back 挂到事务上下文；事务到点时另开一个 REQUIRES_NEW 事务执行监听器，拿到的只有快照和编号。",
+  "slot": "监听器上写 onTransaction，实现 TransactionDependentExecutionListener/TaskListener；可另给 CustomPropertiesResolver 在快照时算附加数据。",
+  "check": "运行时：实现没实现事务监听接口时抛异常或强转失败。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    91,
+    "planTransactionDependentExecutionListener"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    207,
+    "COMMITTED"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ExecuteExecutionListenerTransactionListener.java",
+    44,
+    "REQUIRES_NEW"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/TransactionDependentExecutionListenerExecutionScope.java",
+    22,
+    "TransactionDependentExecutionListenerExecutionScope"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": "记账时拍快照，兑现时另开事务"
+ },
+ {
+  "id": "Z09-09",
+  "name": "HTTP 任务的请求与响应处理器（DefaultBpmnHttpActivityDelegate）",
+  "what": "对外发 HTTP 前后让业务改请求、处理响应，不改节点实现。",
+  "fixed": "按节点配置造请求，交请求处理器改，再统一校验，然后执行；回来后有异常按 ignoreErrors 记到变量或抛出；否则调响应处理器再保存响应字段，BpmnError 原样往外抛。建请求、发送和状态码处置在公共层 BaseHttpActivityDelegate。",
+  "slot": "节点上配 httpRequestHandler/httpResponseHandler：类名、委托表达式或脚本。",
+  "check": "运行时：类型不对抛异常；请求不合法在发送前由 validateRequest 拦下。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/http/DefaultBpmnHttpActivityDelegate.java",
+    97,
+    "handleHttpRequest"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/http/DefaultBpmnHttpActivityDelegate.java",
+    101,
+    "validateRequest"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/http/DefaultBpmnHttpActivityDelegate.java",
+    121,
+    "isIgnoreErrors"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/http/DefaultBpmnHttpActivityDelegate.java",
+    138,
+    "handleHttpResponse"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/http/handler/ClassDelegateHttpHandler.java",
+    62,
+    "getHttpRequestHandlerInstance"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "请求和响应各只有一个处理器，没有多家按次序叠加；脚本处理器通过瞬时变量拿请求对象。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z09-10",
+  "name": "Web 服务调用的数据结构与数据关联（StructureDefinition、AbstractDataAssociation）",
+  "what": "流程变量和外部消息的参数表之间靠一套中间结构对接。",
+  "fixed": "按定义建结构实例（字段式或单值），输入关联把变量写进结构，toArray 变成调用参数，返回值 loadFrom 装回结构，输出关联再写回变量；认不出类型的输出值转成 JSON。",
+  "slot": "模型里声明数据项、消息和输入输出关联；关联实现 evaluate，结构实现 toArray/loadFrom。",
+  "check": "运行时：字段类型转换失败或值转不成 JSON 时抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/data/StructureInstance.java",
+    27,
+    "toArray"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/data/FieldBaseStructureInstance.java",
+    95,
+    "loadFrom"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/data/AbstractDataAssociation.java",
+    45,
+    "evaluate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/data/TransformationDataOutputAssociation.java",
+    61,
+    "convertValue"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "中间结构只服务 Web 服务这一种外部协议，没有多家翻译器汇到一处。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z09-11",
+  "name": "Web 服务操作的实现接口与客户端工厂（OperationImplementation、SyncWebServiceClient）",
+  "what": "调用外部 Web 服务的协议实现和流程节点隔开。",
+  "fixed": "Operation 把消息交给它的实现；WSOperation 把结构摊成参数数组，经 WSService 懒建的客户端发送（可带端点地址覆盖表），把结果装成返回消息。",
+  "slot": "实现 OperationImplementation、SyncWebServiceClient、SyncWebServiceClientFactory。",
+  "check": "运行时：工厂类按常量名反射，类不在类路径上时首次调用报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/webservice/OperationImplementation.java",
+    48,
+    "sendFor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/webservice/Operation.java",
+    54,
+    "sendFor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/webservice/WSService.java",
+    61,
+    "DEFAULT_WS_SYNC_FACTORY"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/webservice/WSOperation.java",
+    84,
+    "send"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "有接口但本范围内只有一种实现，工厂类名写成常量，没有按规则在多家里选。",
+  "also": [],
+  "refine": ""
+ }
+]

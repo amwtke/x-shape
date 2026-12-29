@@ -1,0 +1,134 @@
+{
+ "unit": "M14",
+ "searches": [
+  {
+   "re": "ThreadLocal|Assert\\.state|isSynchronizationActive|@Transactional|MANDATORY|checkThread|Holder\\b|ContextSnapshot",
+   "uncovered": 15,
+   "looked": 15,
+   "note": "ThreadLocal/Holder：命令上下文、事务上下文、当前租户、当前用户、覆盖缓存的存放处；多数只是存取，没有对场合的要求。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "(getCommandContext|getTransactionContext)\\(\\) *(==|!=) *null|commandContext *== *null",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "判空后有两类做法：抛错（惰性加载，已记 R19+1）和换一条路（取 ObjectMapper、缓存装载），后者不是前提。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "Thread\\.currentThread\\(\\)|isDaemon|getName\\(\\)\\.startsWith",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "多为线程改名、类加载器和中断处理，没有「必须在某线程上调用」的检查。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "(getCurrentTenantId|getAuthenticatedUserId)\\(\\)",
+   "uncovered": 17,
+   "looked": 17,
+   "note": "读当前用户、租户写记录；读不到照常继续，没有前提检查。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "throw new (UnsupportedOperationException|IllegalStateException)",
+   "uncovered": 23,
+   "looked": 23,
+   "note": "多为不支持的操作、参数缺失；与场合有关的是命令上下文缺失（ByteArrayRef、作业字节批删，同 R19+1）和 NonTransactionalJobHandler.execute。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "(outside|within|inside|must be|only be|cannot be)[^\"]*(command|transaction|context|thread|listener|async|lock)",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只有 JtaRetryInterceptor 的跳过日志，见 near。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "isReused|isContextReusePossible|transactionNotSupported|TransactionPropagation\\.(NOT_SUPPORTED|REQUIRES_NEW|REQUIRED)",
+   "uncovered": 13,
+   "looked": 13,
+   "note": "CommandConfig 的传播方式与上下文复用，已记 X05/S09 等；见 near。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "NoExecutionVariableScope|DefinitionVariableContainer|ReadOnlyDelegateExecution|VariableContainerWrapper",
+   "uncovered": 19,
+   "looked": 19,
+   "note": "各种受限的变量容器：定义期求值读不到执行变量；ReadOnlyDelegateExecution 已记 Z02-02。（看命中处前后几行，可疑的打开全文）"
+  },
+  {
+   "re": "isClosed\\(\\)|!\\w*[Ii]nitialized|already (been )?(started|initialized|closed)",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "引擎注册表的初始化标志和定义实体的惰性标志，不是调用前提。（看命中处前后几行，可疑的打开全文）"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z22-13",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "多库多租户时取连接的前提是线程上已设当前租户：TenantAwareDataSource.java:65-69 每次取连接问 TenantInfoHolder，没有对应数据源就抛错（租户为 null 时 ConcurrentHashMap.get 直接抛空指针），不落到默认库。声明方式只有运行期这一处，算部分。"
+  },
+  {
+   "id": "Z26-02",
+   "shape": "X14",
+   "variant": "S31",
+   "why": "处理器用实现哪个接口声明自己在事务外运行：executeNonTransactionally 的签名不带 CommandContext，普通 execute 默认抛 UnsupportedOperationException（NonTransactionalJobHandler.java:31-33），ExecuteAsyncRunnable.java:139-140 按类型分到事务外分支。只约束入口，事务外那段里调什么没人查，算部分。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/ByteArrayRef.java",
+    148,
+    "IllegalStateException"
+   ],
+   "why_not": "惰性读字节时要有命令上下文，没有则退到自带的 CommandExecutor，两样都没有才抛错；与 R19+1 是同一条约定的又一个检查点，不另立。"
+  },
+  {
+   "at": [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/AbstractJobServiceEngineEntityManager.java",
+    57,
+    "IllegalStateException"
+   ],
+   "why_not": "批删字节前要求有命令上下文，同 R19+1 的约定。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/JtaRetryInterceptor.java",
+    40,
+    "calledInsideTransaction"
+   ],
+   "why_not": "发现身在外层事务里就跳过重试直接执行，是按场合换做法，不拒绝调用，也没有留给别人填的声明。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandConfig.java",
+    31,
+    "propagation"
+   ],
+   "why_not": "事务传播方式是调用方每次传的参数，拦截器照它建事务；不是被调代码对调用场合的声明，已记 X05/S09。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    202,
+    "getTransactionContext"
+   ],
+   "why_not": "按事务时机挂监听器时直接使用事务上下文，没有专门的前提检查；时机声明已属事务后执行那一类。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveExecutionCmd.java",
+    51,
+    "isSuspended"
+   ],
+   "why_not": "执行不能是挂起状态是对数据状态的检查，不是对调用场合（事务、锁、线程、租户、阶段）的要求。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/DefaultCommandInvoker.java",
+    33,
+    "UnsupportedOperationException"
+   ],
+   "why_not": "拦截器链装配时的位置约束（命令执行器必须在末尾），只有一个固定实现受它约束。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

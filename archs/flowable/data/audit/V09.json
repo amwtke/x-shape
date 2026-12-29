@@ -1,0 +1,528 @@
+{
+ "unit": "V09",
+ "results": [
+  {
+   "id": "Z25-04",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ScriptingEngines.java:63-87 计时调用、按成败通知、监听器异常在 :90-95 只记告警；成功、失败各只有一个监听器字段（:44-45），没有登记清单和次序。回调改不了结果，问题是知情。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ScriptingEngines.java",
+     63,
+     87
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/CompositeScriptTraceListener.java",
+     29,
+     38
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/AbstractScriptEvaluator.java",
+     97,
+     105
+    ]
+   }
+  },
+  {
+   "id": "Z27-24",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "AcquireAsyncJobsDueRunnable.java:152-204 调六个回调；AcquireTimerLifecycleListener.java:20-26 只有四个方法，没有拒收和乐观锁冲突。两处缺省都是空实现，抛错没有专门隔离。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireAsyncJobsDueRunnable.java",
+     150,
+     172
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireAsyncJobsDueLifecycleListener.java",
+     18,
+     32
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "取数任务在固定点调用监听器：异步作业这一套是开始、取到、拒收、乐观锁冲突、结束、开始睡六个；定时作业这一套只有开始、取到、结束、开始睡四个。没给监听器就用空实现。"
+   }
+  },
+  {
+   "id": "Z27-25",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ExecuteAsyncRunnable.java:92-99 create/start/stop，:132 执行范围、:241 锁范围用 try-with-resources，:163/:169/:252 报错。提供者只有一个位置，回调只观测、改不了执行，不是套层。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+     89,
+     101
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/JobExecutionObservation.java",
+     18,
+     38
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-08",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S22",
+   "fit": "部分",
+   "why": "DebugContinueProcessOperation.java:47-52 由框架按 isBreakpoint 的结论决定往不往下走，:55-73 建断点作业并挪进挂起表。只有一个检查者、没有合并规则；DebugFlowableEngineAgendaFactory.java:24-30 不换上就完全不问。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DebugContinueProcessOperation.java",
+     46,
+     74
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DebugFlowableEngineAgendaFactory.java",
+     20,
+     32
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z06-12",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "部分",
+   "why": "ServiceTaskJavaDelegateActivityBehavior.java:116 经拦截器，拦截器可以不调 proceed，是包住调用。但 ClassDelegate.java:197 直接调自定义 ActivityBehavior，ExecuteExecutionListenerTransactionListener.java:48 直接 notify，并非用户代码都走这个入口。只有一个拦截器位。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskJavaDelegateActivityBehavior.java",
+     108,
+     122
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delegate/invocation/JavaDelegateInvocation.java",
+     28,
+     41
+    ],
+    "check": null
+   },
+   "fix": {
+    "what": "执行监听器、任务监听器、JavaDelegate、表达式等用户代码经同一个拦截器调用，使用者可以在一处插入审计、权限、计时等处理。",
+    "check": "编译器管子类方法；调用点是否经过拦截器没有检查，仅约定：直接实现 ActivityBehavior 的委托类由 ClassDelegate 直接调用，挂在事务阶段上的监听器也直接调 notify。自定义拦截器不调 proceed 则用户代码不执行。"
+   }
+  },
+  {
+   "id": "Z22-01",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S41",
+   "fit": "贴合",
+   "why": "CommandExecutorImpl.java:56 从链头进，AbstractEngineConfiguration.java:549-561 拼链、:616-623 串 next，DefaultCommandInvoker.java:33 拒绝接下一层。:591-593 默认层末尾还接引擎附加层（ProcessEngineConfigurationImpl.java:1040 返回 BpmnOverrideContextInterceptor），原文漏了。Z21-09 就是 initCommandInterceptors 本身。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     549,
+     561
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/LogInterceptor.java",
+     26,
+     41
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     614,
+     624
+    ]
+   },
+   "fix": {
+    "fixed": "execute(config, command) 从链头进入；每层自己决定何时调 next；链在启动时按「自定义前置、默认层、自定义后置、调用器」拼好，调用器固定在末尾并直接调 command.execute。不传 config 时用默认 CommandConfig（可复用上下文、REQUIRED）。默认层依次是日志、（CockroachDB 时）重试、事务、命令上下文、事务上下文，再接各引擎的附加层（流程引擎是 BpmnOverrideContextInterceptor）。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z02-07",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "UserTaskActivityBehavior.java:145-158 填 BeforeContext、调 before、读回求值，:175-177 调 after；ExternalWorkerTaskActivityBehavior.java:70-135、ProcessInstanceHelper.java:215-296 同样。回调后没有统一校验，每种一个位置。Z08-13 是同一个方法里的同一段。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+     149,
+     161
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/StartProcessInstanceInterceptor.java",
+     15,
+     24
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z05-01",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "ExecutionQueryImpl.java:1048-1077 查前调 before、本地化后调 after，:1036-1037 计数只调 before；ProcessInstanceQueryImpl.java:1035-1067、HistoricProcessInstanceQueryImpl.java:1146-1191 同形。对象由调用方建、无校验。Z02-10 是这三对接口和调用点本身。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ExecutionQueryImpl.java",
+     1044,
+     1080
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/ProcessInstanceQueryInterceptor.java",
+     18,
+     25
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z09-09",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S43",
+   "fit": "贴合",
+   "why": "DefaultBpmnHttpActivityDelegate.java:97 请求处理器改框架按节点配置造好的请求，:101 统一校验后才执行；BaseHttpActivityDelegate.java:240-258 校验方法和 URL；响应处理器在 :135-139。处理器类型不对在 ClassDelegateHttpHandler.java:67 抛异常。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/http/DefaultBpmnHttpActivityDelegate.java",
+     94,
+     110
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/http/handler/ClassDelegateHttpHandler.java",
+     49,
+     62
+    ],
+    "check": [
+     "modules/flowable-http-common/src/main/java/org/flowable/http/common/impl/BaseHttpActivityDelegate.java",
+     240,
+     258
+    ]
+   }
+  },
+  {
+   "id": "Z21-04",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "AbstractServiceConfiguration.java:94-114 按 getPriority 排序调 beforeInit、afterInit，改同一个对象；JobServiceConfiguration.java:142-151 的 init 在 configuratorsAfterInit 后直接结束，没有统一校验。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractServiceConfiguration.java",
+     94,
+     114
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/ServiceConfigurator.java",
+     19,
+     44
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-15",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "AbstractEngineConfiguration.java:970-979 按清单顺序回调别名和处理器配置器，:981-982 才解析映射文件；AbstractEngineConfigurator.java:55-72 把它们加进宿主配置。回调后没有校验。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     968,
+     983
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfigurator.java",
+     132,
+     143
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z26-03",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "JobProcessorUtil.java:32-47 按列表次序调 process、不拦异常；JobServiceConfiguration.java:545、:554 两个列表都包成不可改；调用点 DefaultJobManager.java:89、:329、:650、TimerJobSchedulerImpl.java:64、ExecuteAsyncRunnable.java:182。改完不校验。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/util/JobProcessorUtil.java",
+     30,
+     48
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobProcessor.java",
+     22,
+     31
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z27-03",
+   "verdict": "fix",
+   "shape": "X13",
+   "variant": "S27",
+   "fit": "部分",
+   "why": "AcquireAsyncJobsDueRunnable.java:151-199 按队列剩余容量决定取多少和睡多久。开了全局取数锁时，:127-131 把返回的 0 换成锁轮询间隔，原文「取满不睡」只在没开全局锁时成立。只有一条线，定时醒来。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireAsyncJobsDueRunnable.java",
+     150,
+     172
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireAsyncJobsDueRunnable.java",
+     174,
+     200
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "看线程池队列剩余容量；为 0 就睡 5 秒；否则取 min(容量, 每次上限 512) 条并认领，逐条投给执行器；有被拒收的睡队列满时长；取满不睡（开了全局取数锁时改睡一个锁轮询间隔）；否则睡默认 10 秒。乐观锁冲突（整批认领失败）和其他异常都记日志后睡默认时长，循环不退出。"
+   }
+  },
+  {
+   "id": "Z12-08",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "S48",
+   "fit": "部分",
+   "why": "ClaimTaskCmd.java:56-61 办理人是别人就抛 FlowableTaskAlreadyClaimedException，:64-69 为空才写入，:74-95 传 null 退回；挂起检查在 NeedsActiveTaskCmd.java:60-62。是 N=1 的独占归属，没有自动归还和期限。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+     50,
+     73
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+     75,
+     97
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveTaskCmd.java",
+     52,
+     65
+    ]
+   }
+  },
+  {
+   "id": "Z22-12",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "S48",
+   "fit": "贴合",
+   "why": "LockCmd.java:71-97 无行插入、空值写入、超时限强占；LockManagerImpl.java:69-86 限时轮询、:143-150 finally 释放，:105-124 冲突算没抢到。并进来的建表升级（ProcessDbSchemaManager.java:92、:166/:235）和全局取作业锁都是同一个 LockManager 的调用点。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/lock/LockManagerImpl.java",
+     69,
+     87
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+     87,
+     99
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cmd/ReleaseLockCmd.java",
+     36,
+     49
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z22-17",
+   "verdict": "move",
+   "shape": "X13",
+   "variant": "S27",
+   "fit": "部分",
+   "why": "DefaultAsyncTaskInvoker.java:39-49 拒收后在当前线程 call()，没有拒绝、没有等待，也不限同时在做的个数；上限是 DefaultAsyncTaskExecutor.java:133 的有界队列。积压满了让生产者自己干，是 S27 固定流程第 5 步的节流方式；S48 要求占不到就不做事，与此相反。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskInvoker.java",
+     37,
+     51
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskExecutor.java",
+     129,
+     149
+    ],
+    "check": null
+   },
+   "fix": {
+    "gap": "只有「队列满」一条线：满了提交方自己同步做，队列一有空位就又能提交，没有恢复线、没有被叫起来的后台工作者，也没有水位配置和顺序校验。"
+   }
+  },
+  {
+   "id": "Z27-08",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "S48",
+   "fit": "部分",
+   "why": "DefaultAsyncJobExecutor.java:69-79 接 RejectedExecutionException，发事件、:98-105 另起事务 unacquire、返回 false；AcquireAsyncJobsDueRunnable.java:191-196 计数并睡。占不到就退掉认领、这条路不归还；名额由线程池管。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultAsyncJobExecutor.java",
+     67,
+     80
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultAsyncJobExecutor.java",
+     82,
+     106
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireAsyncJobsDueRunnable.java",
+     188,
+     197
+    ]
+   }
+  },
+  {
+   "id": "Z27-14",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "S48",
+   "fit": "贴合",
+   "why": "ExecuteAsyncRunnable.java:115-122 排他作业先锁、:244-254 锁不到退回；MybatisExecutionDataManager.java:310-311 影响 0 行抛乐观锁异常；Execution.xml:287 带过期条件。并进来的几条都是 lockJobScope 到这条更新语句的同一调用链。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+     113,
+     128
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+     184,
+     216
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+     302,
+     313
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "R18+1",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "S49",
+   "fit": "部分",
+   "why": "AbstractDataManager.java:301-304 按 1000 切段，AbstractQuery.java:103-105 同；DbSqlSession.java:559-573 按上限分段批量插入。超了是拆开做，不报错，靠各调用处自己切。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractDataManager.java",
+     301,
+     318
+    ],
+    "slot": [
+     "modules/flowable-identitylink-service/src/main/java/org/flowable/identitylink/service/impl/persistence/entity/data/impl/MybatisIdentityLinkDataManager.java",
+     229,
+     236
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-10",
+   "verdict": "ok",
+   "shape": "X13",
+   "variant": "S49",
+   "fit": "部分",
+   "why": "StringType.java:59、ByteArrayType.java:62、LongStringType.java:49、JsonType.java:130 写值时调 verifyLength；MaxAllowedLengthVariableVerifier.java:29-31 拒绝非正上限、:37 超限抛错；AbstractEngineConfiguration.java:409 缺省不限。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-variable-service/src/main/java/org/flowable/variable/service/impl/types/StringType.java",
+     54,
+     62
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/variable/MaxAllowedLengthVariableVerifier.java",
+     35,
+     55
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/variable/MaxAllowedLengthVariableVerifier.java",
+     28,
+     36
+    ]
+   }
+  },
+  {
+   "id": "R19+1",
+   "verdict": "ok",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "CommandContextInterceptor.java:103 压上下文、:121 弹出；ExecutionEntityImpl.java:936-938 和 ProcessDefinitionUtil.java:82-83 为空即抛。只有个别入口断言，没有可供工具核对的声明。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContextInterceptor.java",
+     97,
+     123
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessDefinitionUtil.java",
+     81,
+     94
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+     933,
+     943
+    ]
+   }
+  },
+  {
+   "id": "Z28-02",
+   "verdict": "fix",
+   "shape": "X14",
+   "variant": "S31",
+   "fit": "部分",
+   "why": "AcquireTimerJobsWithGlobalAcquireLockCmd.java:52-53 批量写锁；MybatisJobDataManager.java:137-142 走 bulkUpdateEntities，按 1000 切段，不一定一条语句；UnacquireAllExternalWorkerJobsForWorkerCmd.java:62 不持全局锁也用同一方法（清锁）。前提没有声明和断言。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsWithGlobalAcquireLockCmd.java",
+     40,
+     58
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/JobInfoEntityManager.java",
+     57,
+     66
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "查出作业后按 ID in (...) 批量写持有者和过期时间（每 1000 条一句），不带版本号条件。取作业用的两个命令以调用者已经拿到全局取作业锁为前提（拿锁的代码在取作业线程里，别的分区）。",
+    "slot": "取作业线程按是否开全局锁决定用哪个命令；各作业实体管理器提供 bulkUpdateJobLockWithoutRevisionCheck。释放某个外部工作者名下全部作业的命令也用这个方法清锁，那条路径不拿全局锁。"
+   }
+  }
+ ]
+}

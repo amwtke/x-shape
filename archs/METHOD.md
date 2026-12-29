@@ -151,7 +151,7 @@ python3 -I tools/arch_view.py 文件...         # 去注释全文，保留原始
    - **边界情况**：空输入、重复、并发、结果不明、上限、长时间运行，逐条写骨架怎么处理
    - **和规格卡不一样的地方**：每条都说业务代码听谁的
 
-源码块上方紧挨一行 `<!-- src: 路径:起-止 -->`，块内逐字，每块不超过 45 行；骨架上方是一行 `<!-- skel -->`。用 `tools/excerpt_check.py` 核对源码块，用 `tools/arch_skel.py` 编译骨架并查规则落点。
+源码块上方紧挨一行 `<!-- src: 路径:起-止 -->`，块内逐字，每块不超过 45 行；骨架上方是一行 `<!-- skel -->`；一块写不下、接着写的另一个文件用 `<!-- skel+ -->`，和前一块一起编译。用 `tools/excerpt_check.py` 核对源码块，用 `tools/arch_skel.py` 编译骨架并查规则落点。
 
 说明文字用大白话中文，短句。不写没核实的话；推断要标明是推断。
 
@@ -161,7 +161,7 @@ python3 -I tools/arch_view.py 文件...         # 去注释全文，保留原始
 
 ## 第四步：第二遍复核
 
-第一遍的归类和说明文字只有一位复核者看过，出错的不少。第二遍换人再查三样，任务书见 [AUDIT_TASK.md](AUDIT_TASK.md)，单元由 `tools/arch_audit.py units` 切出来，结果在 `data/audit/`。
+第一遍的归类和说明文字只有一位复核者看过，出错的不少。第二遍换人再查三样，任务书见 [AUDIT_TASK.md](AUDIT_TASK.md)，单元由 `tools/arch_audit.py units` 切出来，结果在 `data/audit/`。切单元时脚本同时把当时的 `final.json` 存成 `data/audit/base.json`：复核的人是对着这一份写判定的，之后 `final.json` 会被复核结果改掉，`arch_audit.py check` 要拿这一份来比。
 
 | 单元 | 查什么 | 产出 |
 |---|---|---|

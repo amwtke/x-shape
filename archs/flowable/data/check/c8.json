@@ -1,0 +1,90 @@
+{
+ "pages": [
+  {
+   "page": "x16/S37-claim-with-expiry-and-reset.md",
+   "claims": 26,
+   "wrong": [
+    {
+     "was": "停机时先停取和执行，再归还自己名下的锁",
+     "now": "只关自建线程池、限时等待；归还只查异步作业表，定时和外部工作者表不归还",
+     "proof": "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/UnacquireOwnedJobsCmd.java:43-60；modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultAsyncJobExecutor.java:156-161"
+    },
+    {
+     "was": "作业行已被别人改过或删掉时删到 0 行",
+     "now": "本次读到之后被改过或删掉时；并补：执行前重取不核对持有者",
+     "proof": "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExecuteAsyncRunnableJobCmd.java:73-88"
+    }
+   ],
+   "skel": [
+    "判过停手后迟到的续约能让租约复活：alive 改成一次判死，renewAll 先判",
+    "处理器抛 Error 时租约不摘、被一直续约：finally 里摘",
+    "停机和取作业不互斥（500 次里 282 次留下没人做的已取行）：acquire 与置 stopping 互斥",
+    "13 个用例通过；补边界两句和「不续约时启动检查」的说明"
+   ],
+   "unsure": [
+    "规则 3 的启动检查是常量，没有跑到报错分支"
+   ]
+  },
+  {
+   "page": "x16/S36-deadline-on-waiting-step.md",
+   "claims": 20,
+   "wrong": [
+    {
+     "was": "规则 2：办理改到 0 行就什么都不做",
+     "now": "办理要重读，仍在待办就再改",
+     "proof": "骨架并发实测：1000 次里 61 次待办单子回绝办理人"
+    },
+    {
+     "was": "规则 8：首期限+各次再等+扫描间隔",
+     "now": "每次到点都要加扫描间隔和处置时限",
+     "proof": "骨架 scan/fire 的流程"
+    },
+    {
+     "was": "（漏写）到点处置失败",
+     "now": "按重试次数重试，用完进死信",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java:100-110"
+    }
+   ],
+   "skel": [
+    "approve 改成重读循环",
+    "固定 4 线程池被挂住的处置占满后，后面的处置没跑就超时：换虚拟线程",
+    "一张单查上级抛异常会中断整轮扫描：逐单捕获；收尾异常记日志",
+    "启动检查按新规则 8；调度间隔用毫秒",
+    "20 个用例通过"
+   ],
+   "unsure": [
+    "真表事务没跑"
+   ]
+  },
+  {
+   "page": "x16/S56-result-only-from-current-holder.md",
+   "claims": 16,
+   "wrong": [
+    {
+     "was": "名字对不上抛 FlowableIllegalArgumentException（未限定操作）",
+     "now": "限定为交结果时",
+     "proof": "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/UnacquireExternalWorkerJobCmd.java:52-55"
+    }
+   ],
+   "skel": [
+    "提醒只排不取、没有调用方：加 takeDue 和 Dispatcher.remind，发前比号",
+    "21 个用例通过，原有规则没有跑出问题"
+   ],
+   "unsure": [
+    "真表条件更新没跑"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "审批 3 天没人办转给上级 → 停在一步等人办，对",
+   "三台机器抢打款待办、死机要有人接 → 取活写过期放回，对",
+   "外包超时收回后晚到结果要拒 → 交结果只认当前持有者，对",
+   "认领审批单 90 秒没动静释放 → 定时巡检，对",
+   "认领后 2 天没办完退回公共池（易错） → 巡检行的 not 指向等人办那行，对",
+   "付款回调和超时同时到只算一个 → 到点主动出面，对"
+  ],
+  "moved": [],
+  "reworded": []
+ }
+}

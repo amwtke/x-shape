@@ -1,0 +1,75 @@
+{
+ "shape": "X16",
+ "verdicts": [
+  {
+   "id": "Z07-02",
+   "verdict": "keep",
+   "variant": "S36",
+   "fit": "部分",
+   "gap": "到期处置是建模者画的出线，不返回「已处理、再等等、放弃」这类结果；打断与否是定义期写死的；周期定时的重复次数和总时限可以不给，处置本身没有时限。",
+   "why": "BoundaryTimerEventActivityBehavior.java:48-53 进入时建定时作业；TriggerTimerEventJobHandler.java:40-41 到点只排一个触发执行；宿主先完成时 ExecutionEntityManagerImpl.java:1014-1020 把定时作业和可执行作业删掉。登记、框架计时、撤销、只认一个都在，缺的是规格卡第 5、6 步的回调结果和 R7 的上限；X16 页对回调不返回值的实例也记为部分满足。"
+  },
+  {
+   "id": "Z27-10",
+   "verdict": "keep",
+   "variant": "S37",
+   "fit": "部分",
+   "gap": "整条是一次性锁租约：认领时写持有者和过期时刻，不续约；持有者一侧没有到期停手；复位线程定期查过期行并放回，不扣重试次数。",
+   "why": "合并后的整条：认领写锁（AcquireJobsCmd.java 的 lockJob、DefaultJobManager.java:686-691），ResetExpiredJobsRunnable.java:66-86 每分钟一轮、FindExpiredJobsCmd 按 LOCK_EXP_TIME_ 小于当前时刻查、ResetExpiredJobsCmd 逐条 unacquire。和 S37 卡对不上处：①第 2 步和必填的续约方式整个没有，被盯的一方不刷新任何记号（R2）；②过期时刻由持有者用自己的钟和配置算好写进库，检查者拿另一节点的钟比（R1、R4 要框架自己的记号和时钟）；③锁时长默认 1 小时（AsyncJobExecutorConfiguration.java:99-104），是否长过单件执行时间无人检查，R8 的式子只讲丢几次上报，套不上；④持有者不按时限自停（R13、硬规则 10），过期后两边可能同时做，执行和落账不比持有者，只靠作业行 REV_ 让后提交的一方失败（Job.xml 的 deleteJob），已发出的外部动作挡不住。处置固定为放回（合 R7）。"
+  },
+  {
+   "id": "Z27-04",
+   "verdict": "merge",
+   "into": "Z27-10",
+   "why": "同一条租约的登记与归还两步：写 lockOwner 和过期时刻（DefaultJobManager.java:686）、unacquire 清掉（:342），被复位线程直接调用；单独看没有检查者，够不上 S37。"
+  },
+  {
+   "id": "Z28-01",
+   "verdict": "merge",
+   "into": "Z27-10",
+   "why": "认领命令就是租约登记，和 Z27-04 落在同一行（AcquireJobsCmd 的 setLockOwner）；定时器与外部工作者的认领（AcquireExternalWorkerJobsCmd.java:93-99）是同一写法。"
+  },
+  {
+   "id": "Z28-03",
+   "verdict": "merge",
+   "into": "Z27-10",
+   "why": "查过期和复位语句就是 ResetExpiredJobsRunnable 那一轮里调的两步（FindExpiredJobsCmd.java:44），同一段流程。"
+  },
+  {
+   "id": "Z28-04",
+   "verdict": "merge",
+   "into": "Z27-10",
+   "why": "主动归还是同一把锁的提前释放：UnacquireOwnedJobsCmd 调同一个 unacquire，UnlockTimerJobsCmd 和外部工作者归还清同两个字段，没有自己的计时和处置。启动停机归还那一面另有 Z27-11。"
+  },
+  {
+   "id": "Z12-13",
+   "verdict": "merge",
+   "into": "Z11-13",
+   "why": "ClearProcessInstanceLockTimesCmd 在主单租户路径只从 ProcessEngineConfigurationImpl.java:2616 的关闭钩子调，Z11-13 记的就是这段引擎关闭归还占用；清的是流程实例独占锁（Execution.xml:298-304），不是作业租约，没有期限检查。"
+  },
+  {
+   "id": "Z12-03",
+   "verdict": "keep",
+   "variant": "S56",
+   "fit": "部分",
+   "gap": "比的是持有者名字，不是每次换人都变大的号；工作者只带名字，同名再次认领后旧请求照样通过；拒绝用通用的参数异常，也不告诉对方别再试。",
+   "why": "AbstractExternalWorkerJobCmd.java:46-60 是 final 模板，:90 只比 lockOwner，不看过期时刻。和 S56 卡对照：复位把 lockOwner 清空后旧名字被拒，合 R19；过期但还没复位时仍认，卡上也允许；比名字和改行虽是两步，但搬走或改作业时带 REV_ 条件（ExternalWorkerJob.xml 的 deleteJob、updateJob），中间换了人会整笔回滚，R5 的效果达到。对不上的是 R1（名字可复用）、R17（号没在认领时绑定给这件活）、R6 的专门错误、R8 仅约定。卡的设计旋钮把「身份名单」列为号的一种，所以算部分而不是 OUT。"
+  },
+  {
+   "id": "Z28-05",
+   "verdict": "merge",
+   "into": "Z12-03",
+   "why": "作业服务里同名基类（job-service 的 AbstractExternalWorkerJobCmd.java:41-78）和引擎那份是同一流程的两份代码：取作业、比 lockOwner、runJobLogic、放排他锁；引擎的多一道 BPMN 作用域检查。引擎的 Complete 继承的是引擎那份，作业服务这份在本范围内的子类是 ExternalWorkerJobFailCmd。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "五个模块 src/main/java 搜 [Hh]eart[Bb]eat|keepAlive|renew|[Ll]ease：50 行 21 个文件；命中是线程池 keepAlive、锁的释放和版权说明，没有续约或探活。",
+  "搜 lockOwner|lockTime|LOCK_EXP：327 行 55 个文件；作业锁归 Z27-10，流程实例锁归 Z17-01、Z11-06，看过 DeleteJobCmd.java:91（拒删被锁作业，属同一租约）、BpmnEventRegistryEventConsumer（用命名锁，属 Z21-08）。外部工作者没有延长锁的命令。",
+  "搜 [Tt]imeout|[Dd]eadline：74 行 15 个文件；AbstractAgenda 与 WaitForAny 的最长等待归 Z22-10，数据源超时是配参数，ExternalWorkerJobFailCmd 的 retryTimeout 是延后重试，都不另立。",
+  "搜 [Ee]poch|[Gg]eneration|[Ff]encing|[Ss]tale|[Oo]utdated：3 行，均无关。另看 ExecuteAsyncRunnableJobCmd：执行前按 ID 重取、没了就跳过，是作业执行流程的一步，不带号，不单列。",
+  "搜 带时限的 get/await/wait/tryLock：8 行 5 个文件，都是线程池关闭和三个轮询线程的睡眠。",
+  "定时器类期限：边界定时（Z07-02）、事件网关（Z07-05）、事件子流程定时（Z20-07）共用 TimerUtil，不另立。账本记 none:UTIL/GLUE/BASE/ALG 的 101 个文件按持有者、锁时刻、超时、期限、代次等词搜正文：只命中三个无版本号实体基类，打开过，不是。"
+ ],
+ "refinements": []
+}

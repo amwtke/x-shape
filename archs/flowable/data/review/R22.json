@@ -1,0 +1,133 @@
+{
+ "shape": "X17",
+ "verdicts": [
+  {
+   "id": "Z15-09",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "gap": "同一键没有单飞：并发未命中各自重跑部署器；没有填充时限，不记「没有」。填充靠重跑整套部署器，部署器须按 isNew 不写库，无人检查。",
+   "why": "DeploymentManager.java:121-137 查缓存、未命中置 new=false（129）重跑部署器（130）、取不到抛异常（134）；BpmnDeployer.java 只在 isNew 时定版本落库，否则抄回库里字段，CachingAndArtifactsManager.java:53 写缓存。固定流程和扩展点（部署器列表）都在，缺的是单飞。"
+  },
+  {
+   "id": "Z10-08",
+   "verdict": "merge",
+   "into": "Z15-09",
+   "why": "同一段回填流程的部署器一端：DeploymentManager.java:129-130 调进 BpmnDeployer 的非新部署分支，再由 CachingAndArtifactsManager.java:53 写缓存。"
+  },
+  {
+   "id": "Z23-14",
+   "verdict": "merge",
+   "into": "Z15-09",
+   "why": "DefaultDeploymentCache.java:44-58 只是按访问序淘汰的容器，查、填、清都在 DeploymentManager.java:121-137 和 220-225，是同一机制的存放处。"
+  },
+  {
+   "id": "Z20-13",
+   "verdict": "merge",
+   "into": "Z15-09",
+   "why": "ProcessDefinitionUtil.getProcess、getBpmnModel 只是调 DeploymentManager.resolveProcessDefinition 的入口；另有 isProcessDefinitionSuspended 直读库，作为访问规矩并入：可变的挂起状态不取缓存值。"
+  },
+  {
+   "id": "Z15-06",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "gap": "填充函数写死在各访问器里，没有业务可填的位置；缓存寿命就是实体所在的一次命令，没有单飞和失效问题。",
+   "why": "ExecutionEntityImpl.java ensureProcessInstanceInitialized、ensureParentInitialized 是字段为空且有外键才经管理器 findById 并记住；ExecutionEntityManagerImpl.java:153 processExecutionTree 整树回填接线。与 Z23-04、Z17-02 各有各的代码，不合并。"
+  },
+  {
+   "id": "Z17-02",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "gap": "缓存只活一次命令、单线程；按整棵树预取而不是按键单飞填充；随会话结束丢弃，没有单独失效。匹配器与 SQL 条件一致只靠约定。",
+   "why": "MybatisExecutionDataManager.java:103-133 开关和定义标记都开、缓存里没有时一条 selectExecutionsWithSameRootProcessInstanceId 装整树，之后 findXxx 走 getListFromCache 配匹配器。"
+  },
+  {
+   "id": "Z23-04",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "gap": "只在一条命令、一个线程里有效，没有并发单飞，不记「没有」，没有失效通知，靠命令结束整体丢弃。",
+   "why": "DbSqlSession.java selectById 先 entityCache.findInCache，未命中按实体的 select 语句查库后 put；cacheLoadOrStore 让缓存对象盖过新读到的行；EntityCacheImpl.java:45-62 按类和 id 查。"
+  },
+  {
+   "id": "Z24-04",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "gap": "并发未命中各自解析（无单飞）；结果只取决于文本，没有作废一环；配错或不配缓存没有检查。",
+   "why": "DefaultExpressionManager.java createExpression：长度不超限先 expressionCache.get，未命中解析、createJuelExpression（protected 可覆盖）、add；引擎配置 ProcessEngineConfigurationImpl.java:2317 装上限 4096 的 DefaultDeploymentCache。"
+  },
+  {
+   "id": "Z25-05",
+   "verdict": "keep",
+   "variant": "S38",
+   "fit": "部分",
+   "gap": "填充固定是 ScriptEngineManager 按名字取，实现者只能经另一张登记表放工厂；只有声明了 THREADING 的引擎才进缓存；缓存没有失效入口。",
+   "why": "JSR223FlowableScriptEngine.java:68-97 查缓存、锁 scriptEngineManager 后再查一次、取引擎、THREADING 非空才 put，取不到抛异常。有单飞（本单元唯一一条），但缓存自己没有可填的填充函数。"
+  },
+  {
+   "id": "Z15-13",
+   "verdict": "keep",
+   "variant": "S39",
+   "fit": "部分",
+   "gap": "持有者不登记依赖和失效回调，改源头没有统一入口，每个命令自己记得 remove；只作用于本节点。",
+   "why": "AbstractSetProcessDefinitionStateCmd.java:184、SetProcessDefinitionCategoryCmd.java:70、ChangeDeploymentTenantIdCmd.java:116-120、DeploymentManager.java:220-225 各自在改库后只摘不重建，下次走 resolveProcessDefinition 回填；没有任何登记表。"
+  },
+  {
+   "id": "Z16-05",
+   "verdict": "keep",
+   "variant": "S40",
+   "fit": "部分",
+   "gap": "版本比对和重取写死在 ProcessDefinitionInfoCache 里，业务只写数据，没有版本来源、重新获取这两个扩展点（只能整个换缓存实现）。",
+   "why": "ProcessDefinitionInfoCache.java:139-154 每次 get 查信息行、REV_ 不同才重读 JSON、行没了清空；写端 ProcessDefinitionInfoEntityManagerImpl.java:53-63 走 update（DbSqlSession.java:106 不存快照、必写），ProcessDefinitionInfo.xml:41 起带旧 REV_ 条件加一。固定流程和规则齐，扩展点缺，与本单元其它条目按同一尺度判部分。"
+  },
+  {
+   "id": "Z15-10",
+   "verdict": "merge",
+   "into": "Z16-05",
+   "why": "同一套版本号机制的读端：Z16-05 的锚点已含 ProcessDefinitionInfoCache.java:140。合并后读端事实（缓存可限条数按访问序淘汰，66 行）一并保留。"
+  },
+  {
+   "id": "Z20-12",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "CountingEntityUtil.java:57-99 是写方在同一事务里给父行的计数列加减，计数是落库的冗余列，不填充、不作废、不比版本，S38、S39、S40 三样都对不上；也没有扩展点，漏调无检查。开关核对见 ValidateExecutionRelatedEntityCountCfgCmd.java:74-80。只有一个框架的内部优化，不够立新构形。"
+  },
+  {
+   "id": "Z11-07",
+   "verdict": "drop",
+   "why": "DefaultInternalJobManager.java:112-200 里的作业计数加减与 Z20-12 是同一套关联行计数（同一个 isExecutionRelatedEntityCountEnabled 开关），随 Z20-12 不进本构形；同处的带租户号、宿主没了返回 false 不插只是作业插入前的守卫，不是缓存。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围是 zones.json 列的五个模块 src/main/java（不含内嵌 JUEL、javax.el）。ConcurrentHashMap|WeakHashMap|SoftReference|WeakReference|synchronizedMap：命中 8 个文件，缓存类的已有条目（定义信息缓存、两个部署缓存），其余是登记表、按租户实例，不算。",
+  "带 cache 名的字段和 cachedXxx 变量：命中的有实体缓存（Z23-04）、部署缓存回填（Z15-09）、表达式缓存（Z24-04）、历史变量值按实体记一次（HistoricDetailVariableInstanceUpdateEntityImpl.java:57，单实体惰性字段，归 Z16-03/04，不另立）、FunctionDelegatesFlowableFunctionResolver.java:29 的方法查找记忆（单个小记忆表，归 Z24-06）、DbSqlSessionFactory.getStatement 语句名记忆（字符串拼接，不算），三处正文都打开看过。",
+  "refresh|reload|invalidate|evict|clearCache|resetCache|forceRefresh 方法调用：0 命中。computeIfAbsent|putIfAbsent：除变量和迁移映射分组外只剩测试扩展 3 处，不算。getRevision 比较：3 处，只有 ProcessDefinitionInfoCache.java:140 是用时校验。",
+  "缓存 remove/clear 调用点全仓搜索（限定五模块看 flowable-engine 6 处命令与 DeploymentManager），都归 Z15-13。BpmnOverrideContext.java:71-99 的线程本地覆盖节点是定义信息缓存的命令内读端，归 Z06-13（X03），不另立。",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 101 个文件，按 cache|cached|版本比较|lastModified|ConcurrentHashMap|空则赋值 搜正文，命中 8 个，逐个打开命中处：ExecutionTreeUtil、三个 Builder、BpmnLoggingSessionUtil（判空与集合初始化）、Identity（单例）、ByteArrayRef（二进制内容惰性取，单对象字段）、CommandContextUtil（取 EntityCache 会话），没有新机制。"
+ ],
+ "refinements": [
+  {
+   "variant": "S38",
+   "name": "工作单元内的对象表（随命令丢弃）",
+   "rule": "缓存寿命是不是一次命令、单线程？是则不需要单飞和失效，只要求同一对象只有一份",
+   "ids": [
+    "Z23-04",
+    "Z17-02",
+    "Z15-06"
+   ]
+  },
+  {
+   "variant": "S38",
+   "name": "纯函数结果记忆（不作废）",
+   "rule": "结果是否只由键决定、源头不会变？是则只有未命中填充和容量上限，没有失效一环",
+   "ids": [
+    "Z24-04",
+    "Z25-05"
+   ]
+  }
+ ]
+}

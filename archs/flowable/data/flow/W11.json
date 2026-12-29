@@ -1,0 +1,797 @@
+{
+ "unit": "W11",
+ "results": [
+  {
+   "id": "Z05-03",
+   "steps": [
+    {
+     "ring": "期望存在哪",
+     "say": "期望没有单独的清单：先删实例，之后以历史实例表里还剩谁为准。三条命令各开一个新事务，依次提交。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoricProcessInstanceQueryImpl.java",
+      1260,
+      1267
+     ]
+    },
+    {
+     "ring": "读现状",
+     "say": "第二条命令不接收任何编号，直接让任务和活动两类记录各自去库里找所属实例已不存在的行。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteTaskAndActivityDataOfRemovedHistoricProcessInstancesCmd.java",
+      29,
+      35
+     ]
+    },
+    {
+     "ring": "算差并只做差的部分",
+     "say": "以活动记录为例：一条 SQL 同时算差和删除，只删实例编号非空、且实例表里查不到的行。",
+     "cite": [
+      "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/HistoricActivityInstance.xml",
+      287,
+      290
+     ]
+    },
+    {
+     "ring": "算差并只做差的部分",
+     "say": "第三条命令按同样办法清其余关联数据。要清哪几类写死在这里，实体链接和历史变量还受开关、历史级别限制。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteRelatedDataOfRemovedHistoricProcessInstancesCmd.java",
+      31,
+      49
+     ]
+    },
+    {
+     "ring": "再来一次或失败时",
+     "say": "后两条清理命令另外开放为公开方法。中途断掉没有自动续做，要由人调这两个方法补跑。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoryServiceImpl.java",
+      122,
+      130
+     ]
+    }
+   ],
+   "outside": "任务、身份链接、实体链接、历史变量各自的删除语句在对应的服务模块里。",
+   "missing": []
+  },
+  {
+   "id": "Z13-01",
+   "steps": [
+    {
+     "ring": "读现状",
+     "say": "按处理器类型从定时作业表查出全部历史清理作业，这就是现状。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+      39,
+      41
+     ]
+    },
+    {
+     "ring": "算差并只做差的部分",
+     "say": "没有就建；周期和配置不同就删掉重建；多于一条时只看第一条，其余的全删。相同的那条原样留着。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+      43,
+      66
+     ]
+    },
+    {
+     "ring": "期望存在哪",
+     "say": "期望来自引擎配置：新作业的下次时间和重复周期都取 historyCleaningTimeCycleConfig，作业类型固定。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+      69,
+      81
+     ]
+    },
+    {
+     "ring": "再来一次或失败时",
+     "say": "这次对账在启动执行器时做，且要开启了历史清理。多节点撞上乐观锁冲突时只记警告，当次不重试。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessEngineImpl.java",
+      105,
+      111
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z14-08",
+   "steps": [
+    {
+     "ring": "期望存在哪",
+     "say": "期望就是当前配置里的开关值。这里是任务侧命令读任务计数开关，执行侧命令读执行计数开关，结构相同。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateTaskRelatedEntityCountCfgCmd.java",
+      36,
+      38
+     ]
+    },
+    {
+     "ring": "读现状",
+     "say": "现状不是逐行去查数据，而是读属性表里记下的上次取值。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateExecutionRelatedEntityCountCfgCmd.java",
+      57,
+      60
+     ]
+    },
+    {
+     "ring": "算差并只做差的部分",
+     "say": "没记过就插入当前值；只有从开变关时才批量改写全部执行行上的标记；取值变了才更新属性。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateExecutionRelatedEntityCountCfgCmd.java",
+      62,
+      88
+     ]
+    },
+    {
+     "ring": "再来一次或失败时",
+     "say": "只在引擎初始化末尾跑一次，由两个启动开关分别控制。执行和任务各是一条独立命令，下次启动再比。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+      2574,
+      2580
+     ]
+    }
+   ],
+   "outside": "任务行上计数标记的批量改写在任务服务模块里。",
+   "missing": []
+  },
+  {
+   "id": "Z18-09",
+   "steps": [
+    {
+     "ring": "期望存在哪",
+     "say": "发起时把查询条件连同批大小存进批次配置，之后每一棒都靠它还原。期望是按它查不出东西。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesUsingBatchesCmd.java",
+      83,
+      90
+     ]
+    },
+    {
+     "ring": "期望存在哪",
+     "say": "串行方式只建第一个分片和一个异步作业，后面的由作业自己接力。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesUsingBatchesCmd.java",
+      161,
+      173
+     ]
+    },
+    {
+     "ring": "读现状",
+     "say": "每一棒现查一次，总是取剩下结果的第一页，只要编号，不记偏移。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+      70,
+      77
+     ]
+    },
+    {
+     "ring": "算差并只做差的部分",
+     "say": "查空了就结束分片和批次；否则整页删。只接 FlowableException，失败的编号和堆栈写进分片结果。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+      79,
+      100
+     ]
+    },
+    {
+     "ring": "再来一次或失败时",
+     "say": "开头先看批次状态：已经是 stopped 就结束本分片，不再往下排。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+      63,
+      66
+     ]
+    },
+    {
+     "ring": "再来一次或失败时",
+     "say": "失败就整批记失败、链到此断；成功才建下一个分片，序号加一，再排一个异步作业。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+      102,
+      122
+     ]
+    }
+   ],
+   "outside": "批次和分片的存取在批次服务模块里。",
+   "missing": []
+  },
+  {
+   "id": "Z23-12",
+   "steps": [
+    {
+     "ring": "位置存在哪、键是什么",
+     "say": "位置就是属性表 ACT_GE_PROPERTY 里名为 schema.version 的一行，升级脚本里用语句改它。",
+     "cite": [
+      "modules/flowable-engine/src/main/resources/org/flowable/db/upgrade/flowable.h2.upgradestep.7201.to.7202.engine.sql",
+      1,
+      3
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "流程引擎在开跑脚本之前，就先把版本属性实体改成当前版本，由会话稍后写库。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+      190,
+      204
+     ]
+    },
+    {
+     "ring": "每批做完怎么推位置、和业务结果怎么一起落",
+     "say": "从库里版本的下一级起逐级执行本库类型和 all 两个脚本，缺了就跳过。循环里不按级提交。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+      90,
+      114
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "启动升级时读版本属性，换算成版本表里的下标；不是最后一个就需要升级。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+      172,
+      178
+     ]
+    },
+    {
+     "ring": "重启后从哪读回位置、怎么定位到那里",
+     "say": "按版本号在版本表里定位。认不出的 5.x 当作最后一个 5.x 版本，其余认不出的直接抛异常。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/FlowableVersions.java",
+      185,
+      207
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "单条语句失败只记下第一个异常和语句，接着执行后面的语句。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+      317,
+      332
+     ]
+    },
+    {
+     "ring": "源变了或结局不明时怎么办",
+     "say": "整个脚本跑完才抛出记下的第一个异常。没有坏件处理，也没有结果不明的状态。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+      341,
+      343
+     ]
+    }
+   ],
+   "outside": "脚本里的语句能否一起回滚由数据库决定。",
+   "missing": []
+  },
+  {
+   "id": "Z07-02",
+   "steps": [
+    {
+     "ring": "登记期限",
+     "say": "进入宿主活动时执行边界事件行为：按定时定义算出到期时间，排进定时作业表。算不出时间就静默不建。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryTimerEventActivityBehavior.java",
+      48,
+      53
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "定时作业获取线程轮询到期的定时作业，写上持有者和锁过期时刻。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "谁在计时、怎么发现到点",
+     "say": "把抢到的定时作业搬成可执行作业；乐观锁冲突或其他异常时解锁，留给下次。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireTimerJobsRunnable.java",
+      223,
+      240
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "异步执行器执行作业时，只是在议程里计划触发边界执行，并派发 TIMER_FIRED 事件。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TriggerTimerEventJobHandler.java",
+      39,
+      48
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "触发后按定义期的打断标记二选一：打断宿主，或另开一支。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+      56,
+      60
+     ]
+    },
+    {
+     "ring": "到点后的固定处置",
+     "say": "打断分支：通知宿主行为、删掉宿主下的执行，再从边界事件的出线往下走。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+      88,
+      98
+     ]
+    },
+    {
+     "ring": "和正常完成同时到时只认一个",
+     "say": "宿主先完成时边界执行被删除，它名下的定时作业在这里一起删掉。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+      1012,
+      1021
+     ]
+    }
+   ],
+   "outside": "作业与执行行的乐观锁版本检查在持久层提交时发生。",
+   "missing": []
+  },
+  {
+   "id": "Z27-10",
+   "steps": [
+    {
+     "ring": "有效期怎么定",
+     "say": "认领异步作业时写上持有者，过期时刻等于当前时间加配置的锁时长。定时作业认领时做法相同。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireJobsCmd.java",
+      61,
+      65
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "复位线程循环：扫一遍，再按配置的间隔睡下，停机时可被唤醒。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ResetExpiredJobsRunnable.java",
+      66,
+      88
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "过期的判据在 SQL 里：锁过期时刻非空且早于现在，还限定作用域和启用的类别。",
+     "cite": [
+      "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/Job.xml",
+      80,
+      86
+     ]
+    },
+    {
+     "ring": "谁来巡检、怎么判过期",
+     "say": "查一页过期作业就复位一页，直到查不到。乐观锁冲突接着查，其他异常结束本轮。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ResetExpiredJobsRunnable.java",
+      107,
+      136
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "复位命令按编号重新读作业，已经不在的跳过。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ResetExpiredJobsCmd.java",
+      42,
+      47
+     ]
+    },
+    {
+     "ring": "过期后的处置",
+     "say": "以异步作业为例：只清空过期时刻和持有者，让它可被再次认领，不扣重试次数。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      358,
+      367
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "有动静就刷新",
+     "why": "持有者执行期间不续约，锁过期时刻在认领时一次写定。搜过 setLockExpirationTime 的调用处，没有续期的地方。"
+    }
+   ]
+  },
+  {
+   "id": "Z12-03",
+   "steps": [
+    {
+     "ring": "号在哪发、怎么落盘",
+     "say": "认领时把工作者名字写成持有者，并记锁过期时刻。这里的「号」就是名字，换人认领时不递增。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireExternalWorkerJobsCmd.java",
+      93,
+      99
+     ]
+    },
+    {
+     "ring": "操作怎么带号",
+     "say": "交结果时工作者报作业编号和自己的名字，基类把名字存下来备比。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+      40,
+      44
+     ]
+    },
+    {
+     "ring": "在哪一步比号",
+     "say": "按编号读作业，报来的名字要等于库里的持有者。这里不看锁过期时刻。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+      84,
+      94
+     ]
+    },
+    {
+     "ring": "在哪一步比号",
+     "say": "比过之后才跑子类逻辑并解开排他锁，同在一个事务里。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+      47,
+      61
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "被拒以后旧的一方做什么",
+     "why": "框架只向调用方抛参数异常，说明该名字没持有锁；引擎外的工作者收到后怎么做不在框架里，也没有专门的停手信号。"
+    }
+   ]
+  },
+  {
+   "id": "Z15-09",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按流程定义编号查内存缓存，命中直接返回。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+      118,
+      121
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中时读出部署实体，标成不是新部署，再整套重跑部署器。Flowable 5 的定义另走兼容处理。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+      128,
+      131
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "部署器解析出的每个定义放进缓存，同时挂到部署实体上供本次取回。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/CachingAndArtifactsManager.java",
+      49,
+      59
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "部署实体上还是取不到就抛异常，缓存里不留「没有」的记录。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+      133,
+      137
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查缓存和重跑部署器之间没有按键的锁或占位，并发未命中各自解析一遍。"
+    }
+   ]
+  },
+  {
+   "id": "Z17-02",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "全局开关开着才走预取；先看会话缓存里有没有这条执行，没有就读这一条，再看流程定义有没有声明。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+      106,
+      118
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "本来就在缓存里，就认为整棵树早已装过，直接返回。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+      121,
+      123
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "否则用一条查询把同一根实例下的全部执行取来。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+      126,
+      129
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "取回的每一行放进会话缓存；已在缓存里的沿用原对象，不被库里新读到的覆盖。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      351,
+      361
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "之后查子执行时，装过整棵树就只在缓存里匹配，没装过才发查询。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+      143,
+      147
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "缓存属于单条命令的会话，单线程使用，没有并发填充要处理。"
+    }
+   ]
+  },
+  {
+   "id": "Z23-04",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "按类型加编号先查本命令的实体缓存，命中就返回同一个对象。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      309,
+      314
+     ]
+    },
+    {
+     "ring": "按键查",
+     "say": "缓存里没有本类的分区时，再到子类的分区里找。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/cache/EntityCacheImpl.java",
+      45,
+      61
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中才按实体对应的查询语句读库；查不到返回空，也不记下「没有」。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      316,
+      321
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "读到后放进缓存并存快照，提交时拿快照判断有没有改过。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      323,
+      324
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "缓存只活在一条命令、一个线程里，没有并发单飞的问题，代码里也没有锁。"
+    }
+   ]
+  },
+  {
+   "id": "Z24-04",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "开了缓存且文本不超过长度上限时，用表达式原文作键查缓存。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+      75,
+      80
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "没命中就解析成值表达式，再包成框架的表达式对象。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+      88,
+      91
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "按原文放进缓存。解析抛异常时走不到这里，什么也不缓存。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+      93,
+      97
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "同时来的怎么办",
+     "why": "查和放之间没有锁或占位，并发未命中各自解析，后放的覆盖先放的。"
+    }
+   ]
+  },
+  {
+   "id": "Z25-05",
+   "steps": [
+    {
+     "ring": "按键查",
+     "say": "开着缓存时按语言名查已缓存的脚本引擎。关掉缓存则每次直接向管理器取。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+      64,
+      68
+     ]
+    },
+    {
+     "ring": "同时来的怎么办",
+     "say": "没命中时锁住脚本引擎管理器，进锁后再查一次，别的线程已建好就直接用。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+      72,
+      76
+     ]
+    },
+    {
+     "ring": "没命中时去取",
+     "say": "按语言名向 ScriptEngineManager 要引擎。取到后只有工厂给出 THREADING 参数才放进缓存，否则下次重新建。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+      78,
+      98
+     ]
+    },
+    {
+     "ring": "放进去，或取失败怎么办",
+     "say": "取不到引擎就抛异常，缓存里不记这次失败。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+      105,
+      108
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z15-13",
+   "steps": [
+    {
+     "ring": "源头变了从哪触发",
+     "say": "改分类的命令先改实体，紧接着自己从定义缓存里摘掉这一条。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetProcessDefinitionCategoryCmd.java",
+      65,
+      71
+     ]
+    },
+    {
+     "ring": "源头变了从哪触发",
+     "say": "挂起和激活的命令同样各自写一句摘除。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+      181,
+      184
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "删部署：数据删完后，把它名下的定义、定义信息和应用资源逐键摘掉。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+      219,
+      225
+     ]
+    },
+    {
+     "ring": "作废哪些",
+     "say": "改部署租户：逐个摘完之后又把整个定义缓存清空。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ChangeDeploymentTenantIdCmd.java",
+      114,
+      120
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "记住谁依赖源头",
+     "why": "缓存没有登记谁依赖哪份源数据，靠每个改动命令自己记得调摘除。"
+    },
+    {
+     "ring": "作废和重建抢先后",
+     "why": "摘除在事务提交前直接做，没有版本号或锁挡住并发回填；也不通知其他节点。"
+    }
+   ]
+  },
+  {
+   "id": "Z16-05",
+   "steps": [
+    {
+     "ring": "版本或期限从哪来",
+     "say": "保存配置时写 JSON 字节，再显式更新信息行，即使字节表编号没变也要走更新。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ProcessDefinitionInfoEntityManagerImpl.java",
+      54,
+      64
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "显式 update 不留快照，提交时一定被当作改过。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      106,
+      109
+     ]
+    },
+    {
+     "ring": "版本或期限从哪来",
+     "say": "更新语句把版本号加一，并以旧版本号为条件。",
+     "cite": [
+      "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/ProcessDefinitionInfo.xml",
+      38,
+      45
+     ]
+    },
+    {
+     "ring": "用之前比对",
+     "say": "读端先拿缓存对象，没有就造一个版本号为零的空对象（这里不放回缓存），然后每次都去查信息行。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+      130,
+      139
+     ]
+    },
+    {
+     "ring": "过期或对不上时怎么办",
+     "say": "版本号不同才重读 JSON 并替换；信息行没了就换成空配置。版本相同直接用缓存。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+      140,
+      156
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

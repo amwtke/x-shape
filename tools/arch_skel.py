@@ -7,6 +7,8 @@
 骨架的写法（新）：「照着写」一节里，一行 <!-- skel --> 紧接一个 ```java 代码块。块里是一个
 完整的 Java 文件：自己写 import，用到的类型都在块里声明，顶层类型不加 public。原样编译。
 一页可以有几块骨架（比如基本版和可靠版），每块各自是一个完整文件，分开编译。
+一块写不下（每块有行数上限）要接着写时，后面的块用 <!-- skel+ --> 开头：它是同一个包里的
+另一个文件，自己写 import，不重复声明前面已有的类型，和它前面那一块放在一起编译。
 同一节里编号的规则（1. 2. 3. …）每条都要在骨架里用注释「规则 n」标出落在哪；确实不落在
 代码里的规则，在规则那一行写上「（不在骨架里）」。
 
@@ -26,9 +28,12 @@ PKG = ('java.util java.util.function java.util.concurrent java.util.concurrent.a
        'java.math java.text').split()
 
 
+BLOCK = r'^<!-- skel(\+?) -->\n+```java\n(.*?)^```'
+
+
 def rules(part):
     """规则编号里，没在骨架注释中出现、又没标「不在骨架里」的。"""
-    code = '\n'.join(re.findall(r'^<!-- skel -->\n+```java\n(.*?)^```', part, re.S | re.M))
+    code = '\n'.join(c for _, c in re.findall(BLOCK, part, re.S | re.M))
     miss = []
     for n, line in re.findall(r'^(\d+)\. (.*)$', part, re.M):
         if '不在骨架里' in line:
@@ -40,9 +45,15 @@ def rules(part):
 
 def source(text):
     part = text[text.index('## 照着写'):]
-    new = re.findall(r'^<!-- skel -->\n+```java\n(.*?)^```', part, re.S | re.M)
+    new = re.findall(BLOCK, part, re.S | re.M)
     if new:
-        return new            # 每块是一个独立的文件，分开编译
+        out = []              # 每组是放在一起编译的几个文件：skel 开一组，skel+ 接在上一组后面
+        for plus, code in new:
+            if plus and out:
+                out[-1].append(code)
+            else:
+                out.append([code])
+        return out
     code = '\n'.join(re.findall(r'^```text\n(.*?)^```', part, re.S | re.M))
     if not code:
         return None
@@ -50,7 +61,7 @@ def source(text):
     own = re.findall(r'^import .*;$', code, re.M)
     code = re.sub(r'^import .*;$', '', code, flags=re.M)
     code = re.sub(r'^public (?=(?:abstract |final |sealed )*(?:class|interface|record|enum)\b)', '', code, flags=re.M)
-    return ['\n'.join(['import %s.*;' % p for p in PKG] + own + ['class W {', stub, code, '}', ''])]
+    return [['\n'.join(['import %s.*;' % p for p in PKG] + own + ['class W {', stub, code, '}', ''])]]
 
 
 def main(argv):
@@ -80,13 +91,16 @@ def main(argv):
         ok = '<!-- skel -->' not in text or not rules(text[text.index('## 照着写'):])
         for k, one in enumerate(src, 1):
             with tempfile.TemporaryDirectory() as d:
-                p = os.path.join(d, 'Skel.java')
-                open(p, 'w', encoding='utf-8').write(one)
-                r = subprocess.run(['javac', '-proc:none', '-encoding', 'UTF-8', '-d', d, p],
+                ps = []
+                for j, code in enumerate(one, 1):
+                    ps.append(os.path.join(d, 'Skel.java' if j == 1 else 'Skel%d.java' % j))
+                    open(ps[-1], 'w', encoding='utf-8').write(code)
+                r = subprocess.run(['javac', '-proc:none', '-encoding', 'UTF-8', '-d', d] + ps,
                                    capture_output=True, text=True, cwd=d)
             if r.returncode:
                 ok = False
-                print('! %s 第 %d 块骨架\n%s' % (rel, k, re.sub(r'\S*Skel\.java', '  骨架', r.stderr.rstrip())))
+                print('! %s 第 %d 块骨架\n%s' % (rel, k, re.sub(r'\S*Skel(\d*)\.java', lambda g: '  骨架' + (
+                    '（接着的第 %s 个文件）' % g.group(1) if g.group(1) else ''), r.stderr.rstrip())))
         bad += not ok
     print('%d 页，%d 页有问题%s' % (n, bad, '，%d 页还是旧写法' % old if old else ''))
     sys.exit(1 if bad else 0)

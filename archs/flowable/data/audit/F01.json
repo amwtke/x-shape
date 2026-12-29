@@ -1,0 +1,96 @@
+{
+ "unit": "F01",
+ "results": [
+  {
+   "id": "M01+1",
+   "verdict": "drop",
+   "why": "DmnActivityBehavior.java:143-162 只是一处判空二选一：放了管理器就调它的两个写变量方法，没放就走节点自带写法；ProcessEngineConfigurationImpl.java:528、4449 是单个字段加 setter，DecisionTableVariableManager.java:22-27 在仓库主代码里没有实现。它是一个可整个换掉的部件，不是按实现者填的接口表，也没有键、登记校验，够不上单独一条。"
+  },
+  {
+   "id": "M12+1",
+   "verdict": "restore",
+   "shape": "X12",
+   "variant": "S43",
+   "fit": "部分",
+   "why": "ProcessEngineConfigurationImpl.java:2314 建缺省对象，2333-2335 按列表次序逐个回调，2337-2340 读回后统一设函数代理；3330-3335 是公开的可多次登记入口，一个不登记对象照样可用。DMN、CMMN、事件注册表、应用引擎的初始化里有同样的回调循环；who 查两个名字都无人记过。",
+   "fix": {
+    "gap": "回调只按登记次序，没有分层和优先级；回调之后只补设函数代理和解析期函数创建器，没有整体校验；仓库里没有登记回调的实现；使用者自带表达式管理器时整段不走。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+     2314,
+     2340
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+     3329,
+     3336
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z14-04",
+   "verdict": "drop",
+   "why": "启动一半：StartProcessInstanceByMessageCmd.java:88-105 按消息名加租户查到唯一一个定义再建实例，查不到抛异常；EventSubscriptionManager.java:198-207 部署时拒绝重名启动消息，是按钥匙找唯一一家。发给执行一半：MessageEventReceivedCmd.java:79-87 由调用方点名执行、只取第一条，没有挨个通知也没有订阅者间的次序和出错约定，不是 S20；维持 X01/S02 贴合。"
+  },
+  {
+   "id": "Z10-07",
+   "verdict": "restore",
+   "shape": "X10",
+   "variant": "S15",
+   "fit": "部分",
+   "why": "BpmnDeploymentHelper.java:172-178 先摘上一版订阅再挂新版、撤定时作业再重排，BpmnDeployer.java:93-94 在定义落库后才做，是撤销发布加发布；Z17-04 的 DeploymentProcessDefinitionDeletionManagerImpl.java:68-79 做的是反向同一件事。它比 Z17-04 少的是随后删定义和资源的释放（DeploymentEntityManagerImpl 删部署流程），但固定流程对得上 S15 第 4、6 步，两条应同尺度记部分。",
+   "fix": {
+    "gap": "只换启动入口的指向：旧版本不下线，仍可按 ID 启动，没有等用完和释放；步骤写死在一个方法里，只能整个换掉定时和订阅管理器对象；新旧切换靠部署事务一起提交或回滚。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeploymentHelper.java",
+     166,
+     179
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/TimerManager.java",
+     68,
+     90
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/EventSubscriptionManager.java",
+     197,
+     208
+    ]
+   }
+  },
+  {
+   "id": "Z18-01",
+   "verdict": "restore",
+   "shape": "X05",
+   "variant": "P01",
+   "fit": "部分",
+   "why": "AbstractDynamicStateManager.java:456-679 是固定流程，:705、707 两个抽象方法由 DefaultDynamicStateManager.java:62、74 和 ProcessInstanceMigrationManagerImpl.java:500、513 两个子类分别填；改节点接口（DefaultDynamicStateManager.java:58）不经迁移直接走它，与 doMigrateProcessInstance 的前后脚本流程不是同一段，应单独成条。",
+   "fix": {
+    "fixed": "resolveMoveExecutionEntityContainers 先按执行号或节点号收集要挪的执行；doMoveExecutionState 查活动子流程、写流程变量，逐个容器：找目标节点、挪回父流程时删子实例、删子执行、旧执行和用不着的父范围、由外到内建子流程执行和新执行、写局部变量、把续跑排进 agenda 或给异步任务建异步作业；最后启动挂起的事件子流程开始事件和要启用的节点。全在一条命令里。",
+    "gap": "步骤写死在一个长方法里，子类只换其中几处查询和判断，步骤不是登记进来的；两个子类都是框架自带的；没有逐步撤销，靠事务回滚。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+     556,
+     577
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/DefaultDynamicStateManager.java",
+     61,
+     76
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/dynamic/AbstractDynamicStateManager.java",
+     560,
+     569
+    ]
+   }
+  }
+ ]
+}

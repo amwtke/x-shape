@@ -1,0 +1,547 @@
+[
+ {
+  "id": "Z19-01",
+  "name": "事件订阅处理器表 EventHandler",
+  "what": "库里的事件订阅有消息、信号、补偿等类型，按订阅的类型找对应的处理器把事件交给等待它的执行或流程定义。",
+  "fixed": "引擎按订阅的事件类型查处理器表，补偿订阅先删后调；消息和信号的公共基类取出订阅所在执行、要求它有当前节点、写入载荷变量、排一个触发操作。没有执行号的信号订阅按流程定义启动新实例，定义挂起则拒绝。异步投递时只把订阅号存进作业，执行时订阅已不在就什么都不做。",
+  "slot": "实现 EventHandler（类型名加 handleEvent），经 customEventHandlers 登记；同类型名的自定义实现覆盖内置的。",
+  "check": "运行时：查不到处理器抛 FlowableException；重名登记无人拦，后放的覆盖。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventSubscriptionUtil.java",
+    77,
+    "getEventHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/EventHandler.java",
+    26,
+    "handleEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/AbstractEventHandler.java",
+    41,
+    "planTriggerExecutionOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2421,
+    "eventHandlers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/SignalEventHandler.java",
+    54,
+    "isSuspended"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-02",
+  "name": "补偿订阅执行撤销 CompensationEventHandler",
+  "what": "流程抛补偿时，用事先记下的补偿订阅找到当时那份执行，跑它配的撤销活动。",
+  "fixed": "订阅的 configuration 指向补偿用的执行。目标是普通子流程时，取出该执行名下的补偿订阅继续向里抛；否则沿边界补偿事件的关联线找标了 isForCompensation 的活动，发补偿事件，按补偿方式继续流程。订阅在调用处理器之前删除，撤过的不再撤。",
+  "slot": "建模者给活动挂补偿边界事件并用关联线指向撤销活动。订阅的登记和逆序抛出在本分区之外（ScopeUtil、节点行为）。",
+  "check": "运行时：没有 configuration 或找不到流程模型抛异常；节点既不是撤销活动、又找不到关联的撤销活动时不报错，直接拿原节点继续。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/CompensationEventHandler.java",
+    73,
+    "throwCompensationEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/CompensationEventHandler.java",
+    96,
+    "isForCompensation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/CompensationEventHandler.java",
+    111,
+    "planContinueProcessInCompensation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventSubscriptionUtil.java",
+    73,
+    "deleteEventSubscription"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S08",
+  "fit": "部分",
+  "gap": "本段只管“执行一条撤销”；撤销清单的登记和相反顺序的排序不在这里。撤销清单落库，不在内存。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-03",
+  "name": "事件日志攒到命令收尾写库 EventLogger / EventFlusher",
+  "what": "开了数据库事件日志后，一条命令里的引擎事件先记着，命令收尾、会话刷新之前一次写进日志表，和业务改动同一个事务。",
+  "fixed": "收到第一个要记的事件时，在命令上下文里建一个写出器并登记成收尾监听器；之后的事件只追加。closing 阶段若命令已有异常就整批不写，否则逐条生成并插入，单条失败只记警告；命令关闭成功后通知 EventLoggerListener。监听器声明 isFailOnException 为 false。",
+  "slot": "覆盖 createEventFlusher 换写出器（返回 null 用数据库版）；addEventLoggerListener 登记写完后的回调。enableDatabaseEventLogging 打开整套。",
+  "check": "运行时：写失败只记日志，不影响业务事务的结果（单条异常被吞）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+    116,
+    "addCloseListener"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/DatabaseEventFlusher.java",
+    33,
+    "getException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/DatabaseEventFlusher.java",
+    41,
+    "insert"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+    222,
+    "createEventFlusher"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    75,
+    "executeCloseListenersClosing"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-04",
+  "name": "事件类型到日志生成器的表 EventLoggerEventHandler",
+  "what": "每种引擎事件怎样变成一条日志记录各不相同，按事件类型挑一个生成器类。",
+  "fixed": "启动时填默认的类型到类的映射；实体初始化和删除两类事件另按“是不是流程实例本身”挑开始或结束生成器；每个事件反射新建一个生成器，填时间戳、事件、ObjectMapper。表里没有的类型直接忽略。公共基类补用户和租户、把数据序列化进记录。",
+  "slot": "实现 EventLoggerEventHandler（或继承 AbstractDatabaseEventLoggerEventHandler），用 addEventHandler(类型, 类) 登记，同类型后登记的覆盖。",
+  "check": "编译器查接口；运行时：类建不出来只记警告并丢掉这条，序列化失败也只记警告。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+    209,
+    "eventHandlers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+    192,
+    "newInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/handler/EventLoggerEventHandler.java",
+    28,
+    "generateEventLogEntry"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+    80,
+    "TaskCompletedEventHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-05",
+  "name": "历史记录分级 HistoryConfigurationSettings",
+  "what": "决定某件事记不记历史：引擎全局级别、流程定义自带级别、单个节点的 includeInHistory 三层。",
+  "fixed": "开了按定义分级时先读流程定义的 historyLevel 扩展元素，读不到或读错就退回引擎级别；活动记录在级别低于 ACTIVITY 且不是 NONE 时，再看节点的 includeInHistory。每类记录（实例、活动、任务、变量、身份关联）各要求一个固定的最低级别。",
+  "slot": "配置 historyLevel、enableProcessDefinitionHistoryLevel；在流程 XML 里写 historyLevel、includeInHistory；整个判断类可经配置替换。",
+  "check": "无：定义里写错的级别值被吞掉，悄悄用引擎级别。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+    68,
+    "historyLevel"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+    82,
+    "getHistoryLevel"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+    205,
+    "includeInHistory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+    126,
+    "isAtLeast"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "节点这一层只能在低级别下“加记”，不能“少记”，和一般的后层盖前层不同。"
+ },
+ {
+  "id": "Z19-06",
+  "name": "历史记录固定调用点 HistoryManager（可组合扇出）",
+  "what": "引擎在实例、活动、任务、变量变化的固定位置调历史管理器记录，记到哪里可以换。",
+  "fixed": "引擎只认 HistoryManager 接口；默认实现按分级判断后在当前命令里直接写历史表（随业务事务一起提交）。CompositeHistoryManager 按列表顺序把每个记录调用转给全部成员，级别判断任一成员需要就算需要。",
+  "slot": "setHistoryManager 换实现；要同时记到几处就自己组 CompositeHistoryManager 并 addHistoryManager。",
+  "check": "编译器：接口方法必须全实现。扇出时某个成员抛异常，后面的不再调，整条命令回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/CompositeHistoryManager.java",
+    90,
+    "historyManagers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/HistoryManager.java",
+    64,
+    "recordProcessInstanceStart"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1224,
+    "DefaultHistoryManager"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryManager.java",
+    114,
+    "isHistoryEnabledForProcessInstance"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "订阅方不是逐个登记到引擎上，默认只有一个实现；组合器要使用者自己组装；没有按成员隔离异常。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-07",
+  "name": "历史流程实例级联删除 DefaultHistoryManager",
+  "what": "删一个历史实例要把它的明细、变量、活动、任务、身份关联、实体关联、评论和子实例一起删掉。",
+  "fixed": "单个删除按固定顺序删各类从表，再删主记录，递归删子实例；批量版按实例号集合批量删，子实例号按 1000 个一组分批递归。",
+  "slot": "无扩展点；顺序写死在方法里，新增从表要改这两个方法。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryManager.java",
+    136,
+    "deleteHistoricDetailsByProcessInstanceId"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryManager.java",
+    160,
+    "recordProcessInstanceDeleted"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryManager.java",
+    197,
+    "partition"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是固定顺序的级联删除，没有留给别人填的步骤，也不撤销、不续做；1000 只是分批大小，不是超了作废的上限。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-08",
+  "name": "事件注册表事件投给 BPMN 订阅 BpmnEventRegistryEventConsumer",
+  "what": "外部事件按事件类型和关联键找到等着它的订阅，触发等待中的执行或启动新实例。",
+  "fixed": "由事件注册表模块的基类生成关联键并查订阅（在本范围外）；对每个订阅：有执行号就带着事件实例触发该执行；只有流程定义号就启动实例，可配同步或异步启动；两者都不是则记警告忽略。每个订阅记一条消费结果。",
+  "slot": "在流程模型里声明事件订阅和关联参数；引擎侧实现了注册表的消费者接口。",
+  "check": "运行时：用不上的订阅只记警告；触发中的异常向上抛。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+    88,
+    "findEventSubscriptions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+    116,
+    "trigger"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+    205,
+    "startProcessInstance"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "订阅是落库的数据、按事件类型和关联键匹配，没有定好的先后和单个订阅出错时的统一处置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-09",
+  "name": "按关联键只启动一个实例（先查、加锁、再查）BpmnEventRegistryEventConsumer",
+  "what": "同一关联键的事件可能重复或并发到达，配置了唯一引用号时保证不重复启动正在运行的实例。",
+  "fixed": "用全部关联参数算出键，存成实例的 referenceId；先数一次已有实例，有就忽略；没有则按“键值加定义键”取分布式锁，拿到后再数一次才启动，最后释放；拿不到锁视为别人在启动，直接丢弃本次。",
+  "slot": "流程开始事件里把启动关联配置写成 storeAsUniqueReferenceId；开关 eventRegistryUniqueProcessInstanceCheckWithLock（默认开）和锁时长。",
+  "check": "运行时：重复事件不报错，只记日志并在消费结果里标记。关掉加锁开关后只剩先查后做。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+    132,
+    "countProcessInstances"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+    164,
+    "acquireLock"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+    171,
+    "countProcessInstances"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+    125,
+    "START_EVENT_CORRELATION_STORE_AS_UNIQUE_REFERENCE_ID"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "S54",
+  "fit": "部分",
+  "gap": "只分“有没有在运行的实例”，不区分在办、办完、办坏；实例结束后同一键可以再启动；拿不到锁的一方得不到办理结果。",
+  "also": [
+   "X13/S48"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-10",
+  "name": "定时启动流程 TimerStartEventJobHandler",
+  "what": "定时器开始事件到点后启动一个新实例。",
+  "fixed": "作业到点：从库里取流程定义；定义已挂起就忽略本次；否则发 TIMER_FIRED，按作业配置里的节点号从该开始节点启动。作业配置是 JSON，带节点号、结束时间、日历名，供排下一次用；排下一次和改期在作业服务里。",
+  "slot": "建模者在开始事件上写日期、时长或周期表达式（TimerDeclarationType 对应三种日历）。",
+  "check": "运行时：定义或节点找不到抛异常，交给作业的失败重试。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerStartEventJobHandler.java",
+    54,
+    "isSuspended"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerStartEventJobHandler.java",
+    71,
+    "createAndStartProcessInstanceWithInitialFlowElement"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerEventHandler.java",
+    28,
+    "createConfiguration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerDeclarationType.java",
+    22,
+    "CycleBusinessCalendar"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S57",
+  "fit": "部分",
+  "gap": "本分区只有到点处理：周期续排、错过补跑、多机认领在作业服务里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-11",
+  "name": "定时清理历史（上一批没完就跳过）BpmnHistoryCleanupJobHandler",
+  "what": "按周期删过期的历史实例。",
+  "fixed": "到点先数同名的进行中批量删除，有就直接返回；否则按配置的批大小用批处理顺序删除过期实例，再删过期的批处理记录。定时作业本身由 HandleHistoryCleanupTimerJobCmd 建立。",
+  "slot": "经 HistoryCleaningManager 给出要清理的实例查询和批记录查询；配置批大小和周期。",
+  "check": "无：查询给错就删错；进行中判断按批的 searchKey 和状态。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+    45,
+    "inProgressDeletions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+    52,
+    "deleteSequentiallyUsingBatch"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+    51,
+    "createHistoricProcessInstanceCleaningQuery"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+    74,
+    "setJobHandlerType"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S57",
+  "fit": "部分",
+  "gap": "排周期在命令和作业服务里；本段只有“到点做什么、上一次没完就跳过”。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-12",
+  "name": "并行多实例的轮询汇合作业 ParallelMultiInstanceWithNoWaitStatesAsyncLeaveJobHandler",
+  "what": "子实例里没有等待点时，各分支不各自汇合，而是由一个独占的后台作业反复检查是否都做完。",
+  "fixed": "进入多实例时预先建作业。作业执行：数多实例根下还活跃的子执行；为零，或剩下的只是边界事件执行，就离开多实例；否则重建同样的作业下次再查；离开没成功也重建。",
+  "slot": "建模者在活动上打开“无等待状态”的异步离开开关；无代码扩展点。",
+  "check": "运行时：执行已不存在或节点不是多实例时作业静默结束。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ParallelMultiInstanceWithNoWaitStatesAsyncLeaveJobHandler.java",
+    63,
+    "countActiveExecutionsByParentId"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ParallelMultiInstanceWithNoWaitStatesAsyncLeaveJobHandler.java",
+    99,
+    "createAsyncJobNoTriggerAsyncExecutor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java",
+    122,
+    "ParallelMultiInstanceWithNoWaitStatesAsyncLeaveJobHandler"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "现有变体没有“等多个分支到齐：固定的后台作业反复检查，没齐就把自己重新排队”。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-13",
+  "name": "批量迁移的单项执行与失败落账 ProcessInstanceMigrationJobHandler",
+  "what": "批量迁移一个实例一个作业，某个失败不能拖垮其它，也不该反复重试。",
+  "fixed": "按批分项号取迁移文档并迁移；成功在本事务里记成功。失败时另开新事务记下失败状态、消息和堆栈，再抛带 ignoreFailedJob 的异常，执行器据此直接删掉作业而不走重试。",
+  "slot": "无扩展点；迁移内容由批上的迁移文档给出。",
+  "check": "运行时：异常类型加标志位决定不重试。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationJobHandler.java",
+    64,
+    "transactionRequiresNew"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationJobHandler.java",
+    69,
+    "completeBatchPart"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationJobHandler.java",
+    78,
+    "setIgnoreFailedJob"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+    276,
+    "isIgnoreFailedJob"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S46",
+  "fit": "部分",
+  "gap": "失败项连原因记在批分项上、其余照做，但本分区看不到重投或作废的办法。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z19-14",
+  "name": "批量迁移的进度汇总作业 ProcessInstanceMigrationStatusJobHandler",
+  "what": "分项各跑各的，由一个周期作业看是否全部完成并给批收尾。",
+  "fixed": "每次到点取批的全部分项，数完成和失败数；全部完成就把批标记完成并清掉作业的 repeat 停止周期；否则只更新批状态等下一次。处理器配置里只放批号（基类 AbstractProcessInstanceMigrationJobHandler 读写）。",
+  "slot": "周期由引擎配置 batchStatusTimeCycleConfig 给出；无代码扩展点。",
+  "check": "无。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationStatusJobHandler.java",
+    58,
+    "completedBatchParts"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationStatusJobHandler.java",
+    60,
+    "setRepeat"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    373,
+    "setRepeat"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "和轮询汇合同属一类：现有变体没有“周期作业检查一批分项是否到齐，到齐就自己停”；S57 是做完还有下一次的固定任务，这里到齐即结束。",
+  "also": [
+   "X11/S57"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z19-15",
+  "name": "变量先存暂存区、由作业兑现（外部工作者完成与异步设变量）",
+  "what": "外部线程只把结果变量存到单独的作用域并建一个作业，改执行和推进流程由引擎作业做。",
+  "fixed": "作业执行时按执行号和暂存作用域类型取出变量，写到执行上、删掉暂存行；外部工作者的作业再按配置决定抛 BPMN 错误还是触发节点继续。写入和删除同一个事务。",
+  "slot": "调用方用 ExternalWorkerCompletionBuilder 的 variables、complete、bpmnError，或异步设变量接口；暂存和归属校验在对应命令里（本分区外）。",
+  "check": "运行时：作业失败走通用重试，暂存变量随事务回滚仍在。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ExternalWorkerTaskCompleteJobHandler.java",
+    48,
+    "findVariableInstanceBySubScopeIdAndScopeType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ExternalWorkerTaskCompleteJobHandler.java",
+    62,
+    "propagateError"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/SetAsyncVariablesJobHandler.java",
+    53,
+    "deleteVariableInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/externalworker/ExternalWorkerCompletionBuilderImpl.java",
+    65,
+    "ExternalWorkerJobCompleteCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetAsyncExecutionVariablesCmd.java",
+    84,
+    "setJobHandlerType"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现点不是同一流程走到的边界，而是另起的持久作业，由执行器挑时机。",
+  "also": [],
+  "refine": ""
+ }
+]

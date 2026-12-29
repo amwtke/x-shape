@@ -1,0 +1,318 @@
+[
+ {
+  "id": "Z14-01",
+  "name": "操作前的挂起守卫基类（NeedsActiveExecutionCmd / NeedsActiveTaskCmd / NeedsActiveProcessDefinitionCmd）",
+  "what": "改执行、任务或按流程定义发起的命令，动手前要先确认对象存在、没删、没挂起；这几步收在三个抽象命令里，免得每个命令自己写。",
+  "fixed": "基类的 execute 固定先按编号取对象，不存在就抛错（任务再查是否已删），挂起就抛错，全部通过才调子类的同名抽象方法。",
+  "slot": "子类实现带实体参数的 execute，可覆盖挂起时的报错前缀（如 getSuspendedTaskExceptionPrefix）。触发、设变量、收消息、办任务类命令靠继承接入。",
+  "check": "运行时：对象不存在抛 FlowableObjectNotFoundException，已删或挂起抛 FlowableException。要不要继承只是约定，没有继承的命令得自己查（有的自己写了判断）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveExecutionCmd.java",
+    51,
+    "isSuspended"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveExecutionCmd.java",
+    61,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveTaskCmd.java",
+    60,
+    "isSuspended"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveProcessDefinitionCmd.java",
+    41,
+    "isSuspended"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/TriggerCmd.java",
+    31,
+    "NeedsActiveExecutionCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SuspendTaskCmd.java",
+    26,
+    "NeedsActiveTaskCmd"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "没有声明出来的状态转移图，只挡“已挂起”（任务另挡“已删”）这一种状态；守卫靠继承才生效，不是统一入口强制的。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-02",
+  "name": "失败作业的重试安排与死信分流（JobRetryCmd）",
+  "what": "异步作业执行失败后，决定还试几次、多久后再试，还是转进死信作业等人处理。",
+  "fixed": "重新读作业，没了就返回；取节点上配的重试周期表达式。没配：次数减一，剩余不超过一次或异常不可恢复就移到死信，否则移成定时作业，按配置的固定秒数推迟。配了周期：第一次失败从周期串取总次数，之后递减，间隔取周期串给的时间。最后记下异常信息和堆栈，发事件。",
+  "slot": "流程设计者在服务任务上写 failedJobRetryTimeCycle（可用表达式）；业务代码抛 FlowableUnrecoverableJobException 表示不必再试；引擎配置给 asyncFailedJobWaitTime、defaultFailedJobWaitTime。命令本身由 DefaultFailedJobCommandFactory 创建，工厂可换。",
+  "check": "运行时：周期串格式不对抛 FlowableException；次数和秒数配得不合理没有检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+    102,
+    "getRetries"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+    103,
+    "moveJobToDeadLetterJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+    105,
+    "moveJobToTimerJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+    119,
+    "DurationHelper"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/JobRetryCmd.java",
+    193,
+    "FlowableUnrecoverableJobException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/DefaultFailedJobCommandFactory.java",
+    26,
+    "JobRetryCmd"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S44",
+  "fit": "部分",
+  "gap": "间隔是固定值或周期串给的固定周期，不逐次拉长，没有总时限；只靠一种专用异常区分“再试也没用”。死信的存放和挪回在作业服务里。",
+  "also": [
+   "X07/S46"
+  ],
+  "refine": "按节点配重试周期与全局默认两档"
+ },
+ {
+  "id": "Z14-03",
+  "name": "信号广播给订阅表里的全部接收者（SignalEventReceivedCmd）",
+  "what": "外部抛一个信号，让所有在等这个名字的地方（或指定执行上的订阅）都收到。",
+  "fixed": "不指定执行时按信号名加租户查全部订阅；指定执行时先查存在和未挂起，再按名加执行查，查不到报错。逐个处理其中全局范围的订阅：发 ACTIVITY_SIGNALED 事件，再交给订阅处理，同步当场做，异步转成作业。",
+  "slot": "流程定义里的信号事件在运行时落成订阅行；调用方给信号名、变量、是否异步、租户。",
+  "check": "运行时：指定的执行不存在、已挂起或没订阅都抛异常；不指定执行而没人订阅时什么也不发生。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SignalEventReceivedCmd.java",
+    77,
+    "findSignalEventSubscriptionsByEventName"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SignalEventReceivedCmd.java",
+    103,
+    "signalEvents"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SignalEventReceivedCmd.java",
+    106,
+    "isGlobalScoped"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SignalEventReceivedCmd.java",
+    118,
+    "eventReceived"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "接收者是库里的订阅行，通知先后没有规定；同步时任何一个出错整条命令一起失败，没有逐个隔离。",
+  "also": [
+   "X11/S19"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-04",
+  "name": "消息按订阅表关联到接收者（MessageEventReceivedCmd / StartProcessInstanceByMessageCmd）",
+  "what": "一条具名消息要交给一个确定的接收方：某个正在等它的执行，或某个以它启动的流程定义。",
+  "fixed": "给执行的消息：先过挂起守卫，按消息名加执行查订阅，没有就报错，取第一条交给订阅处理（可异步）。启动消息：按消息名加租户查启动订阅，订阅的配置里就是流程定义编号，取到定义后建实例并启动。",
+  "slot": "流程定义里声明消息名（部署时落成启动订阅），运行到等待节点时落成执行上的订阅；调用方给消息名和变量。",
+  "check": "运行时：没有订阅、订阅不是启动事件、定义找不到都抛异常。同一条消息重复送达在这里没有去重。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/MessageEventReceivedCmd.java",
+    79,
+    "findEventSubscriptionsByNameAndExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/MessageEventReceivedCmd.java",
+    87,
+    "eventReceived"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceByMessageCmd.java",
+    89,
+    "findMessageStartEventSubscriptionByName"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceByMessageCmd.java",
+    95,
+    "getConfiguration"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙到接收者是库里的订阅行，不是代码里登记的实现表；登记和查重在部署与节点行为里，这里只有查表和分发。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-05",
+  "name": "运行时手工登记启动订阅（RegisterProcessInstanceStartEventSubscriptionCmd / ModifyProcessInstanceStartEventSubscriptionCmd）",
+  "what": "让“收到带某组关联值的事件就启动流程”可以在运行时按关联值一条条登记，并能整体改指到新版本定义。",
+  "fixed": "取流程定义最新版，只认标了手工关联的事件启动节点（超过一个报错），由关联参数算出关联键，插入订阅行；默认带上定义键以便随新版本自动更新。修改命令按新定义里的启动节点改订阅行的定义编号和关联键。",
+  "slot": "流程定义在启动节点上声明事件类型和手工关联；调用方用构建器给定义键、租户、关联参数值、是否不随新版本更新。",
+  "check": "运行时：定义里没有手工订阅的启动节点或有多个都抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RegisterProcessInstanceStartEventSubscriptionCmd.java",
+    64,
+    "START_EVENT_CORRELATION_MANUAL"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RegisterProcessInstanceStartEventSubscriptionCmd.java",
+    73,
+    "generateCorrelationConfiguration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RegisterProcessInstanceStartEventSubscriptionCmd.java",
+    100,
+    "configuration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ModifyProcessInstanceStartEventSubscriptionCmd.java",
+    80,
+    "updateEventSubscriptionProcessDefinitionId"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "这里只是登记一侧：按事件类型加关联键查订阅的分发器在事件订阅和事件注册表模块。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-06",
+  "name": "启动时按键和租户解析流程定义的回退顺序（StartProcessInstanceCmd）",
+  "what": "调用方只给定义键时，决定用哪一份定义：指定部署里的、本租户最新的、默认租户的、还是无租户的。",
+  "fixed": "给了编号直接用。只给键：先在指定父部署里找，再取（本租户）最新版；本租户没有且开了回退时，向默认租户提供者要默认租户，有就在默认租户里找并让实例仍归调用方租户，没有就找无租户的；都没有报错。",
+  "slot": "使用者实现 DefaultTenantProvider，按引擎配置或单次调用打开 fallbackToDefaultTenant；StartProcessInstanceAsyncCmd 继承同一段解析。",
+  "check": "运行时：编号和键都没给抛 FlowableIllegalArgumentException；找不到定义抛 FlowableObjectNotFoundException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+    282,
+    "findProcessDefinitionByParentDeploymentAndKey"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+    301,
+    "findLatestProcessDefinitionByKeyAndTenantId"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+    306,
+    "getDefaultTenant"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceAsyncCmd.java",
+    43,
+    "getProcessDefinition"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "层次写死在一段判断里，查不出最后是哪一层命中的；调用子流程和登记启动订阅处各自另写了一遍同样的顺序。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z14-07",
+  "name": "变量先暂存、由异步作业落到执行上（SetAsyncExecutionVariablesCmd）",
+  "what": "设变量的请求线程不直接改执行，免得和正在推进流程的线程撞版本。",
+  "fixed": "过挂起守卫后把每个变量存成“异步变量”作用域的行（是否局部记在元信息里），同一事务里建一个独占异步作业；作业处理器取出这个执行的全部暂存行，写成正式变量后删掉暂存行。",
+  "slot": "调用方给执行编号、变量表、是否局部；作业处理器 SetAsyncVariablesJobHandler 在 jobexecutor 目录。",
+  "check": "运行时：执行不存在或已挂起在发起时抛异常；作业失败走作业重试。空变量表什么也不做。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetAsyncExecutionVariablesCmd.java",
+    68,
+    "BPMN_ASYNC_VARIABLES"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetAsyncExecutionVariablesCmd.java",
+    91,
+    "createAsyncJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/SetAsyncVariablesJobHandler.java",
+    44,
+    "findVariableInstanceBySubScopeIdAndScopeType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/SetAsyncVariablesJobHandler.java",
+    53,
+    "deleteVariableInstance"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "兑现点是另一线程执行的作业，不是本流程自己走到的边界；调用方拿不到完成回音。",
+  "also": [
+   "X15/S33"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z14-08",
+  "name": "启动时把落库的计数开关和当前配置对齐（ValidateExecutionRelatedEntityCountCfgCmd / ValidateTaskRelatedEntityCountCfgCmd）",
+  "what": "关联实体计数这个优化开关改过以后，旧数据行上的“计数可信”标记会过时，要在启动时发现并批量修正。",
+  "fixed": "读属性表里记下的上次取值；没有就插入当前配置值。原来开、现在关时，先批量改写全部行上的标记；取值变了再更新属性。",
+  "slot": "使用者只改性能设置里的开关；引擎为执行和任务各写了一个命令。",
+  "check": "无，仅约定：由引擎启动时自动对齐，配置与数据不一致不会报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateExecutionRelatedEntityCountCfgCmd.java",
+    60,
+    "findById"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateExecutionRelatedEntityCountCfgCmd.java",
+    79,
+    "updateAllExecutionRelatedEntityCountFlags"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateTaskRelatedEntityCountCfgCmd.java",
+    59,
+    "updateAllTaskRelatedEntityCountFlags"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateTaskRelatedEntityCountCfgCmd.java",
+    64,
+    "setValue"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S35",
+  "fit": "部分",
+  "gap": "比的是配置和属性表里的上次记录，不读实际数据行；只在启动时跑一次，不是可反复触发的同步函数。",
+  "also": [],
+  "refine": ""
+ }
+]

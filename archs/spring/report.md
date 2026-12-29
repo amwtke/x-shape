@@ -161,7 +161,7 @@
 |  | S45 | 熔断加回退：连着出错就先不调，给备用结果 | 1 | 写法一样，用 [spring-cloud 的例子页](../spring-cloud/x7/S45-circuit-breaker-fallback.md) |
 |  | S46 | 重试用完转死信，存成了才算处理掉 | — | 没有，借 [spring-cloud 的例子页](../spring-cloud/x7/S46-dead-letter.md) |
 |  | S12 | S12 升级阶梯 | 2 | [S12-transport-fallback](x7/S12-transport-fallback.md) |
-|  | S13 | S13 乐观重试环 | — | 没有，照规格卡 |
+|  | S13 | S13 乐观重试环 | — | 没有，借 [flowable 的例子页](../flowable/x7/S13-retry-on-version-conflict.md) |
 | [X08 状态机](x8/README.md) | P02 | 照图声明转移表的状态机 | — | 没有，照规格卡 |
 |  | P02 | 一个状态字段，比较旧值再推进 | 5 | [P02-cas-advance](x8/P02-cas-advance.md) |
 |  | P02 | 每个状态只写它允许的动作 | 7 | [P02-state-methods](x8/P02-state-methods.md) |
@@ -207,7 +207,7 @@
 |  | **新写法** | 内存放不下就转磁盘，再超才拒 | 1 | [NEW-spill-to-disk](x13/NEW-spill-to-disk.md) |
 |  | S51 | 按权重把请求分给几方 | — | 没有，照规格卡 |
 |  | S26 | S26 层级配额记账 | — | 没有，照规格卡 |
-|  | S27 | S27 双水位背压 | — | 没有，照规格卡 |
+|  | S27 | S27 双水位背压 | — | 没有，借 [flowable 的例子页](../flowable/x13/S27-fetch-by-remaining-capacity.md) |
 |  | S25 | S25 约束聚合 | — | 没有，照规格卡 |
 | [X14 上下文契约](x14/README.md) | S31 | 声明「必须在事务里 / 不许在事务里」 | 1 | [S31-transaction-required](x14/S31-transaction-required.md) |
 |  | S31 | 用类型标出哪些插件能用在受限场合 | 1 | [S31-sync-only-type](x14/S31-sync-only-type.md) |
@@ -223,7 +223,7 @@
 |  | S37 | 定时巡检，过期就收回 | 3 | [S37-session-heartbeat](x16/S37-session-heartbeat.md) |
 |  | S37 | 用到时查过期，顺带清扫 | 2 | [S37-lazy-expiry](x16/S37-lazy-expiry.md) |
 |  | S37 | 长连接两头互发心跳 | 1 | 没有，照规格卡 |
-|  | S56 | 换代发新号，落账处比号拒旧的 | — | 没有，照规格卡 |
+|  | S56 | 换代发新号，落账处比号拒旧的 | — | 没有，借 [flowable 的例子页](../flowable/x16/S56-result-only-from-current-holder.md) |
 | [X17 缓存与失效](x17/README.md) | S38 | 读的时候没有就查，改的时候作废 | 1 | [S38-load-and-evict](x17/S38-load-and-evict.md) |
 |  | S38 | 同一个键只让一个请求去取 | 9 | [S38-cache-get-loader](x17/S38-cache-get-loader.md) |
 |  | S38 | 查不到也记着，条数有上限 | 7 | [S38-view-cache](x17/S38-view-cache.md) |

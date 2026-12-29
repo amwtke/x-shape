@@ -10,7 +10,7 @@
 
 本脚本把代码块和源码里那几行逐行比较。只允许两种差别：行尾空白，以及整块统一
 去掉的缩进。块内不许省略、改写、加注释；要跳过几行就结束这一块，另起一块并写
-新的标记。语言标成 text 的代码块（示意图、目录树）不检查；上方紧挨一行 <!-- skel --> 的
+新的标记。语言标成 text 的代码块（示意图、目录树）不检查；上方紧挨一行 <!-- skel -->（或接着写的 <!-- skel+ -->）的
 代码块是页面自己写的骨架，也不检查（archs/ 的例子页用，由 tools/arch_skel.py 另行编译）。
 
 路径的解析：以 MyLuncher/、statemachine/、pipeliner/ 开头的，到源码根的同级目录里找；
@@ -28,7 +28,7 @@ import re
 import sys
 
 MARK = re.compile(r'^\s*<!--\s*src:\s*(\S+?):(\d+)(?:-(\d+))?\s*-->\s*$')
-SKEL = re.compile(r'^\s*<!--\s*skel\s*-->\s*$')
+SKEL = re.compile(r'^\s*<!--\s*skel\+?\s*-->\s*$')
 FENCE = re.compile(r'^(\s*)(```+|~~~+)\s*([A-Za-z0-9_+-]*)\s*$')
 SIBLINGS = ('MyLuncher', 'statemachine', 'pipeliner')
 EXEMPT = ('text', 'txt', 'mermaid')

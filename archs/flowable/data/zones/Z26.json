@@ -1,0 +1,335 @@
+[
+ {
+  "id": "Z26-01",
+  "name": "作业处理器按类型登记与分派（JobHandler / HistoryJobHandler）",
+  "what": "一行作业只存处理器类型名和配置串，执行时按类型名找到处理器。",
+  "fixed": "取作业上的 jobHandlerType 到 JobServiceConfiguration 的 Map 里查；作业没有类型、表是空的或查不到都抛 FlowableException，走作业失败处理。可执行作业先经 InternalJobManager 取变量作用域（取不到给空作用域）再调 execute。历史作业走另一张同构的表。查表处在 DefaultJobManager.executeJobHandler / executeHistoryJobHandler，ExecuteAsyncRunnable.executeJob 另查一次判断是否非事务处理器。",
+  "slot": "实现 getType 和 execute；经引擎的 addJobHandler / addHistoryJobHandler 或 JobServiceConfiguration 的同名方法登记。",
+  "check": "运行时：查不到类型抛 FlowableException 并带类型名和引擎名。登记时直接 Map.put，同名后者盖前者，启动时不查重（无，仅约定）。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobHandler.java",
+    25,
+    "getType"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    552,
+    "get"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    574,
+    "get"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobServiceConfiguration.java",
+    468,
+    "addJobHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1561,
+    "addJobHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-02",
+  "name": "非事务作业处理器的三段执行（NonTransactionalJobHandler）",
+  "what": "作业里要做很久或不该占着数据库事务的事时，把执行拆成事务外做事、事务内收尾两段。",
+  "fixed": "执行器认出处理器是 NonTransactionalJobHandler 就走专门分支：调 BEFORE_EXECUTE 的 JobProcessor，事务外调 executeNonTransactionally，派发成功事件，再开一个命令把 afterExecute、解除排他锁、删除作业放在同一事务里。任何一步抛错走统一的作业失败处理。普通的 execute 默认抛 UnsupportedOperationException。",
+  "slot": "实现 executeNonTransactionally，需要写库时覆盖 afterExecute，把前一段的结果传过去；按类型登记同普通处理器。",
+  "check": "运行时：误走普通 execute 抛 UnsupportedOperationException；事务外那段可能被重做（提交收尾之前进程没了作业还在），要可重复执行，无检查，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/nontx/NonTransactionalJobHandler.java",
+    44,
+    "executeNonTransactionally"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/nontx/NonTransactionalJobHandler.java",
+    55,
+    "afterExecute"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+    139,
+    "NonTransactionalJobHandler"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java",
+    196,
+    "execute"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在 ExecuteAsyncRunnable.handleNontransactionalJob 里，实现者只填其中两步，步骤不是登记进来的；没有撤销。",
+  "also": [
+   "X15/S33"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-03",
+  "name": "作业前置处理器链（JobProcessor / HistoryJobProcessor）",
+  "what": "让使用者在作业落库前改实体、在作业执行前知情，不改引擎。",
+  "fixed": "两个阶段 BEFORE_CREATE、BEFORE_EXECUTE 由框架在固定位置调用（建异步作业、建定时作业、建历史作业、执行前）；按列表次序挨个调 process，异常不拦，直接向外抛。配置里的列表被包成不可改的。历史作业有同构的一套。",
+  "slot": "实现 process，用 isInPhase 区分阶段，经引擎配置的 setJobProcessors / setHistoryJobProcessors 给出有序列表。",
+  "check": "无：process 没有返回值，改了什么不校验；忘记判阶段会两个阶段都执行，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobProcessor.java",
+    29,
+    "process"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/util/JobProcessorUtil.java",
+    34,
+    "jobProcessor"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    89,
+    "BEFORE_CREATE"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobProcessorContext.java",
+    35,
+    "BEFORE_CREATE"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobServiceConfiguration.java",
+    545,
+    "unmodifiableList"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "回调改完后没有框架的统一补齐校验；BEFORE_EXECUTE 阶段只用于知情，不是改配置。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-04",
+  "name": "按作用域类型分派的作业内部回调（InternalJobManager / ScopeAwareInternalJobManager）",
+  "what": "多个引擎（BPMN、CMMN）共用同一套作业表，每条作业的取变量、插入、删除、加锁解锁要交给它所属的引擎做。",
+  "fixed": "ScopeAwareInternalJobManager 的公开方法都是 final：按作业的 scopeType（为空且有流程实例号则当 BPMN）查已登记的管理器，查到交给它，查不到走自己的 *Internal 实现。各作业实体管理器在插入、删除时固定调 handleJobInsert / handleJobDelete；可执行、定时、外部工作者表的插入在返回 false 时不落库。",
+  "slot": "引擎继承它实现八个 *Internal 方法；装配时 setInternalJobManager；跨引擎由 configurator 调 registerScopedInternalJobManager(scopeType, 对方的管理器)。",
+  "check": "编译器：抽象方法必须实现。scopeType 没登记时静默落到本引擎实现，无检查。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/ScopeAwareInternalJobManager.java",
+    136,
+    "findInternalJobManager"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/ScopeAwareInternalJobManager.java",
+    33,
+    "registerScopedInternalJobManager"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/JobEntityManagerImpl.java",
+    51,
+    "handleJobInsert"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    62,
+    "ScopeAwareInternalJobManager"
+   ],
+   [
+    "modules/flowable-engine-configurator/src/main/java/org/flowable/engine/configurator/ProcessEngineConfigurator.java",
+    72,
+    "registerScopedInternalJobManager"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-05",
+  "name": "作业服务装配与引擎填空位（JobServiceConfiguration）",
+  "what": "作业服务是独立模块，执行器、处理器表、失败重试命令工厂、内部作业管理器、父状态解析器、旧版兼容管理器等由用它的引擎填。",
+  "fixed": "引擎先用 setter 填，init() 依次：configurators 前置、定时调度器、作业管理器、各 DataManager、各 EntityManager、configurators 后置；调度器、管理器和数据层只在为 null 时用默认实现。三个服务门面在字段初始化时就建好。处理器表在 init 之后由引擎逐个 add。",
+  "slot": "引擎或使用者在 init 之前调对应 setter；InternalJobParentStateResolver、InternalJobManager、InternalJobCompatibilityManager、FailedJobCommandFactory 没有本模块默认值，必须由引擎给。",
+  "check": "无：没填的位置到用时才出错（如 activateSuspendedJob 直接解引用父状态解析器）；部分位置（InternalJobManager、JobProcessor 列表）用前判空。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobServiceConfiguration.java",
+    142,
+    "init"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobServiceConfiguration.java",
+    162,
+    "jobManager"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobServiceConfiguration.java",
+    143,
+    "configuratorsBeforeInit"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobServiceConfiguration.java",
+    558,
+    "setJobParentStateResolver"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1511,
+    "setInternalJobManager"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z26-06",
+  "name": "外部工作者按主题取作业与撞车重取（ExternalWorkerJobAcquireBuilder.acquireAndLock）",
+  "what": "进程外的多个工作者同时按主题抢作业，撞上别人时自动再取。",
+  "fixed": "构建器收主题、锁时长、作用域类型、租户、授权用户或组；acquireAndLock 在循环里执行整个取并加锁命令，遇 FlowableOptimisticLockingException 次数减一马上重来，默认 5 次，用完返回空列表。命令（AcquireExternalWorkerJobsCmd）只取没有锁的行，写 lockOwner 和过期时刻，排他作业再锁住作用域。",
+  "slot": "工作者填 topic、workerId、个数、可选过滤条件与重试次数；之后完成或报失败都带同一个 workerId。",
+  "check": "运行时：topic 或 lockDuration 为 null、onlyBpmn 与 onlyCmmn/scopeType 混用在构建器抛错；空主题、个数小于 1、空 workerId 在命令里抛错；非持锁者的后续操作被拒（AbstractExternalWorkerJobCmd）。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/ExternalWorkerJobAcquireBuilderImpl.java",
+    114,
+    "numberOfRetries"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/ExternalWorkerJobAcquireBuilderImpl.java",
+    117,
+    "FlowableOptimisticLockingException"
+   ],
+   [
+    "modules/flowable-job-service-api/src/main/java/org/flowable/job/api/ExternalWorkerJobAcquireBuilder.java",
+    70,
+    "acquireAndLock"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireExternalWorkerJobsCmd.java",
+    77,
+    "lockJob"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    73,
+    "getLockOwner"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S13",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S37"
+  ],
+  "refine": "撞车后整段重取、用完返回空结果而不是报错"
+ },
+ {
+  "id": "Z26-07",
+  "name": "作业状态用分表表示，挪表带守卫（JobService / TimerJobService / InternalJobParentStateResolver）",
+  "what": "可执行、定时、挂起、死信、外部工作者作业各在一张表，状态变化就是新表插一行、旧表删一行。",
+  "fixed": "对外只给固定的几种挪法：moveJobToTimerJob、moveJobToSuspendedJob、moveJobToDeadLetterJob、activateSuspendedJob，实现转给 JobManager（DefaultJobManager）。激活前先问父状态解析器，父实例挂起就拒绝；激活按 jobType 决定回定时表、外部工作者表还是可执行表。进死信只接受定时、可执行、外部工作者作业。",
+  "slot": "引擎提供 InternalJobParentStateResolver；JobManager 可整体替换。",
+  "check": "运行时：父挂起时激活抛 FlowableIllegalArgumentException；进死信来源类型不对抛错。绕过这些方法直接用实体管理器插删没人拦。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobService.java",
+    67,
+    "moveJobToDeadLetterJob"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/JobServiceImpl.java",
+    129,
+    "isSuspended"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/InternalJobParentStateResolver.java",
+    22,
+    "isSuspended"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    217,
+    "JOB_TYPE_TIMER"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+    248,
+    "FlowableIllegalArgumentException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/DefaultProcessJobParentStateResolver.java",
+    38,
+    "isSuspended"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "没有声明出来的状态图，走法是几个各写各的挪表方法；守卫只有来源类型和父实例是否挂起。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z26-08",
+  "name": "按执行批量删作业时补做单删善后（JobServiceImpl.deleteJobsByExecutionId 等）",
+  "what": "批量删表行会跳过单条删除自带的记账、大字段清理和取消事件，要先逐条补上。",
+  "fixed": "可执行作业：逐条调 InternalJobManager.handleJobDelete、删异常栈和自定义值的字节数组、发 ENTITY_DELETED 与 JOB_CANCELED，最后一条批量删除语句。定时、挂起、死信：逐条用实体管理器删并发 JOB_CANCELED。",
+  "slot": "删一个执行下的作业要走服务的 delete*ByExecutionId，不能直接调批量删除。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/JobServiceImpl.java",
+    215,
+    "handleJobDelete"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/JobServiceImpl.java",
+    229,
+    "deleteJobsByExecutionId"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/TimerJobServiceImpl.java",
+    96,
+    "delete"
+   ],
+   [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/JobService.java",
+    93,
+    "deleteJobsByExecutionId"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是批量操作前逐条补善后的约定，没有扩展点；不是撤销梯，也不是作用域资源归还登记。",
+  "also": [],
+  "refine": ""
+ }
+]

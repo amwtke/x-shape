@@ -1,0 +1,82 @@
+{
+ "pages": [
+  {
+   "page": "x5/S08-compensation-by-subscription.md",
+   "claims": 28,
+   "wrong": [
+    {
+     "was": "同步触发时删订阅和处理器在同一个事务里",
+     "now": "处理活动没标 async 时同一事务；标了 async 另起作业，删订阅先提交",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java:120-126"
+    },
+    {
+     "was": "嵌套子流程的订阅随快照挂到外层",
+     "now": "里面的订阅挪到快照执行，流程实例上给子流程记一条订阅；两层以上未核实",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ScopeUtil.java:128-136"
+    },
+    {
+     "was": "活动号写错：查不到订阅，不报错",
+     "now": "不存在的活动号部署校验拦下；写成别的已有活动号才静默",
+     "proof": "modules/flowable-process-validation/src/main/java/org/flowable/validation/validator/impl/EventValidator.java:101-102"
+    },
+    {
+     "was": "订阅一直留着",
+     "now": "订阅到流程结束时随执行删掉，始终不会自己撤",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java:1074"
+    }
+   ],
+   "skel": [
+    "整单待人工原来只在返回值里，加 needsManual 落账（规则 6）",
+    "127 行压到 120 行",
+    "运行 20 个用例全过（含撤到一半中断后续撤、32 线程抢单）；页面改为如实说法",
+    "边界情况补：撤过再提交返回 ROLLED_BACK；做完未记 finished / 记了未通知就停的结果；账本里没有的已审批单也要扫"
+   ],
+   "unsure": [
+    "两层嵌套子流程的补偿能否被流程级广播撤到，只读代码推断，未运行",
+    "租约过期与真数据库下的单独提交没有跑"
+   ]
+  },
+  {
+   "page": "x5/P01-outside-then-inside-transaction.md",
+   "claims": 18,
+   "wrong": [
+    {
+     "was": "走了普通的 execute 抛异常（没说何时会走到）",
+     "now": "补：手工执行作业的接口走的就是普通 execute",
+     "proof": "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java:554"
+    }
+   ],
+   "skel": [
+    "补 withdraw 调用方（原来规则 7 的撤回没有代码）",
+    "catch 改为 Exception | Error，Error 也计失败次数",
+    "InterruptedException 保留中断标记",
+    "131 行压到 120 行以内",
+    "运行 17 个用例全过（含 16 线程抢作业、进程中断后同号重做、旧认领号丢弃）"
+   ],
+   "unsure": [
+    "真数据库回滚与行锁没有跑"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "提交审批单按固定顺序校验存表记意见 → 固定插点行，对",
+   "订机票订酒店扣款，失败退订且重启后接着退 → 原措辞在两条 S08 行之间分不清，改后到补偿登记行",
+   "开户调几个系统任一失败全退回 → 原会选内存清单行，改后到补偿登记行",
+   "签章接口要 40 秒 → 慢调用行，对",
+   "后台任务按租户跑 → 换租户行，对",
+   "进审批节点挂超时提醒，离开时取消 → 边做边挂行，对",
+   "一包模板一个错整包别上 → x6 整批行，对",
+   "批量改派要么全改要么都别改 → x6 改在用单据行（补了 signal）",
+   "预算和编制都同意才算数 → S10，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "x5 内存清单行 name/signal/when/not",
+   "x5 补偿登记行 signal/when",
+   "x5 固定插点行 when",
+   "x5 当场就还行 when（借页没讲挂起恢复）",
+   "x6 改在用单据行 signal/when"
+  ]
+ }
+}

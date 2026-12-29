@@ -1,0 +1,55 @@
+{
+ "shape": "X02",
+ "verdicts": [
+  {
+   "id": "Z01-01",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "部分",
+   "why": "ProcessEngines.java:69-106 按固定文件名扫类路径、每个资源建一个引擎，ProcessEngineImpl.java:92 构造末尾自己登记，destroy（241 起）逐个关；清单确是收集出来的。",
+   "gap": "没有分级或依赖顺序（URL 放进 HashSet 后遍历）；也能手工登记，同名直接覆盖不报错；清单里的部件是引擎实例，之后主要按名字取。"
+  },
+  {
+   "id": "Z11-14",
+   "verdict": "keep",
+   "variant": "S17",
+   "fit": "部分",
+   "why": "MultiSchemaMultiTenantProcessEngineConfiguration.java:84-155 建引擎后对每个租户建库表、挂执行器，运行中 registerTenant 补做；172-181 关闭时逐租户清锁。和 Z27-22 是调用方与被调方，代码各一套。",
+   "gap": "建租户的几件事写死在配置类里，不是各模块登记的；没有注销租户的入口，中途失败不撤已做的部分。"
+  },
+  {
+   "id": "Z21-01",
+   "verdict": "keep",
+   "variant": "S14",
+   "fit": "部分",
+   "why": "AbstractBuildableEngineConfiguration.java:27-35 固定建引擎步骤并按开关跑建成后动作；AbstractEngineConfigurator.java:218-231 关掉开关，改挂到主引擎的 onEngineBuilt。",
+   "gap": "只是把子引擎的动作挂到主引擎建成这一个确定事件上；不判依赖有没有就绪、不重试、不清点部件到齐，也没有超时。"
+  },
+  {
+   "id": "Z21-02",
+   "verdict": "keep",
+   "variant": "S32",
+   "fit": "贴合",
+   "why": "AbstractEngineConfiguration.java:1026-1095 把引擎自带、使用者添加、ServiceLoader 发现三处合成清单并按 getPriority 排，1103-1114 起在固定两个时机逐个调；加部件靠一个服务声明文件。"
+  },
+  {
+   "id": "Z27-22",
+   "verdict": "keep",
+   "variant": "S17",
+   "fit": "部分",
+   "why": "ExecutorPerTenantAsyncExecutor.java:64-112 和 159-199 按租户建、启、停一套执行器，SharedExecutorServiceAsyncExecutor.java:80-111 每租户三条轮询线程；和上层 Z11-14 代码不同，不并。",
+   "gap": "每租户起的只有执行器这一种部件，没有模块登记表，建到一半失败不回退；先登记再投递只靠约定（ExecutorPerTenantAsyncExecutor.java:124 查不到会空指针）。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "范围按 zones.json 只搜五个模块的 src/main/java。",
+  "ServiceLoader.load：范围内 2 处，AbstractEngineConfiguration.java:1043（Z21-02）和 JUEL 拷贝内 1 处（不在范围）；META-INF/services 只有 javax.script.ScriptEngineFactory（接 JDK 接口，不另立）。",
+  "getResources( 扫类路径：只有 ProcessEngines.java:78、96（Z01-01），其余是部署包的资源 Map。",
+  "static { 块 11 处：类内部的常量表或解析表，没有部件自我登记到公共清单。",
+  "租户：multitenant、tenant 路径下 24 个文件名与 Map<String,…tenant> 搜索，按租户各起一份的只有 Z11-14、Z27-22（数据源路由 Z22-13 另属 X01）。",
+  "依赖就绪：onEngineBuilt、addEngineLifecycleListener、dependsOn、isReady、retryLater：只命中 Z21-01、Z21-03 那条链和生命周期监听器，没有「依赖没好稍后再试」。",
+  "账本 none:UTIL/GLUE/BASE/ALG 101 个文件搜 ServiceLoader、遍历部件清单的循环，无命中。"
+ ],
+ "refinements": []
+}

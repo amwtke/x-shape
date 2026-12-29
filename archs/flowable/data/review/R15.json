@@ -1,0 +1,171 @@
+{
+ "shape": "X11",
+ "verdicts": [
+  {
+   "id": "Z01-08",
+   "verdict": "keep",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "登记侧 HandleHistoryCleanupTimerJobCmd.java:41-81 查清理作业，没有就建、周期配置变了删旧建新、多余的删掉；到点侧 BpmnHistoryCleanupJobHandler.java:40-47 见上一批还在进行就返回。到点、认领、续排全靠通用定时器链；同一命令的启动对账面另记在 Z13-01（X15/S35）。",
+   "gap": "错过与重叠办法不可声明（跳过写死且不记数）；上一批没有时限，一直进行中就一直跳过；没有运行记录和运行键。"
+  },
+  {
+   "id": "Z19-11",
+   "verdict": "merge",
+   "into": "Z01-08",
+   "why": "同一段流程：处理器 BpmnHistoryCleanupJobHandler.java:40-57 就是 Z01-08 固定流程的到点那一半，建作业的锚点也落在同一个 HandleHistoryCleanupTimerJobCmd。"
+  },
+  {
+   "id": "Z19-10",
+   "verdict": "keep",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "TimerManager.java:41-90 部署时撤旧版、登记新版启动定时器；TimerStartEventJobHandler.java:47-75 到点从库里读定义，挂起就忽略（只记 debug），否则启动实例。续排走通用链（DefaultJobManager.java:528-535）。这是本框架里建模者自己声明周期任务的唯一流程级入口。",
+   "gap": "错过与重叠不可声明，上一个实例还在跑照样启动新的；计划时刻不带进流程，没有运行键；挂起期间跳过的次数不记。"
+  },
+  {
+   "id": "Z20-04",
+   "verdict": "keep",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "TimerUtil.java:130-237 按三种定义选日历、算 duedate，只有非中断且非中间捕获事件的 timeCycle 记 repeat；缺定义或算不出时刻抛异常（:152-155、:218-222）。只是链的第一步，且多数产出是一次性定时器（候选 C38）。",
+   "gap": "只有登记这一步；没有任务名、时区、错过与重叠办法。"
+  },
+  {
+   "id": "Z20-05",
+   "verdict": "keep",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "TimerUtil.java:255-287 查旧作业、按新定义生成、删旧插新并发事件，删行带版本号（TimerJob.xml:484）；对应卡上改期后旧的作废。作业已挪到可执行表时返回 null。用途以一次性定时器为主（候选 C38）。",
+   "gap": "只有改期一步；靠删行和行版本号，没有时刻表版本号；错过没有办法。"
+  },
+  {
+   "id": "Z24-02",
+   "verdict": "merge",
+   "into": "Z27-07",
+   "why": "日历是续排链里算下一次的那一步：TimerJobEntityManagerImpl.java:244-248 调 BusinessCalendar.resolveDuedate，:238-241 调 validateDuedate。算法要点并入 Z27-07：cron 取现在之后（CycleBusinessCalendar.java:34-35），R 格式从起点累加到超过现在（DurationHelper.java:140-165），错过的并成一次且不记数。"
+  },
+  {
+   "id": "Z27-06",
+   "verdict": "keep",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "AcquireTimerJobsRunnable.java:151-240 取走、交挪表线程池、失败解锁；AcquireTimerJobsCmd.java:42-60 写持有者和锁期，撞车靠行版本号；DefaultJobManager.java:127-139 插可执行作业删定时器行。取数不按到期时间排序（MybatisTimerJobDataManager.java:121-123）。一次性与周期定时器共用。",
+   "gap": "只有认领与挪表；不算错过、过点多久都照跑；取数无序；锁不续。"
+  },
+  {
+   "id": "Z27-07",
+   "verdict": "keep",
+   "variant": "S57",
+   "fit": "部分",
+   "why": "DefaultJobManager.java:506-535 先校验结束时间、跑处理器、删作业，再调 TimerJobSchedulerImpl.java:40-52；TimerJobEntityManagerImpl.java:48-62 扣次数、按日历算下次、复制出新行，全在一个事务。次序是执行成功后才推进；失败重试用完进死信（JobRetryCmd.java:102-105），周期链停住。原清点的 Z28-11 判「贴合」，按卡从严降为部分，与其余定时器条目同一尺度。",
+   "gap": "错过、重叠、推进次序、运行键都不可声明；错过并成一次不记数；没有运行记录；进死信后没有下一次。"
+  },
+  {
+   "id": "Z28-11",
+   "verdict": "merge",
+   "into": "Z27-07",
+   "why": "同一段固定流程：TimerJobSchedulerImpl.java:40-43 调的就是 createAndCalculateNextTimer，Z28-11 的锚点是 Z27-07 流程的后半段。"
+  },
+  {
+   "id": "Z02-02",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "贴合",
+   "why": "ServiceTaskFutureJavaDelegateActivityBehavior.java:131-143 发起并校验返回值是 CompletableFuture，:239-255 成功与失败都进同一个完成动作；ExecuteFutureActionOperation.java:36-48 把正常、取消、执行异常各回调一次。超时时 WaitForAnyFutureToFinishOperation.java:61-70 取消后抛错、整条命令回滚，不再回调，相当于卡上同步外观的超时取消；缺省不设超时。"
+  },
+  {
+   "id": "Z08-09",
+   "verdict": "merge",
+   "into": "Z02-02",
+   "why": "同一个行为类同一段代码（ServiceTaskFutureJavaDelegateActivityBehavior.java:139、239-255）；多出的表达式与委托表达式入口（ServiceTaskExpressionActivityBehavior.java:97 等）只是同一登记动作的另两个调用点。"
+  },
+  {
+   "id": "Z22-10",
+   "verdict": "merge",
+   "into": "Z02-02",
+   "why": "是 Z02-02 固定流程的引擎一半：AbstractAgenda.java:80-95 登记、WaitForAnyFutureToFinishOperation.java:47-91 等任一完成与超时取消、ExecuteFutureActionOperation.java:36-48 回调。接口与引擎分在两个分区。"
+  },
+  {
+   "id": "Z07-03",
+   "verdict": "move",
+   "to": "X01/S02",
+   "why": "这里没有发出请求：行为类只按事件类型和名字往订阅表写等待项（IntermediateCatchMessageEventActivityBehavior.java:45-70），事件从哪来不由它决定，不打断边界事件可被触发多次（BoundarySignalEventActivityBehavior.java:90-108）。与 Z08-12 事件等待登记是同一类写法，两者代码各自独立所以不合并。"
+  },
+  {
+   "id": "Z07-12",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "CallActivityBehavior.java:252-289 实现 completing（带回数据）和 completed（继续走，父挂起则抛错）；回调由 EndExecutionOperation.java:105、137 和 ExecutionEntityManagerImpl.java:469-471 在子实例结束时调，父子关系落库。",
+   "gap": "回调只在子实例正常或终止结束时发；请求就是子实例本身，没有单独的请求对象、超时和结果状态。"
+  },
+  {
+   "id": "Z07-14",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ExternalWorkerTaskActivityBehavior.java:86-126 建的作业行带主题、重试次数和完成处理器类型，是落库的请求对象；回音经 AbstractExternalWorkerJobCmd.java:90 核对锁主后把作业搬走（Z12-03），同一请求交不了第二次。",
+   "gap": "没有总时限，锁过期只是让别人重领；重试用完进死信时流程收不到回调。"
+  },
+  {
+   "id": "Z08-10",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "可触发服务任务先做动作再停住，回音按执行号经 TriggerExecutionOperation.java:52-59 进同一节点的 trigger（ServiceTaskDelegateExpressionActivityBehavior.java:100-135）；用户任务提前触发被拒（UserTaskActivityBehavior.java:326-336）。分派那一段另见 Z06-05（X08/P02）。",
+   "gap": "没有在途标记和请求标识：重复触发在执行走到下一个等待点时会打到下一个节点；没有期限。"
+  },
+  {
+   "id": "Z18-07",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "对照 S18 R12 到 R16 是拆分汇合：份随作业落库并带序号（DeleteHistoricProcessInstancesUsingBatchesCmd.java:135-147），全部完成才收口、按失败数定成败、撤掉定时只收一次（DeleteHistoricProcessInstanceIdsStatusJobHandler.java:65-85），批停了按 stopped 退出。差别只是用周期作业数数代替子请求完成时减一，故不立 NEW。拆分一半另记在 Z18-08（X15/S33）。",
+   "gap": "没有父超时，份对应的作业进死信就永远停在进行中（缺 R11，R13 没有超时出口）；失败的份不补跑；没有业务可填的回调和合并。"
+  },
+  {
+   "id": "Z19-14",
+   "verdict": "keep",
+   "variant": "S18",
+   "fit": "部分",
+   "why": "ProcessInstanceMigrationStatusJobHandler.java:47-70 取批的全部分片数完成和失败数，全部完成就结束批并 setRepeat(null)，分片各记自己的结果（ProcessInstanceMigrationJobHandler.java:43-79），与 Z18-07 同一写法，故不立 NEW。同一段也出现在 Z03-03、Z18-06（X15/S33）的锚点里，代码与 Z18-07 各自独立。",
+   "gap": "没有父超时和收口条件选项；批状态只有完成，不按失败数定成败；失败的份不补跑。"
+  },
+  {
+   "id": "Z19-12",
+   "verdict": "merge",
+   "into": "Z08-05",
+   "why": "同一段固定流程：Z08-05 已写明无等待态时展开时建一个作业、作业发现还有活跃实例就重建自己（ParallelMultiInstanceBehavior.java:122 两条都锚在这里），本条是那个作业处理器。它是汇合判断推迟到作业，分出去的是执行分支不是带份名的请求。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "S57 痕迹：五模块 src/main 搜 resolveDuedate|setRepeat，命中 25 个文件，打开 TimerUtil、清理命令、三个批次汇总、AbstractDynamicStateManager（迁移时重建启动定时器，属 Z18-01/02 的流程）；定时挂起激活属 Z12-02，删部署接回上一版属 Z17-04，边界与中间定时事件属 Z07-02、Z07-05，均已有条目，无新增",
+  "S57 痕迹：全库搜 scheduleAtFixedRate|scheduleWithFixedDelay|@Scheduled|TimerTask，命中 8 个文件，都在测试支撑、事件注册表（本批范围外）或 CronExpression，范围内没有另一套进程内定时任务",
+  "S18 痕迹：CompletableFuture（五模块 14 个文件）全部落在 Z02-02、Z08-09、Z22-10、Z09-09、Z22-16/17；CallbackType|StateChangeCallback|CallbackData 的父子实例状态回调已记在 Z22-18（X12/S20，看过 ProcessInstanceHelper.java:540-565），CMMN 侧在范围外；completionToken|correlationId 命中的是作业关联号查询，不是请求回调",
+  "S21 痕迹：implements Runnable|extends Thread（7 个文件）、notifyAll|wakeUp（3 个取数复位线程，唤醒只用于停机）、BlockingQueue（线程池队列）、dirty|pending[A-Z]（只有动态改状态的待处理表）；AbstractAsyncExecutor.java:54、146-150 的 temporaryJobQueue 只为执行器未启动时暂存。没有事件置位加单消费者的实现",
+  "账本 none:UTIL/GLUE/BASE/ALG 共 101 个文件按正文（去掉 import 和注释）搜回调、队列、等待通知、schedule、repeat、Runnable 痕迹，命中 3 个（ProcessInstanceBuilderImpl 的 callbackId 写入器、HistoryJobService 及实现的 scheduleHistoryJob 转发），看过命中行，都是转发，不补"
+ ],
+ "refinements": [
+  {
+   "variant": "S18",
+   "name": "周期作业数分片的汇合",
+   "rule": "父的收口是由子完成时减一触发，还是另起一个周期作业定时去数？后者要有撤掉自己的条件和总时限",
+   "ids": [
+    "Z18-07",
+    "Z19-14"
+   ]
+  },
+  {
+   "variant": "S18",
+   "name": "跨事务的落库请求，回音按节点行为接着走",
+   "rule": "发起和回音是否在两个事务里、靠库里的行找回？否则就是命令内的 future（结果不回来整条命令回滚）",
+   "ids": [
+    "Z07-12",
+    "Z07-14",
+    "Z08-10"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,165 @@
+[
+ {
+  "id": "Z17-01",
+  "name": "流程实例独占锁：带过期时间的条件更新（MybatisExecutionDataManager.updateProcessInstanceLockTime）",
+  "what": "同一流程实例的独占作业不能让多台机器同时做：动手前在流程实例那一行记下持有者和锁的到期时刻。",
+  "fixed": "一条更新语句占锁：只有 LOCK_TIME_ 为空或早于当前时刻才写得进；改到 0 行抛 FlowableOptimisticLockingException。做完按流程实例 id 清掉；引擎关闭异步执行器后按持有者名一次清掉自己留下的锁。",
+  "slot": "调用方给持有者名和到期时刻：作业上已有的沿用，没有的取异步执行器的持有者名和 asyncJobLockTimeInMillis；取值与调用在 cfg/DefaultInternalJobManager.lockJobScopeInternal（别的分区）。",
+  "check": "运行时：占不到就抛 FlowableOptimisticLockingException。崩溃没解锁的靠到期时刻让别人接手。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    302,
+    "updateProcessInstanceLockTime"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    311,
+    "FlowableOptimisticLockingException"
+   ],
+   [
+    "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/Execution.xml",
+    287,
+    "LOCK_TIME_"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    328,
+    "clearAllProcessInstanceLockTimes"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    206,
+    "updateProcessInstanceLockTime"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S37"
+  ],
+  "refine": "名额为 1、按业务对象分键、记在数据库行上、带到期时刻兜底（不续约）"
+ },
+ {
+  "id": "Z17-02",
+  "name": "执行树整批预取进会话缓存（MybatisExecutionDataManager.isExecutionTreeFetched）",
+  "what": "一次命令里要反复查父子执行，逐条查库太多次：第一次碰到时按根流程实例把整棵树一次查进会话缓存，之后的查找只在缓存里匹配。",
+  "fixed": "全局开关和流程定义上的标记都开着才预取；缓存里没有这条执行就用一条查询装入同根的全部执行；之后各 findXxx 走 getListFromCache 配各自的匹配器，不再查库；开了全局开关后，条件查询改用不读写缓存的查法。",
+  "slot": "使用者开 PerformanceSettings.enableEagerExecutionTreeFetching，并在流程定义上声明 enableEagerExecutionTreeFetching；新增查找方法要配一个 CachedEntityMatcher，条件和 SQL 写成一样。",
+  "check": "无，仅约定：匹配器和对应 SQL 的条件是否一致没有检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    103,
+    "isExecutionTreeFetched"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    126,
+    "selectExecutionsWithSameRootProcessInstanceId"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    144,
+    "getListFromCache"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/cachematcher/ExecutionsWithSameRootProcessInstanceIdMatcher.java",
+    24,
+    "ExecutionsWithSameRootProcessInstanceIdMatcher"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缓存只活一次命令、单线程使用，没有「同一份同时只填一次」；一次按整棵树填而不是按键填；没有单独的失效，随会话结束丢掉。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z17-03",
+  "name": "多实例子结果聚合（BpmnAggregation + VariableAggregator）",
+  "what": "多实例的每个实例各产出一份结果，要按模型声明汇成一个变量；还没做完时读总览变量也能看到当前的汇总。",
+  "fixed": "按声明解析聚合器；每个实例完成时取它的单份值，存成挂在多实例根执行下的聚合专用变量；总览变量在读取时现算：已落库的加上仍活动实例的现值，按循环序号排序后交给聚合器合并。",
+  "slot": "实现 VariableAggregator 的两个方法，在聚合声明里写类名或委托表达式；不写用引擎配置的默认聚合器；目标变量名可以是表达式。",
+  "check": "运行时：类或表达式结果不是 VariableAggregator 抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/variable/BpmnAggregation.java",
+    245,
+    "resolveVariableAggregator"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/variable/BpmnAggregation.java",
+    118,
+    "aggregateSingleVariable"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/variable/BpmnAggregation.java",
+    222,
+    "aggregateMultiVariables"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/variable/BpmnAggregation.java",
+    281,
+    "sort"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/variable/VariableAggregator.java",
+    25,
+    "VariableAggregator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": "按每条模型声明指定实现、缺省用引擎默认实现"
+ },
+ {
+  "id": "Z17-04",
+  "name": "删除部署时摘掉流程定义的启动入口并接回上一版（DeploymentProcessDefinitionDeletionManagerImpl）",
+  "what": "下线一个版本的流程定义时，它登记的订阅和定时启动要撤掉；如果删的是最新版，上一版的启动入口要重新登记，否则这个 key 没人能按消息、信号、定时启动。",
+  "fixed": "按序删身份链接、事件订阅、定义附加信息、定时启动作业（先发取消事件）；只有删的是该 key（分租户）最新版时，才找版本号更低的最近一版，按它开始事件的类型重建定时器、信号、消息或事件注册表订阅。定义和资源行由调用方 DeploymentEntityManagerImpl 随后删。",
+  "slot": "DeploymentProcessDefinitionDeletionManager 接口可经引擎配置整个换掉；默认实现的各步是 protected 方法，子类可覆盖。",
+  "check": "无，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/repository/DeploymentProcessDefinitionDeletionManagerImpl.java",
+    68,
+    "deleteDefinitionForDeployment"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/repository/DeploymentProcessDefinitionDeletionManagerImpl.java",
+    113,
+    "latestProcessDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/repository/DeploymentProcessDefinitionDeletionManagerImpl.java",
+    131,
+    "restoreTimerStartEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/DeploymentEntityManagerImpl.java",
+    64,
+    "deleteDefinitionForDeployment"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    4333,
+    "setProcessDefinitionDeploymentDeletionManager"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只做摘入口和把旧版入口接回；不排空在用的实例（级联时由调用方直接删掉），没有「等用完再释放」。步骤写死在一个方法里，不是登记进来的。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": "下线最新版时回退到上一版的入口登记"
+ }
+]

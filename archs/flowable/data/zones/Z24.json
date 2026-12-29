@@ -1,0 +1,261 @@
+[
+ {
+  "id": "Z24-01",
+  "name": "业务日历按名字登记与查找（BusinessCalendarManager / BusinessCalendar）",
+  "what": "到期时间的写法有多种（时间点、时长、周期），每种做成一个日历，定时器和任务到期日按名字取用。",
+  "fixed": "接口固定四个方法（算到期、带最大次数算、校验下一次是否仍有效、解析结束时间）；管理器按名字查 Map，查不到抛异常并列出可用名字。",
+  "slot": "实现 BusinessCalendar（或继承 BusinessCalendarImpl 得到默认的结束时间校验），用 addBusinessCalendar 按名字登记，或整个换掉 BusinessCalendarManager；流程定义可用 calendarName 指定名字。",
+  "check": "运行时：MapBusinessCalendarManager.getBusinessCalendar 查不到抛 FlowableException 并列出可用名字；同名登记直接覆盖，无检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/MapBusinessCalendarManager.java",
+    40,
+    "getBusinessCalendar"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/MapBusinessCalendarManager.java",
+    49,
+    "addBusinessCalendar"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/BusinessCalendar.java",
+    20,
+    "BusinessCalendar"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/DurationBusinessCalendar.java",
+    32,
+    "resolveDuedate"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-02",
+  "name": "周期日历算下一次触发时刻（CycleBusinessCalendar + DurationHelper + CronExpression）",
+  "what": "周期定时器按 R 重复表达式或 cron 算下一次该在什么时刻触发，并判断这一次是否还在结束时间之内。",
+  "fixed": "以 R 开头走 ISO 8601 重复区间，否则按 cron；都返回当前时刻之后的下一个点，错过的多个点不逐个补（R 从起点一步步累加到超过现在，有限次数时步数有上限、走不到就返回现在；cron 直接取现在之后）；有结束时间时下一次晚于结束时间即判无效。",
+  "slot": "流程或案例定义里写周期表达式与结束时间；最大次数由调用方传入。要换算法须另实现日历并按 Z24-01 登记。",
+  "check": "运行时：表达式解析失败抛 FlowableException（CronExpression 构造时逐字段查取值范围，日与星期不能同时指定）。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/CycleBusinessCalendar.java",
+    29,
+    "resolveDuedate"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/CycleBusinessCalendar.java",
+    45,
+    "validateDuedate"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/DurationHelper.java",
+    140,
+    "getDateAfterRepeat"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/CronExpression.java",
+    1161,
+    "getTimeAfter"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/BusinessCalendarImpl.java",
+    41,
+    "endDate"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S57",
+  "fit": "部分",
+  "gap": "本区只有“按时刻表算下一次、错过的并成一次、结束时间和次数作边界”这一环；登记落库、到点认领、推进、重叠处置、改期作废不在日历里（在作业服务）。时区取引擎当前时区。",
+  "also": [],
+  "refine": "时刻表触发里“下一次时刻怎么算”可单列：从起点对齐累加，还是从现在起算；累加会让月末日期漂移。"
+ },
+ {
+  "id": "Z24-03",
+  "name": "带版本号的周期日历解析器（AdvancedCycleBusinessCalendar + AdvancedSchedulerResolver）",
+  "what": "周期表达式的解释规则改过（加了时区），已存下的旧表达式要能继续按旧规则算。",
+  "fixed": "从表达式里摘出 VER、DSTZONE、START 标记，按版本号（缺省取配置的默认版本，默认 2）从静态表里取解析器算下一次；版本 1 走旧的周期日历、不认时区，版本 2 按指定时区算。",
+  "slot": "表达式里写 VER: 与 DSTZONE:；配置默认版本号；该日历默认不登记，要自己换进日历管理器。解析器表是写死的静态 Map，使用者加不进新版本。",
+  "check": "运行时：版本号不在表里或解析失败，统一包成 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/AdvancedCycleBusinessCalendar.java",
+    70,
+    "resolvers"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/AdvancedCycleBusinessCalendar.java",
+    108,
+    "resolve"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/AdvancedSchedulerResolver.java",
+    38,
+    "resolve"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/AdvancedSchedulerResolverWithTimeZone.java",
+    31,
+    "resolve"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙（版本号）查表成立，但表是类内写死的，没有给使用者的登记口。",
+  "also": [
+   "X04/S29"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z24-04",
+  "name": "表达式解析结果缓存（DefaultExpressionManager.createExpression）",
+  "what": "同一段表达式文本不必每次重新解析。",
+  "fixed": "缓存开启且文本长度不超过上限时先按原文查缓存，没有就解析、建 JuelExpression、放进缓存。",
+  "slot": "引擎配置给缓存实现（DeploymentCache）、容量和可缓存的文本长度上限；子类可覆盖 createJuelExpression。",
+  "check": "无：不配缓存则每次解析。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+    73,
+    "createExpression"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+    101,
+    "expressionCache"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+    94,
+    "add"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "没有“同一键只填一次”，并发未命中会各自解析；解析结果只取决于文本，没有作废一环。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-05",
+  "name": "ELResolver 解析链（DefaultExpressionManager.createDefaultElResolvers）",
+  "what": "表达式里的名字可能是流程变量、配置的 bean、数组、列表、Map、JSON、Java bean 属性，按固定顺序挨个认领。",
+  "fixed": "链序写死：变量容器、前置扩展、beans 只读表、数组/列表/Map/Record、JSON、bean 前扩展、bean 解析、后置扩展、末尾兜底报错；谁置 propertyResolved 谁负责。求值时 JuelExpression 把变量容器和读写状态放进 ELContext，解析器据此取值，写状态下只读变量不给改。",
+  "slot": "addPreDefaultResolver / addPreBeanResolver / addPostDefaultResolver 插入解析器，setBeanResolver / setJsonNodeResolver 替换，子类覆盖 create*ElResolver。",
+  "check": "运行时：没人认领由 CouldNotResolvePropertyELResolver 报错，JuelExpression 包成带表达式原文的 FlowableException；改只读 bean 抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+    126,
+    "createDefaultElResolvers"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+    157,
+    "CouldNotResolvePropertyELResolver"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+    248,
+    "addPreDefaultResolver"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/VariableContainerELResolver.java",
+    33,
+    "getValue"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/JuelExpression.java",
+    48,
+    "VariableContainer"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-06",
+  "name": "表达式函数委托登记（FlowableFunctionDelegate + FunctionDelegatesFlowableFunctionResolver）",
+  "what": "表达式里的 前缀:函数名 要对到一个 Java 静态方法。",
+  "fixed": "启动时把每个委托的所有前缀与函数名组合登记进表；解析时按 前缀:名字 查委托取方法，结果缓存。",
+  "slot": "实现 FlowableFunctionDelegate（可继承 AbstractFlowableFunctionDelegate），放进 functionDelegates；可用 FlowableFunctionResolverFactory 换掉解析器。",
+  "check": "运行时：取不到反射方法抛异常；查不到函数返回 null，由表达式解析报错；同名登记后者覆盖前者，无检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/FunctionDelegatesFlowableFunctionResolver.java",
+    36,
+    "functionDelegateMap"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/FunctionDelegatesFlowableFunctionResolver.java",
+    45,
+    "resolveFunction"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/AbstractFlowableFunctionDelegate.java",
+    32,
+    "functionClass"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+    200,
+    "create"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z24-07",
+  "name": "解析期函数节点创建器（FlowableAstFunctionCreator）",
+  "what": "有些函数要在解析时改写参数（例如自动补上变量容器、把标识符当变量名），调用方写法才能简短。",
+  "fixed": "解析器遇到函数时按函数名查创建器，没有则用默认创建器原样建节点；变量函数基类固定改写：参数不足时插入 variableContainer，第一个标识符转成字符串。",
+  "slot": "实现 getFunctionNames 与 createFunction，经 setAstFunctionCreators 装入；变量函数只需继承基类并写一个同名静态方法。",
+  "check": "运行时：静态方法找不到抛“Programmatic error”；函数名重复时后者覆盖，无检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/FlowableExpressionFactory.java",
+    121,
+    "getAstFunctionCreator"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/FlowableAstFunctionCreator.java",
+    40,
+    "createFunction"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/function/AbstractFlowableVariableExpressionFunction.java",
+    126,
+    "createFunction"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/function/AbstractFlowableVariableExpressionFunction.java",
+    60,
+    "findMethod"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ }
+]

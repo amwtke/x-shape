@@ -167,7 +167,7 @@
 |  | S45 | 熔断加回退：连着出错就先不调，给备用结果 | — | 没有，借 [spring-cloud 的例子页](../spring-cloud/x7/S45-circuit-breaker-fallback.md) |
 |  | S46 | 重试用完转死信，存成了才算处理掉 | — | 没有，借 [spring-cloud 的例子页](../spring-cloud/x7/S46-dead-letter.md) |
 |  | S12 | S12 升级阶梯 | — | 没有，借 [spring 的例子页](../spring/x7/S12-transport-fallback.md) |
-|  | S13 | S13 乐观重试环 | — | 没有，照规格卡 |
+|  | S13 | S13 乐观重试环 | — | 没有，借 [flowable 的例子页](../flowable/x7/S13-retry-on-version-conflict.md) |
 | [X08 状态机](x8/README.md) | S42 | 发出去的链接、验证码只认一次 | 5 | [S42-one-time-token](x8/S42-one-time-token.md) |
 |  | S42 | 认领后办事，重复提交就追回已发的 | 1 | [S42-claim-and-replay-revoke](x8/S42-claim-and-replay-revoke.md) |
 |  | S42 | 每次用都换新值，旧值再现就整条作废 | 1 | [S42-rotate-and-detect-theft](x8/S42-rotate-and-detect-theft.md) |
@@ -196,7 +196,7 @@
 |  | S19 | 处理方还没准备好，先存着，就绪后补做 | — | 没有，借 [spring 的例子页](../spring/x11/S19-buffer-until-ready.md) |
 |  | S21 | 同一对象的事一件件按顺序做，不合并 | — | 没有，借 [spring 的例子页](../spring/x11/S21-ordered-delivery.md) |
 |  | S21 | 重复触发合并成一次（事件位） | — | 没有，照规格卡 |
-|  | S57 | 按时刻表反复触发 | — | 没有，照规格卡 |
+|  | S57 | 按时刻表反复触发 | — | 没有，借 [flowable 的例子页](../flowable/x11/S57-persisted-timer-claim.md) |
 | [X12 钩子](x12/README.md) | S20 | 记安全事件，记不成不影响登录和放行结果 | 8 | [S20-audit-security-events](x12/S20-audit-security-events.md) |
 |  | S20 | 登出时挨个清理，一步失败后面照做 | 3 | [S20-audit-security-events](x12/S20-audit-security-events.md) |
 |  | S20 | 发事件，订阅方失败就让发起方一起失败 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/S20-application-event.md) |
@@ -218,7 +218,7 @@
 |  | S49 | 单次操作设死上限，超了整次失败 | — | 没有，借 [spring 的例子页](../spring/x13/S49-hard-cap.md) |
 |  | S51 | 按权重把请求分给几方 | — | 没有，照规格卡 |
 |  | S26 | S26 层级配额记账：总量和每个来源各有上限 | 1 | [S26-replay-record-quota](x13/S26-replay-record-quota.md) |
-|  | S27 | S27 双水位背压 | — | 没有，照规格卡 |
+|  | S27 | S27 双水位背压 | — | 没有，借 [flowable 的例子页](../flowable/x13/S27-fetch-by-remaining-capacity.md) |
 |  | S25 | S25 约束聚合 | — | 没有，照规格卡 |
 | [X14 上下文契约](x14/README.md) | S31 | 方法上写明要什么权限才能调 | 2 | [S31-permission-annotation](x14/S31-permission-annotation.md) |
 |  | S31 | 用时断言前面的环节已经做完 | 2 | 写法一样，用 [spring 的例子页](../spring/x14/S31-bound-context.md) |
@@ -235,7 +235,7 @@
 |  | S37 | 用到时查过期，顺带清扫 | — | 没有，借 [spring 的例子页](../spring/x16/S37-lazy-expiry.md) |
 |  | S37 | 定时巡检，过期就收回 | — | 没有，借 [spring 的例子页](../spring/x16/S37-session-heartbeat.md) |
 |  | S37 | 长连接两头互发心跳 | — | 没有，照规格卡 |
-|  | S56 | 换负责人就发新号，落账处拒旧号 | — | 没有，照规格卡 |
+|  | S56 | 换负责人就发新号，落账处拒旧号 | — | 没有，借 [flowable 的例子页](../flowable/x16/S56-result-only-from-current-holder.md) |
 | [X17 缓存与失效](x17/README.md) | S38 | 读的时候没有就查，改的时候作废 | 3 | 写法一样，用 [spring 的例子页](../spring/x17/S38-load-and-evict.md) |
 |  | S38 | 同一个键只让一个请求去取，第一次用到才建 | 3 | 写法一样，用 [spring 的例子页](../spring/x17/S38-cache-get-loader.md) |
 |  | S38 | 本次请求用到才取，取一次记住 | 2 | [S38-request-lazy](x17/S38-request-lazy.md) |

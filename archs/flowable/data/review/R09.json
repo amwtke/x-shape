@@ -1,0 +1,41 @@
+{
+ "shape": "X06",
+ "verdicts": [
+  {
+   "id": "Z03-01",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "部分",
+   "why": "validateMigration 只往结果里记消息（ProcessInstanceMigrationManagerImpl.java:138-154、:257），migrate 走另一套检查、缺映射当场抛错（:742）；两者是两个独立的对外调用，grep 到的 validate 调用只在校验命令一侧。全做或全不做靠命令事务回滚。",
+   "gap": "有只校验模式但和真实执行不是同一段代码；不在副本上准备，直接改在途执行，靠数据库事务兜底；提交前不强制先校验。"
+  },
+  {
+   "id": "Z18-05",
+   "verdict": "merge",
+   "into": "Z03-01",
+   "why": "就是 Z03-01 的校验半边：同一个类的 validateMigrateProcessInstance（:138）到 doValidateActivityMappings（:170 起）。"
+  },
+  {
+   "id": "Z10-04",
+   "verdict": "keep",
+   "variant": "S11",
+   "fit": "贴合",
+   "why": "BpmnDeployer.java:76-80 先把全部资源解析成内存里的 ParsedDeployment 并查 key 不重复，:89-94 才分版本落库；BpmnParse.java:154-178 调可替换的 ProcessValidator，有错误级问题就抛，整个部署在一个命令事务里。草稿、整体校验、一次提交三段都在。"
+  },
+  {
+   "id": "Z22-05",
+   "verdict": "move",
+   "to": "X05/S09",
+   "why": "TransactionContextInterceptor.java:40-58 在最外层命令进门时开事务上下文并登记关闭监听，TransactionCommandContextCloseListener.java:36/46 成功提交、失败回滚。没有副本上的整体校验步骤，扩展点是换事务实现而不是填校验；和 Z22-07（同样是命令上的事务开与收）用同一尺度，归 X05/S09，部分：只管事务一样资源。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "validate/verify/doValidate/preValidate 方法名在五个模块里逐文件计数（约 45 个文件）：大头是迁移（Z03-01）和部署（Z10-04）；其余是单条命令的参数检查、日历与变量长度检查、身份链接入参检查。SetProcessDefinitionVersionCmd.java:116-119 是单个命令里先查当前节点再换版本，只有一个 if，不成机制。",
+  "ValidateBpmnModelCmd / RepositoryService.validateProcess：部署校验的只校验入口，属 Z10-04。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 101 个文件，正文搜 validate、verify、prepare、dryRun、preview、simulate、commit、canDeploy、veto、swap，3 个文件命中（ProcessMigrationService 及实现、RepositoryServiceImpl），都是上面两条的对外门面。",
+  "S10（多方先问后做、拒绝者之前的取消）：按 prepare、veto、canDeploy、部署器链、引擎扩展器查，部署器链和扩展器都没有问与取消两步，没有找到实例。",
+  "dry run 一类：ChangeTenantIdManager 的先模拟后执行已记在 Z22-15（X03/S30），不在本单元，未重复新增。"
+ ],
+ "refinements": []
+}

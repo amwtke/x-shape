@@ -1,0 +1,97 @@
+{
+ "shape": "X15",
+ "verdicts": [
+  {
+   "id": "Z03-03",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "ProcessInstanceMigrationManagerImpl.java:326-386 把一份大活按实例切开：份名是实例号的分片清单提交时落库、各排一个作业，周期作业数齐了只收口一次（ProcessInstanceMigrationStatusJobHandler 的 completeBatch 后 setRepeat(null)），结果按成功失败归并——对上 S18 固定流程第 8 步和 R12、R13、R16；恢复只靠通用作业表（Z28-08），本身没有重放步骤。缺完成回调，切法写死，移过去应记「部分」。"
+  },
+  {
+   "id": "Z18-06",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "和 Z03-03 锚在同一个方法和同一个分片处理器上（ProcessInstanceMigrationManagerImpl.java:326-357、ProcessInstanceMigrationJobHandler.java:58-83），同样判到 X11/S18；移过去后应并入 Z03-03（本单元内不能并到一条被移走的条目上，故两条都写移走）。"
+  },
+  {
+   "id": "Z18-08",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "DeleteHistoricProcessInstancesUsingBatchesCmd.java:86-120 按页切成计算分片加状态作业；ComputeDeleteHistoricProcessInstanceStatusJobHandler 数齐后零失败才放出删除作业、否则整批记失败，是切分加「全部成功才收口」；主要问题是切开汇总而非崩溃恢复。缺完成回调和重跑只补失败份，应记「部分」。"
+  },
+  {
+   "id": "Z18-09",
+   "verdict": "keep",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "DeleteHistoricProcessInstancesSequentialJobHandler.java:72 每次只按存下的查询取第一页，删完在同一事务排下一个作业，查空才收场，不记做到哪（分片号只是标签）；对上 S35 的「读现状、只做差」。它不是 S53：没有位置。",
+   "gap": "只由自己接力触发，删除抛 FlowableException 时整批记失败、链就断了，不会再对一次；期望固定为「查询结果为空」，没有可填的同步函数。"
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "keep",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "HistoricProcessInstanceQueryImpl.java:1261-1264 三个独立事务，后两个命令按「所属实例已不存在」删（DeleteRelatedDataOfRemovedHistoricProcessInstancesCmd.java:33-46），中断后再调一次即补齐；两个命令在 HistoryServiceImpl.java:124、129 也单独开放。",
+   "gap": "没有自动触发（靠人再调），清理种类写死在命令里、没有登记位置。"
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "keep",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "HandleHistoryCleanupTimerJobCmd 查出现有清理定时作业，缺则建、周期不等于配置则删改建、多于一条删掉多的，重复执行无副作用；ProcessEngineImpl.java:107 启动时调。X11/S57 的 Z01-08 把这一步当作登记环节也记了，两条锚点重叠，请主持人留意。",
+   "gap": "期望写死为「恰好一条、周期等于配置」，使用者只改配置；只在启动或手工调用时对一次。"
+  },
+  {
+   "id": "Z14-08",
+   "verdict": "keep",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "ValidateExecutionRelatedEntityCountCfgCmd.execute 读属性表里的上次取值和当前配置比，由开变关时批量改掉所有行上的标记并更新属性，任务那份同构；ProcessEngineConfigurationImpl.java:2574-2579 启动时调，同一事务，中途失败下次启动重做。",
+   "gap": "比的是配置和上次记录而不是逐行现状；只在启动时一次，无可填的同步函数。"
+  },
+  {
+   "id": "Z27-11",
+   "verdict": "merge",
+   "into": "Z28-04",
+   "why": "UnacquireOwnedJobsCmd.java:57 与 AbstractAsyncExecutor.java:82 正是 Z28-04 锚的同一段归还流程，本条只多了启动、停机两个调用点。锁主默认每次随机（AsyncJobExecutorConfiguration.java:93），启动那次通常认不出上一世的锁，实质是租约主动退还（X16/S37）而不是按记号重做。"
+  },
+  {
+   "id": "Z28-08",
+   "verdict": "keep",
+   "variant": "S33",
+   "fit": "部分",
+   "why": "作业行是业务事务里写下的意图：ExecuteAsyncRunnableJobCmd.java:73 重读、:88 执行，DefaultJobManager.java:492-497 处理器做完在同一事务删行，:538-568 按类型查处理器、查不到抛错而不静默跳过。崩了行还在，锁过期后由复位线程放回再被取到，所以是「有意图没完成按类型重放」；记了类型和配置，各类型做法不同，故不是 S34。",
+   "gap": "没有启动时先扫完再服务这一步，靠锁过期复位（Z27-10）重新认领；完成记录就是删行；处理器里做库外动作时没有幂等键和意图年龄的要求。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "五个范围内模块搜 Recover|reconcile|resume|unfinished|restart|startup|onStart|Orphan|ForNonExisting|checkpoint|Cursor|lastProcessed|Compensat：命中靠前的是补偿（X05，不属本构形）和历史查询；清理孤儿、启动对账已有条目",
+  "账本 none:UTIL/GLUE/BASE/ALG 的 101 个文件正文搜 Recover|reconcile|resume|restart|startup|onStart|Orphan|ForNonExisting|checkpoint|Cursor|lastProcessed|BatchPart|unacquire|unlock|listPage|setRepeat：0 命中",
+  "createBatchPart|completeBatch|BatchPart：16 个文件，全部属批量迁移、批量删历史两套及其查询命令；五个处理器读了正文",
+  "lockOwner/unlock 类命令、ClearProcessInstanceLockTimesCmd、Validate*Cmd、部署时撤换定时器（TimerManager.java:41）：分别已在 Z28-04、Z12-13、Z14-08、Z10-07，无新增",
+  "listPage(0,…)：DeployCmd.java:86、96 是部署去重，不是续做；其余在批量删除里"
+ ],
+ "refinements": [
+  {
+   "variant": "S35",
+   "name": "启动时把落库的登记或标记对齐到配置",
+   "rule": "期望来自引擎配置、只在启动时比一次吗？",
+   "ids": [
+    "Z13-01",
+    "Z14-08"
+   ]
+  },
+  {
+   "variant": "S35",
+   "name": "清到没有匹配项为止",
+   "rule": "期望是「不该再有符合条件的数据」，每次直接按现状查出剩下的来删吗？",
+   "ids": [
+    "Z05-03",
+    "Z18-09"
+   ]
+  }
+ ]
+}

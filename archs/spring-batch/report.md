@@ -178,7 +178,7 @@
 |  | S19 | 事务提交后再发消息（丢了能补回） | — | 没有，借 [spring 的例子页](../spring/x11/S19-transactional-event-listener.md) |
 |  | S19 | 消息一条都不许丢（发件箱） | — | 没有，借 [spring 的例子页](../spring/x11/S19-transactional-event-listener.md) |
 |  | S21 | S21 事件位与单消费者 | — | 没有，照规格卡 |
-|  | S57 | S57 按时刻表触发 | — | 没有，照规格卡 |
+|  | S57 | S57 按时刻表触发 | — | 没有，借 [flowable 的例子页](../flowable/x11/S57-persisted-timer-claim.md) |
 | [X12 钩子](x12/README.md) | S20 | 任务开始、结束都通知，结束不论成败都收尾 | 4 | [S20-paired-before-after](x12/S20-paired-before-after.md) |
 |  | S20 | 步骤里几个带状态的部件一起打开、记位点、关闭 | 1 | 写法一样，用 [spring 的例子页](../spring/x5/S09-request-destruction-callback.md) |
 |  | S22 | S22 钩子点与裁决栈 | — | 没有，照规格卡 |
@@ -191,7 +191,7 @@
 |  | S49 | 单条记录、单个输入设死上限，超了整次失败 | 1 | 写法一样，用 [spring-cloud 的例子页](../spring-cloud/x13/S49-input-size-cap.md) |
 |  | S47 | S47 限速 | — | 没有，照规格卡 |
 |  | S26 | S26 层级配额记账 | — | 没有，照规格卡 |
-|  | S27 | S27 双水位背压 | — | 没有，照规格卡 |
+|  | S27 | S27 双水位背压 | — | 没有，借 [flowable 的例子页](../flowable/x13/S27-fetch-by-remaining-capacity.md) |
 |  | S25 | S25 约束聚合 | — | 没有，照规格卡 |
 |  | S51 | S51 按权重分配 | — | 没有，照规格卡 |
 | [X14 上下文契约](x14/README.md) | S31 | 读写器没打开就用、没关又开，当场报错 | 1 | 写法一样，用 [spring 的例子页](../spring/x14/S31-state-guard.md) |
@@ -206,7 +206,7 @@
 |  | S35 | S35 期望状态对账 | — | 没有，借 [spring 的例子页](../spring/x15/S35-scheduler-registration.md) |
 | [X16 期限与心跳](x16/README.md) | S36 | 隔一会儿查一次，到总时限还没有就按超时处置 | 2 | 写法一样，用 [spring-boot 的例子页](../spring-boot/x16/S36-poll-until-deadline.md) |
 |  | S37 | S37 心跳与租约 | — | 没有，照规格卡 |
-|  | S56 | S56 代次隔离 | — | 没有，照规格卡 |
+|  | S56 | S56 代次隔离 | — | 没有，借 [flowable 的例子页](../flowable/x16/S56-result-only-from-current-holder.md) |
 | [X17 缓存与失效](x17/README.md) | S38 | 由类型结构算出的对应关系，算一次记着 | — | 没有，借 [spring 的例子页](../spring/x17/S38-derived-table.md) |
 |  | S39 | S39 变更时失效 | — | 没有，照规格卡 |
 |  | S40 | S40 使用时校验 | — | 没有，照规格卡 |

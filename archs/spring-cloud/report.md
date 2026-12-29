@@ -237,7 +237,7 @@
 |  | S12 | 原实例重试，不行换一个实例 | 3 | [S12-next-instance](x7/S12-next-instance.md) |
 |  | **新写法** | 固定几个地址，一个不通换下一个 | 1 | [S12-next-instance](x7/S12-next-instance.md) |
 |  | S12 | S12 升级阶梯 | — | 没有，借 [spring 的例子页](../spring/x7/S12-transport-fallback.md) |
-|  | S13 | S13 乐观重试环 | — | 没有，照规格卡 |
+|  | S13 | S13 乐观重试环 | — | 没有，借 [flowable 的例子页](../flowable/x7/S13-retry-on-version-conflict.md) |
 | [X08 状态机](x8/README.md) | S42 | 发出去的链接、验证码只认一次 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-one-time-token.md) |
 |  | S42 | 认领后办事，重复提交就追回已发的 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-claim-and-replay-revoke.md) |
 |  | S42 | 每次用都换新值，旧值再现就整条作废 | — | 没有，借 [spring-security 的例子页](../spring-security/x8/S42-rotate-and-detect-theft.md) |
@@ -279,7 +279,7 @@
 |  | S21 | 等目录里的文件拷完了再处理 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x11/S21-directory-snapshot.md) |
 |  | S21 | 同一对象的事一件件按顺序做，不合并 | — | 没有，借 [spring 的例子页](../spring/x11/S21-ordered-delivery.md) |
 |  | S21 | 重复触发合并成一次（事件位） | — | 没有，照规格卡 |
-|  | S57 | 按时刻表触发，错过和重叠按声明办 | — | 没有，照规格卡 |
+|  | S57 | 按时刻表触发，错过和重叠按声明办 | — | 没有，借 [flowable 的例子页](../flowable/x11/S57-persisted-timer-claim.md) |
 | [X12 钩子](x12/README.md) | **新写法** | 前一个改完交给下一个接着改（回调返回新值） | 5 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-relay-rewrite.md) |
 |  | **新写法** | 各家各出一份，框架收齐再合并使用 | 1 | 写法一样，用 [spring 的例子页](../spring/x12/NEW-collect-contributions.md) |
 |  | **新写法** | 几个来源各交一批，按优先级拼成一份 | 1 | 写法一样，用 [spring-cloud 的例子页](../spring-cloud/x3/S50-merge-sources.md) |
@@ -327,7 +327,7 @@
 |  | S51 | 按权重把请求分给几方 | 2 | 没有，照规格卡 |
 |  | S25 | S25 约束聚合 | — | 没有，照规格卡 |
 |  | S26 | S26 层级配额记账 | — | 没有，借 [spring-security 的例子页](../spring-security/x13/S26-replay-record-quota.md) |
-|  | S27 | S27 双水位背压 | — | 没有，照规格卡 |
+|  | S27 | S27 双水位背压 | — | 没有，借 [flowable 的例子页](../flowable/x13/S27-fetch-by-remaining-capacity.md) |
 | [X14 上下文契约](x14/README.md) | S31 | 链上的步骤：前面要先算好，响应没发出才能改 | 2 | [S31-chain-stage-preconditions](x14/S31-chain-stage-preconditions.md) |
 |  | S31 | 分装配期和运行期，没准备好就取当场报错 | — | 没有，借 [spring-boot 的例子页](../spring-boot/x14/S31-frozen-after-start.md) |
 |  | S31 | 声明「必须在事务里 / 不许在事务里」 | — | 没有，借 [spring 的例子页](../spring/x14/S31-transaction-required.md) |
@@ -353,7 +353,7 @@
 |  | S37 | 定时巡检，过期就收回 | — | 没有，借 [spring 的例子页](../spring/x16/S37-session-heartbeat.md) |
 |  | S37 | 用到时查过期，顺带清扫 | — | 没有，借 [spring 的例子页](../spring/x16/S37-lazy-expiry.md) |
 |  | S37 | 长连接两头互发心跳 | — | 没有，照规格卡 |
-|  | S56 | 换人或改单后发新号，落账处拒旧号 | — | 没有，照规格卡 |
+|  | S56 | 换人或改单后发新号，落账处拒旧号 | — | 没有，借 [flowable 的例子页](../flowable/x16/S56-result-only-from-current-holder.md) |
 | [X17 缓存与失效](x17/README.md) | S38 | 读的时候没有就查，改的时候作废 | — | 没有，借 [spring 的例子页](../spring/x17/S38-load-and-evict.md) |
 |  | S38 | 同一个键只让一个去取，第一次用到才建 | 3 | 写法一样，用 [spring 的例子页](../spring/x17/S38-cache-get-loader.md) |
 |  | S38 | 经过的下游响应抄一份，下次直接回 | 2 | [S38-pass-through-response](x17/S38-pass-through-response.md) |

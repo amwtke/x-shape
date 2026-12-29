@@ -1,0 +1,635 @@
+[
+ {
+  "id": "Z11-01",
+  "name": "引擎装配的固定顺序（ProcessEngineConfigurationImpl.init）",
+  "what": "整个流程引擎的部件很多、彼此依赖，用一个方法按写死的先后把它们一个个建出来，使用者只给要换的那几件。",
+  "fixed": "init() 依次调几十个 initXxx()：配置器前置钩子、时钟与 JSON、命令执行链、ID 与表达式、数据源与库表、处理器与工厂、会话与数据管理器、部署器、事件、各子服务、异步执行器、配置器后置钩子。多数步骤是「字段为空才建默认实现」。",
+  "slot": "启动前用 setter 放进自己的部件（数据管理器、实体管理器、历史管理器、活动行为工厂、解析工厂等），或继承后覆盖某个 initXxx()、createTransactionInterceptor()；EngineConfigurator 在最前和靠后两个点插手。",
+  "check": "无统一校验：先后次序只靠 init() 的书写顺序，挪错位置要到用到空引用时才在启动期或运行期出错；个别步骤自己校验（如默认邮件服务器没有主机名时启动抛错）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    892,
+    "init"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    984,
+    "configuratorsAfterInit"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1157,
+    "executionEntityManager"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2352,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/StandaloneInMemProcessEngineConfiguration.java",
+    22,
+    "databaseSchemaUpdate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultBpmnParseFactory.java",
+    24,
+    "createBpmnParse"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤不是登记进清单的，是写死在一个方法里的调用序列；只能靠子类覆盖或事先放好部件插手，失败时没有撤销。",
+  "also": [
+   "X12/S43",
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-02",
+  "name": "子服务配置的组装与引擎侧回调注入（initXxxServiceConfiguration）",
+  "what": "任务、作业、变量、身份链接等子服务是独立模块，不认识流程引擎；装配时把公共设施和「要回头问引擎的几个内部接口」一并塞给它们。",
+  "fixed": "每个子服务：instantiateXxx() 建配置对象，灌入时钟、ID 生成器、JSON、事件派发器，为每个内部接口取使用者给的实现、没有就用引擎的默认实现，挂上 ServiceConfigurator，调 init()，登记到引擎的服务配置表。作业和变量两个分两段：先建并填值，事件派发器等就绪后再 init()。",
+  "slot": "子服务定义 InternalJobManager、InternalTaskAssignmentManager、InternalTaskVariableScopeResolver 等接口，引擎填 Default* 实现；使用者可换实现、覆盖 instantiateXxx() 或加 ServiceConfigurator。",
+  "check": "编译器查接口实现是否齐全；注入漏掉或次序不对无人校验，运行时空指针。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1420,
+    "instantiateTaskServiceConfiguration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1446,
+    "setInternalTaskAssignmentManager"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1511,
+    "DefaultInternalJobManager"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1540,
+    "init"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultTaskVariableScopeResolver.java",
+    34,
+    "resolveParentVariableScope"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "接口表和默认实现都有，但每个接口只为「宿主引擎」留一份实现，不是按请求从多家里选；也没有缺项检查。",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-03",
+  "name": "默认解析处理器按元素类型整条顶替（getDefaultBpmnParseHandlers）",
+  "what": "BPMN 每种元素由一个解析处理器翻成运行期行为；要改某一种元素的解析，只换那一个，不动清单里别的。",
+  "fixed": "清单是固定的一长串默认处理器；前后各接使用者的 pre、post 列表。customDefaultBpmnParseHandlers 按 getHandledTypes() 建映射，把同类型的默认处理器原位换掉；默认处理器声明了多于一个类型就抛错。整串交给 BpmnParseHandlers 按类型登记（另一分区）。",
+  "slot": "setPreBpmnParseHandlers、setPostBpmnParseHandlers 追加；setCustomDefaultBpmnParseHandlers 顶替。",
+  "check": "启动时：默认处理器声明的类型不是一个就抛 FlowableException；自定义处理器的类型在默认里找不到时不提示。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1812,
+    "getDefaultBpmnParseHandlers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1875,
+    "bpmnParserHandlers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1883,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1890,
+    "newBpmnParseHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-04",
+  "name": "内置处理器表加自定义同键覆盖（作业、事件、表单引擎）",
+  "what": "作业类型、事件类型、表单引擎都按字符串键找实现；引擎先放内置的，使用者的再放进同一张表。",
+  "fixed": "先把内置实现按 getType()/getName() 放进 Map，再遍历自定义列表按同一键 put，同键即覆盖；作业处理器表建好后整表转交作业服务。引擎运行中还可用 addJobHandler、removeJobHandler 同时改两处。",
+  "slot": "setCustomJobHandlers / addCustomJobHandler、setCustomHistoryJobHandlers、setCustomEventHandlers、setCustomFormEngines。",
+  "check": "无：同键静默覆盖；键对不上要到取作业、收事件时才发现（运行时，在别的分区）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1909,
+    "jobHandlers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1977,
+    "customJobHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2421,
+    "eventHandlers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1544,
+    "addJobHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1561,
+    "addJobHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2252,
+    "formEngines"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙登记和查表都有，缺重复登记的检查：后放的盖住内置的，没有任何提示。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-05",
+  "name": "变量类型的认领顺序（initVariableTypes）",
+  "what": "存一个变量值时要选一种类型来序列化：按清单顺序挨个问，第一个说能存的负责；清单的排位由装配时决定。",
+  "fixed": "默认清单写死顺序：使用者的 pre 类型最前，随后基础类型、JSON、引擎专用类型、字节数组、兜底的 Serializable，post 类型最后且重名不加。使用者自带整张表时，引擎把缺的 pre 类型插到最前、把引擎必需类型插到 Serializable 之前。启用 JPA 时也插到 Serializable 之前。查找循环在 variable-service 的 DefaultVariableTypes。",
+  "slot": "customPreVariableTypes、customPostVariableTypes，或整张 variableTypes；实现 VariableType。",
+  "check": "运行时：没有任何类型认领时抛 FlowableException；排位错（排在兜底类型之后）不报错，只是永远轮不到。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2181,
+    "addType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2208,
+    "SerializableType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2221,
+    "addTypeBefore"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2442,
+    "addType"
+   ],
+   [
+    "modules/flowable-variable-service/src/main/java/org/flowable/variable/service/impl/types/DefaultVariableTypes.java",
+    64,
+    "isAbleToStore"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-06",
+  "name": "排他作业的流程实例锁（DefaultInternalJobManager.lockJobScope）",
+  "what": "同一个流程实例的多个排他作业不能同时跑：执行前在实例那一行上写锁的持有者和时间，做完清掉。",
+  "fixed": "锁的持有者和到期时间优先沿用作业自己的，没有就用执行器的 lockOwner 加异步作业锁时长；一条带条件的 UPDATE（锁为空或已过期才写）占锁，改到 0 行抛乐观锁异常。解锁把两列清空；引擎关闭时按持有者成批清掉。",
+  "slot": "作业服务经 InternalJobManager.lockJobScope、clearJobScopeLock 调引擎；别的作用域类型由各自的 InternalJobManager 接手（ScopeAwareInternalJobManager 分派）；可整个换掉 internalJobManager。",
+  "check": "运行时：占不到抛 FlowableOptimisticLockingException，由作业执行方处理；不经这对方法执行作业则没有任何东西拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    184,
+    "lockJobScopeInternal"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    197,
+    "getAsyncJobLockTimeInMillis"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    206,
+    "updateProcessInstanceLockTime"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    222,
+    "clearProcessInstanceLockTime"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2616,
+    "ClearProcessInstanceLockTimesCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    311,
+    "FlowableOptimisticLockingException"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X16/S37"
+  ],
+  "refine": "名额为 1、占在业务对象行上、带过期时间的跨机器名额。"
+ },
+ {
+  "id": "Z11-07",
+  "name": "作业插入、删除时引擎侧的处理与关联计数",
+  "what": "作业落库前要继承宿主的租户、在执行行上记一笔各类作业数，删除时减回；以后删执行时凭计数决定要不要去查。",
+  "fixed": "插入前查宿主执行：没了就返回 false（不插）；否则带上租户号，按作业是定时、异步、挂起、死信还是外部工作者把对应计数加一。删除时按同样分类减一。计数只在全局开关和该执行行的标志都开着时维护。开机核对开关与库里记录（命令在别的分区）。",
+  "slot": "作业服务经 handleJobInsert、handleJobDelete 调引擎；开关是 PerformanceSettings.enableExecutionRelationshipCounts。",
+  "check": "运行时：宿主不在返回 false；绕过这两个方法直接插删作业行，计数会不准且无人发现；开关由开变关时开机把各行标志置假。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    112,
+    "handleJobInsertInternal"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    127,
+    "setTimerJobCount"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    152,
+    "return false"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    166,
+    "setJobCount"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2575,
+    "ValidateExecutionRelatedEntityCountCfgCmd"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "这里缓存的是子记录条数，靠统一入口在插删时就地增减，不是作废后重填；没有登记依赖的一步。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-08",
+  "name": "按库里版本号建表、升级或拒绝启动（ProcessDbSchemaManager）",
+  "what": "引擎启动时对照库里记的版本和代码版本，决定建表、逐级升级，还是直接不让启动。",
+  "fixed": "校验：版本不等或缺引擎表、历史表就抛错。建表：有引擎表则版本必须相等，没有则执行 create 脚本。升级：读出版本，对到版本清单的下标，从该处起逐级执行升级脚本（公共层循环，脚本行里可点名 Java 步骤），把版本和升级记录写回属性表；历史表缺而又要用时补建。",
+  "slot": "每个引擎提供自己的 SchemaManager：覆盖 getResourcesRootDirectory、getContext，放按版本和库类型命名的脚本；升级步骤可写 DbUpgradeStep。开关是 databaseSchemaUpdate。",
+  "check": "启动时：版本不符抛 FlowableWrongDbException，缺表抛 FlowableException；某一级的脚本文件缺失按可选处理，跳过。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    41,
+    "FlowableWrongDbException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    146,
+    "schemaUpdate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    182,
+    "dbSchemaUpgradeUntil6120"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    208,
+    "dbSchemaUpgrade"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    271,
+    "org/flowable/db/"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+    84,
+    "dbSchemaUpgrade"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤由版本清单和脚本文件名决定、只往前走；版本号在最后写一次，中途不记进度，也没有撤销步骤。",
+  "also": [
+   "X15/S35"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-09",
+  "name": "启动时建表升级的库级锁（processDbSchemaLock）",
+  "what": "多台机器同时启动时只让一台改表结构，其余排队。",
+  "fixed": "useLockForDatabaseSchemaUpdate 打开时，建表用 waitForLockRunAndRelease 包住整段；升级先 waitForLock，取到后再读一次版本号，finally 里 releaseLock。等锁有上限时间。锁管理器是公共层的 LockManager。",
+  "slot": "打开开关、设 schemaLockWaitTime；要保护的内容写在 schemaCreateInLock() 等方法里。",
+  "check": "运行时：等超时由 LockManager 抛错；开关不开就不加锁，没有提示。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    34,
+    "processDbSchemaLock"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    92,
+    "waitForLockRunAndRelease"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    166,
+    "waitForLock"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/ProcessDbSchemaManager.java",
+    235,
+    "releaseLock"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-10",
+  "name": "实体落库顺序表（EntityDependencyOrder）",
+  "what": "一次命令里攒下的增删改要按外键依赖的先后发给数据库，顺序集中写在一张表里。",
+  "fixed": "只手写删除顺序（子表在前），插入顺序是它整个倒过来；另列不可变实体。装配时灌进 DbSqlSessionFactory，DbSqlSession 刷新时按表遍历；表里没有的类排在最后兜底处理。Oracle 批量插入时再摘掉两种实体。",
+  "slot": "新增实体在表里按依赖位置加一行。",
+  "check": "无：漏登记不报错，走兜底循环；位置放错要到库里外键约束报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/EntityDependencyOrder.java",
+    84,
+    "DELETE_ORDER"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/EntityDependencyOrder.java",
+    225,
+    "reverse"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1322,
+    "INSERT_ORDER"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+    502,
+    "getInsertionOrder"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1326,
+    "remove"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S30",
+  "fit": "部分",
+  "gap": "一份清单生成正反两个顺序；但清单和实体类之间没有生成或查漏关系。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-11",
+  "name": "按号段发 ID（DbIdGenerator）",
+  "what": "每插一行都要主键，一次从库里领一段号放内存里发，减少访问库的次数。",
+  "fixed": "getNextId() 加同步；手里号段用完就在独立新事务里跑 GetNextIdBlockCmd：读属性表的 next.dbid，加上段长写回，返回这一段。进程停了没发完的号作废。",
+  "slot": "设 idBlockSize，或整个换 IdGenerator（多租户配置换成 UUID 生成器）。",
+  "check": "运行时：属性行带版本号，两个节点同时领段时后提交者收到乐观锁异常；发号器自己不重试（只有 CockroachDB 时命令链上另有重试拦截器）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/DbIdGenerator.java",
+    37,
+    "getNewBlock"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/DbIdGenerator.java",
+    44,
+    "GetNextIdBlockCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2145,
+    "transactionRequiresNew"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/MultiSchemaMultiTenantProcessEngineConfiguration.java",
+    74,
+    "StrongUuidGenerator"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是预取号段的发号办法：不限额、不归还，也不是源头变了要作废的缓存，17 个构形里没有回答这个问题的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-12",
+  "name": "引擎建好之后的收尾顺序（ProcessEnginePostEngineBuildConsumer）",
+  "what": "对象建好和对外开工之间还有几件事，按固定先后做。",
+  "fixed": "依次：逐个调 EngineLifecycleListener.onEngineBuilt，派发 ENGINE_CREATED 事件，按开关启动执行器，旧版兼容引擎初始化，最后 postProcessEngineInitialisation 做开机核对。",
+  "slot": "登记 engineLifecycleListeners 或事件监听器；覆盖 createPostEngineBuildConsumer 或 postProcessEngineInitialisation。",
+  "check": "无：监听器抛出的异常直接让建引擎失败。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEnginePostEngineBuildConsumer.java",
+    29,
+    "accept"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEnginePostEngineBuildConsumer.java",
+    33,
+    "onEngineBuilt"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEnginePostEngineBuildConsumer.java",
+    37,
+    "ENGINE_CREATED"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEnginePostEngineBuildConsumer.java",
+    41,
+    "startExecutors"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEnginePostEngineBuildConsumer.java",
+    55,
+    "postProcessEngineInitialisation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    884,
+    "createPostEngineBuildConsumer"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "按登记次序通知接收方，但接收方出错没有统一处置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-13",
+  "name": "引擎关闭时归还占用：实例锁与自建线程池",
+  "what": "关引擎时放掉本节点占的实例锁，且只关引擎自己建的线程池。",
+  "fixed": "装配时凡是自己新建线程池就置 shutdownXxx 标志；关闭动作先按执行器的 lockOwner 清实例锁、再跑关闭命令；close() 只对标志为真的线程池调 shutdown，并关 HTTP 客户端配置。",
+  "slot": "传入自己的线程池则由传入方负责关；覆盖 getProcessEngineCloseRunnable。",
+  "check": "无：仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2009,
+    "shutdownAsyncTaskExecutor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2592,
+    "shutdownAsyncTaskExecutor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2616,
+    "ClearProcessInstanceLockTimesCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2619,
+    "SchemaOperationProcessEngineClose"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还动作靠几个写死的布尔标志和固定代码，不是边拿边登记的清单，也不按相反顺序。",
+  "also": [
+   "X10/S16"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z11-14",
+  "name": "每租户一套库结构与异步执行器（MultiSchemaMultiTenantProcessEngineConfiguration）",
+  "what": "多租户分库时，引擎只有一份，库结构和作业执行器每个租户各一份，运行中可加租户。",
+  "fixed": "buildEngine 先关掉自动建表和执行器自启，建好引擎后对每个租户：设当前租户、建或校验库表、清当前租户；再启动执行器。运行中 registerTenant：登记数据源，建库表、建该租户执行器、做开机核对。关闭时逐个租户清锁、跑关闭命令。",
+  "slot": "实现 TenantInfoHolder（当前租户、全部租户），调 registerTenant 给每个租户一个 DataSource；执行器可换成别的 TenantAwareAsyncExecutor。",
+  "check": "无：当前租户靠约定设置和清除；执行器不是 TenantAwareAsyncExecutor 时，运行中加租户会在强制类型转换处出错。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/MultiSchemaMultiTenantProcessEngineConfiguration.java",
+    84,
+    "registerTenant"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/MultiSchemaMultiTenantProcessEngineConfiguration.java",
+    133,
+    "getAllTenants"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/MultiSchemaMultiTenantProcessEngineConfiguration.java",
+    148,
+    "setCurrentTenantId"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/MultiSchemaMultiTenantProcessEngineConfiguration.java",
+    154,
+    "addTenantAsyncExecutor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/MultiSchemaMultiTenantProcessEngineConfiguration.java",
+    172,
+    "getAllTenants"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/ExecuteSchemaOperationCommand.java",
+    40,
+    "SchemaOperationsEngineBuild"
+   ]
+  ],
+  "shape": "X02",
+  "variant": "S17",
+  "fit": "部分",
+  "gap": "有建租户时做什么，没有销租户的入口；建租户的几件事写死在配置类里，不是各模块登记的。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z11-15",
+  "name": "按租户的邮件客户端，缺项回落默认（initMailClients）",
+  "what": "各租户可有自己的发信服务器，没写全的项用默认的。",
+  "fixed": "先建默认客户端（JNDI 会话或主机名）；再对配置里出现过的每个租户建一个，发件人、字符集、强制收件人逐项「租户没给就取默认」；已放进 mailClients 的租户跳过。取用在别的分区。",
+  "slot": "在 mailServers、mailSessionsJndi 按租户号加一项，或直接放好 FlowableMailClient。",
+  "check": "启动时：走主机方式而没有主机名抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2358,
+    "mailSessionsJndi"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2374,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2376,
+    "createHostClient"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/mail/FlowableMailClientCreator.java",
+    79,
+    "getDefaultValue"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S50",
+  "fit": "部分",
+  "gap": "只有「租户、默认」两层且只对几项逐项回落；主机、端口、账号不回落；查不出值来自哪层。",
+  "also": [
+   "X03/S52"
+  ],
+  "refine": ""
+ }
+]

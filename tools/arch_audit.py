@@ -131,6 +131,10 @@ def cmd_units(fw):
         units.append({'id': 'D%02d' % (k + 1), 'kind': 'deep', 'files': cur})
     os.makedirs(fw.data + '/audit', exist_ok=True)
     json.dump(units, open(fw.data + '/audit/units.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+    base = fw.data + '/audit/base.json'
+    if not os.path.isfile(base):    # 留一份复核开始前的结论：之后 final.json 会被复核结果改掉，check 要对着这一份比
+        json.dump(fw.final, open(base, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        print('已存下复核前的结论：data/audit/base.json')
     for kind in ('verify', 'miss', 'deep'):
         us = [u for u in units if u['kind'] == kind]
         print(kind, len(us), ' '.join('%s(%d)' % (u['id'], len(u.get('ids') or u.get('files') or u.get('shapes') or [])) for u in us))

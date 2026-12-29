@@ -1,0 +1,284 @@
+[
+ {
+  "id": "Z03-01",
+  "name": "流程实例迁移：先校验、再执行（ProcessInstanceMigrationBuilder / ProcessInstanceMigrationManager）",
+  "what": "把在途实例换到另一版流程定义上，动手前可以先问一遍哪些活动对不上，避免迁到一半才发现缺映射。",
+  "fixed": "构建器攒出一份迁移文档（目标定义、活动映射 一对一/一对多/多对一、要启用的事件子流程、变量）；validateMigration 只读模型和在途执行，把问题逐条记进 ValidationResult 不抛异常；migrate 另走一套检查，缺映射、租户不符等当场抛异常，整条命令的事务回滚。migrate 不先调用校验。接口在 engine/migration，实现在 engine/impl/migration 与 impl/cmd。",
+  "slot": "调用方给活动映射和变量；没给映射的在途活动按同一个 id 自动对上，对不上的必须显式映射。",
+  "check": "运行时：校验返回的消息清单由调用方自己看；执行时抛 FlowableException。校验这一步调不调无人强制。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceMigrationBuilder.java",
+    173,
+    "validateMigration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    258,
+    "not mapped for migration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    742,
+    "Migration Activity mapping missing"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceMigrationValidationResult.java",
+    39,
+    "isMigrationValid"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "部分",
+  "gap": "校验和提交是两个独立的对外调用，先校验只是用法约定；执行时不在副本上准备，靠数据库事务回滚保证要么全做要么不做；校验与执行是两套代码。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-02",
+  "name": "迁移前后的升级钩子与迁移完成回调（preUpgrade*/postUpgrade*、ProcessInstanceMigrationCallback）",
+  "what": "迁移时业务要顺手改数据（补变量、通知外部系统），又不改引擎的迁移流程。",
+  "fixed": "每个实例固定按：迁移前脚本、迁移前委托类、迁移前表达式 → 挪执行、改定义引用（运行和历史） → 迁移后三样 → 逐个调登记的完成回调；任何一步抛异常整个事务回滚。",
+  "slot": "迁移文档里填脚本、JavaDelegate 类名或表达式；引擎配置的 processInstanceMigrationCallbacks 列表里登记回调。",
+  "check": "运行时：脚本或委托抛错向外传；委托表达式解析出的对象类型不对时抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    420,
+    "getPreUpgradeScript"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    492,
+    "processInstanceMigrated"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceMigrationCallback.java",
+    21,
+    "processInstanceMigrated"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceMigrationBuilder.java",
+    75,
+    "preUpgradeScript"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-03",
+  "name": "批量迁移分批：每个实例一个批次分片加一个异步作业，定时作业汇总（batchMigrateProcessInstances）",
+  "what": "一个定义下在途实例很多时，不在一个事务里全迁，逐个落库排队，能查每一个的结果。",
+  "fixed": "建批次（存迁移文档 JSON）→ 每个实例建一条 waiting 状态的分片和一个异步作业（重试次数设 0）→ 另排一个按周期触发的状态定时作业；分片作业成功记 success，失败另开新事务记 fail 和堆栈再抛忽略型异常；状态作业数完成的分片，全完成就结束批次并停止重复。对外结果对象把分片归为成功、失败、等待三组。实现在 impl/migration 与 impl/jobexecutor，批次表在批处理服务。同步版 migrateProcessInstances 则在一个事务里循环全部实例。",
+  "slot": "调用方只给迁移文档和源定义；周期由引擎配置 batchStatusTimeCycleConfig 给。",
+  "check": "运行时：单个实例失败只记在自己的分片上，不影响别的；批量入口不先做校验。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    348,
+    "createBatchPart"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+    357,
+    "setRetries"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationJobHandler.java",
+    69,
+    "RESULT_FAIL"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/ProcessInstanceMigrationStatusJobHandler.java",
+    59,
+    "completeBatch"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceBatchMigrationResult.java",
+    83,
+    "addMigrationPart"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S33",
+  "fit": "部分",
+  "gap": "待办项落库、做完记结果这两头有，但没有专门的启动恢复与按类型重放，靠作业表和异步执行器接着跑；失败的分片不重试。",
+  "also": [
+   "X11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-04",
+  "name": "迁移映射的 JSON 转换表（ProcessInstanceMigrationDocumentConverter）",
+  "what": "迁移文档要能存进批次、经 REST 传入，三种映射各有自己的读写办法。",
+  "fixed": "基类 convertToJson 固定写调用活动范围等公共部分，再调子类的抽象方法填映射本身和各项新属性；按映射的 Class 查静态表取转换器；读入时按 JSON 里 from/to 是单值还是数组判断类型再查同一张表。",
+  "slot": "框架内置三个转换器，实现 BaseActivityMigrationMappingConverter 的抽象方法；没有对外登记入口。",
+  "check": "编译器（抽象方法必须实现）；序列化时查不到映射类型抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceMigrationDocumentConverter.java",
+    49,
+    "activityMigrationMappingConverters"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceMigrationDocumentConverter.java",
+    268,
+    "BaseActivityMigrationMappingConverter"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/migration/ProcessInstanceMigrationDocumentConverter.java",
+    138,
+    "mapping.getClass()"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表是静态写死的三行，外面接不进来。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-05",
+  "name": "部署改租户时的合并策略（DeploymentMergeStrategy / MergeMode）",
+  "what": "把一个部署挪到另一个租户时，同键流程定义的版本号会撞，撞了怎么排由策略决定。",
+  "fixed": "ChangeDeploymentTenantIdCmd：prepareMerge → 改部署、定义、执行、任务、作业、事件订阅的租户 → finalizeMerge → 清定义缓存。MergeMode 用 switch 选四个内置实现（verify、as-new、as-old、by-date），默认 verify。接口在 engine/repository，实现在 impl/repository。",
+  "slot": "实现 prepareMerge 和 finalizeMerge 两个方法，或传 MergeMode 选内置的；策略对象可直接传给 RepositoryService。",
+  "check": "运行时：verify 的两个方法是空的，版本撞了由库表唯一约束（键、版本、派生版本、租户）拒绝，事务回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/repository/DeploymentMergeStrategy.java",
+    23,
+    "prepareMerge"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ChangeDeploymentTenantIdCmd.java",
+    98,
+    "prepareMerge"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ChangeDeploymentTenantIdCmd.java",
+    56,
+    "switch (mergeMode)"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/repository/AddAsOldDeploymentMergeStrategy.java",
+    29,
+    "implements DeploymentMergeStrategy"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "按调用时给的模式用 switch 选，不是登记表；也可以绕过钥匙直接传实现。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z03-06",
+  "name": "部署重复过滤（DeploymentBuilder.enableDuplicateFiltering）",
+  "what": "应用每次启动都提交同一批流程文件时，内容没变就不产生新版本。",
+  "fixed": "开了开关：按部署名（有租户时加租户）取最近一次部署，比资源内容，一样就直接返回旧部署；不一样才插入新部署、解析发布、按需定时激活。构建器接口在 engine/repository，流程在 impl/cmd/DeployCmd。",
+  "slot": "调用方给部署名、资源和开关。",
+  "check": "无：只按名字和最近一次比，多台同时部署没有专门的锁或唯一键挡重复受理（本分区未见）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/repository/DeploymentBuilder.java",
+    89,
+    "enableDuplicateFiltering"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+    79,
+    "isDuplicateFilterEnabled"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+    105,
+    "deploymentsDiffer"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "S54",
+  "fit": "部分",
+  "gap": "按内容认重复、回上次结果这一步有；没有在办状态，也不是原子地登记后办理。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-07",
+  "name": "按相关性参数手工订阅事件启动实例（ProcessInstanceStartEventSubscriptionBuilder 及改、删构建器）",
+  "what": "只想让带某一组参数值的事件启动流程时，在运行时登记订阅，以后能改到新版本或删掉。",
+  "fixed": "登记：取最新定义里声明为手工订阅的启动事件（只许一个）→ 参数名逐个对事件模型核对 → 参数值算成一个相关键 → 存事件订阅（默认随新版本部署自动跟过去）。改和删按定义 id 加可选相关键操作。接口在 engine/runtime，实现在 impl/runtime 与 impl/cmd。",
+  "slot": "调用方给定义键和至少一个相关参数值。",
+  "check": "运行时：没给键或参数值、参数名不在事件模型里、定义没有手工订阅启动事件时抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/runtime/ProcessInstanceStartEventSubscriptionBuilder.java",
+    85,
+    "subscribe"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractProcessStartEventSubscriptionCmd.java",
+    52,
+    "generateKey"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RegisterProcessInstanceStartEventSubscriptionCmd.java",
+    67,
+    "eventSubscription != null"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/runtime/ProcessInstanceStartEventSubscriptionBuilderImpl.java",
+    97,
+    "correlationParameterValues.isEmpty"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "这里只有按键登记这一半，事件到达后按键查订阅在事件注册表那一侧。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z03-08",
+  "name": "调试断点钩子（ProcessDebugger）",
+  "what": "调试时让流程停在指定节点上，之后人工放行。",
+  "fixed": "换上调试版议程后，进每个节点前问 isBreakpoint；说是就不往下走，建一个断点作业并立刻挪进挂起作业表。接口在 engine/runtime，流程在 impl/agenda。",
+  "slot": "实现 isBreakpoint(execution)，设到 DebugFlowableEngineAgendaFactory 上并把它配成引擎的议程工厂。",
+  "check": "编译器（接口签名）；不换议程工厂就完全不调。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/runtime/ProcessDebugger.java",
+    28,
+    "isBreakpoint"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DebugContinueProcessOperation.java",
+    48,
+    "isBreakpoint"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DebugContinueProcessOperation.java",
+    73,
+    "moveJobToSuspendedJob"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S22",
+  "fit": "部分",
+  "gap": "只有一个检查者，不是一串；裁决是「停下等人放行」而不是拒绝。",
+  "also": [],
+  "refine": ""
+ }
+]

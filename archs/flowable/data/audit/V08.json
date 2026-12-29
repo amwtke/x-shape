@@ -1,0 +1,340 @@
+{
+ "unit": "V08",
+ "results": [
+  {
+   "id": "Z02-08",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ClaimTaskCmd.java:67-68、ExecutionEntityManagerImpl.java:450-451 和 :479-480 都是判空后调单个拦截器，返回值为 void。接口留给使用者实现，只有一个接收方、没有清单，维持部分。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+     447,
+     482
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/UserTaskStateInterceptor.java",
+     20,
+     32
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z03-02",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ProcessInstanceMigrationManagerImpl.java:420-494 按脚本、委托类、表达式在迁移前后各执行一遍，再按清单调回调，:606 有类型检查。:440 先改根执行的定义引用，:466 才挪执行，原句顺序反了。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+     466,
+     494
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+     420,
+     433
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/migration/ProcessInstanceMigrationManagerImpl.java",
+     598,
+     607
+    ]
+   },
+   "fix": {
+    "fixed": "每个实例固定按：迁移前脚本、迁移前委托类、迁移前表达式 → 改根执行的定义引用、挪执行、改活动实例和历史里的定义引用 → 迁移后三样 → 逐个调登记的完成回调；任何一步抛异常整个事务回滚。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z06-02",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "CommandInvoker.java:122-135 在每个操作前后及异常时逐个调监听器，:137-175 按集合次序遍历，抛错经 :131 原样抛出。接口另有 LoggingExecutionTreeAgendaOperationExecutionListener 实现。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+     122,
+     135
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/LoggingExecutionTreeAgendaOperationExecutionListener.java",
+     35,
+     45
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z07-03",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "IntermediateCatchMessageEventActivityBehavior.java:51-60 写订阅、:94-99 删订阅，BoundarySignalEventActivityBehavior.java:90 只在打断时删，条件事件 :54-59 现算。这是通知链的登记和退订那一半：信号和事件注册表的发出方按名或关联键查出登记者逐个触发（SignalEventReceivedCmd.java:103-118），发出方不认识接收者；先后无规定，且消息类由调用方点名执行，只能算部分。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchMessageEventActivityBehavior.java",
+     73,
+     102
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchEventRegistryEventActivityBehavior.java",
+     56,
+     71
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/IntermediateCatchEventRegistryEventActivityBehavior.java",
+     74,
+     89
+    ]
+   }
+  },
+  {
+   "id": "Z08-12",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ReceiveEventTaskActivityBehavior.java:68-78 建带关联键的订阅，:85-106 回填、删订阅、离开。投递端 BaseEventRegistryEventConsumer 按事件类型和关联键查出全部订阅逐个触发，属于通知链的登记那一半。SendEventTaskActivityBehavior.java:92-144 是先发事件再订阅回应，原句没写。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveEventTaskActivityBehavior.java",
+     85,
+     107
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveEventTaskActivityBehavior.java",
+     64,
+     82
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ReceiveEventTaskActivityBehavior.java",
+     109,
+     124
+    ]
+   },
+   "fix": {
+    "fixed": "进入时按事件类型、执行、租户建订阅，关联键由节点上的关联参数算出存进订阅；事件到来经 trigger：回填输出参数、删掉同类型订阅、离开。发事件任务设了可触发时，先发出事件（或落一条作业异步发），同步路径上再按回应事件类型建订阅等回应。匹配事件与订阅的另一半在事件消费方（别的分区）。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z09-07",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ListenerNotificationHelper.java:53-85 按事件名过滤、按声明顺序造实例并调用，:64 和 :125 带 onTransaction 的转事务监听；:119 和 :162 抛异常。监听器抛错不捕获。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+     53,
+     86
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/DelegateExpressionTaskListener.java",
+     39,
+     47
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+     115,
+     124
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z12-04",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "AbstractProcessStartEventSubscriptionCmd.java:43-64 只提供取模型、校验参数名、生成键的方法，手工关联的筛选在 RegisterProcessInstanceStartEventSubscriptionCmd.java:63-64 和 Delete 命令 :51-52 各自写。:68、:83 另有两处检查；启动订阅不随事件到达撤销。它是发出方按关联键查订阅这条链的登记端。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RegisterProcessInstanceStartEventSubscriptionCmd.java",
+     56,
+     87
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteProcessInstanceStartEventSubscriptionCmd.java",
+     50,
+     65
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractProcessStartEventSubscriptionCmd.java",
+     55,
+     64
+    ]
+   },
+   "fix": {
+    "fixed": "基类给出共用步骤：取事件模型 → 每个参数名必须是模型声明过的关联参数 → 交事件注册表生成键；登记和删除的子类只处理标了手工关联的启动事件，再按定义、事件、启动节点、键操作订阅。定义按 key 查时按租户回退默认租户。",
+    "check": "运行时：事件模型不存在、参数名未声明、定义找不到都抛 FlowableIllegalArgumentException 或 ObjectNotFound；登记时手工关联的启动事件多于一个或一个都没有也抛异常。",
+    "gap": "订阅是库里的行，启动订阅长期有效，删除要另发命令；按事件类型和关联键查订阅，几个订阅的先后没有规定；订阅方不能声明自己出错算不算数。登记要经命令并过参数校验，这一点比卡上多。"
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z14-03",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "SignalEventReceivedCmd.java:76-100 按名查全部或指定执行上的订阅并做存在、挂起检查，:103-118 对全局范围的逐个发事件再交 EventSubscriptionUtil。订阅查询的 SQL 没有排序。发出方不认识接收者，是通知链。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SignalEventReceivedCmd.java",
+     103,
+     121
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundarySignalEventActivityBehavior.java",
+     62,
+     75
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SignalEventReceivedCmd.java",
+     82,
+     99
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z19-08",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "BpmnEventRegistryEventConsumer.java:87-98 查订阅后逐个处理，:116 触发执行、:205 启动实例、:208 记警告。:125-199 另有一段按唯一引用号查重（可加锁）后才启动的分支，原句漏了。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+     87,
+     101
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+     103,
+     121
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/eventregistry/BpmnEventRegistryEventConsumer.java",
+     200,
+     211
+    ]
+   },
+   "fix": {
+    "fixed": "由事件注册表模块的基类生成关联键并查订阅（在本范围外）；对每个订阅：有执行号就带着事件实例触发该执行；只有流程定义号就启动实例，可配同步或异步启动；启动事件声明按关联键唯一时，先按引用号数已有实例（可配置为加锁后再数一遍），已有就不启动，锁没抢到也忽略；两者都不是则记警告忽略。每个订阅记一条消费结果。",
+    "check": "运行时：用不上的订阅只记警告；唯一启动查到已有实例时记在消费结果上；触发中的异常向上抛。"
+   }
+  },
+  {
+   "id": "Z20-07",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "部分",
+   "why": "ProcessInstanceHelper.java:372-413 按事件定义类型分派登记订阅行或定时器作业，:345-356 只为消息和信号发等待事件。不打断的事件子流程订阅不随事件撤销，原 gap 只列了边界事件。只有登记这一半。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+     401,
+     414
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+     376,
+     395
+    ],
+    "check": null
+   },
+   "fix": {
+    "fixed": "遍历容器里的事件子流程和它的开始事件，按事件定义类型分派：建一个不活动的事件作用域执行，再插订阅行或定时器作业，订阅行计入订阅计数；消息和信号登记完另发等待事件。",
+    "gap": "订阅是库里的行，一次只等一件事，打断型的事件到了就撤，不打断的保留；按事件名或关联键查订阅，几个订阅的先后没有规定；订阅方不能声明自己出错算不算数。这一条只有登记这一半，投递在别的条目里。"
+   }
+  },
+  {
+   "id": "Z21-06",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ProcessEnginePostEngineBuildConsumer.java:31-34 和 ProcessEngineImpl.java:131-134 按清单顺序逐个调用，AbstractEngineConfiguration.java:1142-1147 登记，异常不捕获。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEnginePostEngineBuildConsumer.java",
+     29,
+     38
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+     1142,
+     1151
+    ],
+    "check": null
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z22-18",
+   "verdict": "ok",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "ProcessInstanceHelper.java:551-561 按 callbackType 取列表逐个 stateChanged，没登记就不做；CmmnEngineConfigurator.java:158-167 放入 ChildProcessInstanceStateChangeCallback。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+     550,
+     564
+    ],
+    "slot": [
+     "modules/flowable-cmmn-engine/src/main/java/org/flowable/cmmn/engine/impl/callback/ChildProcessInstanceStateChangeCallback.java",
+     33,
+     42
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-01",
+   "verdict": "fix",
+   "shape": "X12",
+   "variant": "S20",
+   "fit": "贴合",
+   "why": "FlowableEventSupport.java:97-109 先不分类型后按类型派发，:124 按 isFailOnException 处置，:54 和 :166 去重。:113-155 声明按事务阶段触发的监听器改挂到事务监听上，原句漏了。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+     97,
+     132
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/event/impl/BpmnModelEventDispatchAction.java",
+     29,
+     45
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+     87,
+     95
+    ]
+   },
+   "fix": {
+    "fixed": "登记时按监听器声明的类型分进总清单或按类型的清单，同一监听器不重复登记；派发时先通知不挑类型的，再通知按类型登记的，各自按登记次序；声明按事务阶段触发的监听器不当场调，挂到当前事务的对应阶段；监听器抛错时 isFailOnException 为真就原样抛出，否则记一条告警继续。派发器随后再执行本引擎配置的附加派发动作（EventDispatchAction）。"
+   },
+   "merged_ok": true
+  }
+ ]
+}

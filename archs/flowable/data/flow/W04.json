@@ -1,0 +1,849 @@
+{
+ "unit": "W04",
+ "results": [
+  {
+   "id": "Z06-11",
+   "steps": [
+    {
+     "ring": "装载规则",
+     "say": "部署解析时把事件上写的条件表达式和语言装进节点行为。这里是中间捕获事件和边界事件两种；事件子流程的条件在求值时直接从模型读。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/handler/ConditionalEventDefinitionParseHandler.java",
+      33,
+      41
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "应用调接口后进到这条命令：先写入传来的变量和瞬时变量，再排一个求值操作进议程。不调接口就不会走到这里。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/EvaluateConditionalEventsCmd.java",
+      46,
+      58
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "先处理顶层事件子流程，再逐个看子执行：停在条件事件上的直接 trigger，停在子流程上的再看它里面的事件子流程。没有优先级，也不在首条命中后停下。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateConditionalEventsOperation.java",
+      55,
+      74
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "事件子流程的条件为空按真处理。为真时中断型先删掉父下的子执行，再建子执行启动。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateConditionalEventsOperation.java",
+      89,
+      115
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "边界事件被 trigger 时在这里求值，为真才按中断或非中断继续；为假什么也不做，也不记日志。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryConditionalEventActivityBehavior.java",
+      64,
+      80
+     ]
+    }
+   ],
+   "outside": "流程定义 XML 读成模型对象由 flowable-bpmn-converter 做；部署时的模型校验在 flowable-process-validation，都不在划定范围内。",
+   "missing": [
+    {
+     "ring": "整体校验",
+     "why": "引擎这一侧没有对全部条件做整体校验的代码，表达式到求值时才创建和计算"
+    },
+    {
+     "ring": "没命中时的缺省",
+     "why": "为假就不触发，没有缺省结论或缺省分支"
+    }
+   ]
+  },
+  {
+   "id": "Z07-08",
+   "steps": [
+    {
+     "ring": "装载规则",
+     "say": "每条出线求值前先取条件文本：开了定义信息缓存时，覆盖文档里的值盖过模型里写的；条件为空直接算真。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/condition/ConditionUtil.java",
+      35,
+      51
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "离开网关时按出线声明顺序逐条看，取第一条为真的非默认线。开了跳过表达式的线改按跳过表达式判，为真即选中。默认线只记下来备用。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ExclusiveGatewayActivityBehavior.java",
+      79,
+      102
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "真正求值：没写条件语言按 UEL 表达式建，写了就当脚本执行。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/condition/ConditionUtil.java",
+      53,
+      62
+     ]
+    },
+    {
+     "ring": "没命中时的缺省",
+     "say": "有选中的线就走它；没有就走默认线；连默认线也没有则抛 FlowableException。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ExclusiveGatewayActivityBehavior.java",
+      105,
+      115
+     ]
+    }
+   ],
+   "outside": "网关的部署校验（默认线不许带条件、单出线不许带条件等）在 flowable-process-validation，不在划定范围内。",
+   "missing": [
+    {
+     "ring": "整体校验",
+     "why": "引擎运行代码里没有对整组出线的校验，校验在范围外的校验模块"
+    }
+   ]
+  },
+  {
+   "id": "Z09-02",
+   "steps": [
+    {
+     "ring": "装载规则",
+     "say": "部署时建节点行为，把模型里声明的异常映射行原样存进行为对象，运行时拿这份列表查。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskExpressionActivityBehavior.java",
+      58,
+      68
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "节点抛异常后沿 cause 链逐层查：遇到 BpmnError 停下；每一层异常都先拿映射表试，命中就结束。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+      489,
+      501
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "表里按声明顺序看。没写类名的行只记成默认值（带 rootCause 的要根因相符），不立即返回；缺错误码或类名的行跳过；类名全等且根因相符即返回。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+      403,
+      429
+     ]
+    },
+    {
+     "ring": "按次序求值",
+     "say": "类名不全等时，只有声明了含子类的行才加载类做父子判断。类名写错在这里抛异常；不含子类的行写错只是永远不命中。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+      431,
+      442
+     ]
+    },
+    {
+     "ring": "没命中时的缺省",
+     "say": "本节点表里默认行也没有时，向上找到调用本子流程的调用活动，再查它的表；仍不中返回 false。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+      379,
+      390
+     ]
+    },
+    {
+     "ring": "没命中时的缺省",
+     "say": "整条链都没映射上：链里有 BpmnError 就传播它，否则把原异常原样抛出。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ErrorPropagation.java",
+      503,
+      507
+     ]
+    }
+   ],
+   "outside": "XML 里 mapException 行的解析和必填检查在 flowable-bpmn-converter，不在划定范围内。",
+   "missing": [
+    {
+     "ring": "整体校验",
+     "why": "引擎装表时不校验行内容，类名要到匹配时才加载；错误码必填的检查在范围外的解析器里"
+    }
+   ]
+  },
+  {
+   "id": "Z20-02",
+   "steps": [
+    {
+     "ring": "按键查行",
+     "say": "按流程定义里的 formProperty 声明逐行建字段处理器：类型、必填、可读写、目标变量、表达式和默认表达式。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/DefaultFormHandler.java",
+      52,
+      75
+     ]
+    },
+    {
+     "ring": "按键查行",
+     "say": "提交时复制一份入参，按声明顺序逐个字段处理；每个字段按自己的 id 从副本里取走对应的值。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/DefaultFormHandler.java",
+      91,
+      96
+     ]
+    },
+    {
+     "ring": "按行里的类型转换和校验",
+     "say": "不可写却提交、必填且没给也没默认表达式，都抛异常。给了值按类型转换；没给但有默认表达式就用它的结果。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormPropertyHandler.java",
+      79,
+      105
+     ]
+    },
+    {
+     "ring": "写到去向",
+     "say": "有值才写：优先写指定变量，其次写表达式，都没有就用字段 id 当变量名。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormPropertyHandler.java",
+      106,
+      114
+     ]
+    },
+    {
+     "ring": "未知的键或非法值怎么办",
+     "say": "副本里剩下的、没有任何声明的键，不拒绝，原样按键名写成流程变量。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/DefaultFormHandler.java",
+      97,
+      99
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [],
+   "wrong": "「值不合类型由类型对象抛出」对布尔类型不成立：BooleanFormType.java:40 用 Boolean.valueOf，非 true 的字符串一律转成 false，不抛异常。"
+  },
+  {
+   "id": "Z20-15",
+   "steps": [
+    {
+     "ring": "按键查行",
+     "say": "逐行处理映射：写了来源表达式就求值，否则按来源变量名取；取到的 JSON 值深拷贝一份。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/IOParameterUtil.java",
+      69,
+      81
+     ]
+    },
+    {
+     "ring": "未知的键或非法值怎么办",
+     "say": "目标名优先取目标表达式；求不出名字只记警告，不中断，后面仍带着空名字调用写入。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/IOParameterUtil.java",
+      83,
+      98
+     ]
+    },
+    {
+     "ring": "未知的键或非法值怎么办",
+     "say": "事件发送版：目标名在事件模型里没有声明的行静默跳过，既不求值也不放进载荷。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventInstanceBpmnUtil.java",
+      136,
+      147
+     ]
+    },
+    {
+     "ring": "写到去向",
+     "say": "按行上的 transient 标记写到临时变量或持久变量。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/IOParameterUtil.java",
+      100,
+      104
+     ]
+    },
+    {
+     "ring": "写到去向",
+     "say": "事件接收版：按来源名取载荷写变量；载荷里没有这个来源时写 null，目标名为空则整行不写。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventInstanceBpmnUtil.java",
+      122,
+      134
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "按行里的类型转换和校验",
+     "why": "映射行只有来源、目标和 transient，没有类型、必填、范围，取到什么写什么"
+    }
+   ]
+  },
+  {
+   "id": "Z11-10",
+   "steps": [
+    {
+     "ring": "唯一的清单",
+     "say": "只手写删除顺序（子表在前），这里是清单末尾几行；插入顺序由它整个倒过来得到。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/db/EntityDependencyOrder.java",
+      212,
+      225
+     ]
+    },
+    {
+     "ring": "唯一的清单",
+     "say": "装配时把两个顺序和不可变实体交给会话工厂。Oracle 开批量插入时另摘掉两种实体。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+      1320,
+      1329
+     ]
+    },
+    {
+     "ring": "展开点一",
+     "say": "刷新时按插入顺序逐类写库，写过的从待插入集合里移走。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      502,
+      507
+     ]
+    },
+    {
+     "ring": "展开点二",
+     "say": "删除时按删除顺序逐类执行，同一类的批量删除也在这一轮里做。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      643,
+      649
+     ]
+    },
+    {
+     "ring": "清单和展开点对不上时谁发现",
+     "say": "插入时清单里没有的类（自定义实体或漏登记）排在最后照样写，不报错也不记日志。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      509,
+      514
+     ]
+    },
+    {
+     "ring": "清单和展开点对不上时谁发现",
+     "say": "删除也一样：清单外的类和剩下的批量删除在末尾兜底执行。位置错了要靠数据库外键报错才知道。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      651,
+      662
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z21-13",
+   "steps": [
+    {
+     "ring": "唯一的清单",
+     "say": "版本按发布顺序逐行追加进清单，当前版本放最后一行。这里是末尾几行。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/FlowableVersions.java",
+      146,
+      154
+     ]
+    },
+    {
+     "ring": "展开点一",
+     "say": "引擎升级时用库里版本号在清单里查下标，不是最后一项就要升级。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/EngineSqlScriptBasedDbSchemaManager.java",
+      148,
+      151
+     ]
+    },
+    {
+     "ring": "展开点二",
+     "say": "从下一项起逐版本拼出相邻两版的升级脚本名，先执行本库类型的，再执行通用 all 的。两次都按可选资源执行。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+      90,
+      114
+     ]
+    },
+    {
+     "ring": "清单和展开点对不上时谁发现",
+     "say": "查下标时认不出的版本号抛异常；「fox」按 5.13 处理，其它认不出的 5.x 按最后一个 5.x 处理。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/FlowableVersions.java",
+      185,
+      207
+     ]
+    },
+    {
+     "ring": "清单和展开点对不上时谁发现",
+     "say": "脚本文件不存在且是可选资源时直接略过，不报错不记日志，所以清单加了行却漏脚本在这里发现不了。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+      227,
+      234
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-15",
+   "steps": [
+    {
+     "ring": "唯一的清单",
+     "say": "要改租户号的实体类型名列成两个集合：运行时一组、历史一组。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/BpmnChangeTenantIdEntityTypes.java",
+      35,
+      52
+     ]
+    },
+    {
+     "ring": "唯一的清单",
+     "say": "装配时把运行时类型并进集合，用了历史表才并历史类型，再交给管理器；模拟和执行拿的是同一个集合。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+      1231,
+      1242
+     ]
+    },
+    {
+     "ring": "展开点一",
+     "say": "先模拟：对每个类型名拼出 count 语句名查行数，不改数据。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/SimulateChangeTenantIdCmd.java",
+      48,
+      53
+     ]
+    },
+    {
+     "ring": "展开点二",
+     "say": "执行：同一份类型名拼出 change 语句名逐个更新，在同一条命令里做完。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/tenant/ExecuteChangeTenantIdCmd.java",
+      58,
+      63
+     ]
+    }
+   ],
+   "outside": "语句本身写在各实体的 MyBatis 映射 XML 里，按名字找语句、找不到时报错由 MyBatis 做。",
+   "missing": [
+    {
+     "ring": "清单和展开点对不上时谁发现",
+     "why": "框架没有启动检查或覆盖检查，缺语句要到调用时由 MyBatis 报错"
+    }
+   ]
+  },
+  {
+   "id": "Z04-02",
+   "steps": [
+    {
+     "ring": "有哪几层、次序在哪定",
+     "say": "以任务名为例，次序写死在这段判断里：迁移时给的新名字最前，其次定义级覆盖文档，最后模型值。期限、优先级等各有一份同样的方法。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+      493,
+      503
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "覆盖层：使用方调 changeXxx 时按节点 id 和属性名写进一个 JSON 对象，节点 id 和值都不检查。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/DynamicBpmnServiceImpl.java",
+      475,
+      482
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "保存时按流程定义存库，没有记录就先建一条，整份文档序列化后覆盖写。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SaveProcessDefinitionInfoCmd.java",
+      53,
+      66
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "读取时经定义信息缓存取这份文档，并放进线程本地变量供本线程再用。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/context/BpmnOverrideContext.java",
+      71,
+      82
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "覆盖文档里有这个键就用它，键值显式为 null 表示清空；没有这个键才用模型值。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/DynamicPropertyUtil.java",
+      20,
+      33
+     ]
+    },
+    {
+     "ring": "某层没给或取不到怎么办",
+     "say": "该定义没有覆盖文档时返回 null，调用方就退回模型值。定义信息缓存没开时，节点行为根本不来读。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/context/BpmnOverrideContext.java",
+      35,
+      42
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "合并结果不再校验，也不记录取自哪层；只在保存时查定义 id 和文档非空"
+    }
+   ]
+  },
+  {
+   "id": "Z07-13",
+   "steps": [
+    {
+     "ring": "有哪几层、次序在哪定",
+     "say": "按 key 调用时，要求同部署就先在父流程的部署里找，有租户时按租户过滤。这是第一层。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/CallActivityBehavior.java",
+      300,
+      305
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "本部署里找到就直接返回，后面的层不再看。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/CallActivityBehavior.java",
+      307,
+      309
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "无租户取该 key 最新版；有租户取本租户最新版，没有且开了回退（节点或引擎任一开关）才问默认租户：有名字就查它，没有就查无租户的。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/CallActivityBehavior.java",
+      312,
+      326
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "默认租户名来自 DefaultTenantProvider；用固定值设置时，就是一个永远返回它的实现。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+      1760,
+      1763
+     ]
+    },
+    {
+     "ring": "某层没给或取不到怎么办",
+     "say": "所有层都没有就抛异常，信息里带同部署标志、租户号和节点上的回退开关。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/CallActivityBehavior.java",
+      328,
+      331
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "查到定义后直接返回，不记录命中的是哪一层"
+    }
+   ]
+  },
+  {
+   "id": "Z11-15",
+   "steps": [
+    {
+     "ring": "每层的值从哪来",
+     "say": "启动时先建默认客户端：有 JNDI 名用会话，否则用默认服务器的主机，主机缺失就抛异常。使用者已经放好默认客户端则不建。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+      2344,
+      2356
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "再对配置里出现过的租户逐个建，已经放好的跳过；有 JNDI 用会话，否则用租户的服务器配置，缺主机抛异常。端口、账号只取租户自己的。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+      2363,
+      2378
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "合并时租户给了非 null 就用租户的，否则用默认的。只有发件人、字符集、强制收件人走这种回落。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/mail/FlowableMailClientCreator.java",
+      85,
+      95
+     ]
+    },
+    {
+     "ring": "某层没给或取不到怎么办",
+     "say": "强制收件人两层都没给时得到空列表；给了按逗号拆开。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/mail/FlowableMailClientCreator.java",
+      97,
+      112
+     ]
+    },
+    {
+     "ring": "有哪几层、次序在哪定",
+     "say": "发信时的次序：实例有租户号就取该租户的客户端，取不到或没有租户号用默认客户端，不报错。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/mail/BpmnMailActivityDelegate.java",
+      38,
+      49
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "合并后除主机非空外不再校验，建好的客户端里不记录每项来自哪层"
+    }
+   ]
+  },
+  {
+   "id": "Z14-06",
+   "steps": [
+    {
+     "ring": "有哪几层、次序在哪定",
+     "say": "无租户时只有两层：指定了父部署先在那里找，找不到再取该 key 最新版。给了定义 id 时不走这些层。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+      280,
+      287
+     ]
+    },
+    {
+     "ring": "有哪几层、次序在哪定",
+     "say": "有租户时第一层同样是父部署，查的时候带上租户号。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+      295,
+      298
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "父部署层查到就用它，只有查不到才取本租户最新版，即使后者版本更新也不换。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+      300,
+      302
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "开了回退才问默认租户提供者。在默认租户找到时把实例租户改回调用方的；提供者没给名字就查无租户的定义，这条分支不改租户。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+      306,
+      315
+     ]
+    },
+    {
+     "ring": "某层没给或取不到怎么办",
+     "say": "回退之后仍没有定义就抛异常，信息里注明用过默认租户回退。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/StartProcessInstanceCmd.java",
+      317,
+      320
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "只返回定义对象，不记录命中哪一层，也不再校验"
+    }
+   ]
+  },
+  {
+   "id": "Z19-05",
+   "steps": [
+    {
+     "ring": "有哪几层、次序在哪定",
+     "say": "判活动要不要记：开了按定义分级就以定义级别为准，否则用引擎级别；低于 ACTIVITY 但不是 NONE 时，再问节点开关。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+      156,
+      195
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "定义层：读流程的 historyLevel 扩展元素；级别写错时异常被吞掉，当作没写。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+      63,
+      79
+     ]
+    },
+    {
+     "ring": "每层的值从哪来",
+     "say": "节点层：读节点的 includeInHistory 扩展元素，没写为 false。它只能让本不记的活动被记，不能关掉。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+      198,
+      213
+     ]
+    },
+    {
+     "ring": "同一项几层都给了听谁的",
+     "say": "定义层取到了级别就只按它比，引擎级别不再参与，可以高也可以低。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+      121,
+      132
+     ]
+    },
+    {
+     "ring": "某层没给或取不到怎么办",
+     "say": "定义里没写或没解析出来就填引擎级别；读定义过程中别的异常也被吞掉，返回 null，由调用方退回引擎级别。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryConfigurationSettings.java",
+      81,
+      83
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "合并后怎么校验、怎么查出是谁定的",
+     "why": "只返回记或不记的布尔值；调试日志打级别，但不说明来自定义还是引擎"
+    }
+   ]
+  },
+  {
+   "id": "Z21-12",
+   "steps": [
+    {
+     "ring": "一行里写了什么",
+     "say": "每种库的一行是这些占位符：分页前后缀、二进制类型、布尔字面量。先填缺省值，属性文件里没写的键就静默保留缺省。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+      817,
+      824
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "先按数据库产品名定出类型；MSSQL 另外改小批量插入的条数上限。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+      474,
+      482
+     ]
+    },
+    {
+     "ring": "装表和校验",
+     "say": "类型非空时读对应的属性文件盖过缺省值。对内容没有任何校验。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+      826,
+      828
+     ]
+    },
+    {
+     "ring": "引擎怎么用这一行",
+     "say": "属性连同表前缀交给 MyBatis 解析映射；类型名同时设成 databaseId。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+      849,
+      855
+     ]
+    },
+    {
+     "ring": "查不到或对不上时怎么办",
+     "say": "产品名不在对应表里直接抛异常；属性文件读不到则在装配会话工厂时被包成异常抛出。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/DbUtil.java",
+      109,
+      112
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z25-08",
+   "steps": [
+    {
+     "ring": "中间表示长什么样",
+     "say": "中立节点是一个接口：取原生对象、转字符串、判断节点类型。引擎代码面向它读写。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/json/FlowableJsonNode.java",
+      24,
+      38
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "按对象实际类型挑适配器：先认 Jackson 3，类路径上有 Jackson 2 才再认它；null 或两者都不是返回 null。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/JsonUtil.java",
+      41,
+      59
+     ]
+    },
+    {
+     "ring": "来源翻译成中间表示",
+     "say": "Jackson 3 节点再按数组、对象、其它分别包装。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/json/jackson3/FlowableJackson3JsonNode.java",
+      230,
+      239
+     ]
+    },
+    {
+     "ring": "去向只读中间表示",
+     "say": "表达式取 JSON 属性时只通过中立接口读，值节点按类型转成 Java 值，BigDecimal 和浮点都转成 double；容器节点交回原生对象。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/JsonNodeELResolver.java",
+      122,
+      147
+     ]
+    },
+    {
+     "ring": "翻不了时怎么办",
+     "say": "往节点里塞值时，另一套库的节点经 toString 再解析转过来；两套都不是就抛异常。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/json/jackson3/FlowableJackson3JsonNode.java",
+      219,
+      228
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

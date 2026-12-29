@@ -1,0 +1,80 @@
+{
+ "shape": "X10",
+ "verdicts": [
+  {
+   "id": "Z04-01",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "gap": "构造末尾登记、close 开头注销，只有一进一出两个次序；使用者拿到引用后没有「尝试进入」和计数，注销后不等在途的服务调用；close 各步顺序直写、不逐步兜错；登记之后还有生命周期监听、发事件、起执行器等步骤。",
+   "why": "ProcessEngineImpl.java:82-92 先跑库表命令、最后 registerProcessEngine；:116-138 依次注销、关两个执行器、跑 closeRunnable、关配置、通知监听器、发 ENGINE_CLOSED。ProcessEngines.unregister 只是从 Map 里 remove。扩展点是 closeRunnable（ProcessEngineConfigurationImpl.java:2609）和生命周期监听器，固定流程和扩展点对得上，排空对不上。"
+  },
+  {
+   "id": "Z01-02",
+   "verdict": "merge",
+   "into": "Z04-01",
+   "why": "同一段流程：它的锚点就是 ProcessEngineImpl.java:116-118 的 close 和 startExecutors，建好后的监听器、事件、起执行器在 ProcessEnginePostEngineBuildConsumer.java:31-42（另有 Z11-12 记这段收尾顺序），Z04-01 锚点更贴固定流程。"
+  },
+  {
+   "id": "Z10-06",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "BpmnDeployer.java:212 只是版本号取上一版加一，插入新行、旧行不动；看得见看不见靠部署事务提交。没有暗处建好再发布的专门步骤，也没有摘入口、等用完、释放，S15 的固定流程和扩展点都对不上。"
+  },
+  {
+   "id": "Z10-07",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "BpmnDeploymentHelper.java:163-178 在部署事务里删上一版的订阅和定时器、插新版的，换的是触发入口的指向；旧版本本身不下线，仍可按 ID 启动，没有排空和释放，步骤写死、没有实现者填的回调。新旧切换的原子性来自数据库事务，同名消息查重失败就整体回滚（EventSubscriptionManager.java:200-207）。"
+  },
+  {
+   "id": "Z17-04",
+   "verdict": "keep",
+   "variant": "S15",
+   "fit": "部分",
+   "gap": "只有下线一半：摘订阅和定时启动，之后由调用方删定义行；不等在用的实例走完（级联时先直接删实例，不级联时靠数据库外键挡住整次删除）；删最新版时还把上一版的入口接回，卡上没有这一步。",
+   "why": "DeploymentProcessDefinitionDeletionManagerImpl.java:68-79 固定删身份链接、订阅、附加信息、定时启动作业，再按需接回上一版（:111-117）；DeploymentEntityManagerImpl.java:63-70 调完它之后才删定义和资源，是先摘入口再释放。接口可经配置整个换掉。"
+  },
+  {
+   "id": "Z18-11",
+   "verdict": "keep",
+   "variant": "S55",
+   "fit": "部分",
+   "gap": "只有干活方这一半：开工处读批次状态、记分片为 stopped、撤掉汇总定时；这五个模块里没有任何地方写入 stopped，没有停止入口、叫醒和停止方等待时限；进度只有分片状态，不能续。",
+   "why": "ComputeDeleteHistoricProcessInstanceIdsJobHandler.java:59-62、DeleteHistoricProcessInstancesSequentialJobHandler.java:63-66（不再排下一片）、ComputeDeleteHistoricProcessInstanceStatusJobHandler.java:59-63 都在单元开头看记号。全模块搜 STATUS_STOPPED 只有读取，没有赋值。每个处理器自己抄一遍检查。"
+  },
+  {
+   "id": "Z22-16",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "部分",
+   "gap": "只有停收和限时等两步：超时只记警告，不中断、不升级、不处置队列里剩下的任务，随即丢掉线程池引用；进不来走线程池的拒绝处理器。",
+   "why": "DefaultAsyncTaskExecutor.java:108-125 是 shutdown、awaitTermination（时限取配置）、超时 warn、置空，只关自己建的。这是关闸再排空的停机写法，对象不经历「建好才露面」，置空后还能再 start（:99-104），按 S16 判，和 Z27-01 同尺度。"
+  },
+  {
+   "id": "Z27-01",
+   "verdict": "keep",
+   "variant": "S16",
+   "fit": "部分",
+   "gap": "停机是停取数线程（join 不设时限）、关自建线程池（限时等，超时只记警告）、归还作业锁；没有超时升级和「到点放弃」。关闸标志 isActive 在停机做完后才置假，期间到达的作业不靠它拒绝；未启动时到达的作业进临时队列而不是报进不来。启动一开头就置 isActive，中途失败不回退已起的线程。",
+   "why": "AbstractAsyncExecutor.java:155-181 停机先给三个任务置停止记号，DefaultAsyncJobExecutor.java:124-133 再逐个 join、关自建线程池、归还锁；子类靠 shutdownAdditionalComponents 填。主体是「停收、等在途、收尾」并且停后可再 start，对的是 S16 的优雅停机；S15 的发布和等引用归零这里没有。"
+  },
+  {
+   "id": "Z27-02",
+   "verdict": "merge",
+   "into": "Z27-01",
+   "why": "AcquireAsyncJobsDueRunnable.java:237-270 等三处的置记号、唤醒，只由 AbstractAsyncExecutor.java:167-181 在停机时调用，是 Z27-01 停机的第一步。S55 规格卡第 1 节明写常驻消费循环看停止标志、手里这轮做完再退归 S16，不归 S55；锁内复查记号再 wait 这条细节可并进 Z27-01 的说明。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "五个模块 src/main/java 搜 shutdown|awaitTermination|shutdownNow：62 行 16 个文件；看了 DefaultAsyncTaskExecutor、AbstractAsyncExecutor、DefaultAsyncJobExecutor、ProcessEngineImpl、ExecutorPerTenantAsyncExecutor 正文。多租户执行器的增删租户已由 Z27-22、Z27-23 记，测试辅助类不在范围内。",
+  "搜 \\.join\\(\\)|interrupt\\(\\)|isInterrupted：28 行；三个取数和复位任务、SharedExecutorServiceAsyncExecutor 的停线程已看，归 Z27-01、Z27-22；WaitForAny 与 ExecuteFutureAction 归 Z22-10。",
+  "搜 AutoCloseable|Closeable|void close\\(\\)：15 行；都是命令上下文、会话、议程、观测、引擎自身的关闭，已有条目或属作用域资源。",
+  "搜 unregister|deregister|undeploy|destroy\\(：12 行；ProcessEngines（Z01-01）、各部署器的 undeploy（Z21-05、Z15-12）、测试扩展，没有新机制。",
+  "搜 isActive|volatile boolean|Atomic*|CountDownLatch|ReadWriteLock|Semaphore：77 行；除执行器相关外是执行实例的业务状态字段，没有「尝试进入」式的闸。",
+  "搜 stopRequested|requestStop|shouldStop|isStopped|isCancelled|isTerminated|\\.cancel\\(：5 行；只有 WaitForAny 的 future 取消和测试辅助类。另搜 STATUS_STOPPED：引擎里只有读取方，即 Z18-11。",
+  "账本记 none:UTIL/GLUE/BASE/ALG 的 101 个文件按停机、注销、停止记号、发布登记等词搜正文：命中只有 ExecutionTreeNode（打印状态）、DbSchemaDrop（关数据源）、IoUtil（关流），打开过，都不是。"
+ ],
+ "refinements": []
+}

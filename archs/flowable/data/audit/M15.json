@@ -1,0 +1,124 @@
+{
+ "unit": "M15",
+ "searches": [
+  {
+   "re": "[Ll]ock(Expiration)?Time|[Ll]ockOwner|LockDuration|lockDuration",
+   "uncovered": 33,
+   "looked": 33,
+   "note": "值对象、查询条件、认领时写锁与过期时间；认领、复位、实例锁都已有条目（Z27-10、Z27-14、Z28-02）。逐个看了命中行，相关方法打开读"
+  },
+  {
+   "re": "[Ee]xpir|[Ii]sExpired|TimeToLive|[Tt]tl",
+   "uncovered": 20,
+   "looked": 20,
+   "note": "作业锁过期字段与过期复位线程，归 Z27-10"
+  },
+  {
+   "re": "[Tt]imeout",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "议程上未来操作的最长等待（固定处置）、线程池参数、数据源登录超时、外部工作者失败后的 retryTimeout"
+  },
+  {
+   "re": "await\\w*\\([^)]*TimeUnit|\\.get\\([^)]*TimeUnit|awaitTermination|tryLock\\(|\\.wait\\(|WaitTime|waitTime",
+   "uncovered": 12,
+   "looked": 12,
+   "note": "重试间隔和停机等待，归 X07、X10 的已有条目"
+  },
+  {
+   "re": "ScheduledExecutorService|scheduleAtFixedRate|scheduleWithFixedDelay|\\.schedule\\(|Thread\\.sleep|\\.sleep\\(",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "只有重试拦截器和测试时钟里的 sleep，没有新的计时器"
+  },
+  {
+   "re": "getCurrentTime\\(\\)\\.(before|after)|\\.before\\(\\w*[Cc]lock|\\.isBefore\\(|\\.isAfter\\(|currentTimeMillis",
+   "uncovered": 2,
+   "looked": 2,
+   "note": "只用于记录耗时和上下文创建时刻"
+  },
+  {
+   "re": "DueDate|[Dd]uedate|endDate|maxIterations",
+   "uncovered": 52,
+   "looked": 52,
+   "note": "到期时间的计算与改写（业务日历、定时作业、任务到期日字段）；任务到期日只存字段，引擎里没有到点检查"
+  },
+  {
+   "re": "getRevision|[Gg]eneration|[Ee]poch",
+   "uncovered": 8,
+   "looked": 8,
+   "note": "行版本号用于乐观锁和定义信息缓存，没有换人时发新号的写法"
+  },
+  {
+   "re": "renew|extend\\w*Lock|[Rr]eschedule|[Uu]nacquire|[Uu]nlock",
+   "uncovered": 25,
+   "looked": 25,
+   "note": "没有续约（renew、extend 无命中处置）；解锁与退回认领已在 Z27-10、Z27-14 一线"
+  },
+  {
+   "re": "[Ss]tale|[Oo]utdated|[Oo]bsolete|no longer",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "部署新版本撤换启动入口（Z10-07），不是按期限或代次处置"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z07-11",
+   "shape": "X16",
+   "variant": "S36",
+   "why": "定时启动的事件子流程给整个作用域挂期限：ProcessInstanceHelper.handleTimerEvent 进作用域时建定时器作业，到点 EventSubProcessTimerStartEventActivityBehavior.trigger 按是否打断清掉同级执行再进子流程；与定时边界事件是同一个问题、另一段代码。处置固定为打断或不打断两种，只算部分。"
+  },
+  {
+   "id": "Z27-14",
+   "shape": "X16",
+   "variant": "S37",
+   "why": "排他作业锁实例时写了到期时刻，Execution.xml 的 updateProcessInstanceLockTime 只在锁为空或已过期时写入，持有者没了锁到期可被别人拿走；没有续约，也没有巡检者，过期在下次取锁时才发现，只算部分。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/agenda/WaitForAnyFutureToFinishOperation.java",
+    61,
+    "anyOfFuture.get(timeout.toMillis()"
+   ],
+   "why_not": "等异步结果有最长时限，时限由 AgendaFutureMaxWaitTimeoutProvider 给；到点固定取消未完成的并抛异常，没有留给别人填的处置回调。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/async/DefaultAsyncTaskExecutor.java",
+    117,
+    "Timeout during shutdown of async job executor"
+   ],
+   "why_not": "停机时等在途作业的时限，属于关闭排空（Z22-16），超时只记日志。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+    77,
+    "setDuedate"
+   ],
+   "why_not": "按时刻表清理过了保留期的历史记录：到点做事，不盯某个对象有没有动静（已在 Z13-01）。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetTaskDueDateCmd.java",
+    27,
+    "class SetTaskDueDateCmd"
+   ],
+   "why_not": "任务到期日只是一个可改的字段，没有框架计时和到点处置。"
+  },
+  {
+   "at": [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/DeleteJobCmd.java",
+    91,
+    "getLockOwner() != null"
+   ],
+   "why_not": "删作业前看是否被认领，是操作前的状态守卫，不涉及过期。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

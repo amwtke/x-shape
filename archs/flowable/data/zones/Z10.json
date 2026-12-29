@@ -1,0 +1,297 @@
+[
+ {
+  "id": "Z10-01",
+  "name": "按元素类型登记与分派解析处理器（BpmnParseHandlers / BpmnParseHandler）",
+  "what": "流程 XML 里元素种类很多，每种怎样解析单独写一个处理器，按元素的类找到它。",
+  "fixed": "启动时按“前置处理器、缺省处理器、后置处理器”的顺序拼成一张单子，每个处理器按它声明的类型登记进 Map；解析时用元素的运行时类查表，查到的按登记次序全部调用。容器里的子元素按固定顺序解析：普通节点、事件、边界事件、连线。事件定义再分派一次，处理器按当前节点是什么决定装哪种行为。",
+  "slot": "实现 BpmnParseHandler（声明 getHandledTypes 与 parse）：用 preBpmnParseHandlers、postBpmnParseHandlers 追加，或用 customDefaultBpmnParseHandlers 按类型换掉缺省的那个。",
+  "check": "启动时：替换缺省处理器时，缺省处理器声明的类型不是恰好一个就抛异常。运行时：某元素查不到处理器只记警告，元素不装行为、部署照常；同一类型登记多个不查重，依次都调。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/BpmnParseHandlers.java",
+    49,
+    "addHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/BpmnParseHandlers.java",
+    73,
+    "parseHandlers.get"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/BpmnParse.java",
+    287,
+    "processFlowElements"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1866,
+    "customDefaultBpmnParseHandlers"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": "查表分派之外允许同一把钥匙挂多个处理器，后跑的可以改先跑的装上的东西"
+ },
+ {
+  "id": "Z10-02",
+  "name": "按 XML 里的 type 与实现类型把用户代码装成行为或监听器",
+  "what": "同一类节点上，用户代码有写类名、写表达式、写委托表达式、写脚本、写内置类型名几种接法，解析时统一装成引擎只认的接口对象。",
+  "fixed": "解析处理器读元素上的 type 和 implementationType，按写死的 if 分支调工厂对应的方法，得到 ActivityBehavior、ExecutionListener、TaskListener 或 FlowableEventListener；http、camel 还可以用字段指定替换用的行为类。",
+  "slot": "用户在 XML 里写 class、expression、delegateExpression、脚本或内置 type，并提供相应的类或 Bean。",
+  "check": "运行时（解析时）：服务任务、发送任务认不出接法只记警告，节点没有行为、部署不报错；监听器脚本缺 ScriptInfo、事件监听器实现类型认不出、entityType 不在表里会抛异常；行为类找不到抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/handler/AbstractServiceTaskParseHandler.java",
+    36,
+    "mail"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/handler/AbstractServiceTaskParseHandler.java",
+    64,
+    "createClassDelegateServiceTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/handler/AbstractBpmnParseHandler.java",
+    65,
+    "IMPLEMENTATION_TYPE_CLASS"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/factory/DefaultActivityBehaviorFactory.java",
+    322,
+    "httpActivityBehaviorClass"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "钥匙到实现的对应是写死的 if 分支，不是登记出来的表，加一种内置类型要改处理器；认不出的钥匙只记警告，没有统一报错。",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-03",
+  "name": "行为与监听器工厂整体可换（ActivityBehaviorFactory / ListenerFactory）",
+  "what": "解析时创建的所有节点行为和监听器都经过两个工厂接口，使用者（如测试时打桩）可以整套换掉而不改解析处理器。",
+  "fixed": "解析处理器只通过 BpmnParse 拿到的工厂接口创建对象；启动时没给就建缺省工厂，给了的若继承 AbstractBehaviorFactory 且缺表达式管理器则由引擎补上。WSDL 导入器工厂 XMLImporterFactory 同样可换。",
+  "slot": "实现 ActivityBehaviorFactory、ListenerFactory（通常继承缺省实现覆盖个别方法），配到 activityBehaviorFactory、listenerFactory；XMLImporterFactory 配到 wsWsdlImporterFactory。",
+  "check": "编译器：接口方法必须齐全。启动时缺省值兜底，不另校验工厂造出来的对象。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1786,
+    "activityBehaviorFactory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/factory/ActivityBehaviorFactory.java",
+    135,
+    "ActivityBehaviorFactory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/factory/ListenerFactory.java",
+    39,
+    "ListenerFactory"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/factory/DefaultActivityBehaviorFactory.java",
+    140,
+    "DefaultActivityBehaviorFactory"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-04",
+  "name": "部署先解析并校验全部资源，再一起落库（ParsedDeploymentBuilder / BpmnParse）",
+  "what": "一次部署里有多个流程文件，任何一个写错都不该留下半套定义。",
+  "fixed": "先把部署里每个 BPMN 资源做 XSD 校验、模型校验（错误和警告分开）、套解析处理器，全部得到内存里的 ParsedDeployment，再查同一部署内 key 不重复，之后才分配版本并插入；整个过程在部署命令的同一个事务里。",
+  "slot": "ProcessValidator 可换；部署时可经部署设置关掉 XSD 校验或模型校验。",
+  "check": "运行时（部署时）：校验有错、解析抛异常或 key 重复就抛异常，事务回滚；警告只记日志；没配校验器只记警告。部署设置为空（重建缓存）时两种校验都关。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/ParsedDeploymentBuilder.java",
+    97,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/BpmnParse.java",
+    177,
+    "Errors while parsing"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    80,
+    "verifyProcessDefinitionsDoNotShareKeys"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/BpmnParse.java",
+    159,
+    "processValidator.validate"
+   ]
+  ],
+  "shape": "X06",
+  "variant": "S11",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-05",
+  "name": "BPMN 部署的固定步骤（BpmnDeployer 及其助手）",
+  "what": "部署一个流程包要做的事多且有先后：解析、查重、抄部署属性、生成图、定版本与 ID、落库与授权、换启动入口、进缓存、发事件、写多语言文本。",
+  "fixed": "deploy 方法把步骤和先后写死，步骤间靠 ParsedDeployment 传话；新部署与重建缓存、派生部署走不同分支；生成流程图失败只记警告不影响部署。",
+  "slot": "各步是 protected 方法可覆盖；助手对象（ParsedDeploymentBuilderFactory、BpmnDeploymentHelper、CachingAndArtifactsManager、ProcessDefinitionDiagramHelper、TimerManager、EventSubscriptionManager）可在引擎配置里换；BpmnDeployer 本身是 EngineDeployer 之一，前后可挂自定义部署器。",
+  "check": "运行时：任一步抛异常整个部署命令回滚（流程图生成除外）。步骤先后无检查，仅靠写死的代码。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    71,
+    "deploy"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    89,
+    "isNew"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    282,
+    "persistProcessDefinitionsAndAuthorizations"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/ProcessDefinitionDiagramHelper.java",
+    66,
+    "Error while generating process diagram"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的清单；只能靠覆盖方法或换助手对象插手。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-06",
+  "name": "流程定义按版本追加，旧版本保留（版本号与定义 ID 的分配）",
+  "what": "改流程时已经在跑的实例不能被换掉定义，新发起的要用新版本。",
+  "fixed": "新部署时按 key 加租户查当前最新版本，版本号取它加一（没有则 1），ID 拼成 key:版本:序号，超过 64 个字符退成只用序号；插入新行，不改旧行。派生部署版本号固定 0，另走派生版本号序列并记下来源定义。",
+  "slot": "使用者只提交资源；可换 ID 生成器、开 ID 前缀；部署设置里给 IS_DERIVED_DEPLOYMENT 与来源定义 ID。",
+  "check": "运行时：数据库在 key、版本、派生版本、租户上有唯一约束，撞号的那次部署失败回滚，不重试。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    212,
+    "getVersion() + 1"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    328,
+    "getVersion()"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeploymentHelper.java",
+    106,
+    "getMostRecentVersionOfProcessDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    246,
+    "getDerivedVersion() + 1"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "只有“建好才露面”（同一事务里插入后，按最新版本查到）；旧版本不摘不放，长期并存，没有排空和释放。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z10-07",
+  "name": "部署新版本时撤换启动入口（定时启动、消息、信号、事件注册表订阅）",
+  "what": "定时启动和按消息、信号、事件启动的入口只应指向最新版本，否则旧版本还会被触发。",
+  "fixed": "新部署时对每个定义依次：删掉上一版本的消息和信号订阅；事件注册表订阅按类型删掉，手工关联的改指到新定义；为顶层开始事件插新订阅；按 key 和租户取消定时启动作业，再按开始事件重排。重建缓存和派生部署不做这一步。",
+  "slot": "流程设计者在开始事件上声明定时器、消息、信号或 eventType；相关管理器对象可在配置里换。",
+  "check": "部署时：同租户下同名消息已有另一条启动订阅就抛异常，部署回滚。信号订阅不查重。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeploymentHelper.java",
+    172,
+    "removeObsoleteMessageEventSubscriptions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeploymentHelper.java",
+    178,
+    "scheduleTimers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/EventSubscriptionManager.java",
+    205,
+    "Cannot deploy process definition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/TimerManager.java",
+    41,
+    "removeObsoleteTimers"
+   ]
+  ],
+  "shape": "X10",
+  "variant": "S15",
+  "fit": "部分",
+  "gap": "在同一事务里摘旧入口、挂新入口，没有排空和释放这两步；换下的只是触发入口，旧版本本身还在。",
+  "also": [
+   "X11/S57",
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z10-08",
+  "name": "缓存没命中时重跑部署流程回填，且不落库（deployment.isNew=false）",
+  "what": "定义的解析结果只在内存里，别的机器或重启后要能从库里的资源原样重建，又不能再生成版本、订阅和定时器。",
+  "fixed": "取定义时缓存没有，DeploymentManager（本分区外）把部署标成非新的再走一遍部署器：不带部署设置因而不校验，不分配版本、不插入、不动订阅和定时器，从库里抄回 ID、版本、挂起状态等字段，再写进定义缓存和定义信息缓存。新部署时同一段代码顺带预热缓存。",
+  "slot": "缓存实现和容量上限可配（DeploymentCache）；自定义部署器要自己看 isNew，非新部署时不产生副作用。",
+  "check": "运行时：回填后缓存里仍没有该定义就抛异常（在 DeploymentManager）；部署器不看 isNew 没有检查，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    104,
+    "makeProcessDefinitionsConsistentWithPersistedVersions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/CachingAndArtifactsManager.java",
+    53,
+    "processDefinitionCache.add"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    129,
+    "setNew(false)"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/BpmnDeployer.java",
+    347,
+    "getVersion"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "查缓存和触发回填在 DeploymentManager；回填没有按键单飞，并发未命中会各自解析一次。定义一旦落库不再改，没有失效问题。",
+  "also": [],
+  "refine": ""
+ }
+]

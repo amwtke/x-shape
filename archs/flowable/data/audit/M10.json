@@ -1,0 +1,123 @@
+{
+ "unit": "M10",
+ "searches": [
+  {
+   "re": "isRunning|isActive|isClosed|shutdown|awaitTermination|paus|drain|activeCount|inFlight|AtomicBoolean",
+   "uncovered": 27,
+   "looked": 27,
+   "note": "起步式。多数是执行对象的 isActive 标志；停机相关的落在已记的执行器、线程池和多租户执行器上"
+  },
+  {
+   "re": "isRunning|isActive\\(\\)|isClosed|awaitTermination|shutdown",
+   "uncovered": 22,
+   "looked": 22,
+   "note": "每租户执行器的启停和移除记在 X02/S17；其余是执行是否活动的判断"
+  },
+  {
+   "re": "isInterrupted|interrupted\\b|volatile boolean|AtomicBoolean|stopRequested|isStopped|STATUS_STOPPED",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "可中断行为的 interrupted 回调是同步的强制打断；future 等待里处理线程中断；批次 stopped 只有读的一侧，已记 Z18-11"
+  },
+  {
+   "re": "\\.wait\\(|\\.notifyAll\\(|\\.join\\(|CountDownLatch|Semaphore|ReadWriteLock|ReentrantLock|synchronized",
+   "uncovered": 15,
+   "looked": 15,
+   "note": "缓存和单例的互斥，多租户共享线程池停线程时的 join（记在 X02/S17 一条里）"
+  },
+  {
+   "re": "isSuspended|SuspensionState\\.SUSPENDED|is suspended",
+   "uncovered": 31,
+   "looked": 31,
+   "note": "各命令在入口查挂起状态后拒绝；没有排空再改的步骤，已记 X08/P02"
+  },
+  {
+   "re": "(deploymentCache|DefinitionCache|Cache\\(\\))\\.(add|remove|put|clear)|addToCache|removeFromCache|registerEngine|unregister|ProcessEngines\\.",
+   "uncovered": 10,
+   "looked": 10,
+   "note": "部署缓存的放入与摘除，记在 X17；放入在部署命令执行中完成"
+  },
+  {
+   "re": "\\bclose\\(\\)|destroy\\(|@PreDestroy|addShutdownHook|AutoCloseable|EngineLifecycleListener|onEngineBuilt|onEngineClosed|EngineConfigurator",
+   "uncovered": 25,
+   "looked": 25,
+   "note": "资源和会话的 close、引擎建成与关闭的监听器，都已有归属"
+  },
+  {
+   "re": "STOPPING|STOPPED|StopBatch|stopBatch|cancelBatch|deleteBatch",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "范围内没有把批次改成 stopped 的入口"
+  },
+  {
+   "re": "lockOwner|unlockOwnedJobs|UnlockOwnedJobs|releaseLock|releaseAndDelete|forceRelease",
+   "uncovered": 33,
+   "looked": 33,
+   "note": "停机时放掉本节点锁住的作业、表结构和事件注册表用的全局锁，已记 X16/S37 与 X13/S48"
+  },
+  {
+   "re": "new Thread\\(|ThreadFactory|ExecutorService|newSingleThread|newFixedThreadPool",
+   "uncovered": 1,
+   "looked": 1,
+   "note": "只剩多租户共享线程池这一个未记 X10 的文件"
+  },
+  {
+   "re": "\\bstart\\(\\)|\\bstop\\(\\)|autoActivate|isAutoActivate",
+   "uncovered": 11,
+   "looked": 11,
+   "note": "多租户执行器启停，其余是启动流程实例的 start() 和作业观测的 start/stop"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/multitenant/ExecutorPerTenantAsyncExecutor.java",
+    105,
+    "shutdownTenantExecutor"
+   ],
+   "why_not": "运行中加减租户：加的时候先放进表再启动，移除时先停再从表里摘，没有尝试取用和等引用归零；已记 X02/S17"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/multitenant/MultiSchemaMultiTenantProcessEngineConfiguration.java",
+    85,
+    "addDataSource"
+   ],
+   "why_not": "注册租户时先把数据源挂进路由再建表和执行器，没有「建好才露面」这一步；已记 X02/S17"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    97,
+    "isProcessDefinitionSuspended"
+   ],
+   "why_not": "入口查挂起标志后拒绝启动，是关门这一半，改动方不等在途实例走完；按状态机记在 X08/P02"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryEventActivityBehavior.java",
+    91,
+    "interrupted"
+   ],
+   "why_not": "边界事件当场回调并删掉子执行，是强制打断，不是留记号让对方在安全点自己收手"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/CachingAndArtifactsManager.java",
+    53,
+    "add"
+   ],
+   "why_not": "解析好的定义放进缓存查找表，是部署缓存的回填一侧，记在 X17；没有下线时等用完的配对"
+  }
+ ],
+ "empty": {},
+ "out_claim": [
+  {
+   "id": "Z10-07",
+   "variant": "S15",
+   "why": "BpmnDeploymentHelper.java:172-178 在部署事务里先摘上一版的消息、信号订阅和定时器、再挂新版的，是对启动入口的撤销发布加发布；问题对得上，固定次序在代码里。它和已判 X10/S15 部分的 Z17-04（删部署时摘入口、接回上一版）是一正一反，建议同判「部分」。反面理由：步骤写死、没有排空和释放（上一轮复核据此判 OUT）。"
+  }
+ ]
+}

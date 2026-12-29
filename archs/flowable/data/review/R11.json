@@ -1,0 +1,203 @@
+{
+ "shape": "X08",
+ "verdicts": [
+  {
+   "id": "Z01-09",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "ClaimTaskCmd.java:56-60 办理人是别人就抛已认领；TaskHelper.java:73-74 委派 PENDING 时拒绝办结；DelegateTaskCmd.java:37 置 PENDING、ResolveTaskCmd.java:53-54 置 RESOLVED 并交回 owner。按任务当前状态挡操作，扩展点是调用方选哪个方法。",
+   "gap": "没有声明出来的状态图：任务的委派状态与 state 字段由各命令直接赋值，守卫是分散的 if；使用者不能声明新的走法。"
+  },
+  {
+   "id": "Z01-10",
+   "verdict": "merge",
+   "into": "Z16-01",
+   "why": "这条是挂起/激活功能的接口面：同态重设的守卫就是 SuspensionStateUtil.java:40-57（Z16-01）；实例级联在 AbstractSetProcessInstanceStateCmd.java:53-129（Z12-01），定义级联与定时生效在 AbstractSetProcessDefinitionStateCmd.java:73-204（Z12-02）。三段流程都另有条目；挂起定义不许启动（ProcessInstanceHelper.java:98）这类前置拒绝归在 Z14-01 的同一类里说。"
+  },
+  {
+   "id": "Z06-03",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "贴合",
+   "why": "ContinueProcessOperation.java:101-182 进节点的固定步骤；TakeOutgoingSequenceFlowsOperation.java:212-251 只沿图上的出线走、按条件和默认线选，有出线却一条都选不出就在 250 行抛错；节点、连线、条件由模型声明，节点动作由 behavior 提供。固定流程、扩展点、规则都在。"
+  },
+  {
+   "id": "Z06-05",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "TriggerExecutionOperation.java:52-87 只有当前节点的行为实现 TriggerableActivityBehavior 才唤醒，没有当前节点或类型不对就抛错；异步时落一个独占作业（64-67 行）。扩展点是节点行为的 trigger。",
+   "gap": "守卫只看节点行为的类型，不比对来的事件或信号名是否对得上；没有事件到目标状态的表。"
+  },
+  {
+   "id": "Z07-01",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "BoundaryEventActivityBehavior.java:56-60 按 interrupting 分两路：打断时先调宿主 interrupted（90-92）、删宿主及子执行（157-164）再沿出线走；不打断时在作用域下另开执行（144-154），原等待留着。它是流程图上一个状态的另一条出边怎样生效，对应 P02 的事件出边。",
+   "gap": "走法画在流程图上，但打断与否靠改执行树实现，还带并行分支和清场，超出「一个当前状态换到另一个」的状态图。"
+  },
+  {
+   "id": "Z07-05",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "IntermediateCatchEventActivityBehavior.java:49-55 胜出者离开前查前驱是否事件网关，84-118 查出同父的其余等待并逐个 eventCancelledByEventGateway；消息、信号、定时等子类先删订阅或作业再删执行。就是同一状态多条事件出边、先到的生效。没有「到点」以外的计时和「现在不做记下来」的问题，不归 X16 或 X11。",
+   "gap": "没有转移表：各等待是独立的子执行，靠胜者删兄弟保证只走一条；并发同时到达时这里没有显式的认定代码。"
+  },
+  {
+   "id": "Z07-11",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "EventSubProcessMessageStartEventActivityBehavior.java:79-101 打断型先删同级其余执行和自己的订阅，104-119 建子流程作用域再沿出线走；信号版 86-125 是同样一套。问的是作用域运行中收到事件后走到哪，对应图上的事件转移。",
+   "gap": "固定流程在各事件子类里各写一份，没有公共模板；没有状态与转移表，清场靠删执行树。"
+  },
+  {
+   "id": "Z12-01",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractSetProcessInstanceStateCmd.java:61-129 写死了顺序：实例存在且是实例根→改实例→子执行→任务→作业搬进或搬出挂起表；子类只给 getNewState（131）。这是挂起/激活这一次转移连带要做的动作，代码与 Z16-01 的守卫、Z12-02 的定义级联各是各的。",
+   "gap": "只有激活、挂起两态互换，没有声明的状态图；扩展点只有目标状态，主体是级联改从属记录。"
+  },
+  {
+   "id": "Z12-02",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "AbstractSetProcessDefinitionStateCmd.java:94-98 分到点与立即两路，181-184 改定义状态并清定义缓存，187-201 分页取实例逐个调实例命令；三个抽象方法在 223-233。同态重设由 SuspensionStateUtil.java:39-42 拒绝。",
+   "gap": "两态开关，没有状态图；到点执行、缓存清除和实例级联占了主体，整个级联在一条命令里做完。"
+  },
+  {
+   "id": "Z12-09",
+   "verdict": "merge",
+   "into": "Z01-09",
+   "why": "同一件事：任务自身状态字段由各命令赋值。DelegateTaskCmd.java:37-41 是 Z01-09 委派守卫的写入端；ActivateTaskCmd.java:54-73 按时间戳反推恢复到哪一档，挂起端在 SuspendTaskCmd.java:44-45。并入时保留「激活时按开工/认领时间反推原状态」这一点。"
+  },
+  {
+   "id": "Z12-10",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "ExecuteActivityForAdhocSubProcessCmd.java:50-73 三道守卫（节点类型、顺序模式下不许并发、只能点无入线节点），CompleteAdhocSubProcessCmd.java:49-56 还有子执行就拒绝收尾。可点哪些由模型声明。",
+   "gap": "活动之间没有声明的转移，走哪步、何时结束由外部决定，只有前置守卫。"
+  },
+  {
+   "id": "Z14-01",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "NeedsActiveExecutionCmd.java:45-55、NeedsActiveTaskCmd.java:50-64、NeedsActiveProcessDefinitionCmd.java:39-45 都是取对象→查删除/挂起→才调子类抽象方法，子类靠继承接入（模块里约 21 个文件）。是「什么状态下允许什么操作」的命令入口守卫。同类检查还散在 SignalEventReceivedCmd.java:86、AddCommentCmd.java:68、ProcessInstanceHelper.java:98 等处自己写。",
+   "gap": "只挡挂起（任务另挡已删）这一种状态，没有状态图；不继承基类的命令要自己查。"
+  },
+  {
+   "id": "Z16-01",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "SuspensionStateUtil.java:39-64 三个重载先比状态码、相同就抛错，不同才写入并发事件（82-98）；级联命令在 AbstractSetProcessInstanceStateCmd.java:79-94 和定义命令 181 行调它。任务级挂起/激活命令（SuspendTaskCmd.java:45、ActivateTaskCmd.java:73）直接赋值不经过它。并入 Z01-10：使用者经 RepositoryService/RuntimeService 选定义或实例、是否级联、生效时刻。",
+   "gap": "只有两个状态两条边，没有声明的转移图和可填的条件、动作；守卫靠调用方自觉走这个工具类，实体写方法公开。"
+  },
+  {
+   "id": "Z16-02",
+   "verdict": "drop",
+   "why": "HistoricScopeInstanceEntityImpl.java:37-48 只是 markEnded 里一个 endTime==null 的判断，ActivityInstanceEntityImpl.java:73-80 又各写一份；没有固定流程和扩展点，调用处只有几处直接调用。按「一次性的 if 不算」够不上机制，与 Z28-12 同判。"
+  },
+  {
+   "id": "Z26-07",
+   "verdict": "keep",
+   "variant": "P02",
+   "fit": "部分",
+   "why": "JobServiceImpl.java:128-143 对外给固定的挪表方法，激活前在 129-130 问父状态解析器、父挂起就拒绝；DefaultJobManager.java:199-251 按来源类型插新表删旧行，215-232 按 jobType 决定回哪张表，248 行拒绝不认识的来源进死信。扩展点是 InternalJobParentStateResolver。",
+   "gap": "状态就是所在的表，走法是几个各写各的方法，没有声明成图；守卫只有父是否挂起和来源类型。"
+  },
+  {
+   "id": "Z27-19",
+   "verdict": "merge",
+   "into": "Z26-07",
+   "why": "同一段代码：都落在 DefaultJobManager 的 moveJobTo*/activateSuspendedJob（183-251 行）复制字段、插目标表、删源行；Z26-07 另带守卫和对外入口，信息最全。新增字段要进 copyJobInfo 这一点并入时保留。"
+  },
+  {
+   "id": "Z28-10",
+   "verdict": "merge",
+   "into": "Z26-07",
+   "why": "三个命令只是按 ID 取源行后转给 DefaultJobManager（MoveTimerToExecutableJobCmd.java:51-61、MoveSuspendedJobToExecutableJobCmd.java:47-51、BulkMoveTimerJobsToExecutableJobsCmd.java:38），挪表流程与 Z26-07 相同；批量版不比版本号删源行（DefaultJobManager.java:161）并入时保留。"
+  },
+  {
+   "id": "Z28-12",
+   "verdict": "drop",
+   "why": "DeleteJobCmd.java:91-93 与 DeleteTimerJobCmd.java:82-84 是两个命令里各写一行 lockOwner!=null 就抛错；没有固定流程、没有扩展点，其他作业表的删除命令也不照此办。按「一次性的 if 不算」够不上机制，锁租约本身另有条目。"
+  },
+  {
+   "id": "Z03-06",
+   "verdict": "merge",
+   "into": "Z12-06",
+   "why": "同一段流程：都是 DeployCmd.java:79-108 按部署名取最新一次、比资源字节、一样就返回旧部署；Z12-06 写到了跳过生成资源和字节比较（174-181 行）。构建器接口 DeploymentBuilder.enableDuplicateFiltering 是它的扩展点。"
+  },
+  {
+   "id": "Z12-06",
+   "verdict": "keep",
+   "variant": "S54",
+   "fit": "部分",
+   "why": "DeployCmd.java:79-108 认出同名且内容相同的重复提交并回上次的部署（106 行），不再插入和发布；扩展点是开关和部署名。对上 S54 的「按键认出来、回原结果」，对不上第 3 步的一步占记录和第 5 步处置表。",
+   "gap": "没有身份键记录：先查最新一条再比字节，DeployCmd 里没有唯一约束或锁；没有在办、失败、不明的处置；只和最近一次比。"
+  },
+  {
+   "id": "Z15-08",
+   "verdict": "move",
+   "to": "OUT",
+   "why": "ActivityInstanceEntityManagerImpl.java:253-280、319-346 是一个事务内先查会话缓存和库、没有未结束记录才建；来重复调用的是引擎自己的节点代码，不是对方照约定重发，没有身份键占位、结果回话或处置表，S54 第 1 节的判别问句答不上。它解决的是运行期记录与历史记录的同步写，17 个构形都对不上。"
+  },
+  {
+   "id": "Z19-09",
+   "verdict": "keep",
+   "variant": "S54",
+   "fit": "部分",
+   "why": "BpmnEventRegistryEventConsumer.java:125-199：配置了唯一引用号时，用关联参数算键，先数实例（132），按「键值+定义键」取锁（162-165），拿到后再数一次才启动（171-180），重复到达只打标记返回。对上 S54 的按键认重与一步占位（靠锁加复查）。",
+   "gap": "只有「在办」这一种处置（忽略）：实例结束后同一键能再启动，不留办过的记录，不回原结果；拿不到锁的一方直接丢弃；开关关掉后只剩先查后做（197 行）。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "五个模块 src/main/java 搜状态写入 setState(/setDelegationState(/setSuspensionState(/setBusinessStatus(/setStatus(/setEnded(/setDeleted(：59 行 32 个文件，逐行看过命中行；任务状态赋值归 Z01-09，挂起归 Z16-01/Z12-01/Z12-02，删除与结束标记是持久层记账，批次状态属批量迁移（别处条目），无漏。",
+  "搜守卫异常 throw new Flowable*Exception(..already|is not|cannot be|suspended|ended|completed|deleted..)：85 行 62 个文件，逐行看过；挂起拒绝散落在 SignalEventReceivedCmd、AddCommentCmd、CreateAttachmentCmd、SetProcessInstanceNameCmd、CallActivityBehavior、CaseTaskActivityBehavior、SignalEventHandler、ProcessInstanceHelper，是 Z14-01 同类的手写检查，不另立；其余是参数或引擎未装配检查。",
+  "搜 isSuspended()/isEnded()/isDeleted()/isCompleted()：67 行 53 个文件，看命中行；同上，另有执行树清理里的跳过判断，不是机制。",
+  "搜状态类型名 enum *State/Status/Phase/Lifecycle 与 class *State*(Machine|Manager|Util|Transition)：7 个文件。SuspensionStateUtil 已记；DynamicStateManager 两个类在清点里归 X05/P01（Z18-01）；EvaluationState、TransactionState、JobProcessorContext.Phase 不是业务状态流转。",
+  "搜认重痕迹 putIfAbsent|computeIfAbsent|already (processed|handled|executed|completed|exists)|idempot|duplicate：74 行 26 个文件，看命中行；只有 DeployCmd 和事件启动唯一检查两处是认重受理（已记），其余是映射累加、缓存、变量重名。",
+  "账本里 none:UTIL/GLUE/BASE/ALG 的 101 个文件在正文里搜状态与认重痕迹：命中 ExecutionTreeNode、ResourceNameUtil、两个 AbstractEntityNoRevision、ExecutionGraphUtil、ByteArrayRef，看命中行都是打印、注释、图遍历或实体删除标记，未发现机制。CMMN 的计划项状态机在清点范围外。"
+ ],
+ "refinements": [
+  {
+   "variant": "P02",
+   "name": "图解释执行：下一步从声明的流程图里查",
+   "rule": "对象的下一步是不是由引擎读一份声明的图查出来的，图上没有的线走不过去？",
+   "ids": [
+    "Z06-03",
+    "Z06-05"
+   ]
+  },
+  {
+   "variant": "P02",
+   "name": "竞争事件：一个到了就撤掉其余等待",
+   "rule": "同一个状态上同时挂着几个等待时，其中一个到了，要不要连带清掉别的等待或正在做的工作？",
+   "ids": [
+    "Z07-01",
+    "Z07-05",
+    "Z07-11"
+   ]
+  },
+  {
+   "variant": "P02",
+   "name": "命令入口守卫：没有图，动手前按当前状态拒绝",
+   "rule": "走法没有声明成图，而是每个操作动手前查对象现在的状态、不合就抛错？",
+   "ids": [
+    "Z14-01",
+    "Z16-01",
+    "Z01-09",
+    "Z12-10"
+   ]
+  }
+ ]
+}

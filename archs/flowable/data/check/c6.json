@@ -1,0 +1,72 @@
+{
+ "pages": [
+  {
+   "page": "x11/S57-persisted-timer-claim.md",
+   "claims": 36,
+   "wrong": [
+    {
+     "was": "asyncExecutorActivate 缺省关",
+     "now": "引擎自身缺省关，Spring Boot starter 缺省开",
+     "proof": "modules/flowable-spring-boot/flowable-spring-boot-starters/flowable-spring-boot-autoconfigure/src/main/java/org/flowable/spring/boot/FlowableProperties.java:41"
+    },
+    {
+     "was": "改期用 rescheduleTimeCycleJob 一类方法（放在定时启动事件的写法里）",
+     "now": "这类方法按旧作业的执行重建定时器；定时启动作业没有执行，重建后不带流程定义 id，改时刻走重新部署",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java:105-112,260-286; modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerStartEventJobHandler.java:48-52"
+    }
+   ],
+   "skel": [
+    "QUEUE 的队长改为只数待跑的（原来把在跑的也算进去，队长等于补跑上限时会跳掉一个账期）",
+    "逐次补的任务排队放不下时抛错、不推进下一次时刻，不再记成跳过",
+    "CATCH_UP、SKIP 的运行也带错过次数（原来是 0，不合规则 3）",
+    "改期时没开跑的记录改记 VOIDED 并让出运行键（原来直接删掉，不合卡上硬规则 9）",
+    "记账改成 Ledger.once：记账和占键一起成败（原来先占键后记账，记账抛错会丢）",
+    "keepAlive 返回 false 不再记账；main 改成定时循环，超限任务抛错不挡已排队的运行",
+    "压到 120 行；页面压到 300 行",
+    "抄出实跑 25 个用例全过（含两线程同一到点 500 轮、停机错过三次、上一次没跑完下一次到点）"
+   ],
+   "unsure": [
+    "『处理超过锁期时旧执行者最后删行版本号对不上、库里写回滚』仍按页面原样标推断",
+    "夏令时、真实数据库、main 里的定时循环没有跑"
+   ]
+  },
+  {
+   "page": "x15/S33-job-row-in-same-transaction.md",
+   "claims": 27,
+   "wrong": [
+    {
+     "was": "没要求同步发送时只建作业就返回",
+     "now": "不当场发，只建作业（可触发的另订阅回执事件）就返回",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java:92-137"
+    }
+   ],
+   "skel": [
+    "146 行压到 120 行，8 条规则都还在",
+    "后续作业改由 Handler.then 从作业行算出：原来超龄查证为已做过时后续作业整批丢掉（不合规则 6）",
+    "Handler 加非空校验（原来少填查证或放弃收拾不会装配失败，不合规则 2）",
+    "后续作业类型没登记时整个收尾回滚（原来会落进库，下一轮告警时空指针）",
+    "告警逐条接异常（原来一条发不出去，后面的告警一直发不出）",
+    "抄出实跑 24 个用例全过（含 8 线程 400 行认领）"
+   ],
+   "unsure": [
+    "每 5 秒的定时循环、真实数据库的并发认领没有跑"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "审批通过后给 ERP 推一条、别拖住审批 → S33 写作业行，对",
+   "报销打款到一半宕机，不能漏也不能重 → S33 冻结记『要发』，对",
+   "单子停在处理中太久定时扫出来 → S34，对",
+   "付款单停在支付中太久扫出来查结果（易错） → 原措辞会在 S34 和 S33 第二行间摇摆，改了 S34 的 not",
+   "启动时按配置建定时清理任务、周期改了换掉 → S35 启动对齐，对",
+   "删历史单子连附件记录，删到没有 → S35 清到没有为止，对",
+   "升级时库表逐级升 → S53 版本号，对",
+   "大批单子按编号分页、中断从上次往后 → S53 排序键，对"
+  ],
+  "moved": [],
+  "reworded": [
+   "S34 待办标记与重做 的 not"
+  ]
+ }
+}

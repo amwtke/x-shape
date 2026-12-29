@@ -1,0 +1,504 @@
+{
+ "unit": "V10",
+ "results": [
+  {
+   "id": "Z06-06",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S33",
+   "fit": "部分",
+   "why": "ContinueProcessOperation.java:184-191、TakeOutgoingSequenceFlowsOperation.java:133-144 都只建作业、插库，与当前改动同一事务；DefaultJobManager.java:552-557 按处理器类型查表分派，查不到抛 FlowableException，原 check 漏了这一处运行时拦截。",
+   "fix": {
+    "check": "编译器和启动时不检查；执行时作业没有处理器类型、或类型没有登记处理器，抛 FlowableException。作业与当前状态改动同一事务写入，由数据库事务保证一起成败。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ContinueProcessOperation.java",
+     184,
+     197
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/AsyncContinuationJobHandler.java",
+     38,
+     49
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+     548,
+     567
+    ]
+   }
+  },
+  {
+   "id": "Z08-11",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S33",
+   "fit": "部分",
+   "why": "SendEventTaskActivityBehavior.java:90-99 未设同步发送时只建作业；AsyncSendEventJobHandler.java:53-57 置命令属性后重进本节点，:103-115 发出，:122-150 决定订阅或离开，与说明一致。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+     90,
+     100
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+     174,
+     205
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/SendEventTaskActivityBehavior.java",
+     207,
+     214
+    ]
+   }
+  },
+  {
+   "id": "Z14-07",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S33",
+   "fit": "部分",
+   "why": "SetAsyncExecutionVariablesCmd.java:65-92 存暂存行并建独占作业，SetAsyncVariablesJobHandler.java:44-53 一次取回该执行的全部暂存行再写入删除；取数走 VariableInstance.xml 的 selectVariablesByQuery，次序不由作业是否独占决定，原 gap 的说法不成立。",
+   "fix": {
+    "gap": "没有启动时先扫完再服务这一步；暂存行没有序号，作业一次取回这个执行的全部暂存行、按取回的顺序写入；要让后一次覆盖前一次，得另记次序。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetAsyncExecutionVariablesCmd.java",
+     76,
+     93
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/SetAsyncVariablesJobHandler.java",
+     38,
+     55
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/NeedsActiveExecutionCmd.java",
+     39,
+     56
+    ]
+   },
+   "merged_ok": [
+    "Z19-15 里的 ExternalWorkerTaskCompleteJobHandler（:42-66）是另一个处理器：暂存类型是 BPMN_EXTERNAL_WORKER，写入方是 ExternalWorkerJobCompleteCmd / BpmnErrorCmd，写完变量还要抛错误或触发离开，和异步设变量不是同一段固定流程；它是 Z12-03 那条回写链路的后半段。"
+   ]
+  },
+  {
+   "id": "Z28-08",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S33",
+   "fit": "部分",
+   "why": "ExecuteAsyncRunnableJobCmd.java:73-101 重读、执行、发事件、解锁在一个命令里；DefaultJobManager.java:492-497 执行完删作业行；ExecuteJobCmd.java:53-71 找不到抛异常并挂 FailedJobListener。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExecuteAsyncRunnableJobCmd.java",
+     73,
+     103
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/AsyncSendEventJobHandler.java",
+     38,
+     59
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/ExecuteAsyncRunnableJobCmd.java",
+     59,
+     78
+    ]
+   }
+  },
+  {
+   "id": "Z05-03",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "HistoricProcessInstanceQueryImpl.java:1258-1267 依次开三个新事务；HistoryServiceImpl.java:122-130 另把后两个清理命令开放为公开方法，中断后可单独补跑，原说明没写。",
+   "fix": {
+    "fixed": "依次用三个各开新事务的命令：先按查询条件删实例，再删“所属实例已不存在”的任务和活动记录，最后删其余关联数据。后两步不靠内存里的清单，只按库里现状找孤儿记录，也作为 HistoryService 的两个公开方法提供，中断后可单独补跑。整个入口方法已标为废弃。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoricProcessInstanceQueryImpl.java",
+     1257,
+     1268
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteTaskAndActivityDataOfRemovedHistoricProcessInstancesCmd.java",
+     28,
+     36
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoricProcessInstanceQueryImpl.java",
+     1259,
+     1267
+    ]
+   }
+  },
+  {
+   "id": "Z13-01",
+   "verdict": "ok",
+   "shape": "X15",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "HandleHistoryCleanupTimerJobCmd.java:41-64 查现有定时作业与配置周期比较后补、换、删；ProcessEngineImpl.java:105-110 只在开启清理时调用并接住乐观锁冲突；CycleBusinessCalendar.java:38-40 解析失败抛异常。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+     41,
+     66
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+     37,
+     58
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/CycleBusinessCalendar.java",
+     29,
+     42
+    ]
+   }
+  },
+  {
+   "id": "Z14-08",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "两个命令 ValidateExecution…CfgCmd.java:59-86、ValidateTask…CfgCmd.java:38-66 与说明一致；但 ProcessEngineConfigurationImpl.java:2574-2579 只在 validate…RelationshipCountConfigOnBoot 为真（默认真）时才执行，原说明写成无条件。",
+   "fix": {
+    "slot": "使用者改性能设置里的两个开关：是否启用关联计数，以及启动时是否做这次对齐（validate…RelationshipCountConfigOnBoot，默认开）；引擎为执行和任务各写了一个命令。",
+    "check": "无，仅约定：启动对齐开着时自动修正，关掉后配置与库里标记不一致不会报错。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateExecutionRelatedEntityCountCfgCmd.java",
+     59,
+     86
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ValidateTaskRelatedEntityCountCfgCmd.java",
+     51,
+     68
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z18-09",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S35",
+   "fit": "部分",
+   "why": "DeleteHistoricProcessInstancesSequentialJobHandler.java:63-66 开头先看批次是否已是 stopped，是则结束分片、不再接力，原说明漏了这条停下的路；其余与 :72-121 一致。",
+   "fix": {
+    "fixed": "作业里先看批次状态，已是 stopped 就把分片记为 stopped、链到此停止；否则还原查询取第一页编号，空则完成分片和批次；否则整页删，成功后在同一事务建下一个分片和作业；失败则分片和批次一起记失败，链到此停止。",
+    "check": "运行时：作业配置还原出错，或删除抛 FlowableException 时，整批置失败，不再往下排；批大小不大于 0 在发起时抛异常。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+     85,
+     122
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+     40,
+     52
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/DeleteHistoricProcessInstancesSequentialJobHandler.java",
+     89,
+     105
+    ]
+   }
+  },
+  {
+   "id": "Z23-12",
+   "verdict": "fix",
+   "shape": "X15",
+   "variant": "S53",
+   "fit": "部分",
+   "why": "AbstractSqlScriptBasedDbSchemaManager.java:90-113 按版本序逐级执行，:288-301 调 Java 步骤，:341-343 延后抛首个异常；ProcessDbSchemaManager.java:189-190 还自己把版本属性改成当前版本；AbstractEngineConfiguration.java:185 升级锁默认关，原 gap 没说。对照 S53：位置是库里版本号，没有按级提交，所以是部分。",
+   "fix": {
+    "gap": "版本号由每级脚本里的语句去改（流程引擎另在开跑前把版本属性实体改成当前版本，随命令结束写库），和这一级的其他语句是否一起成败要看数据库，没有按级提交位置；没有坏件处理、没有结果不明的状态；两个节点同时升级靠另外的锁来挡（Z22-12），这把锁默认不开（useLockForDatabaseSchemaUpdate）。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+     84,
+     115
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/AbstractSqlScriptBasedDbSchemaManager.java",
+     288,
+     301
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/FlowableVersions.java",
+     195,
+     206
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z07-02",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S36",
+   "fit": "部分",
+   "why": "BoundaryTimerEventActivityBehavior.java:44-53 检查元素类型后建定时作业；TriggerTimerEventJobHandler.java:40-41 到点触发；ExecutionEntityManagerImpl.java:1012-1015 执行删除时连定时作业删掉，与说明一致。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryTimerEventActivityBehavior.java",
+     40,
+     54
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+     130,
+     150
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/BoundaryTimerEventActivityBehavior.java",
+     40,
+     47
+    ]
+   }
+  },
+  {
+   "id": "Z27-10",
+   "verdict": "fix",
+   "shape": "X16",
+   "variant": "S37",
+   "fit": "部分",
+   "why": "ResetExpiredJobsRunnable.java:102-138 是复位循环；并进来的认领（AcquireJobsCmd.java:63-64 写持有者和过期时刻）和主动归还（DefaultAsyncJobExecutor.java:110-132 启动、停机时）是同一租约的另两端，fixed 只写了复位。",
+   "fix": {
+    "fixed": "认领时给作业写持有者和过期时刻；执行器启动和停机时（可关）归还自己名下的锁。复位线程每 1 分钟对异步、定时器、外部工作者三张表（历史执行器只对历史表）循环：查锁过期时刻早于现在的作业（每页 3 条、限本节点启用的类别），另一条命令逐条 unacquire，直到查不到；乐观锁冲突再查一遍，其他异常结束本轮。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ResetExpiredJobsRunnable.java",
+     102,
+     140
+    ],
+    "slot": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultAsyncJobExecutor.java",
+     136,
+     143
+    ],
+    "check": [
+     "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ResetExpiredJobsRunnable.java",
+     51,
+     59
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z12-03",
+   "verdict": "ok",
+   "shape": "X16",
+   "variant": "S56",
+   "fit": "部分",
+   "why": "engine 的 AbstractExternalWorkerJobCmd.java:47-61、:73-94 先比 workerId 与 lockOwner 再跑子类逻辑；对照 S56 第 1、2 节，有落账处比身份、没有递增号，「部分」与 gap 成立。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+     46,
+     61
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExternalWorkerJobBpmnErrorCmd.java",
+     45,
+     57
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+     82,
+     94
+    ]
+   },
+   "merged_ok": [
+    "Z28-05 是作业服务里另一个同名类（job/service/impl/cmd/AbstractExternalWorkerJobCmd.java:41-78），自己的 execute、没有 BPMN 作用域检查，子类是 ExternalWorkerJobFailCmd；和 engine 这个类只是写法相同，各有各的代码。"
+   ]
+  },
+  {
+   "id": "Z15-06",
+   "verdict": "drop",
+   "why": "ExecutionEntityImpl.java:508-540 只是一组「字段为空且有外键就按 id 查一次」的取值方法，ExecutionEntityManagerImpl.java:161-201 是一次性接引用；没有按键查的统一入口，也没有别人填的位置，是普通的惰性字段。按编号缓存那一层已记在 Z23-04。"
+  },
+  {
+   "id": "Z15-09",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "DeploymentManager.java:121-137 查缓存、未命中取部署实体置 isNew=false 重跑部署器、取不到抛异常；:140-167 app 资源同样处理。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+     117,
+     138
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/deploy/DefaultDeploymentCache.java",
+     43,
+     59
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+     128,
+     136
+    ]
+   },
+   "merged_ok": true
+  },
+  {
+   "id": "Z17-02",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "MybatisExecutionDataManager.java:103-129 两个开关都开才按根实例整树装入会话缓存，:141-157 之后走匹配器；:233-265 全局开关开着时条件查询不读写缓存。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+     103,
+     130
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/cachematcher/ExecutionsWithSameRootProcessInstanceIdMatcher.java",
+     24,
+     37
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z23-04",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "DbSqlSession.java:306-324 先查 EntityCache 再查库并带状态放入，:351-360 查询结果里已缓存的行换成缓存对象；EntityCacheImpl.java:49-51 找子类缓存。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+     306,
+     325
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessInstanceQueryImpl.java",
+     1074,
+     1085
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z24-04",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "DefaultExpressionManager.java:75-95 查缓存、解析、放入属实；但 ProcessEngineConfigurationImpl.java:2313-2318 的引擎配置只能给开关、容量、长度上限，缓存实现固定 new DefaultDeploymentCache，换实现要自己提供表达式管理器或调 setExpressionCache。",
+   "fix": {
+    "slot": "引擎配置给缓存开关、容量和可缓存的文本长度上限；缓存实现（DeploymentCache）要经表达式管理器的 setExpressionCache 换；子类可覆盖 createJuelExpression。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/el/DefaultExpressionManager.java",
+     73,
+     98
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/deploy/DefaultDeploymentCache.java",
+     61,
+     74
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z25-05",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S38",
+   "fit": "部分",
+   "why": "JSR223FlowableScriptEngine.java:67-103 双重查缓存、只缓存声明 THREADING 的引擎，:105-107 取不到抛异常，:111-121 登记工厂。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+     67,
+     101
+    ],
+    "slot": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+     111,
+     121
+    ],
+    "check": [
+     "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+     101,
+     109
+    ]
+   }
+  },
+  {
+   "id": "Z15-13",
+   "verdict": "fix",
+   "shape": "X17",
+   "variant": "S39",
+   "fit": "部分",
+   "why": "DeploymentManager.java:219-225、SetProcessDefinitionCategoryCmd.java:68-71 按 id 摘；ChangeDeploymentTenantIdCmd.java:115-120 在逐个摘之后还整个 clear()，原说明写成只按 id 摘。",
+   "fix": {
+    "fixed": "改动命令改完数据后对受影响的定义 id 从缓存 remove（改部署租户的命令另外把定义缓存整个 clear），只摘不重建，下次用到走未命中回填。"
+   },
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+     211,
+     225
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetProcessDefinitionCategoryCmd.java",
+     63,
+     72
+    ],
+    "check": null
+   }
+  },
+  {
+   "id": "Z16-05",
+   "verdict": "ok",
+   "shape": "X17",
+   "variant": "S40",
+   "fit": "部分",
+   "why": "ProcessDefinitionInfoCache.java:139-153 每次查信息行比 revision；DbSqlSession.java:106-108 让显式 update 总算作改动，ProcessDefinitionInfo.xml:41-44 按旧版本号条件更新，与说明一致。",
+   "cite": {
+    "fixed": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+     139,
+     156
+    ],
+    "slot": [
+     "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SaveProcessDefinitionInfoCmd.java",
+     53,
+     66
+    ],
+    "check": [
+     "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/ProcessDefinitionInfo.xml",
+     38,
+     45
+    ]
+   },
+   "merged_ok": true
+  }
+ ]
+}

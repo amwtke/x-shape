@@ -1,0 +1,455 @@
+[
+ {
+  "id": "Z02-01",
+  "name": "服务任务业务委托 JavaDelegate（含可触发、BpmnError）",
+  "what": "流程图里的一步业务逻辑由使用者写成一个类；引擎决定何时调、调完是否往下走、异常怎么处理。",
+  "fixed": "行为类先判跳过表达式和动态覆盖，解析出委托对象，经 DelegateInterceptor 调 execute；不可触发的调完自动离开节点，可触发的停在节点上等外部触发（TriggerableJavaDelegate 可调 doNotLeave 继续停着）；BpmnError 转给流程图里的错误边界或事件子流程，其它异常按 mapException 映射成错误码，映射不上就原样抛出。调用点在 ServiceTaskDelegateExpressionActivityBehavior、ServiceTaskJavaDelegateActivityBehavior、ClassDelegate（别的分区）。",
+  "slot": "实现 JavaDelegate（或 impl/delegate 下的 TriggerableJavaDelegate、TriggerableActivityBehavior），在流程定义里用类名或 delegateExpression 接上；业务错误抛 BpmnError 并给非空错误码；上下文只通过 DelegateExecution 读写。",
+  "check": "运行时：表达式解析出的对象类型不对就抛 FlowableIllegalArgumentException；BpmnError 的错误码为空在构造时就抛。类名写错在运行到该节点时才报。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/JavaDelegate.java",
+    28,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskDelegateExpressionActivityBehavior.java",
+    177,
+    "JavaDelegateInvocation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ClassDelegate.java",
+    279,
+    "ServiceTaskJavaDelegateActivityBehavior"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/BpmnError.java",
+    34,
+    "BpmnError"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ClassDelegate.java",
+    198,
+    "BpmnError"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-02",
+  "name": "异步委托三段式 FutureJavaDelegate",
+  "what": "耗时的调用放到别的线程做，而流程数据只在引擎线程上读写。",
+  "fixed": "引擎线程上调 execute（FlowableFutureJavaDelegate 默认先 prepareExecutionData 取数，再把纯计算交给 AsyncTaskInvoker），得到 CompletableFuture 后登记成议程上的未来操作；完成后回到引擎线程调 afterExecution 写回结果，再离开节点；失败走 BpmnError 传播或异常映射。MapBased 版给只读快照，写变量当场抛异常。",
+  "slot": "实现 FutureJavaDelegate、FlowableFutureJavaDelegate（准备、计算、收尾三个方法）或 MapBasedFlowableFutureJavaDelegate（只写计算，返回的 Map 自动写成变量）。",
+  "check": "运行时：返回值不是 CompletableFuture 抛 FlowableIllegalStateException；只读快照上 setVariable 抛 UnsupportedOperationException。计算段自己拿着 DelegateExecution 去别的线程读写没有检查，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/FutureJavaDelegate.java",
+    57,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/FlowableFutureJavaDelegate.java",
+    35,
+    "submit"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskFutureJavaDelegateActivityBehavior.java",
+    139,
+    "planFutureOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ServiceTaskFutureJavaDelegateActivityBehavior.java",
+    242,
+    "afterExecution"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/ReadOnlyDelegateExecution.java",
+    120,
+    "UnsupportedOperationException"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S18",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-03",
+  "name": "模型上声明的执行监听与任务监听 ExecutionListener / TaskListener",
+  "what": "在流程图元素进入、离开、连线经过，以及任务创建、分派、完成、删除时插入业务代码。",
+  "fixed": "ListenerNotificationHelper 按模型里的书写顺序遍历监听器，事件名匹配（任务监听另有 all）的按实现方式（类、表达式、委托表达式、实例、脚本）造出对象，设好事件名后同步调 notify；异常不吞，随命令回滚，完成任务时抛 BpmnError 会转给错误处理。",
+  "slot": "实现 ExecutionListener 或 TaskListener，在流程定义的元素上声明事件名和实现方式。",
+  "check": "运行时：任务监听没写事件名、实现方式认不出时抛 FlowableIllegalStateException；事件名写错只是永远不触发。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    81,
+    "notify"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    134,
+    "TaskListenerInvocation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/ExecutionListener.java",
+    24,
+    "notify"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/TaskListener.java",
+    22,
+    "TaskListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "回调不只是知情：可以改变量和任务字段，抛异常能让整条命令回滚，和只通知的 S20 不同；也不交裁决结论。",
+  "also": [
+   "X12/S43"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-04",
+  "name": "事务阶段监听 TransactionDependentExecutionListener / TaskListener",
+  "what": "有些监听要等事务提交前、提交后或回滚后才能做。",
+  "fixed": "监听器声明 onTransaction 时不当场调：先快照执行变量和 CustomPropertiesResolver 给的属性，向事务上下文按 before-commit、committed、rolled-back 登记，到点在 REQUIRES_NEW 的新命令里调 notify，只给快照值，不给活的执行对象。",
+  "slot": "实现 TransactionDependentExecutionListener 或 TransactionDependentTaskListener，在模型上写 onTransaction；要带额外数据就配 CustomPropertiesResolver。",
+  "check": "运行时：实现类没实现对应接口时，强转或类型判断处报错；onTransaction 写成三个值以外的字符串时不登记任何回调。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    101,
+    "addTransactionListener"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+    96,
+    "invokeCustomPropertiesResolver"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ExecuteExecutionListenerTransactionListener.java",
+    44,
+    "REQUIRES_NEW"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/TransactionDependentExecutionListener.java",
+    29,
+    "notify"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/CustomPropertiesResolver.java",
+    24,
+    "getCustomPropertiesMap"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z02-05",
+  "name": "引擎事件与监听器基类 FlowableEventBuilder / AbstractFlowableEngineEventListener",
+  "what": "引擎里实体、作业、活动、流程、变量的变化广播给全局监听器。",
+  "fixed": "发事件处用 FlowableEventBuilder 造带执行、实例、定义编号的事件对象交给事件分发器（分发器和按类型登记在公共层 FlowableEventDispatcherImpl、FlowableEventSupport）；AbstractFlowableEngineEventListener 按事件类型分到对应空方法，BaseEntityEventListener 按实体类过滤后分到 onCreate、onUpdate、onDelete 等；failOnException 决定监听器抛错是中断还是只记日志。",
+  "slot": "继承两个基类之一覆盖关心的方法（引擎事件基类默认出错即中断，可用构造参数限定类型），登记到配置的 eventListeners 或运行中加。",
+  "check": "运行时：事件实体为空、终止事件的执行不是流程实例时构造即抛；覆盖错方法或类型过滤漏写没有检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/event/impl/FlowableEventBuilder.java",
+    84,
+    "createEntityEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    244,
+    "dispatchEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/event/AbstractFlowableEngineEventListener.java",
+    44,
+    "onEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/event/BaseEntityEventListener.java",
+    57,
+    "onEvent"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+    124,
+    "isFailOnException"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-06",
+  "name": "流程定义级事件监听转发 BpmnModelEventDispatchAction",
+  "what": "只想听某个流程定义自己发出的事件，监听器写在流程定义里。",
+  "fixed": "全局分发之后，分发器挨个执行引擎登记的附加动作；本动作按事件里的流程定义编号取出模型，转给模型自带的事件登记表；删除流程定义的事件不转发。模型上的监听器由 ProcessParseHandler 在解析时登记。",
+  "slot": "在流程定义里声明事件监听（类、委托表达式，或抛信号、消息、错误的内置监听），可限定事件类型。",
+  "check": "无专门检查：事件不带流程定义编号、或当前没有命令上下文时静默不转发。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/event/impl/BpmnModelEventDispatchAction.java",
+    42,
+    "dispatchEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2473,
+    "BpmnModelEventDispatchAction"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/parser/handler/ProcessParseHandler.java",
+    93,
+    "addEventListener"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-07",
+  "name": "创建前后拦截器：可改上下文 CreateUserTask / CreateExternalWorkerJob / StartProcessInstance Interceptor",
+  "what": "在建任务、建外部工作者作业、起流程实例或子实例之前改参数，建完之后再做事。",
+  "fixed": "引擎先按模型和请求把缺省值填进 BeforeContext，调 before 回调，再从上下文读回值去解析表达式、建实体，建完带着实体调 after 回调。调用点在 UserTaskActivityBehavior、ExternalWorkerTaskActivityBehavior、ProcessInstanceHelper、CallActivityBehavior（别的分区）。",
+  "slot": "实现接口，用引擎配置的 set 方法装上，每种只能装一个。",
+  "check": "无专门检查：改完的值没有统一校验，只在后面解析表达式时个别报错；回调抛异常则命令回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/CreateUserTaskInterceptor.java",
+    17,
+    "beforeCreateUserTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/UserTaskActivityBehavior.java",
+    150,
+    "beforeCreateUserTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/StartProcessInstanceInterceptor.java",
+    17,
+    "beforeStartProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    216,
+    "beforeStartProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/CreateExternalWorkerJobInterceptor.java",
+    20,
+    "beforeCreateExternalWorkerJob"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "每种接口只有一个插槽，没有多方按次序改同一个对象；改完没有统一的补齐和校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-08",
+  "name": "流程结束与任务状态拦截器 EndProcessInstanceInterceptor / UserTaskStateInterceptor",
+  "what": "在实例结束或取消、任务开始处理、认领、放回、完成这些状态变化点让使用者插手。",
+  "fixed": "引擎在状态变化的固定位置判空后调回调；结束实例分 before、after 两次并带上是完成还是取消；回调没有返回值。",
+  "slot": "实现接口装到引擎配置上，每种一个。",
+  "check": "无专门检查：抛异常使命令回滚，这是唯一的否决办法。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EndExecutionOperation.java",
+    187,
+    "beforeEndProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+    68,
+    "handleClaim"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/EndProcessInstanceInterceptor.java",
+    19,
+    "beforeEndProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/UserTaskStateInterceptor.java",
+    24,
+    "handleClaim"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "只有一个接收方，没有登记清单和先后次序；接收方能靠抛异常否决。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-09",
+  "name": "参与人关系策略 IdentityLinkInterceptor",
+  "what": "起实例、分派、完成任务时顺带记下谁参与过，这套记法可以整个换掉。",
+  "fixed": "引擎在六个固定位置调当前装上的那一个；配置里没给时用 DefaultIdentityLinkInterceptor（记发起人和参与人；分派、加关联时记参与人前先查重）。",
+  "slot": "实现接口，在引擎配置里 setIdentityLinkInterceptor 换掉缺省实现；换掉后缺省的记录行为整套不再发生。",
+  "check": "编译器要求六个方法都实现；语义漏做没有检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1262,
+    "DefaultIdentityLinkInterceptor"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    126,
+    "handleCompleteTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/IdentityLinkInterceptor.java",
+    21,
+    "handleCompleteTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/DefaultIdentityLinkInterceptor.java",
+    25,
+    "DefaultIdentityLinkInterceptor"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-10",
+  "name": "查询前后拦截器 ExecutionQuery / ProcessInstanceQuery / HistoricProcessInstanceQuery Interceptor",
+  "what": "所有实例查询统一追加条件（如按租户或权限过滤），并能看到结果。",
+  "fixed": "查询执行计数或列表之前把查询对象本身交给 before 回调改，列表查询之后把结果交给 after 回调。调用点在三个 QueryImpl（别的分区）。",
+  "slot": "实现接口装到引擎配置上，每种一个。",
+  "check": "无专门检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessInstanceQueryImpl.java",
+    1039,
+    "beforeProcessInstanceQueryExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessInstanceQueryImpl.java",
+    1067,
+    "afterProcessInstanceQueryExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/ProcessInstanceQueryInterceptor.java",
+    22,
+    "beforeProcessInstanceQueryExecute"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "只有一个插槽；改的是调用方传来的查询对象而不是框架填的缺省对象，改完不校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-11",
+  "name": "多实例变量汇总器 VariableAggregator",
+  "what": "多实例节点各分支产出的变量汇成一个结果。",
+  "fixed": "每个分支结束时调 aggregateSingleVariable 存成汇总专用变量，全部结束后按元素序号排序调 aggregateMultiVariables，写回父执行；进行中查询可取概览值。实现按定义里的类名或委托表达式解析，没写用引擎缺省的 JsonVariableAggregator。",
+  "slot": "实现 VariableAggregator 两个方法，在模型的变量汇总定义里指定。",
+  "check": "运行时：解析出的对象没实现接口抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/variable/BpmnAggregation.java",
+    118,
+    "aggregateSingleVariable"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java",
+    243,
+    "aggregateMultiVariables"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/delegate/variable/VariableAggregator.java",
+    36,
+    "aggregateSingleVariable"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/variable/BpmnAggregation.java",
+    264,
+    "getVariableAggregator"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z02-12",
+  "name": "动态属性摘要解析器表 PropertiesParser / DynamicProcessDefinitionSummary",
+  "what": "列出流程定义里各元素的原始属性和运行中覆盖的属性。",
+  "fixed": "按元素类的简单名查静态表取解析器，查不到用缺省解析器；BasePropertiesParser 固定写出元素编号和类型，supports 为真才让子类补属性节点。",
+  "slot": "实现 PropertiesParser 或继承 BasePropertiesParser；目前只能在 DynamicProcessDefinitionSummary 的静态块里登记。",
+  "check": "无：没有外部登记入口，也不查重。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/dynamic/DynamicProcessDefinitionSummary.java",
+    43,
+    "put"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/dynamic/DynamicProcessDefinitionSummary.java",
+    97,
+    "summaryParsers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/dynamic/BasePropertiesParser.java",
+    37,
+    "createPropertiesNode"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/dynamic/PropertiesParser.java",
+    24,
+    "parseElement"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表是私有静态的，使用者加不进去；登记不查重。",
+  "also": [],
+  "refine": ""
+ }
+]

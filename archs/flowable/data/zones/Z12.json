@@ -1,0 +1,522 @@
+[
+ {
+  "id": "Z12-01",
+  "name": "流程实例挂起/激活的级联（AbstractSetProcessInstanceStateCmd）",
+  "what": "挂起或激活一个流程实例时，把执行、任务和各类作业一起带过去，挂起期间作业不会被执行器取走。",
+  "fixed": "基类写死顺序：查实例存在且确是实例根 → 改实例状态 → 改全部子执行 → 改全部任务 → 激活时把挂起表里的作业逐个搬回；挂起时把定时器、可执行、外部工作者三类作业搬进挂起表。每改一个对象都先查是否已在目标状态。",
+  "slot": "子类只实现 getNewState() 返回目标状态（ActivateProcessInstanceCmd；挂起版在同目录另一分区）。",
+  "check": "运行时：实例不存在或不是实例根抛异常；已在目标状态时 SuspensionStateUtil 抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+    53,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+    111,
+    "moveJobToSuspendedJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+    131,
+    "getNewState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ActivateProcessInstanceCmd.java",
+    21,
+    "ActivateProcessInstanceCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+    49,
+    "FlowableException"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "只有激活/挂起两态互换，守卫是「已在目标状态就拒」，没有声明出来的状态图；重点是级联改一批从属记录。",
+  "also": [
+   "X10/S16",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-02",
+  "name": "流程定义挂起/激活：立即或到点执行，可带实例分页级联（AbstractSetProcessDefinitionStateCmd）",
+  "what": "停用或恢复一个流程定义，可指定将来某一时刻生效，也可连同它的实例一起改。",
+  "fixed": "基类写死：按实体、id 或 key+租户找定义 → 给了 executionDate 就只落一条定时器作业 → 否则改定义状态、从定义缓存里删掉该项 → 需要带实例时按批量大小分页查出实例，逐个执行实例级命令。",
+  "slot": "子类实现三个抽象方法：目标状态、到点用的作业处理器类型、实例级命令（ActivateProcessDefinitionCmd；挂起版在另一分区）。",
+  "check": "运行时：id 和 key 都空、定义找不到、已在目标状态都抛异常；漏实现抽象方法由编译器拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+    73,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+    170,
+    "scheduleTimerJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+    184,
+    "remove"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+    223,
+    "getProcessDefinitionSuspensionState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ActivateProcessDefinitionCmd.java",
+    43,
+    "TimerActivateProcessDefinitionHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+    198,
+    "execute"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "两态开关，没有状态图；另带到点执行和缓存清除。整个级联在一条命令里做完，分页只控制每次查多少，不分事务、不记进度。",
+  "also": [
+   "X11/S19",
+   "X17/S39",
+   "X05/P01"
+  ],
+  "refine": "定时生效可单看成「到点执行一次的持久化动作」；DeployCmd 用它做定时启用（先挂起、再排到点激活）。"
+ },
+ {
+  "id": "Z12-03",
+  "name": "外部工作者交结果：凭锁主身份回写，再转成可执行作业（AbstractExternalWorkerJobCmd）",
+  "what": "引擎外的工作者领走作业后回来交成功或业务错误，只认当前持锁的那个工作者。",
+  "fixed": "基类 final execute：参数非空 → 按 id 取作业 → workerId 必须等于作业的 lockOwner → 只接 BPMN 作用域 → 子类逻辑 → 排他作业顺带解开实例锁。结果不在本次调用里推进流程，而是写变量、把作业搬回可执行队列、删掉候选身份链接，由异步执行器接着做。",
+  "slot": "子类实现 runJobLogic（完成：按 outParameters 映射变量；BPMN 错误：把 errorCode 写进作业处理器配置）。建模者用 outParameters 决定哪些结果进流程。",
+  "check": "运行时：作业不存在、workerId 与锁主不符、非 BPMN 作业都抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    47,
+    "execute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    90,
+    "getLockOwner"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    63,
+    "runJobLogic"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    66,
+    "moveExternalWorkerJobToExecutableJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExternalWorkerJobCompleteCmd.java",
+    49,
+    "runJobLogic"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExternalWorkerJobBpmnErrorCmd.java",
+    54,
+    "setJobHandlerConfiguration"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S56",
+  "fit": "部分",
+  "gap": "落账前比的是锁主名字，不是每次认领都换的只增代次号；认领和锁过期复位在作业服务里。",
+  "also": [
+   "X11/S18",
+   "X05/P01"
+  ],
+  "refine": "「回写先落成一个内部作业，再异步推进」可单独细分。"
+ },
+ {
+  "id": "Z12-04",
+  "name": "按关联参数订阅启动事件：参数先对事件模型校验，再生成关联键（AbstractProcessStartEventSubscriptionCmd）",
+  "what": "让某个关联值的事件能启动流程：订阅和退订都用同一套参数生成同一个键。",
+  "fixed": "基类固定：取事件模型 → 每个参数名必须是模型声明过的关联参数 → 交事件注册表生成键；只处理标了手工关联的启动事件，再按定义、事件、启动节点、键操作订阅。定义按 key 查时按租户回退默认租户。",
+  "slot": "建模者在事件模型里声明 correlationParameters、在启动事件上标 manual；调用方经 builder 给参数值；子类做登记、迁移或删除。",
+  "check": "运行时：事件模型不存在、参数名未声明、定义找不到都抛 FlowableIllegalArgumentException 或 ObjectNotFound。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractProcessStartEventSubscriptionCmd.java",
+    43,
+    "generateCorrelationConfiguration"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractProcessStartEventSubscriptionCmd.java",
+    62,
+    "FlowableIllegalArgumentException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractProcessStartEventSubscriptionCmd.java",
+    52,
+    "generateKey"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteProcessInstanceStartEventSubscriptionCmd.java",
+    52,
+    "START_EVENT_CORRELATION_MANUAL"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteProcessInstanceStartEventSubscriptionCmd.java",
+    62,
+    "deleteEventSubscriptionsForProcessDefinitionAndProcessStartEvent"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "这里只管订阅这一侧（按键登记和撤销）；事件来了按键查订阅、启动实例在事件注册表消费者那边。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-05",
+  "name": "运行中给单个实例动态加节点：派生一份部署再改指过去（AbstractDynamicInjectionCmd）",
+  "what": "只改一个正在跑的实例的流程图，不影响同一定义的其它实例。",
+  "fixed": "固定顺序：复制部署记录并记 derivedFrom → 解析原 BPMN、交子类改 → 存回字节 → 带「派生部署」设置走全部部署器 → 把实例、任务、各类定时/可执行/挂起/死信作业、身份链接、活动与历史记录改指到新定义 → 交子类调整执行树。全在一个命令事务里。",
+  "slot": "子类实现 updateBpmnProcess（改模型）和 updateExecutions（改执行树），同目录另一分区的几个 Inject 命令。",
+  "check": "编译器拦漏实现；改出来的模型由部署器解析校验；其余无专门检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractDynamicInjectionCmd.java",
+    58,
+    "createDerivedProcessDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractDynamicInjectionCmd.java",
+    111,
+    "deploy"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractDynamicInjectionCmd.java",
+    127,
+    "updateBpmnProcess"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractDynamicInjectionCmd.java",
+    185,
+    "updateExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractDynamicInjectionCmd.java",
+    79,
+    "setDerivedFrom"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，子类只填两步；没有撤销，靠数据库事务整体回滚。",
+  "also": [
+   "X06/S11"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-06",
+  "name": "部署去重：和同名最新部署逐资源比字节，没变就返回旧的（DeployCmd）",
+  "what": "应用每次启动都部署同一批流程文件时，不重复产生新版本。",
+  "fixed": "开了去重时：按部署名（有租户再加租户）取最新一次 → 按资源名比字节，跳过生成出来的资源 → 一样就直接返回旧部署，什么也不写；不一样才插入并走部署器。",
+  "slot": "调用方在 DeploymentBuilder 上开 enableDuplicateFiltering 并给稳定的部署名。",
+  "check": "无：不开或部署名每次变化就照常出新版本，不提示；这个命令里没有为并发部署加锁。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+    79,
+    "isDuplicateFilterEnabled"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+    105,
+    "deploymentsDiffer"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+    179,
+    "equals"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeployCmd.java",
+    135,
+    "deploy"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "S54",
+  "fit": "部分",
+  "gap": "按内容认「同一件事」、第二次回上次结果；但认法是查最新一条再比较，没有唯一键，没有「在办」状态。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-07",
+  "name": "部署换租户：合并策略前后两步包住批量改租户号（ChangeDeploymentTenantIdCmd）",
+  "what": "把一次部署连同它产生的定义、执行、任务、作业、订阅迁到另一个租户，并处理与目标租户同 key 定义的版本冲突。",
+  "fixed": "固定：prepareMerge → 改部署、定义、执行、任务、各类作业、事件订阅的租户号 → finalizeMerge → 清定义缓存（本机）。",
+  "slot": "MergeMode 枚举选内置的四种 DeploymentMergeStrategy，也可直接传自己的实现（prepareMerge、finalizeMerge）。",
+  "check": "运行时：部署不存在、枚举值未知抛异常；默认 VERIFY 策略在有冲突时拒绝（实现在另一分区）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ChangeDeploymentTenantIdCmd.java",
+    98,
+    "prepareMerge"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ChangeDeploymentTenantIdCmd.java",
+    111,
+    "finalizeMerge"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ChangeDeploymentTenantIdCmd.java",
+    58,
+    "VerifyDeploymentMergeStrategy"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/repository/DeploymentMergeStrategy.java",
+    23,
+    "prepareMerge"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ChangeDeploymentTenantIdCmd.java",
+    120,
+    "clear"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S01",
+  "fit": "部分",
+  "gap": "策略由每次调用的参数指定，内置四种写在 switch 里，没有登记清单。",
+  "also": [
+   "X17/S39",
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-08",
+  "name": "任务认领：已被别人认领就拒，同一人重复认领放行，传空即退回（ClaimTaskCmd）",
+  "what": "一个用户任务同一时刻只能有一个办理人，多人抢时只让一个拿到。",
+  "fixed": "挂起任务先被基类拦下 → 记认领时间、人、状态 → 办理人非空且不是自己就抛 FlowableTaskAlreadyClaimedException（事务回滚）；为空才写办理人并调拦截器；传 null 为退回，按是否开工过把状态复原。",
+  "slot": "UserTaskStateInterceptor 的 handleClaim、handleUnclaim。",
+  "check": "运行时：抛带现办理人的专用异常；两条事务同时认领靠落库时任务行的版本号（不在本文件）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+    57,
+    "equals"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+    60,
+    "FlowableTaskAlreadyClaimedException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+    68,
+    "handleClaim"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClaimTaskCmd.java",
+    89,
+    "changeTaskAssignee"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "相当于名额为 1、占不到当场拒；但归还是人手动退回或任务完成，没有「不管成败一定归还」，也没有租期。",
+  "also": [
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-09",
+  "name": "用户任务状态字段的命令式迁移与恢复（ActivateTaskCmd、DelegateTaskCmd）",
+  "what": "任务在挂起、委派等动作后状态要正确，解除挂起时回到挂起前那一档。",
+  "fixed": "激活前查存在、未删除、确实挂起着；不另存「挂起前状态」，按开工时间、认领时间从高到低反推；委派置 PENDING，原主人为空时记成现办理人，再换办理人。",
+  "slot": "无扩展点；各命令各写各的迁移。",
+  "check": "运行时：任务不存在、已删除、未挂起抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ActivateTaskCmd.java",
+    58,
+    "isSuspended"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ActivateTaskCmd.java",
+    67,
+    "IN_PROGRESS"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DelegateTaskCmd.java",
+    37,
+    "PENDING"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DelegateTaskCmd.java",
+    39,
+    "setOwner"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "转移和守卫散在各个命令里，没有状态图，别人也不能声明新的走法。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-10",
+  "name": "临时子流程：外部逐个点活动执行，最后手工收尾（ExecuteActivityForAdhocSubProcessCmd、CompleteAdhocSubProcessCmd）",
+  "what": "办理顺序事先不定的一组活动，由人决定做哪个、什么时候算做完。",
+  "fixed": "点活动：当前节点必须是 ad-hoc 子流程；声明顺序执行时已有在跑的就拒；只能点没有入线的节点，再建子执行。收尾：还有子执行就拒，否则建接续执行、删掉子流程执行、走出线。",
+  "slot": "建模者放哪些活动、是否 sequential ordering；调用方按活动 id 点。",
+  "check": "运行时：节点类型不对、顺序模式下并发、活动不可点、还有未完成子执行都抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExecuteActivityForAdhocSubProcessCmd.java",
+    57,
+    "hasSequentialOrdering"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ExecuteActivityForAdhocSubProcessCmd.java",
+    65,
+    "getIncomingFlows"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteAdhocSubProcessCmd.java",
+    54,
+    "size"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteAdhocSubProcessCmd.java",
+    63,
+    "planTakeOutgoingSequenceFlowsOperation"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "哪些活动可点由图决定、有守卫，但活动之间没有声明的转移，走哪步全由外部决定。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-11",
+  "name": "运行中给多实例活动加减分支，同步改汇合计数（AddMultiInstanceExecutionCmd、DeleteMultiInstanceExecutionCmd）",
+  "what": "会签进行中临时加人、减人，汇合条件不能因此算错。",
+  "fixed": "找到多实例根执行 → 加：建子执行、nrOfInstances 加一，并行时立刻安排执行；减：删掉该分支，算已完成则 nrOfCompletedInstances 加一（变量是按子执行现算的类型就不手改），否则 nrOfInstances 减一；顺序执行时接着起下一个。",
+  "slot": "调用方给活动 id、父执行和分支变量；分支怎么跑仍由多实例行为决定。",
+  "check": "运行时：找不到或找到多个多实例根、节点不是多实例、Flowable 5 定义都抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AddMultiInstanceExecutionCmd.java",
+    73,
+    "setVariableLocal"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AddMultiInstanceExecutionCmd.java",
+    84,
+    "planContinueMultiInstanceOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteMultiInstanceExecutionCmd.java",
+    86,
+    "setVariableLocal"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteMultiInstanceExecutionCmd.java",
+    100,
+    "continueSequentialMultiInstance"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是对进行中的扇出/汇合做增减并维护计数不变量，不是状态图、步骤链或限额里的任何一种；主体在多实例行为（另一分区），这里是它的运行期改动入口。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z12-12",
+  "name": "带表单完成任务：校验、取变量、存表单实例、回调、完成（CompleteTaskWithFormCmd）",
+  "what": "提交任务表单时先按表单定义校验并换算出流程变量，再完成任务。",
+  "fixed": "固定顺序：CMMN 任务拒收 → 取表单定义 → 按全局开关和节点表达式决定是否校验 → 从提交值取变量 → 存表单实例 → FormFieldHandler → TaskHelper 完成 → 状态拦截器。全在一个事务里。",
+  "slot": "表单定义与 FormService、FormFieldHandler、节点上的 validateFormFields、UserTaskStateInterceptor。",
+  "check": "运行时：没有表单引擎抛异常；校验不过由 FormService 抛异常中断。取不到表单定义时跳过校验，直接完成。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteTaskWithFormCmd.java",
+    134,
+    "validateFormFields"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteTaskWithFormCmd.java",
+    145,
+    "saveFormInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteTaskWithFormCmd.java",
+    152,
+    "handleFormFieldsOnSubmit"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/CompleteTaskWithFormCmd.java",
+    165,
+    "handleCompleteWithForm"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个命令里，不是登记进来的；没有撤销，靠事务回滚。",
+  "also": [
+   "X06/S11",
+   "X12/S22"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z12-13",
+  "name": "停机时按锁主一次放掉全部流程实例锁（ClearProcessInstanceLockTimesCmd）",
+  "what": "节点正常下线时把自己持有的实例排他锁清掉，别的节点不用等锁过期。",
+  "fixed": "按 lockOwner 批量清；引擎关闭时对异步执行器的锁主名执行一次。",
+  "slot": "无：只传锁主名；加锁和过期处理在作业执行那边。",
+  "check": "无，仅约定：传错锁主名会清掉别的节点的锁或什么也不清。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/ClearProcessInstanceLockTimesCmd.java",
+    32,
+    "clearAllProcessInstanceLockTimes"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2616,
+    "ClearProcessInstanceLockTimesCmd"
+   ]
+  ],
+  "shape": "X16",
+  "variant": "S37",
+  "fit": "部分",
+  "gap": "只是租约的主动归还这一步，计时、续约和过期回收不在这里；没有扩展点。",
+  "also": [
+   "X10/S15"
+  ],
+  "refine": ""
+ }
+]

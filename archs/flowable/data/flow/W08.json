@@ -1,0 +1,972 @@
+{
+ "unit": "W08",
+ "results": [
+  {
+   "id": "Z02-04",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "监听器带 onTransaction 时不当场调用：先取走执行上的全部变量和自定义属性，连同实例号、执行号装进一个快照对象。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+      91,
+      103
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "按 onTransaction 的三个取值挂到提交前、提交后或回滚后。写成别的值时三个分支都不进，什么也不登记。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ListenerNotificationHelper.java",
+      201,
+      213
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "事务上下文提交时触发：先跑提交前的监听，再提交数据库，最后跑提交后的。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      65,
+      75
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "按状态取出整列监听逐个执行。提交后和回滚后这两类另开一个 REQUIRES_NEW 的新命令。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      87,
+      110
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "到点时再开一个 REQUIRES_NEW 命令调 notify，传进去的是登记时的快照值。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/listener/ExecuteExecutionListenerTransactionListener.java",
+      42,
+      53
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "回滚走这里：提交前、提交后的监听不会触发，只跑回滚中和回滚后两类；回滚中的监听抛错也照样回滚数据库会话。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      119,
+      141
+     ]
+    }
+   ],
+   "outside": "事务提交和回滚的实现由事务上下文决定，这里贴的是独立版（MyBatis）；JTA、Spring 事务下由各自的事务管理器触发回调。",
+   "missing": []
+  },
+  {
+   "id": "Z06-01",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "命令拦截器链末端先把命令本身排成议程上的第一个操作，执行结果存回命令上下文。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+      71,
+      77
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "之后每一步都只是往议程里追加一个操作，带执行对象的还会记进「本次涉及过的执行」。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DefaultFlowableEngineAgenda.java",
+      51,
+      59
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "边界是当前操作返回：循环这时才取下一个，直到议程空。某个操作抛错就通知监听并原样抛出，循环中断。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+      122,
+      135
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "取出的操作在这里执行：目标执行已经结束的直接跳过，不是引擎操作的普通 Runnable 直接运行。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+      177,
+      200
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "出错时只挨个通知议程监听器，不重试也不跳过，剩下没执行的操作留在议程里不再取。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+      169,
+      175
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-09",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "排操作时凡是带执行对象的，都记进本次命令「涉及过的执行」。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/DefaultFlowableEngineAgenda.java",
+      51,
+      59
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "议程清空后，只有最外层命令且确实涉及过执行时，才排一次补判操作，清掉记录再跑一遍循环。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+      83,
+      88
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "按流程实例归并：找出模型里能被补判的节点，查停在这些节点上的非活动执行，逐个调 executeInactive。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/ExecuteInactiveBehaviorsOperation.java",
+      63,
+      100
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "补判用的还是同一个循环：抛错就通知监听并向外抛，没有单独的兜底。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+      122,
+      135
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z06-10",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "变量有变化时只往会话里记一条：变量名、变化类型、作用域和定义号，当场不求值。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/variablelistener/VariableListenerSession.java",
+      29,
+      40
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "议程和补判都跑完后扫一遍记录：只看 BPMN 作用域，每个流程实例最多排一次求值操作，然后再跑一遍循环。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+      90,
+      113
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "求值操作先确认模型里有变量监听且会话里有记录，再查这个实例的 variable 类事件订阅。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateVariableListenerEventDefinitionsOperation.java",
+      55,
+      68
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "变化类型对得上、且这条记录还没唤醒过这个元素，才排一个触发执行的操作，并记下元素号。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateVariableListenerEventDefinitionsOperation.java",
+      105,
+      113
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "订阅配置解析失败只记错误日志，沿用默认值「任何变化都算」。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EvaluateVariableListenerEventDefinitionsOperation.java",
+      92,
+      103
+     ]
+    }
+   ],
+   "outside": "往会话里记变化的调用方在变量服务里；事件订阅的查询在事件订阅服务里。",
+   "missing": []
+  },
+  {
+   "id": "Z19-03",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "本命令第一个要记的事件到来时建写出器（没覆盖就用数据库版），放进命令上下文属性并登记成收尾监听器。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/EventLogger.java",
+      110,
+      116
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "命令收尾时，只有没出过异常才先调各监听器的 closing，再刷新会话。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      74,
+      77
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "写出器自己再查一次：命令上已经有异常就整批不写。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/DatabaseEventFlusher.java",
+      33,
+      35
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "逐个事件生成日志实体并放进会话，单条失败只记警告；这里还没发 SQL，要等会话刷新时一起落库。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/event/logger/DatabaseEventFlusher.java",
+      37,
+      45
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-04",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "执行途中只登记监听：不许重复的类型按类名去重，登记后立即按 order 排序。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      146,
+      162
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "命令收尾时触发。前面没出异常才走 closing，接着刷新各会话。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      74,
+      77
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "按排好的顺序逐个回调。用下标循环，回调里新登记的监听也会被走到；任一个抛错，后面的不再调用。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      168,
+      178
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "刷新成功后才调 afterSessionsFlush（事务在这一步提交）。只要有异常就走 closeFailure，否则走 closed。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      83,
+      97
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z22-06",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "执行途中把监听按事务状态放进各自的列表。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      52,
+      62
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "提交时按固定次序触发：提交前、数据库提交、提交后。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      65,
+      75
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "取出对应状态的列表。提交后和回滚后的另开一个 REQUIRES_NEW 命令执行，其余在原上下文里跑。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      87,
+      110
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "按登记顺序逐个执行，这里没有捕获，一个抛错后面的就不跑了。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      112,
+      116
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "回滚时跑回滚中和回滚后两类；即使回滚中的监听抛错，数据库会话仍回滚，回滚后的监听仍触发。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      119,
+      141
+     ]
+    }
+   ],
+   "outside": "独立版之外，JTA 版把回调注册成 Synchronization，何时回调由 JTA 事务管理器决定。",
+   "missing": []
+  },
+  {
+   "id": "Z23-01",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "插入只是分配 id 后放进内存的待插表和实体缓存，不发 SQL。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      79,
+      96
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "命令收尾时，没出过异常才调 closing 监听并刷新各会话。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      74,
+      77
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "刷新的固定次序：找出改过的对象、消掉多余操作，再依次插入、更新、删除。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      367,
+      378
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "插入按登记好的实体顺序发，保证被引用的先进库。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      502,
+      507
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "更新影响 0 行说明别人改过，抛乐观锁异常，让这条命令失败。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSession.java",
+      620,
+      623
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z25-02",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "监听器声明按事务阶段触发时，包成事务监听挂到对应状态上。没有事务上下文就直接返回；阶段名不认识只告警。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+      134,
+      156
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "事务走到提交这一步时触发，提交前和提交后各一次。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      65,
+      75
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "到点取出整列监听执行；提交后和回滚后的在 REQUIRES_NEW 新命令里跑。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      87,
+      110
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "监听器抛错时看 isFailOnException：为真向外抛，为假只记警告。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/ExecuteEventListenerTransactionListener.java",
+      35,
+      47
+     ]
+    }
+   ],
+   "outside": "事务提交和回滚的实现由事务上下文决定，这里贴的是独立版（MyBatis）；JTA、Spring 事务下由各自的事务管理器触发回调。",
+   "missing": []
+  },
+  {
+   "id": "Z25-06",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "第一条日志进来时才把关闭监听器挂到命令上下文；之后只追加，沿用首条的事务号并编序号。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSession.java",
+      46,
+      63
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "边界是命令收尾：有异常走 closeFailure，没有走 closed。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+      91,
+      97
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "正常关闭时补一条结束记录，把整批一次交给 LoggingListener。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSessionCommandContextCloseListener.java",
+      47,
+      52
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "关闭失败时也补一条失败记录，整批照样交出去。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSessionCommandContextCloseListener.java",
+      55,
+      60
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z27-09",
+   "steps": [
+    {
+     "ring": "先记一笔",
+     "say": "提示前先给没有持有者的作业补上锁和持有者，让它和业务数据一起落库。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      598,
+      604
+     ]
+    },
+    {
+     "ring": "先记一笔",
+     "say": "有事务上下文就登记提交后监听，没有就登记命令上下文的关闭监听。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      606,
+      618
+     ]
+    },
+    {
+     "ring": "边界在哪、谁触发",
+     "say": "数据库提交成功后才触发提交后监听。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/cfg/standalone/StandaloneMybatisTransactionContext.java",
+      71,
+      74
+     ]
+    },
+    {
+     "ring": "取出来统一处理",
+     "say": "提交后把作业交给执行器；同一事务里已经删掉的作业跳过。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/JobAddedTransactionListener.java",
+      42,
+      60
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "执行器没在运行时一开始就不锁不提示，作业留在表里等取数线程来拿。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      101,
+      104
+     ]
+    },
+    {
+     "ring": "处理出错或没到边界时怎么办",
+     "say": "提示触发时执行器已经停了，作业先放进内存里的临时队列。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AbstractAsyncExecutor.java",
+      67,
+      77
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  },
+  {
+   "id": "Z01-08",
+   "steps": [
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "启动时对齐清理作业：没有就建；有一条但周期配置变了就删旧建新；多于一条时多余的删掉。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+      43,
+      64
+     ]
+    },
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "新建时用 cycle 日历从周期配置算出首次到期时间，周期串记进 repeat，作为定时器行落库。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/HandleHistoryCleanupTimerJobCmd.java",
+      76,
+      80
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取到点（DUEDATE 不晚于现在）且没有持有者的定时器，逐条写上持有者和锁到期时间；随命令提交落库。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "挪表：按定时器插一条可执行作业，插成功才删定时器行；执行器在运行时新作业直接带锁并提示执行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "错过了和上一次没跑完各怎么处置",
+     "say": "上一批删除还在进行中就直接返回，这次什么也不做，不记日志也不记次数。作业本身仍算执行成功。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+      40,
+      47
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "没有进行中的批次才按批大小建删除批次，并删过期的批记录。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/BpmnHistoryCleanupJobHandler.java",
+      49,
+      57
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "处理器返回后删掉这条作业，在同一个执行命令里按 repeat 排下一次。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      528,
+      536
+     ]
+    }
+   ],
+   "outside": "删除批次的执行和查询在批次服务里。",
+   "missing": []
+  },
+  {
+   "id": "Z19-10",
+   "steps": [
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "部署时扫开始事件：带定时定义的各生成一条定时器作业，配置里记节点号、结束时间和日历名。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/deployer/TimerManager.java",
+      71,
+      86
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取到点（DUEDATE 不晚于现在）且没有持有者的定时器，逐条写上持有者和锁到期时间；随命令提交落库。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "挪表：按定时器插一条可执行作业，插成功才删定时器行；执行器在运行时新作业直接带锁并提示执行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "执行时从库里取定义：已挂起只记调试日志、什么也不启动；否则发 TIMER_FIRED，从该开始节点启动新实例。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/jobexecutor/TimerStartEventJobHandler.java",
+      54,
+      79
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "处理器返回后删掉作业，在同一个执行命令里接着排下一次。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      528,
+      536
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "只有带 repeat 的才排：算得出仍有效的下一次，才插一条新的定时器行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/TimerJobSchedulerImpl.java",
+      40,
+      52
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "错过了和上一次没跑完各怎么处置",
+     "why": "处理器只查定义是否挂起，不看上一个实例是否还在跑，也不记错过次数；晚到的作业照常启动一次。"
+    }
+   ]
+  },
+  {
+   "id": "Z20-04",
+   "steps": [
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "按 timeDate、timeCycle、timeDuration 的先后选日历，写了 calendarName 就改用它。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+      130,
+      150
+     ]
+    },
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "表达式给出的是字符串时交给日历算出到期时间；直接给出时刻类型的就用那个值。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+      193,
+      195
+     ]
+    },
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "只有非中断的周期定时器才记 repeat（中间捕获事件除外），记之前把起点时间补进 R 串。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+      224,
+      237
+     ]
+    },
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "生成的作业经调度器插进定时器表。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/TimerJobSchedulerImpl.java",
+      60,
+      66
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取到点（DUEDATE 不晚于现在）且没有持有者的定时器，逐条写上持有者和锁到期时间；随命令提交落库。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "挪表：按定时器插一条可执行作业，插成功才删定时器行；执行器在运行时新作业直接带锁并提示执行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "执行定时作业：先查没超过结束时间（超了直接删），再跑处理器、删作业、排下一次，都在同一个执行命令里。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      520,
+      536
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "错过了和上一次没跑完各怎么处置",
+     "why": "生成作业时只算一个到期时间，没有错过次数和上一次是否跑完的判断；取数只看到期时间已过，晚到照跑。"
+    }
+   ]
+  },
+  {
+   "id": "Z20-05",
+   "steps": [
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "改期命令把调用方给的时间、周期、结束时间和日历名拼成一个新的定时定义。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RescheduleTimerJobCmd.java",
+      64,
+      71
+     ]
+    },
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "旧作业还在才做：从模型找回事件节点和是否中断，按新定义重新生成一条作业。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+      260,
+      270
+     ]
+    },
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "删掉旧定时器行，插入新行，新的到期时间就存在这一行上。",
+     "cite": [
+      "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+      272,
+      273
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取到点（DUEDATE 不晚于现在）且没有持有者的定时器，逐条写上持有者和锁到期时间；随命令提交落库。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "挪表：按定时器插一条可执行作业，插成功才删定时器行；执行器在运行时新作业直接带锁并提示执行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "执行定时作业：先查没超过结束时间（超了直接删），再跑处理器、删作业、排下一次，都在同一个执行命令里。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      520,
+      536
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "错过了和上一次没跑完各怎么处置",
+     "why": "改期只是删旧插新，不处理旧时刻表上错过的次数，也不看旧的那次是否正在执行。"
+    }
+   ]
+  },
+  {
+   "id": "Z27-06",
+   "steps": [
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "下一次时刻就是定时器行上的 DUEDATE，调度器把这行插进定时器表。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/TimerJobSchedulerImpl.java",
+      60,
+      66
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取数线程的一轮：开了全局锁就在锁内取数，否则直接取，靠版本号冲突分出胜负。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireTimerJobsRunnable.java",
+      159,
+      180
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取到点（DUEDATE 不晚于现在）且没有持有者的定时器，逐条写上持有者和锁到期时间；随命令提交落库。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取到的整批交给挪表线程池，线程和队列都满时由取数线程自己做。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireTimerJobsRunnable.java",
+      182,
+      187
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "挪表：按定时器插一条可执行作业，插成功才删定时器行；执行器在运行时新作业直接带锁并提示执行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "挪表遇到乐观锁冲突或其他异常，都给这一批定时器解锁，让它们能再被取到。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/AcquireTimerJobsRunnable.java",
+      223,
+      240
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "执行定时作业：先查没超过结束时间（超了直接删），再跑处理器、删作业、排下一次，都在同一个执行命令里。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      520,
+      536
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": [
+    {
+     "ring": "错过了和上一次没跑完各怎么处置",
+     "why": "取数条件只是到期时间已过且无持有者，过点多久都照挪照跑；不算错过了几次，也不看同一时刻表的上一次是否还在跑。"
+    }
+   ]
+  },
+  {
+   "id": "Z27-07",
+   "steps": [
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "取到点（DUEDATE 不晚于现在）且没有持有者的定时器，逐条写上持有者和锁到期时间；随命令提交落库。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/cmd/AcquireTimerJobsCmd.java",
+      42,
+      49
+     ]
+    },
+    {
+     "ring": "谁来认领、怎么发现到点",
+     "say": "挪表：按定时器插一条可执行作业，插成功才删定时器行；执行器在运行时新作业直接带锁并提示执行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      132,
+      139
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "执行定时作业：先查没超过结束时间（超了直接删），再跑处理器、删作业、排下一次，都在同一个执行命令里。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java",
+      520,
+      536
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "有 repeat 才往下走：算出新定时器，非空时先回调 preRepeatedTimerSchedule，再插入并发事件。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/TimerJobSchedulerImpl.java",
+      40,
+      52
+     ]
+    },
+    {
+     "ring": "触发后怎么推进下一次",
+     "say": "剩余次数减一（不限次数为 -1），减完不为 0 才算下一次；算出的时间还有效才生成新的定时器行。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+      49,
+      61
+     ]
+    },
+    {
+     "ring": "下一次时刻存在哪、怎么算",
+     "say": "repeat 串交给日历算下一次：R 开头按周期推算，否则当 cron，从当前时间往后找。",
+     "cite": [
+      "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/persistence/entity/TimerJobEntityManagerImpl.java",
+      245,
+      247
+     ]
+    },
+    {
+     "ring": "错过了和上一次没跑完各怎么处置",
+     "say": "错过没有单独的处置：不限次数时从起点一直累加到超过现在，中间的并成一次；限次数时步数有上限，仍落在过去就返回现在。",
+     "cite": [
+      "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/calendar/DurationHelper.java",
+      140,
+      166
+     ]
+    }
+   ],
+   "outside": "",
+   "missing": []
+  }
+ ]
+}

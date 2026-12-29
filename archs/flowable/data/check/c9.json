@@ -1,0 +1,92 @@
+{
+ "pages": [
+  {
+   "page": "x13/S48-exclusive-lock-per-instance.md",
+   "claims": 26,
+   "wrong": [
+    {
+     "was": "取作业的查询只看作业行的到期时间，不看实例上的占位",
+     "now": "查询只看作业行有没有人认领（认领到期时刻是否为空），不看实例上的占位",
+     "proof": "modules/flowable-job-service/src/main/resources/org/flowable/job/service/db/mapping/entity/Job.xml:51-64"
+    },
+    {
+     "was": "没提解锁是否核对持有者",
+     "now": "解锁只按单子编号清，不核对持有者；并写进和规格卡的差异",
+     "proof": "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/Execution.xml:290-296"
+    },
+    {
+     "was": "缺省就是排他",
+     "now": "BPMN 缺省排他；CMMN 任务缺省不排他",
+     "proof": "modules/flowable-cmmn-model/src/main/java/org/flowable/cmmn/model/Task.java:24；flowable-cmmn-converter TaskXmlConverter.java:256-261"
+    },
+    {
+     "was": "失败处理完再单开事务解锁",
+     "now": "某个失败处理器接手以后才单开事务解锁",
+     "proof": "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/ExecuteAsyncRunnable.java handleFailedJob"
+    },
+    {
+     "was": "边界情况：tryLock 抛错按没占到办",
+     "now": "原骨架是异常直接抛出、作业没放回；已改骨架使说法成立",
+     "proof": "用例 edge tryLock throws"
+    }
+   ],
+   "skel": [
+    "tryLock 抛错时接住，按没占到放回",
+    "续约改 scheduleAtFixedRate：按固定延迟排时实际间隔是续约间隔加单次耗时，启动校验的式子不成立",
+    "边界情况补两条：停手只挡最后写入、骨架只有后台作业一个入口",
+    "javac+java 跑了 19 个用例全过（含 32 线程抢同一张单子 200 轮）；规则 7、8 和真数据库未跑"
+   ],
+   "unsure": []
+  },
+  {
+   "page": "x13/S27-fetch-by-remaining-capacity.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "停线就是容量，带入量按空位裁所以不溢出，照本页",
+     "now": "按规格卡：停线 + 带入量 ≤ 容量、恢复线 + 带入量 ≤ 停线，停线低于容量；听规格卡",
+     "proof": "shapes/S27-watermark-backpressure.md 第 2 节、R12、硬规则 7、8"
+    },
+    {
+     "was": "认领期限 ≥ （容量÷线程数+1）×最长耗时，代码用整除",
+     "now": "容量÷线程数向上取整（容量 10、8 线程时原式只给 2 倍，实际要 3 倍）",
+     "proof": "用例 rule1 claim period uses ceil"
+    },
+    {
+     "was": "框架部分只写取数线程往队列放",
+     "now": "新建的异步作业在事务提交后直接带认领塞进同一队列，绕过看空位；补进流程和差异",
+     "proof": "modules/flowable-job-service/src/main/java/org/flowable/job/service/impl/asyncexecutor/DefaultJobManager.java:76-98；JobAddedTransactionListener.java:59"
+    },
+    {
+     "was": "没有启动时的参数校验",
+     "now": "队列长度、认领时长这几个数之间的关系没有启动时校验",
+     "proof": "页面自身范围，未逐项排查全部配置校验"
+    }
+   ],
+   "skel": [
+    "Lines 加停线，三条校验分开报错；认领期限向上取整；最长耗时须大于 0（原来为 0 时停机 join(0) 永远等）",
+    "取数线程放完后积压到停线才进入等待",
+    "第二块调用方 join 加 2 秒上限（规格卡硬规则 4：生产者等待要有上限）",
+    "javac+java 跑了第一块 17 个、第二块 7 个用例全过（含 8 线程生产者、40 线程打满）；多机认领、认领过期、真数据库未跑"
+   ],
+   "unsure": [
+    "提交方自己做的那次打不断，只能靠任务自带超时"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "同一张报销单两步自动处理不能同时改 → S48 单子占位，对",
+   "三台机器只能一台跑夜间对账 → S48 按任务名，对",
+   "到期单子一大批别全捞出来 → S27 按空位取，对",
+   "忙不过来宁可提交慢不能丢 → S27 提交方自己做，对",
+   "抢单、认领后可退回 → S48 认领，对",
+   "批量提交最多 1000 条 → S49，对",
+   "后台线程都忙着就先别接 → 原在 S48 限同时行，活在库里时应走 S27，已改措辞"
+  ],
+  "moved": [],
+  "reworded": [
+   "S48 限同时在跑几个 的 signal"
+  ]
+ }
+}

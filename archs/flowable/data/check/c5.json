@@ -1,0 +1,90 @@
+{
+ "pages": [
+  {
+   "page": "x11/S18-multi-instance-vote.md",
+   "claims": 26,
+   "wrong": [
+    {
+     "was": "每办完一份先锁住上层作用域（异步离开的配置除外）；两人同时办完靠版本号让一个事务失败",
+     "now": "默认开关 parallelMultiInstanceAsyncLeave=true：不锁父记录，条件不满足时另建排他作业事后补判；关掉开关才锁父作用域",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java:218-242；modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java:733"
+    },
+    {
+     "was": "漏写：并行版每办完一份重取集合算份数",
+     "now": "补写：取到空集合按零份直接离开",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelMultiInstanceBehavior.java:144-148"
+    },
+    {
+     "was": "差异节漏写：默认收口可能推迟到作业里；收口后到的没有记录、聚合里没有「未回」",
+     "now": "补两条",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/MultiInstanceActivityBehavior.java:cleanupMiRoot、aggregateVariablesOfAllInstances"
+    }
+   ],
+   "skel": [
+    "超时扫描逐单接住异常并记日志（原来一单抛错挡住后面的单）",
+    "内存 tx 对 Error 也回滚",
+    "「已编译，未运行」改为跑了 20 个用例的如实说法"
+   ],
+   "unsure": [
+    "两人同时办完时靠作业补判、不开异步执行器节点会停着：按代码推断，没有运行框架验证",
+    "真数据库的行锁、死锁、待办表回滚没有跑"
+   ]
+  },
+  {
+   "page": "x11/S18-parallel-branch-join.md",
+   "claims": 22,
+   "wrong": [
+    {
+     "was": "只数个数，不认线",
+     "now": "补：同一条线到两次也算两份，照样放行",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/ParallelGatewayActivityBehavior.java 类注释"
+    },
+    {
+     "was": "现数还活着的子执行",
+     "now": "现数还在的子执行（停在汇合点的也算）",
+     "proof": "modules/flowable-engine/src/main/java/org/flowable/engine/impl/agenda/EndExecutionOperation.java:466-478"
+    },
+    {
+     "was": "没有启动时检查",
+     "now": "部署时流程校验不查汇合能不能到齐（校验器里没有并行网关的检查）",
+     "proof": "modules/flowable-process-validation/src/main/java/org/flowable/validation/validator/impl/"
+    },
+    {
+     "was": "边界情况引用「规则 9」",
+     "now": "规则只有 8 条，改为见规则 4、5、6",
+     "proof": "页面本身"
+    }
+   ],
+   "skel": [
+    "同一外层份名原来能挂两个里层组（第一个里层到齐就给外层记数，另一个还开着），已拒绝，规则 8 文字同步",
+    "open 拒绝零或负时限",
+    "超时扫描逐组接住异常",
+    "内存 tx 对 Error 也回滚",
+    "「已编译，未运行」改为跑了 27 个用例的如实说法"
+   ],
+   "unsure": [
+    "两路同时到时一个事务因版本号失败：页面原标推断，仍未运行框架验证",
+    "真数据库的行锁、死锁、待办表回滚没有跑"
+   ]
+  }
+ ],
+ "pick": {
+  "tried": [
+   "三人会签两人同意通过 → 会签行，对",
+   "财务法务采购都审完才下单 → 分几路行，对",
+   "等付款回调再发货 → 停住等外部回音行，对",
+   "查征信慢、两家都回来再往下 → 放到别的线程行，对（补了借页只管单个结果）",
+   "批量迁移几万条在途单能查每份结果 → 切片行，对",
+   "审批通过一定通知下游不能丢 → 作业同事务落库行，对",
+   "询价发五家回三家比价 → 原措辞只讲审批人，容易选错；已在会签行 signal 补上",
+   "子流程里几路走完才出来 → 原「子流程全做完主流程才继续」易和交给另一个流程混，已改"
+  ],
+  "moved": [],
+  "reworded": [
+   "S18 会签行 signal",
+   "S18 分几路行 signal",
+   "S18 放到别的线程行 when",
+   "S19 收尾一批写行 when"
+  ]
+ }
+}

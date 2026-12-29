@@ -1,0 +1,481 @@
+[
+ {
+  "id": "Z25-01",
+  "name": "事件派发器（FlowableEventDispatcherImpl / FlowableEventSupport）",
+  "what": "引擎里实体和流程发生的事要让外部监听器知道，并由监听器声明自己出错时要不要打断主流程。",
+  "fixed": "登记时按监听器声明的类型分进总清单或按类型的清单，同一监听器不重复登记；派发时先通知不挑类型的，再通知按类型登记的，各自按登记次序；监听器抛错时 isFailOnException 为真就原样抛出，否则记一条告警继续。派发器随后再执行本引擎配置的附加派发动作（EventDispatchAction）。",
+  "slot": "实现 FlowableEventListener，经引擎配置的 eventListeners / typedEventListeners 或运行中 addEventListener 登记；附加派发动作实现 EventDispatchAction。",
+  "check": "运行时：监听器、事件或类型为 null 时抛 FlowableIllegalArgumentException；监听器抛错按 isFailOnException 处理。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+    97,
+    "eventListeners"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+    124,
+    "isFailOnException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+    48,
+    "addEventListener"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventDispatcherImpl.java",
+    72,
+    "EventDispatchAction"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": "订阅方自己声明出错是打断还是吞掉"
+ },
+ {
+  "id": "Z25-02",
+  "name": "监听器挂到事务阶段（ExecuteEventListenerTransactionListener）",
+  "what": "有的监听器要等事务提交、回滚等时刻才执行，而不是事件发生的当场。",
+  "fixed": "派发时发现监听器声明了按事务阶段触发，就包成 TransactionListener 挂到当前事务上下文的 COMMITTING、COMMITTED、ROLLINGBACK、ROLLED_BACK 之一，由事务到点调用；执行时出错仍按 isFailOnException 处理。",
+  "slot": "监听器的 isFireOnTransactionLifecycleEvent 返回真，并用 getOnTransaction 指明阶段。",
+  "check": "运行时：阶段名不认识时只记告警。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+    140,
+    "ExecuteEventListenerTransactionListener"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/FlowableEventSupport.java",
+    145,
+    "addTransactionListener"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/event/ExecuteEventListenerTransactionListener.java",
+    37,
+    "onEvent"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-03",
+  "name": "脚本变量解析链（ScriptBindingsFactory / ResolverFactory / ScriptBindings）",
+  "what": "脚本里出现的名字要能从附加解析器、流程变量、配置的 bean 等多个来源取到。",
+  "fixed": "每次执行脚本先放请求带的附加解析器，再按配置次序让每个 ResolverFactory 产出一个解析器（可返回 null 表示不参与）；取名字时挨个问 containsKey，第一个认领的给值，都不认领落到脚本引擎自己的默认绑定。写变量时若请求要求保存脚本变量，除固定的几个保留名外一律写回作用域对象，否则只留在默认绑定里。",
+  "slot": "实现 ResolverFactory 加入引擎配置的解析器工厂清单，或在单次 ScriptEngineRequest 上加 additionalResolver。",
+  "check": "无，仅约定次序：同名时先者胜，不查重。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ScriptBindingsFactory.java",
+    38,
+    "resolverFactories"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/CompositeResolver.java",
+    43,
+    "containsKey"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ResolverFactory.java",
+    34,
+    "createResolver"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ScriptBindings.java",
+    86,
+    "storeScriptVariables"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/BeansResolverFactory.java",
+    27,
+    "createResolver"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-04",
+  "name": "脚本执行与追踪通知（ScriptingEngines / ScriptTraceListener）",
+  "what": "所有脚本走同一个执行入口，成败和耗时要能通知出去，错误信息要能带上当时的上下文标签。",
+  "fixed": "拼好执行请求后计时调用脚本引擎；成功且配了成功监听就生成追踪记录，失败一律生成；先跑缺省的追踪补充器再跑本次请求带的，再通知对应监听器，监听器抛错只告警；失败时根因是 FlowableException 就原样抛出，否则包成 FlowableScriptEvaluationException。调用方模板 AbstractScriptEvaluator 把结果写进指定变量。",
+  "slot": "配置 scriptSuccessListener、scriptErrorListener（多个用 CompositeScriptTraceListener 串起来），实现 ScriptTraceEnhancer 加标签；脚本引擎本身可换 FlowableScriptEngine 实现。",
+  "check": "运行时：语言或脚本为空抛异常；监听器抛错被吞掉并记告警。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ScriptingEngines.java",
+    65,
+    "evaluate"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ScriptingEngines.java",
+    92,
+    "onScriptTrace"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ScriptTraceListener.java",
+    31,
+    "onScriptTrace"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/ScriptTraceEnhancer.java",
+    32,
+    "enhanceScriptTrace"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/AbstractScriptEvaluator.java",
+    87,
+    "setVariable"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "成功、失败各只有一个监听器位置，多接收方靠使用者自己套组合类；只能知情，没有按类型订阅。",
+  "also": [
+   "X05/P01"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-05",
+  "name": "脚本引擎按语言名查找与缓存（JSR223FlowableScriptEngine）",
+  "what": "按语言名取 JSR-223 脚本引擎，建引擎代价大，能共用的留一份。",
+  "fixed": "缓存里没有时加锁再查一次，向 ScriptEngineManager 按名字取；只有引擎工厂声明了 THREADING 参数的才放进缓存；取不到抛异常。缓存可整个关掉。",
+  "slot": "经 addScriptEngineFactory / setScriptEngineFactories 按引擎名登记 ScriptEngineFactory；cacheScriptingEngines 开关。",
+  "check": "运行时：找不到语言对应的引擎抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+    72,
+    "cachedEngines"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+    92,
+    "THREADING"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+    96,
+    "put"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/scripting/JSR223FlowableScriptEngine.java",
+    120,
+    "registerEngineName"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缓存没有失效入口（后来再登记工厂不清旧项）；填充固定是向 ScriptEngineManager 取，不是实现者给的填充函数；能否缓存由引擎自报的线程属性决定。",
+  "also": [
+   "X01/S02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-06",
+  "name": "日志会话：命令内攒日志、命令关闭时交出（LoggingSession / LoggingListener）",
+  "what": "一次命令里各处产生的结构化日志要合成一批交给接收方，并带同一个事务号和序号。",
+  "fixed": "第一条日志进来时给命令上下文挂一个关闭监听器；之后只往会话里追加，统一编事务号和序号；命令上下文正常关闭或关闭失败时各补一条结束记录，再把整批交给 LoggingListener。",
+  "slot": "实现 LoggingListener 并配到引擎配置 loggingListener；不配则整套日志会话不启用。",
+  "check": "启动时：只有配了 loggingListener 才注册 LoggingSessionFactory。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSession.java",
+    50,
+    "addCloseListener"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSessionCommandContextCloseListener.java",
+    51,
+    "loggingGenerated"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingSessionCommandContextCloseListener.java",
+    55,
+    "closeFailure"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/logging/LoggingListener.java",
+    21,
+    "loggingGenerated"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-07",
+  "name": "变量变更记账、议程执行完再评估监听（VariableListenerSession）",
+  "what": "变量创建或更新时不当场触发变量监听事件，先按变量名记下，等这一轮操作做完再统一评估。",
+  "fixed": "实体写变量时向命令级会话登记（变量名、变更类型、作用域、定义号）；命令调用器执行完议程后读这份记录，为有监听定义的实例排评估操作；每条记录记下已触发过的元素，不再重复触发。会话的 flush、close 不做事。",
+  "slot": "使用者在模型里声明变量监听事件（变量名与变更类型）；写入侧在实体里调 addVariableData。",
+  "check": "无，仅约定：绕过实体写入点的变量改动不会被记到。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/variablelistener/VariableListenerSession.java",
+    29,
+    "addVariableData"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    90,
+    "VariableListenerSession"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    105,
+    "planEvaluateVariableListenerEventsOperation"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/variablelistener/VariableListenerSessionData.java",
+    65,
+    "containsProcessedElementId"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "消费者不在会话里，由各引擎的命令调用器直接读取；没有登记回调的接口，接入方是模型声明。",
+  "also": [
+   "X11/S21"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-08",
+  "name": "两套 JSON 库的中立节点（FlowableJsonNode / VariableJsonMapper / JsonUtil）",
+  "what": "Jackson 2 和 Jackson 3 节点类型不同，引擎处理 JSON 变量时只想认一种接口。",
+  "fixed": "JsonUtil 按对象实际类型判断属于哪套库，包成中立的节点、对象、数组接口；Jackson 3 适配里对 null、缺失节点和浮点取整做处理，保持与 Jackson 2 一致的行为；读、复制、新建节点经 VariableJsonMapper。",
+  "slot": "配置 variableJsonMapper 选一套（Jackson2VariableJsonMapper 或 Jackson3VariableJsonMapper），或自己实现。",
+  "check": "编译器：接口方法缺一不可；运行时：类型不认识时包装返回 null 或抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/JsonUtil.java",
+    46,
+    "JsonNode"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/json/VariableJsonMapper.java",
+    28,
+    "transformToJsonNode"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/json/FlowableJsonNode.java",
+    22,
+    "FlowableJsonNode"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/json/jackson3/Jackson3VariableJsonMapper.java",
+    25,
+    "VariableJsonMapper"
+   ]
+  ],
+  "shape": "X04",
+  "variant": "S07",
+  "fit": "部分",
+  "gap": "类型识别在 JsonUtil 里按两套库写死，新增第三套不能只加一个适配器。",
+  "also": [
+   "X01/S03"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-09",
+  "name": "发邮件节点的模板（BaseMailActivityDelegate）",
+  "what": "流程引擎和案例引擎的邮件节点共用拼信、发送、出错处理。",
+  "fixed": "按表达式字段拼出邮件并校验至少一个收件人、有正文，交邮件客户端预处理后发送；失败时若声明忽略异常则记日志并可把原因写进变量，否则抛出。",
+  "slot": "子类实现 getMailClient、createExpression、getContentService；节点字段由使用者在模型里填。",
+  "check": "运行时：缺收件人或正文、头格式错、附件类型不认识时抛异常。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/mail/BaseMailActivityDelegate.java",
+    68,
+    "prepareRequest"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/mail/BaseMailActivityDelegate.java",
+    86,
+    "getMailClient"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/mail/BaseMailActivityDelegate.java",
+    109,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/mail/BaseMailActivityDelegate.java",
+    242,
+    "ignoreException"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "固定模板方法加三个取依赖的钩子，步骤不是登记进来的，没有撤销。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-10",
+  "name": "变量值长度上限（VariableLengthVerifier）",
+  "what": "限制单个变量值的大小，超了就让这次写入失败。",
+  "fixed": "变量类型在写值时调 verifyLength，超过上限抛异常并指出变量名和作用域；缺省实现什么都不查。",
+  "slot": "引擎配置 variableLengthVerifier：放 MaxAllowedLengthVariableVerifier(n) 或自己的实现。",
+  "check": "启动时：上限不大于 0 抛异常；运行时：超限抛 FlowableIllegalArgumentException。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/variable/MaxAllowedLengthVariableVerifier.java",
+    37,
+    "maxAllowedLength"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/variable/VariableLengthVerifier.java",
+    23,
+    "verifyLength"
+   ],
+   [
+    "modules/flowable-variable-service/src/main/java/org/flowable/variable/service/impl/types/StringType.java",
+    59,
+    "verifyLength"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S49",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-11",
+  "name": "类和资源按类加载器次序查找（ReflectUtil）",
+  "what": "流程里写的类名和资源名要在定制类加载器、线程上下文、引擎自身之间找到。",
+  "fixed": "固定先用命令上下文带的定制类加载器，再用线程上下文类加载器，最后用引擎类自己的；第一个找到的算数，都找不到抛 FlowableClassLoadingException（资源返回 null）。",
+  "slot": "引擎配置 classLoader（经命令上下文带进来）和 useClassForNameClassLoading。",
+  "check": "运行时：类找不到抛 FlowableClassLoadingException。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/ReflectUtil.java",
+    62,
+    "loadClass"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/ReflectUtil.java",
+    70,
+    "getContextClassLoader"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/ReflectUtil.java",
+    89,
+    "FlowableClassLoadingException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/ReflectUtil.java",
+    326,
+    "getClassLoader"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S04",
+  "fit": "部分",
+  "gap": "链是写死在方法里的三级，使用者只能填第一级，不能增减次序。",
+  "also": [
+   "X03/S50"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z25-12",
+  "name": "当前用户上下文（Authentication / UserIdAuthenticationContext）",
+  "what": "引擎各处要知道当前操作人，但不在每个方法里传参。",
+  "fixed": "静态入口把设置和读取转给一个全局的 AuthenticationContext；缺省实现按线程保存 Principal。",
+  "slot": "调用方在进引擎前 setAuthenticatedUserId；要换存法实现 AuthenticationContext 并 setAuthenticationContext。",
+  "check": "无：不清理、不查是否已设置。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/identity/Authentication.java",
+    26,
+    "setPrincipal"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/identity/Authentication.java",
+    37,
+    "setAuthenticationContext"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/identity/UserIdAuthenticationContext.java",
+    26,
+    "ThreadLocal"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S03",
+  "fit": "部分",
+  "gap": "只有一个全局替换位，没有登记和校验；设置与清除的配对靠调用方自己。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z25-13",
+  "name": "按数据库产品名认数据库类型（DbUtil 映射表）",
+  "what": "启动时从连接元数据认出用哪种数据库方言。",
+  "fixed": "取产品名（PostgreSQL 再查版本串区分 CockroachDB），到映射表里查类型名；查不到启动失败。",
+  "slot": "引擎配置里的 databaseTypeMappings 可整张替换或加行。",
+  "check": "启动时：映射不到抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/DbUtil.java",
+    109,
+    "databaseTypeMappings"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/DbUtil.java",
+    45,
+    "getDefaultDatabaseTypeMappings"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/util/DbUtil.java",
+    111,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/AbstractEngineConfiguration.java",
+    475,
+    "determineDatabaseType"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "表里登记的是类型名字符串而不是实现，拿类型名选方言在别处。",
+  "also": [
+   "X03"
+  ],
+  "refine": ""
+ }
+]

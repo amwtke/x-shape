@@ -1,0 +1,122 @@
+{
+ "shape": "OUT",
+ "verdicts": [
+  {
+   "id": "Z05-02",
+   "verdict": "keep",
+   "why": "ExecutionQueryImpl.java:978-1002 只是开组、收组两个开关，145-149 行每个条件方法手写两支。没有释放登记，不是 S09；两支是同一清单手写两遍，但没有单一来源和展开，够不上 S30。最接近 S09，差在没有作用域结束时由引擎做的动作。"
+  },
+  {
+   "id": "Z11-11",
+   "verdict": "keep",
+   "why": "DbIdGenerator.java:35-47 用完一段就同步再领一段，没有归还、重取和失效，不是 S38 的缓存，也不是 S47、S49 的限额。对应候选 C35（号段发号）。"
+  },
+  {
+   "id": "Z15-07",
+   "verdict": "keep",
+   "why": "CountingExecutionEntity.java 只有各类计数的读写，ExecutionEntityManagerImpl.java:932-933 凭计数跳过清理。最接近 S26（记账）和 S39（写时更新副本），前者要有上限和拒绝，后者要有可丢掉重取的副本，这里都没有。"
+  },
+  {
+   "id": "Z18-02",
+   "verdict": "keep",
+   "why": "ProcessInstanceMigrationManagerImpl.java:513-521 按节点类型白名单决定原地迁，AbstractDynamicStateManager.java:1153 起改引用。对应候选 C28（在途按开工版本走，要挪就显式迁移）。最接近的变体是 S35（按现状补差），但这里是一次性命令，没有反复对账。"
+  },
+  {
+   "id": "Z18-10",
+   "verdict": "keep",
+   "why": "BatchDeleteProcessConfig.java:317-318 按属性名分支调回查询方法，写出端另一份手写清单。最接近 S30（一份清单展开两头），这里恰好没有单一清单；S07 的中间表示要有多种前后端，这里只有一对读写。"
+  },
+  {
+   "id": "Z19-07",
+   "verdict": "keep",
+   "why": "DefaultHistoryManager.java:132-200 写死顺序删各从表再递归删子实例，调用方插不进步骤。最接近 X05/P01（固定步骤链），但只有固定流程、没有扩展点，也没有撤销和续做，按「固定流程加钩子」的尺度也不够。"
+  },
+  {
+   "id": "Z20-16",
+   "verdict": "keep",
+   "why": "EntityLinkUtil.java:42-67 复制父级链接再插直接链接，写后不改。最接近 S39（源头变了改派生数据），差在链接没有失效和重取；也不是分步或状态问题。"
+  },
+  {
+   "id": "Z23-02",
+   "verdict": "keep",
+   "why": "DbSqlSession.java:412-441 拿 CachedEntity.java:61-64 的快照比对，实体只填 getPersistentState。它是 DbSqlSession.flush（Z23-01，X11/S19）里的第一步，但扩展点和问题不同，单列。最接近 S28（声明字段表、引擎照表处理），差在这里只列哪些字段参与比较，没有类型、范围校验。"
+  },
+  {
+   "id": "Z16-03",
+   "verdict": "merge",
+   "into": "Z23-02",
+   "why": "ProcessDefinitionEntityImpl.java:63-68 只是 getPersistentState 的一个实现，比对流程就是 Z23-02 的那一段；历史明细和资源返回固定值是同一扩展点的另一种填法。"
+  },
+  {
+   "id": "Z23-05",
+   "verdict": "keep",
+   "why": "AbstractDataManager.java:159-217 先查库、并上缓存里匹配器认可的、去掉待删的。最接近 S19（攒着晚点写）的读侧配套和 S38（先看缓存），差在问题是查询结果要反映未落库改动，不是兑现时机也不是缺了才取。"
+  },
+  {
+   "id": "Z23-10",
+   "verdict": "keep",
+   "why": "AbstractQuery.java:165-184 检查排序后按结果类型分到 executeList、executeCount 两个抽象方法。最接近 S01（引擎持调用点、子类填方法），但子类是一种种不同的查询，不是可互换的实现，没有登记和选择；按固定模板加钩子的尺度，这里也没有步骤链。这条判得没有十分把握。"
+  },
+  {
+   "id": "Z26-08",
+   "verdict": "keep",
+   "why": "JobServiceImpl.java:213-229 批量删之前逐条补 handleJobDelete、删字节、发事件。最接近 S09（释放动作跟着获取登记）和 S15（释放只有一个出口），差在这里每条批量路径手写补做，没有登记，也没有单一出口。"
+  },
+  {
+   "id": "Z16-04",
+   "verdict": "keep",
+   "why": "ModelEntityManagerImpl.java:56-92 各实体管理器在自己的 delete 里手工删字节行。最接近 S09，差在没有获取时登记、作用域结束由引擎逆序释放这一步。"
+  },
+  {
+   "id": "Z08-07",
+   "verdict": "keep",
+   "why": "TerminateEndEventActivityBehavior.java:70-76 按开关选范围，209-223 直接删子树。最接近 S55：那里要递记号、干活方在安全点自查收尾、停止方等退出，这里一步删掉；次近 S18 的取消，但那是单个请求、取消后回调仍要来一次，这里整棵子树没有逐个回调。"
+  },
+  {
+   "id": "Z12-11",
+   "verdict": "keep",
+   "why": "AddMultiInstanceExecutionCmd.java:72-85、DeleteMultiInstanceExecutionCmd.java:82-101 在汇合进行中增删一路并改 nrOfInstances 或完成数。最接近 S18（第 2 节第 8 步的份名清单），差在卡上清单在提交时封口。S18 加两条就能接：收口前增删份要和计数同一事务改；增删之后立即复判收口条件。和 Z08-02 是两段代码，不合并。"
+  },
+  {
+   "id": "Z08-02",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "部分。对上 S18 第 2 节第 8 步和会签信号：总数先定（ParallelMultiInstanceBehavior.java:74-90），每路结束记一份（187-195），224 行锁父作用域，232 行「到总数或条件真」只收口一次；切分、收口条件、剩下取消（302-321）、合并（MultiInstanceActivityBehavior.java:221-250，按下标排序，合 R16）四个扩展点都在。缺：份没有成败之分和「凑不够」出口，整体超时不走同一出口（R11、R13），K 不查范围（R14），串行版不落份名单（R12）。"
+  },
+  {
+   "id": "Z08-03",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "部分。对上 S18 第 8 步的缺省情形（全部回来、不合并）和 R13：ParallelGatewayActivityBehavior.java:59 到达即记一份，72 行锁父作用域，85-93 行个数等于入线数才放行一次，104-116 行收掉其余。扩展点只有图上的入线和出线；缺份名（R12）、超时和失败出口（R11、R1）。S14 的聚合装配要有部件撤回拆整体和必填超时，这里没有，S10、P02 没有并发分支等齐。"
+  },
+  {
+   "id": "Z07-06",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "部分，和 Z08-03 同一尺度。InclusiveGatewayActivityBehavior.java:54 到达记一份，69-87 行只要还有能走到网关的就等，95-114 行只放行一次。差别：S18 的份名单在提交时封口，这里份数不落库，按图可达性现算，还要在命令收尾时复查（ExecuteInactiveBehaviorsOperation.java:87）；缺超时和失败出口；扩展点只有画图。"
+  },
+  {
+   "id": "Z06-08",
+   "verdict": "move",
+   "to": "X11/S18",
+   "why": "部分，和两个网关同一尺度。EndExecutionOperation.java:273 同父没有剩下的分支才让父继续（285-303），逐级向上；调用活动子实例结束时回父两步 completing（105）、completed（137），是子请求回父的回调。缺份名单、收口条件选择、合并和超时；附带的删数据、补偿快照不在 S18 里。"
+  }
+ ],
+ "added": [],
+ "searches": [
+  "join: grep 五模块 src/main/java：findInactiveExecutionsBy 命中 9 个文件、InactiveActivityBehavior 3 个、completionCondition 8 个、数剩余子执行（countActiveExecutionsByParentId 等）7 个、lockFirstParentScope 4 个。读了两个网关、多实例基类和两个子类、两个汇合作业处理器、计算型计数变量、议程的离开节点、结束执行、复查停着节点三个操作、加减分支两个命令。多出来的临时子流程收尾和异步汇合作业已由别的单元的清点条目覆盖，没有要补的。",
+  "其余 14 条逐条打开锚点所在方法回源。本单元是 OUT，没有单一构形的痕迹可做补漏。对照了 shapes/candidates.md 总表：Z11-11 对 C35，Z18-02 对 C28。"
+ ],
+ "refinements": [
+  {
+   "variant": "S18",
+   "name": "模型图上的汇合",
+   "rule": "要等的几份是提交时切出来的名单，还是由静态图决定（入线数、可达性、同父剩余分支）？后者归这一种。",
+   "ids": [
+    "Z08-03",
+    "Z07-06",
+    "Z06-08"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,592 @@
+[
+ {
+  "id": "Z20-01",
+  "name": "表单字段类型登记表 FormTypes / AbstractFormType",
+  "what": "流程定义里每个表单字段声明一个类型名，引擎按名字找到类型对象，在页面字符串和流程变量值之间来回转换。",
+  "fixed": "启动时先登记内置类型，再登记自定义类型（同名后者覆盖）；解析字段时按类型名查表，enum 和带 datePattern 的 date 按字段现做一个实例；查不到就抛异常。读表单用 convertModelValueToFormValue，提交用 convertFormValueToModelValue。",
+  "slot": "继承 AbstractFormType 写 getName 和两个转换方法，经 setCustomFormTypes 放进配置。",
+  "check": "运行时：类型名查不到时 parseFormPropertyType 抛 FlowableIllegalArgumentException；处理器是用到表单时才构造的，部署时不查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormTypes.java",
+    37,
+    "parseFormPropertyType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormTypes.java",
+    55,
+    "unknown type"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2268,
+    "addFormType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/EnumFormType.java",
+    66,
+    "containsKey"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X04/S07"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-02",
+  "name": "表单字段声明表与通用提交 DefaultFormHandler / FormPropertyHandler",
+  "what": "启动表单和任务表单的字段写在流程定义里，一个通用处理器按声明读出当前值、校验并写回流程变量。",
+  "fixed": "FormHandlerHelper 按流程定义和节点现建处理器并解析声明；读时只取 readable 字段，按变量、表达式、默认表达式取值；提交时逐个声明字段先查可写、必填，再按类型转换，写到指定变量或表达式。",
+  "slot": "在 BPMN 里给开始事件或用户任务写 formProperty 行：id、type、required、readable、writable、variable、expression、default。处理器接口是 FormHandler / StartFormHandler / TaskFormHandler，取处理器的 FormHandlerHelper 可换。",
+  "check": "运行时：submitFormProperty 对不可写却提交、必填却缺失的字段抛 FlowableException；值不合类型由类型对象抛出。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormPropertyHandler.java",
+    78,
+    "submitFormProperty"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormPropertyHandler.java",
+    80,
+    "is not writable"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/DefaultFormHandler.java",
+    52,
+    "formProperties"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/DefaultFormHandler.java",
+    92,
+    "formPropertyHandlers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormHandlerHelper.java",
+    33,
+    "getStartFormHandler"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-03",
+  "name": "表单渲染引擎按名挑选 FormEngine",
+  "what": "同一份表单数据可以用不同的模板引擎渲染成页面内容，调用方按名字指定。",
+  "fixed": "配置启动时把默认的 JuelFormEngine 同时登记在 null 和 juel 两个键下，再放入自定义引擎；渲染命令取表单数据后按名字查表，调 renderStartForm 或 renderTaskForm。默认实现从部署资源里按 formKey 取模板。",
+  "slot": "实现 FormEngine 的 getName 和两个 render 方法，放进 customFormEngines。",
+  "check": "运行时：名字查不到时渲染命令抛 FlowableException；模板资源不存在抛 FlowableObjectNotFoundException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/FormEngine.java",
+    21,
+    "interface FormEngine"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    2246,
+    "formEngines.put"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/GetRenderedStartFormCmd.java",
+    62,
+    "getFormEngines"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/form/JuelFormEngine.java",
+    76,
+    "findResourceByDeploymentIdAndResourceName"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-04",
+  "name": "定时器作业的生成与到期时间计算 TimerUtil.createTimerEntity",
+  "what": "把流程图里的定时定义（时刻、时长、周期）变成一条带到期时间的定时器作业。",
+  "fixed": "按 timeDate、timeCycle、timeDuration 选定业务日历（calendarName 可覆盖），求表达式得到时刻或字符串，由日历算出 duedate；设独占、默认重试次数、分类；只有中断型以外且不是中间捕获事件的周期定时器才记 repeat，并把起点时间写进 R 串。",
+  "slot": "流程作者写定时定义和 jobCategory；业务日历按名字从 BusinessCalendarManager 取，可换可加。",
+  "check": "运行时：三种定义都没写、表达式结果类型不对、算不出到期时间时抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+    157,
+    "getBusinessCalendar"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+    194,
+    "resolveDuedate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+    226,
+    "isInterruptingTimer"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+    293,
+    "replace"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S57",
+  "fit": "部分",
+  "gap": "这里只管生成：到点怎么取、错过和多机谁跑、周期的下一次在作业服务里；边界事件上的一次性定时器更像节点的期限。",
+  "also": [
+   "X16/S36",
+   "X01/S02"
+  ],
+  "refine": "生成时把周期起点固化进表达式，之后每次按它推算"
+ },
+ {
+  "id": "Z20-05",
+  "name": "定时器改期：删旧作业插新作业 TimerUtil.rescheduleTimerJob",
+  "what": "运行中的定时器要换一个到期规则时，按新定义重做一条作业替换旧的。",
+  "fixed": "按 id 查旧作业，从模型找回事件节点和是否中断，用新定时定义生成新作业，删旧、插新，发 JOB_RESCHEDULED 和 TIMER_SCHEDULED 事件。",
+  "slot": "调用方给定时器作业 id 和新的 TimerEventDefinition（经 RescheduleTimerJobCmd）。",
+  "check": "运行时：旧作业不存在返回 null；新定义不合法时生成步骤抛异常，事务回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+    255,
+    "rescheduleTimerJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+    272,
+    "deleteTimerJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TimerUtil.java",
+    273,
+    "insertTimerJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/RescheduleTimerJobCmd.java",
+    70,
+    "rescheduleTimerJob"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S57",
+  "fit": "部分",
+  "gap": "只有改时间这一步：旧作业在同一事务里删掉，新作业换了 id；没有时刻表的触发和补跑。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-06",
+  "name": "事件订阅的投递：当场处理或落一条作业 EventSubscriptionUtil.eventReceived",
+  "what": "信号、消息、补偿事件命中订阅后，决定在当前命令里处理还是交给异步执行器。",
+  "fixed": "异步：建 message 类型作业，配置里记订阅 id，载荷先写进执行的变量，再 scheduleAsyncJob。同步：补偿订阅先删掉（只用一次），再按事件类型找 EventHandler 处理。",
+  "slot": "调用方传 processAsync；每种事件类型实现 EventHandler 并登记到引擎配置。",
+  "check": "运行时：事件类型没有处理器、异步投递时订阅所在执行没有当前节点，抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventSubscriptionUtil.java",
+    39,
+    "eventReceived"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventSubscriptionUtil.java",
+    77,
+    "getEventHandler"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventSubscriptionUtil.java",
+    107,
+    "scheduleAsyncJob"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventSubscriptionUtil.java",
+    73,
+    "deleteEventSubscription"
+   ]
+  ],
+  "shape": "X11",
+  "variant": "S19",
+  "fit": "部分",
+  "gap": "延后的事落成库里的作业，事务提交后由异步执行器做，不是同一流程在边界点自己做。",
+  "also": [
+   "X01/S02",
+   "X08/S42"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-07",
+  "name": "进入作用域时登记事件子流程的订阅和定时器 ProcessInstanceHelper.processEventSubProcess",
+  "what": "流程实例或子流程开始时，把里面事件子流程等的消息、信号、定时器、变量变化先记下来，事件来了才能找到它。",
+  "fixed": "遍历容器里的事件子流程和它的开始事件，按事件定义类型分派：建一个不活动的事件作用域执行，再插订阅行或定时器作业，并维护订阅计数；登记完发等待事件。",
+  "slot": "流程作者画事件子流程声明要等什么；事件注册表类型用扩展元素 eventType 声明。",
+  "check": "无：不认识的事件定义类型不登记也不报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    319,
+    "processAvailableEventSubProcesses"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    402,
+    "MessageEventDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    408,
+    "TimerEventDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    433,
+    "eventType"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S20",
+  "fit": "部分",
+  "gap": "订阅持久化在库里、按流程作用域登记，不是内存里按次序调用的监听清单；种类写死在一串 if 里。",
+  "also": [
+   "X11/S57"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-08",
+  "name": "事件关联键 CorrelationUtil.getCorrelationKey",
+  "what": "让进来的外部事件只找到业务键对得上的那个订阅。",
+  "fixed": "读节点上的关联参数扩展元素，对执行上下文求值并经关联值转换器归一，交事件注册表 generateKey 生成键；键存进订阅的配置里。",
+  "slot": "流程作者写 eventCorrelationParameter 的 name 和 value。",
+  "check": "无：没写关联参数时键为 null。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/CorrelationUtil.java",
+    37,
+    "getExtensionElements"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/CorrelationUtil.java",
+    51,
+    "transformRawValue"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/CorrelationUtil.java",
+    62,
+    "generateKey"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    391,
+    "getCorrelationKey"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "这里只算登记侧的钥匙；按钥匙查订阅和交付在事件注册表与事件处理方。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-09",
+  "name": "启动流程实例的固定步骤 ProcessInstanceHelper.createProcessInstance",
+  "what": "所有启动流程实例的入口走同一串步骤。",
+  "fixed": "定义未挂起、找到开始节点；前置拦截器可改启动上下文；建实例执行、记历史、记 owner 和 assignee、发事件、写数据对象和入参变量、建子执行、登记事件子流程订阅、计划第一步、回调上层、后置拦截器。",
+  "slot": "实现 StartProcessInstanceInterceptor 改启动参数；RuntimeInstanceStateChangeCallback 按回调类型登记。",
+  "check": "运行时：定义挂起、没有开始节点、指定的节点不是开始事件时抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    97,
+    "isProcessDefinitionSuspended"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    216,
+    "beforeStartProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    309,
+    "planContinueProcessOperation"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    296,
+    "afterStartProcessInstance"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的；外部只能在首尾两个拦截点插手；失败靠事务回滚。",
+  "also": [
+   "X12/S43",
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-10",
+  "name": "用户任务完成的固定步骤与前置守卫 TaskHelper.completeTask",
+  "what": "完成任务时该连带做的事按固定次序做，完了推动流程往下走。",
+  "fixed": "委派未解决的任务拒绝完成；写变量、跑 complete 监听器（抛 BPMN 错误就走错误传播、不再触发后续）、身份链接拦截器、记日志和完成人变量、发事件、删运行时任务、计划触发执行。",
+  "slot": "任务监听器、IdentityLinkInterceptor、事件监听器；流程作者可声明完成人变量名。",
+  "check": "运行时：委派状态为 PENDING 时抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    73,
+    "DelegationState.PENDING"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    114,
+    "EVENTNAME_COMPLETE"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    126,
+    "handleCompleteTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    183,
+    "planTriggerExecutionOperation"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在方法里，只有监听器和拦截器两类插点；失败靠事务回滚。",
+  "also": [
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-11",
+  "name": "任务的级联删除 TaskHelper.internalDeleteTask",
+  "what": "删任务时把子任务、身份链接、变量、大字段和历史一起清干净。",
+  "fixed": "已删标记拦住重复删；跑 delete 监听器，递归删子任务，删身份链接和变量，cascade 时删历史否则记结束时间，最后删任务行并减执行上的任务计数；历史批量删除先递归处理子任务再删各附表。按 id 删除时，属于运行中流程或案例的任务拒绝。",
+  "slot": "调用方给 cascade、是否跑监听器和发事件。",
+  "check": "运行时：删属于运行中流程或案例的任务抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    436,
+    "isDeleted"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    481,
+    "internalDeleteTask"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    572,
+    "cannot be deleted"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    705,
+    "bulkDeleteHistoricTaskInstances"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "清理顺序写死，别人不能登记清理步骤；没有撤销。",
+  "also": [
+   "X08/P02"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-12",
+  "name": "执行与任务上的关联行计数 CountingEntityUtil",
+  "what": "在执行和任务行上记着各类关联数据有几条，为零时删除路径不必去查。",
+  "fixed": "插入和删除变量、订阅、任务、身份链接时各自加减计数；读的一方先看全局开关和该行的 isCountEnabled，开了且计数为零就跳过查询，否则照常查。",
+  "slot": "写关联数据的代码必须调对应的 handle 方法或自己加减计数；总开关在 PerformanceSettings。",
+  "check": "无：漏加漏减没有检查，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/CountingEntityUtil.java",
+    57,
+    "handleInsertVariableInstanceEntityCount"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/CountingEntityUtil.java",
+    144,
+    "isCountEnabled"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    335,
+    "setTaskCount"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    506,
+    "getVariableCount"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "NEW",
+  "fit": "部分",
+  "gap": "缓存的是一个派生的计数，改源数据的一方当场增减它，不作废也不重取；靠每行的启用标记区分能不能信；没有统一入口强制调用。",
+  "also": [],
+  "refine": "派生计数由写方增量维护"
+ },
+ {
+  "id": "Z20-13",
+  "name": "定义内容走部署缓存、挂起状态直读数据库 ProcessDefinitionUtil",
+  "what": "取流程模型要快，取能不能启动的状态要新。",
+  "fixed": "getProcess、getBpmnModel 经 DeploymentManager 的缓存取，没有就解析部署资源；isProcessDefinitionSuspended 每次按 id 从实体管理器读；checkCacheOnly 只看缓存不触发解析。",
+  "slot": "引擎内代码一律经这些静态方法取定义和模型。",
+  "check": "运行时：没有命令上下文时 getProcess 抛异常；定义不存在抛 FlowableObjectNotFoundException。哪个状态该直读仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessDefinitionUtil.java",
+    93,
+    "resolveProcessDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessDefinitionUtil.java",
+    119,
+    "getProcessDefinitionFromDatabase"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessDefinitionUtil.java",
+    69,
+    "getProcessDefinitionCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缓存的填充在 DeploymentManager；这里是访问规矩：可变的挂起状态不取缓存里的值。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-14",
+  "name": "按引擎版本标签分派到兼容处理器 Flowable5Util",
+  "what": "旧版本引擎部署的定义和数据交给旧引擎处理，新代码与旧代码并存。",
+  "fixed": "各入口先按定义或部署的 engineVersion 判断；空是当前版本，v5 或 activiti-5 要求兼容开关和处理器都在，转给处理器执行；其它值拒绝。",
+  "slot": "实现 Flowable5CompatibilityHandler（旧引擎模块提供），配置里打开兼容。",
+  "check": "运行时：带 v5 标签而兼容未开、标签不认识时抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/Flowable5Util.java",
+    124,
+    "isV5Entity"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/Flowable5Util.java",
+    134,
+    "Invalid"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/ProcessInstanceHelper.java",
+    90,
+    "isFlowable5ProcessDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/Flowable5Util.java",
+    144,
+    "getFlowable5CompatibilityHandler"
+   ]
+  ],
+  "shape": "X01",
+  "variant": "S02",
+  "fit": "部分",
+  "gap": "只有新旧两路、处理器只有一家，分派判断散在各个入口里，不是一个查表的分发器。",
+  "also": [
+   "X04"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z20-15",
+  "name": "声明式变量映射 IOParameterUtil / EventInstanceBpmnUtil",
+  "what": "两个作用域或事件载荷与流程变量之间的数据按声明的映射行搬运。",
+  "fixed": "逐行取来源（表达式或变量名），JSON 深拷贝，求目标名（表达式或常量），按 transient 写临时或持久变量；事件版只把事件模型里声明过的载荷字段放进载荷。",
+  "slot": "流程作者写 in/out 参数行：source、sourceExpression、target、targetExpression、transient。",
+  "check": "无：目标表达式求不出名字只记警告；事件模型里没有的目标字段静默跳过。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/IOParameterUtil.java",
+    69,
+    "IOParameter parameter"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/IOParameterUtil.java",
+    80,
+    "deepCopyIfJson"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventInstanceBpmnUtil.java",
+    140,
+    "eventPayloadDefinition"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EventSubscriptionUtil.java",
+    57,
+    "processInParameters"
+   ]
+  ],
+  "shape": "X03",
+  "variant": "S28",
+  "fit": "部分",
+  "gap": "一行是一条搬运映射，不做类型、必填、范围校验。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z20-16",
+  "name": "实体层级链接的传递登记 EntityLinkUtil",
+  "what": "让根流程能直接查到所有层级的下级任务和子实例，不用逐层递归。",
+  "fixed": "新建下级时取父作用域已有的链接，逐条复制指向新对象并改层级类型，再插一条直接链接，根标识沿用；同时记历史。",
+  "slot": "创建子实例、任务、案例的代码要调 createEntityLinks。",
+  "check": "无：漏调没有检查，仅约定。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EntityLinkUtil.java",
+    42,
+    "findEntityLinksByReferenceScopeIdAndType"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/EntityLinkUtil.java",
+    63,
+    "copyAndCreateEntityLink"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/TaskHelper.java",
+    339,
+    "createEntityLinks"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是写入时维护的层级闭包索引，链接建了不改，没有源头变化作废的问题，也不是分步、状态或限额问题。",
+  "also": [],
+  "refine": ""
+ }
+]

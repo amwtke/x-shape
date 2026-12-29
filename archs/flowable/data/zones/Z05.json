@@ -1,0 +1,115 @@
+[
+ {
+  "id": "Z05-01",
+  "name": "查询前后拦截（ExecutionQueryInterceptor / ProcessInstanceQueryInterceptor / HistoricProcessInstanceQueryInterceptor）",
+  "what": "使用者想在查询执行前给查询对象补条件，或在查完后处理结果，而不改调用查询的代码。",
+  "fixed": "查询对象在查库前调 before（把自己交出去，可以再加条件），取到列表、做完本地化后调 after（把结果交出去）；取数量时只调 before。没配就跳过。",
+  "slot": "实现对应接口的 before…QueryExecute / after…QueryExecute，配到流程引擎配置上；每类查询一个位置。接口在 engine/interceptor/ 下，由别的分区入账。",
+  "check": "编译器只查接口方法签名；改了什么条件、改得对不对没有检查。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ExecutionQueryImpl.java",
+    1037,
+    "beforeExecutionQueryExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ExecutionQueryImpl.java",
+    1076,
+    "afterExecutionQueryExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessInstanceQueryImpl.java",
+    1039,
+    "beforeProcessInstanceQueryExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoricProcessInstanceQueryImpl.java",
+    1191,
+    "afterHistoricProcessInstanceQueryExecute"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/interceptor/ExecutionQueryInterceptor.java",
+    22,
+    "beforeExecutionQueryExecute"
+   ]
+  ],
+  "shape": "X12",
+  "variant": "S43",
+  "fit": "部分",
+  "gap": "每类只有一个位置，不是按固定次序的一串回调；改完没有统一校验；另外多一个查完之后处理结果的回调。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-02",
+  "name": "查询的 or() / endOr() 条件分组",
+  "what": "链式查询默认条件之间是“并且”，需要把几个条件改成“或者”时用 or() 开一组、endOr() 收组。",
+  "fixed": "or() 新建一个同类查询对象放进 orQueryObjects 并记下“正在组内”；组内的条件方法写到这个子对象上，endOr() 收掉。不许嵌套，没开组不许收。执行前对每个子对象一并做变量初始化。",
+  "slot": "每加一个条件方法，都要按 inOrStatement 分两支，写到当前子对象或自身。",
+  "check": "运行时：嵌套 or() 或没开组就 endOr() 抛异常；个别不支持分组的条件在组内调用时抛异常；条件方法漏写分支没有检查（仅约定）。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ExecutionQueryImpl.java",
+    983,
+    "inOrStatement"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ExecutionQueryImpl.java",
+    996,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ExecutionQueryImpl.java",
+    145,
+    "inOrStatement"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/ProcessInstanceQueryImpl.java",
+    816,
+    "orQueryObjects"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoricProcessInstanceQueryImpl.java",
+    1095,
+    "orQueryObjects"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是查询条件怎样组合的写法约定：没有选实现、状态流转或调用场合的问题，17 个构形都不对应。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z05-03",
+  "name": "历史流程实例连带数据分三个事务删除（deleteWithRelatedData）",
+  "what": "删历史流程实例时连它名下的任务、活动、变量、关联等一起删。",
+  "fixed": "依次用三个各开新事务的命令：先按查询条件删实例，再删“所属实例已不存在”的任务和活动记录，最后删其余关联数据。后两步不靠内存里的清单，只按库里现状找孤儿记录。方法已标为废弃。",
+  "slot": "调用方只给查询条件；要清哪些种类的数据写死在两个清理命令里。",
+  "check": "运行时：没有命令执行器时抛异常；三步之间中断没有检查和自动续做。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoricProcessInstanceQueryImpl.java",
+    1261,
+    "transactionRequiresNew"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/HistoricProcessInstanceQueryImpl.java",
+    1263,
+    "DeleteTaskAndActivityDataOfRemovedHistoricProcessInstancesCmd"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/DeleteRelatedDataOfRemovedHistoricProcessInstancesCmd.java",
+    46,
+    "deleteHistoricDetailForNonExistingProcessInstances"
+   ]
+  ],
+  "shape": "X15",
+  "variant": "S35",
+  "fit": "部分",
+  "gap": "按现状清理孤儿、重复跑无害（按语句条件推断），但要靠有人再调一次，没有自动触发；清理种类写死，没有登记位置。",
+  "also": [],
+  "refine": ""
+ }
+]

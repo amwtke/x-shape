@@ -1,0 +1,147 @@
+{
+ "unit": "M08",
+ "searches": [
+  {
+   "re": "enum \\w*(State|Status|Phase)\\b|compareAndSet\\(\\w*[Ss]tate|switch \\((this\\.)?\\w*[Ss]tate|transition",
+   "uncovered": 4,
+   "looked": 0,
+   "note": "事务状态、表达式求值状态、作业处理阶段三类枚举，按命中行排除；账外没有转移表"
+  },
+  {
+   "re": "DelegationState\\.|setDelegationState|setState\\(|getState\\(\\)",
+   "uncovered": 9,
+   "looked": 0,
+   "note": "账外是历史实体、查询条件、变量聚合的取值。另读了 Claim/Suspend/Activate/StartProgress 四个任务命令，状态字段迁移已随 Z12-09 并入 Z01-09"
+  },
+  {
+   "re": "already (been )?\\w+|Already\\w*Exception|cannot be \\w+ (twice|again)|already exists",
+   "uncovered": 13,
+   "looked": 0,
+   "note": "查询拼装、迁移文档重复设置、部署时订阅重名等一次性判断，按命中行排除"
+  },
+  {
+   "re": "is(Ended|Deleted)\\(\\)\\)",
+   "uncovered": 11,
+   "looked": 0,
+   "note": "执行结束或实体删除后跳过，属持久层和议程记账；CommandInvoker:182 记入 near"
+  },
+  {
+   "re": "isSuspended\\(\\)\\s*(\\|\\||\\)\\s*\\{)",
+   "uncovered": 9,
+   "looked": 9,
+   "note": "别处命令和行为里逐个补的挂起拒绝，和 Z14-01、Z16-01 是同一条规则，不另立"
+  },
+  {
+   "re": "[Tt]oken|[Nn]once|[Oo]ne[Tt]ime|[Ss]ingle[Uu]se|[Tt]icket|verification|[Ss]ecret|[Ss]ignature",
+   "uncovered": 3,
+   "looked": 0,
+   "note": "只有字符串分词和 MyBatis 的 @Signature，没有发凭据、核销凭据的代码"
+  },
+  {
+   "re": "getCorrelationId\\(\\)|generateCorrelationId|[Ii]dempoten|[Dd]uplicate|[Aa]lready(Processed|Started|Executed|Deployed|Handled)",
+   "uncovered": 20,
+   "looked": 0,
+   "note": "关联号用于查询和身份链接清理，部署去重已在 Z12-06，按命中行排除"
+  },
+  {
+   "re": "getLockOwner\\(\\)|[Ll]ockOwner\\b.*equals|equals\\(.*getLockOwner|[Cc]onsume\\w*\\(",
+   "uncovered": 39,
+   "looked": 1,
+   "note": "读了引擎侧 AbstractExternalWorkerJobCmd:73-95，按锁主名核对后交结果，已记为 Z12-03；其余是实体字段"
+  },
+  {
+   "re": "[Ee]xpir(e|es|ed|y|ation)|[Vv]alidUntil|ttl\\b",
+   "uncovered": 40,
+   "looked": 0,
+   "note": "全是作业锁和实例锁的过期时刻、过期复位配置，属租约"
+  },
+  {
+   "re": "deleteEventSubscription\\(eventSubscription",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "订阅在触发、离开、重新部署时删除，没有独立的一步认领和二次处置，属事件订阅登记"
+  },
+  {
+   "re": "STATUS_STOPPED\\.equals",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "批处理分片开工前看批次是否已停，已记为协作式停止，记入 near"
+  },
+  {
+   "re": "PENDING|RESOLVED|_STATUS\\b|STATUS_[A-Z_]+|setStatus\\(",
+   "uncovered": 20,
+   "looked": 0,
+   "note": "批次与分片的字符串状态在批量删除、批量迁移条目里，按命中行排除"
+  },
+  {
+   "re": "boolean (is)?([Ss]tarted|[Cc]losed|[Ss]hutdown|[Ii]nitiali[sz]ed|[Aa]ctive|[Cc]ommitted|[Ee]xecuted|[Cc]onsumed|[Pp]rocessed)\\b",
+   "uncovered": 9,
+   "looked": 1,
+   "note": "ProcessEngines 的初始化标志和执行、执行器的 active 标志，单个布尔，不是状态机"
+  }
+ ],
+ "found": [],
+ "also_add": [],
+ "near": [
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractExternalWorkerJobCmd.java",
+    90,
+    "getLockOwner"
+   ],
+   "why_not": "像凭据核销：按作业号查到、核对是谁领的、办完作业即离开外部队列。但没有发给对方的一次性秘密，workerId 由调用方自定，保护的是持锁期间的归属，已按代次隔离记为 Z12-03"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/MessageEventReceivedCmd.java",
+    81,
+    "isEmpty"
+   ],
+   "why_not": "没有订阅就拒收消息，订阅随节点离开而删除；没有发出凭据、绑定对象和过期判断，属事件订阅登记"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/CallActivityBehavior.java",
+    280,
+    "isSuspended"
+   ],
+   "why_not": "子流程回到父实例时发现已挂起就抛错，一次性的 if，规则本身在 Z14-01、Z16-01"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/delete/ComputeDeleteHistoricProcessInstanceIdsJobHandler.java",
+    59,
+    "STATUS_STOPPED"
+   ],
+   "why_not": "批次停了分片直接记停，状态是随手写的字符串，这段流程在协作式停止条目里"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryManager.java",
+    84,
+    "setState"
+   ],
+   "why_not": "流程实例的 running、completed、cancelled 只写进历史记录，没有哪个操作按它放行或拒绝"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/interceptor/CommandInvoker.java",
+    182,
+    "isEnded"
+   ],
+   "why_not": "执行已结束就不再跑它的议程操作，单个标志位，属议程循环"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ActivityInstanceEntityManagerImpl.java",
+    256,
+    "findUnfinishedActivityInstance"
+   ],
+   "why_not": "同一执行同一节点已有未结束记录就不再建，是引擎内部多处记录的合并，没有对方按约定重发，也没有按上次结局回话"
+  }
+ ],
+ "empty": {
+  "S42": "搜了 token、nonce、ticket、secret、one-time、lockOwner 比对、过期时刻、订阅删除、关联号。没有：账外没有任何发凭据再核销的代码。最像的是 AbstractExternalWorkerJobCmd.java:73-95（作业号加 workerId 核对后交结果，作业随即离开外部队列，第二次查不到）：缺发给特定持有者的一次性秘密、用时判过期和第二次来的处置，workerId 是调用方自报的名字。事件订阅（MessageEventReceivedCmd.java:79-87）同样只有存在性检查。"
+ },
+ "out_claim": []
+}

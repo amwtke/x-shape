@@ -1,0 +1,201 @@
+[
+ {
+  "id": "Z16-01",
+  "name": "挂起与激活的状态切换守卫（SuspensionStateUtil）",
+  "what": "流程定义、执行、任务三类对象在“激活/挂起”两态之间切换时走同一个入口，重复切到当前状态直接报错。",
+  "fixed": "先比当前状态码，相同就抛 FlowableException；不同才写入新状态码，任务另记一条历史任务日志（开关打开时），最后按目标状态发 ENTITY_ACTIVATED 或 ENTITY_SUSPENDED 事件。级联到子执行、任务、作业由调用方命令完成（AbstractSetProcessInstanceStateCmd、AbstractSetProcessDefinitionStateCmd）。",
+  "slot": "命令把目标 SuspensionState 和实体交给对应的重载；想知情的登记 FlowableEventListener。",
+  "check": "运行时：已在目标状态时抛异常。实体的 setSuspensionState 是公开的，绕过这个工具类直接改没有人拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+    48,
+    "getSuspensionState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+    49,
+    "already in state"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/SuspensionStateUtil.java",
+    96,
+    "dispatchEvent"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessInstanceStateCmd.java",
+    79,
+    "SuspensionStateUtil"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "只有两个状态、两条边，没有声明出来的转移图，也没有给使用者填条件和动作的位置；守卫写在三个重载里，实体的写方法仍然公开。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z16-02",
+  "name": "历史记录的结束只记一次（HistoricScopeInstanceEntity.markEnded）",
+  "what": "历史流程实例、历史节点实例共用的结束动作：同一条记录可能被几条结束路径碰到，第一次写下的结束时间和删除原因不被后来的覆盖。",
+  "fixed": "结束时间为空才写删除原因、结束时间（没给就取引擎时钟）和耗时；已经结束过的调用什么都不做。",
+  "slot": "结束路径（历史管理器、终止结束事件）调 markEnded(原因, 时间)，不直接写结束字段。",
+  "check": "运行时：第二次调用被静默忽略；直接调 setEndTime、setDeleteReason 没有人拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/HistoricScopeInstanceEntityImpl.java",
+    37,
+    "markEnded"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/HistoricScopeInstanceEntityImpl.java",
+    38,
+    "this.endTime == null"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/history/DefaultHistoryManager.java",
+    82,
+    "markEnded"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/TerminateEndEventActivityBehavior.java",
+    175,
+    "markEnded"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "P02",
+  "fit": "部分",
+  "gap": "只有“未结束到已结束”一条单向边，没有声明的状态图和扩展点；重复结束不拒绝、只忽略；只护住结束时间、原因和耗时，同一记录的 state 等字段由调用方另行写。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-03",
+  "name": "用持久状态快照限定可改的字段：流程定义部署后只改两项，部署资源与历史明细不随脏检查更新",
+  "what": "决定实体哪些改动会落库，使部署出来的定义和历史明细不会因为内存里改了字段就被写回。",
+  "fixed": "会话刷新时比较实体 getPersistentState 的前后快照（比较在公共层 DbSqlSession/CachedEntity）。流程定义快照只含挂起状态和分类，更新语句也只写这两列；历史明细和资源返回固定的类对象，快照永远相等。流程定义不许单条删除，只能按部署整批删。",
+  "slot": "每个实体实现 getPersistentState，列出允许改的字段或返回固定值；租户、版本号的改动另走专门的批量更新语句。",
+  "check": "运行时：没列进快照的字段改了不落库、不报错；单删流程定义抛 FlowableException。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ProcessDefinitionEntityImpl.java",
+    63,
+    "getPersistentState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ProcessDefinitionEntityImpl.java",
+    65,
+    "suspensionState"
+   ],
+   [
+    "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/ProcessDefinition.xml",
+    86,
+    "originalPersistentState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ProcessDefinitionEntityManagerImpl.java",
+    44,
+    "not supported"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/HistoricDetailEntityImpl.java",
+    35,
+    "getPersistentState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ResourceEntityImpl.java",
+    66,
+    "getPersistentState"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "回答的是“建好以后哪些字段还能改”，是持久化层的可变性约定：没有状态流转、发布摘牌或缓存失效的流程，17 个构形都对不上。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-04",
+  "name": "大字段放字节表、随主记录级联删除（ByteArrayRef 的使用方）",
+  "what": "模型编辑器源文件、节点级配置 JSON、历史变量的二进制值放在单独的字节表里，主记录只存编号；删主记录时要一起删掉字节。",
+  "fixed": "写入时用现有编号建 ByteArrayRef，首次写入后把新编号回填到主记录；删除时各实体管理器先后删主记录和字节行。批量删历史明细时先按子查询删字节、再删主行。",
+  "slot": "带大字段的实体管理器在自己的 delete 和写入方法里调 ByteArrayRef；批量路径在映射文件里另写删字节的语句。",
+  "check": "无，仅约定：漏写级联就留下无主的字节行。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ModelEntityManagerImpl.java",
+    68,
+    "ByteArrayRef"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ModelEntityManagerImpl.java",
+    60,
+    "deleteEditorSource"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/HistoricDetailEntityManagerImpl.java",
+    97,
+    "delete"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ProcessDefinitionInfoEntityManagerImpl.java",
+    48,
+    "deleteInfoJson"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisHistoricDetailDataManager.java",
+    125,
+    "bulkDeleteBytesForHistoricDetailForProcessInstanceIds"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "是主从记录的级联删除约定，每个使用方手写；没有按获取顺序登记归还（S09），也没有撤销或恢复流程。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z16-05",
+  "name": "节点级动态配置的版本号（ProcessDefinitionInfo 写端，读端是 ProcessDefinitionInfoCache）",
+  "what": "运行中改某个流程定义的节点配置而不重新部署，各台机器上缓存的旧配置要能发现自己过期。",
+  "fixed": "保存时把 JSON 写进字节表，再走 update 更新信息行：即使编号没变也算有改动，REV_ 加一并按旧版本号做条件更新。读端每次取缓存都查信息行，版本号不同才重读 JSON，行没了就换成空配置。读端在 engine/impl/persistence/deploy/ProcessDefinitionInfoCache（别的分区）。",
+  "slot": "写的一方经 SaveProcessDefinitionInfoCmd 调 insertProcessDefinitionInfo、updateInfoJson；读的一方只经缓存的 get。",
+  "check": "运行时：两人同时保存时版本号条件更新不到行，按乐观锁冲突报错；绕过 updateInfoJson 直接改字节行则版本号不变、缓存不知道。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ProcessDefinitionInfoEntityManagerImpl.java",
+    53,
+    "updateInfoJson"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ProcessDefinitionInfoEntityManagerImpl.java",
+    63,
+    "updateProcessDefinitionInfo"
+   ],
+   [
+    "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/ProcessDefinitionInfo.xml",
+    41,
+    "revisionNext"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+    140,
+    "getRevision"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "贴合",
+  "gap": "",
+  "also": [
+   "X07/S13"
+  ],
+  "refine": ""
+ }
+]

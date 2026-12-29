@@ -1,0 +1,152 @@
+{
+ "unit": "M16",
+ "searches": [
+  {
+   "re": "[Cc]ache\\b|Cache\\.|Cache\\(|Cached",
+   "uncovered": 67,
+   "looked": 67,
+   "note": "超过 60：看了每个文件的命中行，多数是缓存匹配器和部署缓存的读写点；另用下面几个更窄的式子复查"
+  },
+  {
+   "re": "computeIfAbsent|putIfAbsent",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "都是一次调用内的分组 Map"
+  },
+  {
+   "re": "evict|invalidat|SoftReference|WeakReference|lastModified|[Ss]tale",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "没有未归类的命中"
+  },
+  {
+   "re": "clear\\w*Cache|Cache\\w*\\.clear\\(|\\.removeAll\\(\\)",
+   "uncovered": 0,
+   "looked": 0,
+   "note": "没有未归类的命中"
+  },
+  {
+   "re": "ensure\\w*Initiali[sz]ed|\\w+Initialized\\s*=|forceInitialize|[Ll]azy",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "ByteArrayRef 与流程定义身份链接的惰性装载，都是单个对象上的一次判断"
+  },
+  {
+   "re": "ThreadLocal<|getBpmnOverride\\w*|BpmnOverrideContext",
+   "uncovered": 18,
+   "looked": 18,
+   "note": "BpmnOverrideContext 的命令内定义信息缓存已并在 Z04-02；其余是上下文栈"
+  },
+  {
+   "re": "== null\\)\\s*\\{?|synchronized",
+   "uncovered": 120,
+   "looked": 0,
+   "note": "太宽，未逐个看，收窄成下一条"
+  },
+  {
+   "re": "(?i)(cache|cached|resolved|instance)\\w*\\s*==\\s*null",
+   "uncovered": 54,
+   "looked": 54,
+   "note": "多数是参数判空；ClassDelegate 的实例惰性创建、RulesHelper 的知识库回填"
+  },
+  {
+   "re": "containsKey\\(",
+   "uncovered": 41,
+   "looked": 41,
+   "note": "多数是变量或映射查找；FunctionDelegatesFlowableFunctionResolver 的方法缓存在 Z24-06"
+  },
+  {
+   "re": "getDeploymentManager\\(\\)\\.(get\\w*Cache|resolve|remove)|\\.getProcessDefinitionCache\\(\\)\\.",
+   "uncovered": 7,
+   "looked": 7,
+   "note": "都是部署缓存的使用方（Z15-09、Z15-13）"
+  },
+  {
+   "re": "getPersistentState|insertOrUpdate|getRevision\\(\\) !=",
+   "uncovered": 21,
+   "looked": 21,
+   "note": "实体快照字段，是脏检查（Z23-02），不是缓存失效"
+  },
+  {
+   "re": "WeakHashMap|MessageDigest|[Cc]hecksum|[Vv]ersion\\(\\)\\s*(!=|>|<|==)",
+   "uncovered": 3,
+   "looked": 3,
+   "note": "没有按摘要或版本重取的缓存"
+  },
+  {
+   "re": "ConcurrentHashMap",
+   "uncovered": 5,
+   "looked": 5,
+   "note": "租户数据源、日历解析器、租户执行器等登记表，不是缓存"
+  }
+ ],
+ "found": [],
+ "also_add": [
+  {
+   "id": "Z24-06",
+   "shape": "X17",
+   "variant": "S38",
+   "why": "resolveFunction 先查 functionsCache，没有就调登记的 FlowableFunctionDelegate.functionMethod 取方法并记下（FunctionDelegatesFlowableFunctionResolver.java:45-53）：填充者由使用者实现；没有占位合并和失效，只算部分。"
+  }
+ ],
+ "near": [
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/persistence/entity/ByteArrayRef.java",
+    140,
+    "protected void ensureInitialized"
+   ],
+   "why_not": "单个对象上的惰性装载：字段为空才按 id 查一次，取数办法固定，没有键表也没有留给别人填的位置。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/rules/RulesHelper.java",
+    32,
+    "knowledgeBaseCache.get(deploymentId)"
+   ],
+   "why_not": "知识库缓存未命中时重跑部署器回填，和 Z15-09 走的是同一套部署缓存与部署器，账本记作它的接入点，不另立。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/db/DbSqlSessionFactory.java",
+    132,
+    "cachedStatements.get(entityClass)"
+   ],
+   "why_not": "按实体类记住拼出来的语句名，纯字符串计算，没有扩展点。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/helper/ClassDelegate.java",
+    192,
+    "if (activityBehaviorInstance == null)"
+   ],
+   "why_not": "委托实例第一次用到时创建并留着，一次性的判断，装配归 Z09-04。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine-common/src/main/java/org/flowable/common/engine/impl/interceptor/CommandContext.java",
+    276,
+    "sessions.get(sessionClass)"
+   ],
+   "why_not": "按类型打开一次会话是作用域资源的登记与收尾（Z22-03），不是留结果再用。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+    715,
+    "Collection<VariableInstanceEntity> loadVariableInstances()"
+   ],
+   "why_not": "变量惰性装载的固定流程在 VariableScopeImpl（flowable-variable-service，范围外），这里只是它的填充实现。"
+  },
+  {
+   "at": [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/CountingExecutionEntity.java",
+    18,
+    "interface CountingExecutionEntity"
+   ],
+   "why_not": "执行行上的关联计数随增删直接改写，用来跳过查询；没有丢弃重取，也没有版本比对。"
+  }
+ ],
+ "empty": {},
+ "out_claim": []
+}

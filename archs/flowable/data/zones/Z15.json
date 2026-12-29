@@ -1,0 +1,496 @@
+[
+ {
+  "id": "Z15-01",
+  "name": "执行树自底向上拆除（ExecutionEntityManagerImpl.collectChildren / deleteChildExecutions）",
+  "what": "流程的执行是一棵树（含调用活动带出的子实例），撤掉一支时要先收全后代，再按后建先删的次序逐个拆，不留孤儿。",
+  "fixed": "collectChildren 按开始时间升序深度优先收集子执行和被调子实例，跳过已删和排除名单；再倒序遍历：已结束的跳过，子实例走实例删除，活动中的补发取消事件，每个执行清关联数据后删行。级联删除另对收集到的节点先调可中断行为的 interrupted，再递归删子实例。",
+  "slot": "节点行为实现 InterruptibleActivityBehaviour 在被打断时做自己的清理；调用方给排除名单决定哪些子执行保留、哪些不发取消事件。",
+  "check": "无，仅约定：不实现 InterruptibleActivityBehaviour 就不被回调；删行次序错了要到落库时由数据库外键报错。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    673,
+    "childExecutions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    713,
+    "EXECUTION_ENTITY_START_TIME_ASC_COMPARATOR"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    501,
+    "interrupted"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    545,
+    "childExecutions"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "S09",
+  "fit": "部分",
+  "gap": "归还清单不是边拿边登记的，而是拆除时遍历执行树现算出来的；次序靠开始时间倒序。",
+  "also": [],
+  "refine": "按持久化的父子树收集、倒序拆除"
+ },
+ {
+  "id": "Z15-02",
+  "name": "单个执行的关联数据固定次序清理（deleteRelatedDataForExecution）",
+  "what": "一个执行结束时，它名下的身份链接、实体链接、变量、用户任务、各类作业、事件订阅、活动实例、子案例都要一起清掉。",
+  "fixed": "先置 ended、inactive，再按写死的次序调 deleteIdentityLinks、deleteEntityLinks、deleteVariables、deleteUserTasks、deleteJobs、deleteEventSubScriptions、deleteActivityInstances、deleteSubCases；开了关联计数时计数为零的步骤跳过查询；事件开启时逐条发删除事件。",
+  "slot": "步骤是 protected 方法，子类可覆盖；新增一种挂在执行上的数据必须自己在这串里加一步。",
+  "check": "无，仅约定：漏加一步只会留下孤儿行，或在落库时撞外键。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    847,
+    "deleteIdentityLinks"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    851,
+    "deleteJobs"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    854,
+    "deleteSubCases"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    1007,
+    "deleteJobs"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在一个方法里，不是登记进来的；只往前清理，没有撤销，整体靠外层事务。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-03",
+  "name": "流程实例结束与删除的收尾（deleteProcessInstance / deleteProcessInstanceExecutionEntity）",
+  "what": "实例正常完成、被取消、被删除时走统一收尾：子实例、事件作用域、子执行、自身、事件、历史，并让发起方接着走。",
+  "fixed": "删除路径：前置拦截器、查无则报错、级联删除、若是调用活动的子实例则调父节点行为的 completing/completed、后置拦截器。结束路径：已标记删除的直接返回，先级联子实例、再事件作用域执行、子执行、自身，按 cancel 标志定 CANCELLED 或 COMPLETED，发事件、记历史结束、置 deleted；有 callbackId 的回调发起方。",
+  "slot": "EndProcessInstanceInterceptor 的前后回调；父节点行为实现 SubProcessActivityBehavior 的 completing/completed；实例上的 callbackType 决定通知哪个回调。",
+  "check": "运行时：实例不存在抛 FlowableObjectNotFoundException；父流程接续出错包成 FlowableException 抛出。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    451,
+    "beforeEndProcessInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    469,
+    "completing"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    612,
+    "isDeleted"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    606,
+    "ProcessInstanceState"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    582,
+    "callCaseInstanceStateChangeCallbacks"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在两个方法里，扩展点只有前后拦截和发起方回调，不能增减步骤。",
+  "also": [
+   "X12/S20"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-04",
+  "name": "流程实例独占锁（updateProcessInstanceLockTime）",
+  "what": "同一流程实例的独占异步作业不能被几个线程或几台机器同时执行，要在实例行上占一把带到期时间的锁。",
+  "fixed": "管理器取当前时间，数据层做条件更新：仅当锁时间为空或早于当前时间时写入持有者和到期时间；更新 0 行抛 FlowableOptimisticLockingException；做完按实例清锁，停机时按持有者清掉自己全部的锁。",
+  "slot": "持有者和到期时间由调用方（DefaultInternalJobManager）给，默认取异步执行器的 lockOwner 和异步作业锁时长。",
+  "check": "运行时：抢不到时条件更新返回 0 行，抛异常让本次事务回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    1085,
+    "updateProcessInstanceLockTime"
+   ],
+   [
+    "modules/flowable-engine/src/main/resources/org/flowable/db/mapping/entity/Execution.xml",
+    287,
+    "LOCK_TIME_"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/data/impl/MybatisExecutionDataManager.java",
+    311,
+    "FlowableOptimisticLockingException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    1095,
+    "clearAllProcessInstanceLockTimes"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/DefaultInternalJobManager.java",
+    206,
+    "updateProcessInstanceLockTime"
+   ]
+  ],
+  "shape": "X13",
+  "variant": "S48",
+  "fit": "部分",
+  "gap": "名额固定为 1、锁在数据库行上带到期时间、不续约；没有让业务填的处理体，持有者和时长来自执行器配置。",
+  "also": [
+   "X16/S37"
+  ],
+  "refine": "数据库行上带到期的单名额"
+ },
+ {
+  "id": "Z15-05",
+  "name": "强制更新父执行以撞版本号（ExecutionEntity.forceUpdate）",
+  "what": "并发分支各改各的子执行，彼此不冲突就可能同时过汇合点；让它们都去改同一个父执行行，逼出乐观锁冲突。",
+  "fixed": "forceUpdate 置标志，getPersistentState 因此多出 forcedUpdate 项，落库时该行判为已变并按版本号更新；并发方更新不到行即抛乐观锁异常，整条命令由外层重试或回滚。",
+  "slot": "会并发改同一作用域的节点行为和命令在返回前对父作用域调 forceUpdate。",
+  "check": "无，仅约定：忘了调就没有冲突检测。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+    665,
+    "forceUpdate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+    289,
+    "forcedUpdate"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/bpmn/behavior/GatewayActivityBehavior.java",
+    44,
+    "forceUpdate"
+   ]
+  ],
+  "shape": "X07",
+  "variant": "S13",
+  "fit": "部分",
+  "gap": "这里只制造冲突点；重读重做的循环在命令拦截器和作业执行处，不在本机制里。",
+  "also": [],
+  "refine": "为不改数据的并发分支人造版本冲突点"
+ },
+ {
+  "id": "Z15-06",
+  "name": "执行关系的惰性加载与整树预装（ensureXInitialized / processExecutionTree）",
+  "what": "执行的父、子、上级执行、子实例、变量等用到才查，查过记在实体上；要遍历整棵树时一次查回再把引用接好。",
+  "fixed": "每个访问器先走 ensure…Initialized：字段为空且有外键才经管理器查一次并记住；processExecutionTree 按根实例一次取回全部执行，建 id 到实体的表后回填 root、processInstance、parent、children、superExecution、subProcessInstance。",
+  "slot": "无业务扩展点：新增一种关联要照样写一个 ensure 方法，并在 processExecutionTree 里补接线。",
+  "check": "运行时：部分延迟加载在没有命令上下文时抛 FlowableException；其余漏接线只会多查库。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+    510,
+    "findById"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+    538,
+    "findById"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    153,
+    "processExecutionTree"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityImpl.java",
+    938,
+    "FlowableException"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "缓存寿命就是实体所在的一次命令，没有失效规则；填充函数写死，不由业务提供。",
+  "also": [
+   "X14/S31"
+  ],
+  "refine": ""
+ },
+ {
+  "id": "Z15-07",
+  "name": "执行行上的关联实体计数（CountingExecutionEntity）",
+  "what": "在执行行上记着名下任务、作业、变量、订阅各有几个，删除时为零就不用查那张表。",
+  "fixed": "创建实例时按全局开关置行内 isCountEnabled，子执行和子实例继承；全局开关与行内标记都为真才信计数；清理时计数为零即跳过。",
+  "slot": "新增挂在执行上的实体，须在插入和删除处调用 CountingEntityUtil 维护计数。",
+  "check": "无，仅约定：少记一次会让清理跳过、留下孤儿行。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/CountingExecutionEntity.java",
+    22,
+    "isCountEnabled"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    248,
+    "setCountEnabled"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ExecutionEntityManagerImpl.java",
+    933,
+    "getVariableCount"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/util/CountingEntityUtil.java",
+    144,
+    "isCountEnabled"
+   ]
+  ],
+  "shape": "OUT",
+  "variant": "",
+  "fit": "",
+  "gap": "这是随写同步维护的冗余计数：不是可丢弃重取的缓存（X17），也没有上限和拒绝（X13 S26），固定流程与扩展点都对不上任一构形。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-08",
+  "name": "活动实例记录按执行加节点去重（ActivityInstanceEntityManagerImpl）",
+  "what": "同一执行走到同一节点，开始和结束可能被多处记录；要保证只有一条未结束的运行期记录，并和历史表同步写。",
+  "fixed": "记开始：先在会话缓存、再查库找未结束记录，没有才建；记结束：找到后仅当 endTime 为空时 markEnded，运行期没有就从历史记录补建；写完交给 HistoryManager。",
+  "slot": "节点行为和任务处理经 recordActivityStart/End、recordTaskCreated 等统一入口记录；HistoryManager 决定历史落什么。",
+  "check": "运行时：重复记录被静默忽略；绕过入口直接 insert 无人拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ActivityInstanceEntityManagerImpl.java",
+    256,
+    "findUnfinishedActivityInstance"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ActivityInstanceEntityManagerImpl.java",
+    271,
+    "getActivityInstanceFromCache"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ActivityInstanceEntityManagerImpl.java",
+    297,
+    "getEndTime"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ActivityInstanceEntityImpl.java",
+    74,
+    "endTime"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/ActivityInstanceEntityManagerImpl.java",
+    107,
+    "recordActivityStart"
+   ]
+  ],
+  "shape": "X08",
+  "variant": "S54",
+  "fit": "部分",
+  "gap": "键是执行加节点加未结束，靠会话缓存和查询认重，没有持久的唯一登记；第二次来只静默跳过，不分在办、办完、办坏。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-09",
+  "name": "部署产物缓存未命中回填（DeploymentManager.resolveProcessDefinition）",
+  "what": "解析好的流程定义模型留在内存里；本节点没有时（重启、别的节点部署、被淘汰）从库里重新解析。",
+  "fixed": "按定义 id 查缓存；没有则取部署实体、置 new=false、重跑全部部署器，再从部署实体取缓存项，取不到抛异常；app 资源按部署 id 同样处理。按 key 查最新版本每次都查库拿 id。",
+  "slot": "DeploymentCache 实现与条数上限可换；部署器在解析时往缓存和部署实体里放产物，且必须按 isNew 区分首次部署和回填。",
+  "check": "运行时：部署器没把定义放进缓存时抛 FlowableException；回填时误写库无人拦。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    121,
+    "processDefinitionCache"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    129,
+    "setNew"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    130,
+    "deploy"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    134,
+    "FlowableException"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    162,
+    "appResourceCache"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S38",
+  "fit": "部分",
+  "gap": "同一键没有单飞：并发未命中会各自重新解析；不记「没有」。",
+  "also": [],
+  "refine": "回填靠重跑整个部署流程（以 isNew 区分）"
+ },
+ {
+  "id": "Z15-10",
+  "name": "定义附加信息缓存按版本号校验（ProcessDefinitionInfoCache）",
+  "what": "流程定义的动态附加信息可在运行中修改，多节点之间靠版本号让本地副本跟上。",
+  "fixed": "每次 get 都查库里的信息行，版本号与缓存项不同才重读 JSON 换掉内容；库里没有则清成空节点；缓存可设条数上限按访问顺序淘汰。",
+  "slot": "改信息的一方经实体管理器写库使版本号递增；上限由引擎配置给。",
+  "check": "无，仅约定：不经实体管理器改库而不增版本号，各节点一直用旧值。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+    139,
+    "findProcessDefinitionInfoByProcessDefinitionId"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+    140,
+    "getRevision"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+    143,
+    "findInfoJsonById"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/ProcessDefinitionInfoCache.java",
+    66,
+    "limit"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S40",
+  "fit": "部分",
+  "gap": "校验流程和版本规则齐全，但取新值的做法写死在缓存类里，业务没有可填的位置。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-11",
+  "name": "部署器链（DeploymentManager.deploy / EngineDeployer）",
+  "what": "一次部署里有多类产物（流程、规则、应用描述等），各由一个部署器处理。",
+  "fixed": "按列表顺序挨个调 deploy，部署实体作共享上下文；删除部署时同一列表挨个调 undeploy；列表由前置自定义、默认、后置自定义三段拼成。",
+  "slot": "实现 EngineDeployer，经 customPreDeployers 或 customPostDeployers 登记。",
+  "check": "编译器检查接口；运行时任一部署器抛异常整个部署事务回滚。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    61,
+    "deployers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    192,
+    "deployers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1678,
+    "customPreDeployers"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cfg/ProcessEngineConfigurationImpl.java",
+    1683,
+    "customPostDeployers"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "贴合",
+  "gap": "",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-12",
+  "name": "删除部署的级联撤除（removeDeployment / deleteDeployment）",
+  "what": "删一个部署要连带撤掉它产生的一切，并让上一版定义的启动订阅和定时器重新生效。",
+  "fixed": "undeploy、发定义删除事件、解除模型关联、级联时删实例与历史和任务日志、逐定义删身份链接与订阅与定时启动作业并恢复上一版、删定义、删资源、删部署行、发事件、摘缓存；都在一条命令里。",
+  "slot": "cascade 标志决定是否删运行实例和历史；DeploymentProcessDefinitionDeletionManager 可替换逐定义的清理；部署器实现 undeploy。",
+  "check": "运行时：部署不存在抛 FlowableObjectNotFoundException；不级联而仍有实例时本层不预查，靠数据库约束。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/DeploymentEntityManagerImpl.java",
+    58,
+    "deleteProcessInstancesForProcessDefinitions"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/DeploymentEntityManagerImpl.java",
+    64,
+    "deleteDefinitionForDeployment"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/entity/DeploymentEntityManagerImpl.java",
+    69,
+    "delete"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    193,
+    "undeploy"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    211,
+    "deleteDeployment"
+   ]
+  ],
+  "shape": "X05",
+  "variant": "P01",
+  "fit": "部分",
+  "gap": "步骤写死在两个方法里，只能替换其中一步；级联删实例不分批，全部在一个事务里。",
+  "also": [],
+  "refine": ""
+ },
+ {
+  "id": "Z15-13",
+  "name": "改定义或删部署后逐键摘缓存（processDefinitionCache.remove）",
+  "what": "源头改了（删部署、挂起激活、改分类、改租户），内存里的定义副本要作废。",
+  "fixed": "改动命令写库后对受影响的定义 id 从缓存 remove，只摘不重建，下次用到走未命中回填。",
+  "slot": "新增会改定义字段的命令须自己调 remove。",
+  "check": "无，仅约定：漏调则本节点继续用旧副本；通知只到本进程。",
+  "anchors": [
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    220,
+    "remove"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/persistence/deploy/DeploymentManager.java",
+    224,
+    "remove"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/AbstractSetProcessDefinitionStateCmd.java",
+    184,
+    "remove"
+   ],
+   [
+    "modules/flowable-engine/src/main/java/org/flowable/engine/impl/cmd/SetProcessDefinitionCategoryCmd.java",
+    70,
+    "remove"
+   ]
+  ],
+  "shape": "X17",
+  "variant": "S39",
+  "fit": "部分",
+  "gap": "没有依赖登记和统一改源头入口，各命令自己记得摘；只作用于本节点。",
+  "also": [],
+  "refine": ""
+ }
+]
